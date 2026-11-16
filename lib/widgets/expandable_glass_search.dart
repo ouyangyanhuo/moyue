@@ -37,9 +37,9 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch> {
       return;
     }
     setState(() => _expanded = true);
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _focusNode.requestFocus(),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _expanded) _focusNode.requestFocus();
+    });
   }
 
   void _close() {

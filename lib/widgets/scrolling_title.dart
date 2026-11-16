@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
 
 class ScrollingTitle extends StatefulWidget {
   const ScrollingTitle(
@@ -26,6 +27,7 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
   Timer? _waitTimer;
   Completer<void>? _waitCompleter;
   bool _tickersEnabled = true;
+  bool _running = false;
 
   @override
   void initState() {
@@ -36,13 +38,15 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final enabled = TickerMode.valuesOf(context).enabled;
+    final enabled =
+        TickerMode.valuesOf(context).enabled && !moyueReduceMotionOf(context);
     if (enabled == _tickersEnabled) return;
     _tickersEnabled = enabled;
     if (enabled) {
       if (widget.autoScroll) _startAfterLayout();
     } else {
       _run++;
+      _running = false;
       _cancelWait();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_tickersEnabled && _controller.hasClients) {
@@ -70,31 +74,37 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
   }
 
   Future<void> _start() async {
-    if (!_tickersEnabled ||
+    if (_running ||
+        !_tickersEnabled ||
         !_controller.hasClients ||
         _controller.position.maxScrollExtent <= 0) {
       return;
     }
     final run = ++_run;
-    await _wait(const Duration(milliseconds: 450));
-    while (mounted && run == _run && _controller.hasClients) {
-      final extent = _controller.position.maxScrollExtent;
-      if (extent <= 0) return;
-      await _controller.animateTo(
-        extent,
-        duration: Duration(milliseconds: 900 + (extent * 18).round()),
-        curve: Curves.linear,
-      );
-      if (!mounted || run != _run) return;
-      await _wait(const Duration(milliseconds: 650));
-      if (!mounted || run != _run) return;
-      await _controller.animateTo(
-        0,
-        duration: Duration(milliseconds: 700 + (extent * 12).round()),
-        curve: Curves.easeOutCubic,
-      );
-      if (!mounted || run != _run) return;
-      await _wait(const Duration(milliseconds: 650));
+    _running = true;
+    try {
+      await _wait(const Duration(milliseconds: 450));
+      while (mounted && run == _run && _controller.hasClients) {
+        final extent = _controller.position.maxScrollExtent;
+        if (extent <= 0) return;
+        await _controller.animateTo(
+          extent,
+          duration: Duration(milliseconds: 900 + (extent * 18).round()),
+          curve: Curves.linear,
+        );
+        if (!mounted || run != _run) return;
+        await _wait(const Duration(milliseconds: 650));
+        if (!mounted || run != _run) return;
+        await _controller.animateTo(
+          0,
+          duration: Duration(milliseconds: 700 + (extent * 12).round()),
+          curve: Curves.easeOutCubic,
+        );
+        if (!mounted || run != _run) return;
+        await _wait(const Duration(milliseconds: 650));
+      }
+    } finally {
+      if (run == _run) _running = false;
     }
   }
 
@@ -122,6 +132,7 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
 
   void _stop({bool reset = false}) {
     _run++;
+    _running = false;
     _cancelWait();
     if ((reset || !widget.autoScroll) && _controller.hasClients) {
       _controller.jumpTo(0);
@@ -148,7 +159,9 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
         child: SingleChildScrollView(
           controller: _controller,
           scrollDirection: Axis.horizontal,
-          physics: const NeverScrollableScrollPhysics(),
+          physics: _tickersEnabled
+              ? const NeverScrollableScrollPhysics()
+              : const ClampingScrollPhysics(),
           child: ConstrainedBox(
             constraints: BoxConstraints(minWidth: constraints.maxWidth),
             child: Text(

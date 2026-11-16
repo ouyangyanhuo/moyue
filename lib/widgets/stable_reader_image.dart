@@ -52,6 +52,11 @@ class ReaderImageSessionCache {
     if (existing != null) return existing.future;
     late final _ReaderImageCacheEntry entry;
     final future = loader().then((data) {
+      // A page/cache may be cleared while the resource is still loading.
+      if (!identical(_entries[key], entry)) {
+        data?.dispose();
+        return null;
+      }
       entry.data = data;
       return data;
     });
@@ -130,7 +135,9 @@ class _StableReaderImageState extends State<StableReaderImage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final nextPosition = Scrollable.maybeOf(context)?.position;
+    final nextPosition = _hasEnteredViewport
+        ? null
+        : Scrollable.maybeOf(context)?.position;
     if (_scrollPosition != nextPosition) {
       _scrollPosition?.removeListener(_scheduleVisibilityCheck);
       _scrollPosition = nextPosition;
@@ -150,6 +157,11 @@ class _StableReaderImageState extends State<StableReaderImage>
       _reveal = false;
       _revealScheduled = false;
       _restoreCachedImage();
+      _scrollPosition?.removeListener(_scheduleVisibilityCheck);
+      _scrollPosition = _hasEnteredViewport
+          ? null
+          : Scrollable.maybeOf(context)?.position;
+      _scrollPosition?.addListener(_scheduleVisibilityCheck);
       updateKeepAlive();
       _scheduleVisibilityCheck();
     }
@@ -202,13 +214,13 @@ class _StableReaderImageState extends State<StableReaderImage>
       _beginLoad();
       return;
     }
-    final first = viewport.getOffsetToReveal(renderObject, 0).offset;
-    final last = viewport.getOffsetToReveal(renderObject, 1).offset;
-    final leading = math.min(first, last);
-    final trailing = math.max(first, last);
-    final viewportLeading = position.pixels;
-    final viewportTrailing = viewportLeading + position.viewportDimension;
-    if (trailing >= viewportLeading && leading <= viewportTrailing) {
+    // Compare painted rectangles in the same coordinate system. Reveal
+    // offsets are scroll destinations, not the leading/trailing image edges.
+    final bounds = MatrixUtils.transformRect(
+      renderObject.getTransformTo(viewport),
+      Offset.zero & renderObject.size,
+    );
+    if (!bounds.isEmpty && bounds.overlaps(viewport.paintBounds)) {
       _beginLoad();
     }
   }
@@ -218,6 +230,8 @@ class _StableReaderImageState extends State<StableReaderImage>
     final cachedData = widget.sessionCache?._dataFor(widget.cacheKey);
     final cachedFuture = widget.sessionCache?._futureFor(widget.cacheKey);
     _hasEnteredViewport = true;
+    _scrollPosition?.removeListener(_scheduleVisibilityCheck);
+    _scrollPosition = null;
     if (cachedData != null) {
       _resolvedData = cachedData;
       _reveal = true;
@@ -409,7 +423,7 @@ class _StableReaderImageState extends State<StableReaderImage>
         ? constraints.maxWidth
         : data.pixelWidth.toDouble();
     if (width == null && height == null) {
-      width = data.pixelWidth.toDouble().clamp(1, maxWidth);
+      width = math.min(data.pixelWidth.toDouble(), maxWidth);
       height = width / ratio;
     } else if (width == null) {
       width = height! * ratio;
@@ -418,7 +432,7 @@ class _StableReaderImageState extends State<StableReaderImage>
         height = width / ratio;
       }
     } else if (height == null) {
-      width = width.clamp(1, maxWidth);
+      width = width.clamp(math.min(1.0, maxWidth), maxWidth);
       height = width / ratio;
     }
     return constraints.constrain(Size(width, height));

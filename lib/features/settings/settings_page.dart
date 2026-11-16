@@ -35,17 +35,7 @@ class SettingsPageState extends State<SettingsPage> {
   String _query = '';
   final _searchKey = GlobalKey<ExpandableGlassSearchState>();
 
-  AnimationStyle? get _sheetAnimationStyle {
-    final display = DisplayPreferencesScope.maybeOf(context);
-    if (display?.reduceMotion ?? false) return AnimationStyle.noAnimation;
-    if (display?.isInkMode ?? false) {
-      return const AnimationStyle(
-        duration: Duration(milliseconds: 375),
-        reverseDuration: Duration(milliseconds: 300),
-      );
-    }
-    return null;
-  }
+  AnimationStyle get _sheetAnimationStyle => moyueSheetAnimationStyle(context);
 
   void openSearch() => _searchKey.currentState?.open();
 

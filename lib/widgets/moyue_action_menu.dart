@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
 
@@ -34,10 +35,7 @@ Future<T?> showMoyueActionMenu<T>({
   isScrollControlled: true,
   enableDrag: false,
   isDismissible: true,
-  sheetAnimationStyle:
-      DisplayPreferencesScope.maybeOf(context)?.reduceMotion ?? false
-      ? AnimationStyle.noAnimation
-      : null,
+  sheetAnimationStyle: moyueSheetAnimationStyle(context),
   builder: (sheetContext) => MoyueMaterialSheet(
     child: Builder(
       builder: (context) {
@@ -90,7 +88,7 @@ Future<T?> showMoyueActionMenu<T>({
                           ? TextStyle(color: theme.colorScheme.error)
                           : null,
                     ),
-                    onTap: () => Navigator.pop(context, action.value),
+                    onTap: () => moyuePopCurrentRoute(context, action.value),
                   ),
                 ),
             ],

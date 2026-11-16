@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,6 +8,160 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 
 void main() {
+  for (final reverse in [false, true]) {
+    testWidgets('load only on actual viewport overlap (reverse=$reverse)', (
+      tester,
+    ) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var reads = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: 100,
+              height: 200,
+              child: SingleChildScrollView(
+                controller: controller,
+                reverse: reverse,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 300),
+                    StableReaderImage(
+                      width: 100,
+                      height: 40,
+                      cacheKey: 'edge',
+                      loader: () async {
+                        reads++;
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 300),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(reads, 0);
+      controller.jumpTo(100); // Touching the edge, no visible pixels.
+      await tester.pumpAndSettle();
+      expect(reads, 0);
+      controller.jumpTo(101);
+      await tester.pumpAndSettle();
+      expect(reads, 1);
+    });
+  }
+
+  testWidgets(
+    'collapsing an already loaded image to zero width does not throw',
+    (tester) async {
+      final bytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      );
+      Widget page(double width) => MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: width,
+            child: StableReaderImage(
+              cacheKey: 'resize',
+              loader: () async => bytes,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(page(100));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(page(0));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(page(100));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('stable-reader-image-content')),
+        findsOneWidget,
+      );
+    },
+  );
+  testWidgets('清空会话后旧图片加载不会污染新的同名缓存', (tester) async {
+    final cache = ReaderImageSessionCache();
+    final pending = Completer<Uint8List?>();
+    var reads = 0;
+    Widget page(Future<Uint8List?> Function() loader) => MaterialApp(
+      home: StableReaderImage(
+        cacheKey: 'same',
+        sessionCache: cache,
+        width: 100,
+        height: 100,
+        loader: loader,
+      ),
+    );
+    await tester.pumpWidget(
+      page(() {
+        reads++;
+        return pending.future;
+      }),
+    );
+    await tester.pump();
+    expect(reads, 1);
+    await tester.pumpWidget(const SizedBox());
+    cache.clear();
+    await tester.pumpWidget(
+      page(() async {
+        reads++;
+        return null;
+      }),
+    );
+    await tester.pumpAndSettle();
+    pending.complete(null);
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(cache.length, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    cache.clear();
+  });
+
+  testWidgets('已加载图片换资源后恢复懒加载监听', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var reads = 0;
+    Widget page(String key) => MaterialApp(
+      home: SingleChildScrollView(
+        controller: controller,
+        child: Column(
+          children: [
+            const SizedBox(height: 1200),
+            StableReaderImage(
+              cacheKey: key,
+              width: 100,
+              height: 100,
+              loader: () async {
+                reads++;
+                return null;
+              },
+            ),
+            const SizedBox(height: 1200),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(page('first'));
+    await tester.pump();
+    expect(reads, 0);
+    controller.jumpTo(1150);
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    controller.jumpTo(0);
+    await tester.pumpWidget(page('second'));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    controller.jumpTo(1150);
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
   test('正文图片按屏幕物理像素解码，保持比例且不放大小图', () {
     expect(
       readerImageDecodeWidth(

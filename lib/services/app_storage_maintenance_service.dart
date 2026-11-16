@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:moyue_application/core/display/moyue_code_parse_cache.dart';
 
 /// Platform boundary for destructive storage maintenance operations.
 ///
@@ -12,6 +13,7 @@ class AppStorageMaintenanceService {
   static const _channel = MethodChannel('com.moyue.application/system');
 
   static Future<bool> clearCache() async {
+    moyueCodeParseCache.clear();
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return false;
     }

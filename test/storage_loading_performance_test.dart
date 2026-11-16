@@ -86,7 +86,48 @@ class _Backend implements MoyueStorageBackend {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _DelayedPackages extends _Packages {
+  final documents = Completer<List<ReadingDocument>>();
+  final folders = Completer<List<LibraryFolder>>();
+
+  @override
+  Future<List<ReadingDocument>> loadDocuments({bool includeContent = true}) =>
+      ++listReads == 1 ? documents.future : Future.value([document.metadata]);
+
+  @override
+  Future<List<LibraryFolder>> loadFolders({bool includeContent = true}) =>
+      ++folderReads == 1 ? folders.future : Future.value([]);
+
+  @override
+  Future<void> createFolder(String name) async {}
+}
+
 void main() {
+  test(
+    'expired index read failures cannot evict a newer successful read',
+    () async {
+      final packages = _DelayedPackages();
+      final storage = MoyueStorageService.forTesting(
+        backend: _Backend(),
+        packages: packages,
+      );
+      final staleDocuments = expectLater(
+        storage.loadDocuments(),
+        throwsStateError,
+      );
+      final staleFolders = expectLater(storage.loadFolders(), throwsStateError);
+      await storage.createFolder('new');
+      final documents = storage.loadDocuments();
+      final folders = storage.loadFolders();
+      await documents;
+      await folders;
+      packages.documents.completeError(StateError('old read'));
+      packages.folders.completeError(StateError('old read'));
+      await Future.wait([staleDocuments, staleFolders]);
+      expect(storage.loadDocuments(), same(documents));
+      expect(storage.loadFolders(), same(folders));
+    },
+  );
   testWidgets('旧文档元数据打开和分享时读取完整中文正文，缺失文件不挂载编辑器', (tester) async {
     final root = (await tester.runAsync(
       () => Directory.systemTemp.createTemp('moyue-lazy-open-'),

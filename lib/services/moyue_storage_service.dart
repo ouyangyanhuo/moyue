@@ -28,6 +28,7 @@ class MoyueStorageService extends ChangeNotifier {
   final DocumentPackageService _packages;
   Future<List<ReadingDocument>>? _documentIndex;
   Future<List<LibraryFolder>>? _folderIndex;
+  int _indexGeneration = 0;
 
   /// Non-null only during a synchronous save notification. Observers can patch
   /// the matching row without loading unrelated documents or their contents.
@@ -36,6 +37,7 @@ class MoyueStorageService extends ChangeNotifier {
 
   @override
   void notifyListeners() {
+    _indexGeneration++;
     _documentIndex = null;
     _folderIndex = null;
     super.notifyListeners();
@@ -46,11 +48,13 @@ class MoyueStorageService extends ChangeNotifier {
       ? _backend.readDocument(document)
       : _packages.readDocument(document);
 
-  Future<List<ReadingDocument>> loadDocuments() =>
-      _documentIndex ??= _loadDocumentIndex().onError((error, stack) {
-        _documentIndex = null;
-        Error.throwWithStackTrace(error!, stack);
-      });
+  Future<List<ReadingDocument>> loadDocuments() {
+    final generation = _indexGeneration;
+    return _documentIndex ??= _loadDocumentIndex().onError((error, stack) {
+      if (generation == _indexGeneration) _documentIndex = null;
+      Error.throwWithStackTrace(error!, stack);
+    });
+  }
 
   Future<List<ReadingDocument>> _loadDocumentIndex() async {
     final indexed = await _packages.loadDocuments(includeContent: false);
@@ -59,12 +63,15 @@ class MoyueStorageService extends ChangeNotifier {
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   }
 
-  Future<List<LibraryFolder>> loadFolders() => _folderIndex ??= _packages
-      .loadFolders(includeContent: false)
-      .onError((error, stack) {
-        _folderIndex = null;
-        Error.throwWithStackTrace(error!, stack);
-      });
+  Future<List<LibraryFolder>> loadFolders() {
+    final generation = _indexGeneration;
+    return _folderIndex ??= _packages
+        .loadFolders(includeContent: false)
+        .onError((error, stack) {
+          if (generation == _indexGeneration) _folderIndex = null;
+          Error.throwWithStackTrace(error!, stack);
+        });
+  }
 
   Future<void> createFolder(String name) async {
     await _packages.createFolder(name);

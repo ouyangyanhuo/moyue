@@ -17,14 +17,13 @@ class MoyueTransientMessageOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion =
-        DisplayPreferencesScope.maybeOf(context)?.reduceMotion ?? false;
     return IgnorePointer(
       ignoring: message == null,
       child: AnimatedSwitcher(
-        duration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
+        duration: moyueMotionDuration(
+          context,
+          const Duration(milliseconds: 180),
+        ),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         transitionBuilder: (child, animation) => FadeTransition(
@@ -40,7 +39,7 @@ class MoyueTransientMessageOverlay extends StatelessWidget {
         child: message == null
             ? const SizedBox.shrink(key: ValueKey('moyue-message-empty'))
             : _MessageSurface(
-                key: ValueKey(message),
+                key: const ValueKey('moyue-message-visible'),
                 message: message!,
                 bottomInset: bottomInset,
                 onDismiss: onDismiss,

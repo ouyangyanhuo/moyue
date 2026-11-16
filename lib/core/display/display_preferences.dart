@@ -426,13 +426,27 @@ class MoyueDisplayPreferences extends ChangeNotifier
 /// Returns a zero duration when Moyue's reduce-motion preference is enabled.
 /// Custom animations use this in addition to Flutter's global
 /// `MediaQuery.disableAnimations` accessibility signal.
+bool moyueReduceMotionOf(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ||
+    (DisplayPreferencesScope.maybeOf(context)?.effectiveReduceMotion ?? false);
+
 Duration moyueMotionDuration(BuildContext context, Duration normal) =>
-    switch (DisplayPreferencesScope.maybeOf(context)) {
-      final display? when display.reduceMotion => Duration.zero,
-      final display? when display.isInkMode =>
-        normal + const Duration(milliseconds: 75),
-      _ => normal,
-    };
+    moyueReduceMotionOf(context)
+    ? Duration.zero
+    : switch (DisplayPreferencesScope.maybeOf(context)) {
+        final display? when display.reduceMotion => Duration.zero,
+        final display? when display.isInkMode =>
+          normal + const Duration(milliseconds: 75),
+        _ => normal,
+      };
+
+AnimationStyle moyueSheetAnimationStyle(BuildContext context) => AnimationStyle(
+  duration: moyueMotionDuration(context, const Duration(milliseconds: 300)),
+  reverseDuration: moyueMotionDuration(
+    context,
+    const Duration(milliseconds: 250),
+  ),
+);
 
 class DisplayPreferencesScope extends InheritedNotifier<DisplayModeController> {
   const DisplayPreferencesScope({

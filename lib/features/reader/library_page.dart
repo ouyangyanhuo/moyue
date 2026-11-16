@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:moyue_application/widgets/moyue_bottom_reveal.dart';
 import 'package:intl/intl.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -761,41 +762,18 @@ class _FolderPageState extends State<_FolderPage> {
               key: _expandedDropAreaKey,
               child: IgnorePointer(
                 ignoring: _expandedDropSelection == null,
-                child: AnimatedSwitcher(
-                  duration: moyueMotionDuration(
-                    context,
-                    const Duration(milliseconds: 300),
-                  ),
-                  reverseDuration: moyueMotionDuration(
-                    context,
-                    const Duration(milliseconds: 240),
-                  ),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  transitionBuilder: (child, animation) => ClipRect(
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 1),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      transformHitTests: true,
-                      child: child,
+                child: MoyueBottomReveal(
+                  visible: _expandedDropSelection != null,
+                  child: BottomSheet(
+                    key: const ValueKey('expanded-folder-drop-sheet'),
+                    enableDrag: false,
+                    backgroundColor: Colors.transparent,
+                    onClosing: () {},
+                    builder: (_) => _ExpandedFolderDropSheet(
+                      targets: _dropTargets,
+                      onAccept: _acceptExpandedDestination,
                     ),
                   ),
-                  child: _expandedDropSelection == null
-                      ? const SizedBox.shrink(
-                          key: ValueKey('expanded-folder-drop-sheet-hidden'),
-                        )
-                      : BottomSheet(
-                          key: const ValueKey('expanded-folder-drop-sheet'),
-                          enableDrag: false,
-                          backgroundColor: Colors.transparent,
-                          onClosing: () {},
-                          builder: (_) => _ExpandedFolderDropSheet(
-                            targets: _dropTargets,
-                            onAccept: _acceptExpandedDestination,
-                          ),
-                        ),
                 ),
               ),
             ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 
@@ -55,10 +56,7 @@ Future<MoyueCreateAction?> showMoyueCreateMenu({
   useSafeArea: false,
   enableDrag: false,
   isDismissible: true,
-  sheetAnimationStyle:
-      DisplayPreferencesScope.maybeOf(context)?.reduceMotion ?? false
-      ? AnimationStyle.noAnimation
-      : null,
+  sheetAnimationStyle: moyueSheetAnimationStyle(context),
   builder: (sheetContext) => MoyueMaterialSheet(
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -66,12 +64,14 @@ Future<MoyueCreateAction?> showMoyueCreateMenu({
         ListTile(
           leading: const Icon(Icons.note_add_outlined),
           title: Text(context.l10n.newMarkdown),
-          onTap: () => Navigator.pop(sheetContext, MoyueCreateAction.markdown),
+          onTap: () =>
+              moyuePopCurrentRoute(sheetContext, MoyueCreateAction.markdown),
         ),
         ListTile(
           leading: const Icon(Icons.create_new_folder_outlined),
           title: Text(context.l10n.newFolder),
-          onTap: () => Navigator.pop(sheetContext, MoyueCreateAction.folder),
+          onTap: () =>
+              moyuePopCurrentRoute(sheetContext, MoyueCreateAction.folder),
         ),
         ListTile(
           leading: const Icon(Icons.file_open_outlined),
@@ -81,7 +81,8 @@ Future<MoyueCreateAction?> showMoyueCreateMenu({
             tooltip: context.l10n.supportedFileFormats,
             onPressed: () => _showImportHelp(sheetContext),
           ),
-          onTap: () => Navigator.pop(sheetContext, MoyueCreateAction.import),
+          onTap: () =>
+              moyuePopCurrentRoute(sheetContext, MoyueCreateAction.import),
         ),
         const SizedBox(height: 8),
       ],

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
@@ -10,9 +11,16 @@ import 'package:moyue_application/widgets/section_label.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class RssPage extends StatefulWidget {
-  const RssPage({this.initialSources = const [], super.key});
+  const RssPage({
+    this.initialSources = const [],
+    this.rssService,
+    this.storage,
+    super.key,
+  });
 
   final List<FeedSource> initialSources;
+  final RssService? rssService;
+  final MoyueStorageService? storage;
 
   @override
   State<RssPage> createState() => RssPageState();
@@ -25,6 +33,28 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   String _query = '';
   String? _loadingSourceId;
   final Set<String> _selectedSourceIds = {};
+  final Set<String> _pendingDeletes = {};
+  Future<void>? _refreshCompletion;
+  bool _deleting = false;
+  int _revision = 0;
+  late final Future<void> _initialLoad;
+  Future<void> _sourceWrites = Future.value();
+  MoyueStorageService get _storage =>
+      widget.storage ?? MoyueStorageService.instance;
+  Future<void> _saveSources() {
+    final snapshot = List<FeedSource>.of(_sources);
+    final write = _sourceWrites.then((_) => _storage.saveFeedSources(snapshot));
+    _sourceWrites = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return write;
+  }
+
+  bool _canRefresh(String id) =>
+      mounted &&
+      !_pendingDeletes.contains(id) &&
+      _sources.any((source) => source.id == id);
 
   bool get _selecting => _selectedSourceIds.isNotEmpty;
 
@@ -34,14 +64,14 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   @override
   void initState() {
     super.initState();
-    _rssService = RssService();
+    _rssService = widget.rssService ?? RssService();
     _sources.addAll(widget.initialSources);
-    _loadStoredFeeds();
+    _initialLoad = _loadStoredFeeds();
   }
 
   @override
   void dispose() {
-    _rssService.dispose();
+    if (widget.rssService == null) _rssService.dispose();
     super.dispose();
   }
 
@@ -172,21 +202,28 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   Future<void> showAddSource() => _showAddSource();
 
-  Future<void> _refreshSource(FeedSource source) async {
-    if (_loadingSourceId != null) return;
+  Future<void> _refreshSource(FeedSource source) {
+    if (_refreshCompletion != null || !_canRefresh(source.id)) {
+      return Future.value();
+    }
+    _revision++;
+    return _refreshCompletion = _refreshSourceImpl(source).whenComplete(() {
+      _refreshCompletion = null;
+    });
+  }
+
+  Future<void> _refreshSourceImpl(FeedSource source) async {
     setState(() => _loadingSourceId = source.id);
     try {
       final result = await _rssService.load(source);
-      if (!mounted) return;
+      if (!mounted || !_canRefresh(source.id)) return;
       if (result.errorMessage case final message?) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(message)));
         return;
       }
-      final stored = await MoyueStorageService.instance.saveFeedXml(
-        source,
-        result.rawBody,
-      );
+      final stored = await _storage.saveFeedXml(source, result.rawBody);
+      if (!_canRefresh(source.id)) return;
       final sourceIndex = _sources.indexWhere((item) => item.id == source.id);
       if (sourceIndex >= 0) {
         _sources[sourceIndex] = stored.copyWith(
@@ -200,9 +237,9 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           ..._articles.where((article) => article.sourceId != source.id),
         ];
       });
-      await MoyueStorageService.instance.saveFeedSources(_sources);
+      await _saveSources();
     } on Object catch (error) {
-      if (mounted) {
+      if (mounted && _canRefresh(source.id)) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -218,6 +255,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   Future<void> _refreshAll() async {
     for (final source in List<FeedSource>.of(_sources)) {
+      if (!mounted) break;
       await _refreshSource(source);
     }
   }
@@ -233,16 +271,23 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   }
 
   Future<void> _showAddSource() async {
+    if (!mounted) return;
     final source = await showModalBottomSheet<FeedSource>(
       context: context,
+      sheetAnimationStyle: moyueSheetAnimationStyle(context),
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => const _AddFeedSheet(),
     );
     if (source == null || !mounted) return;
+    // Opening the form needs no disk access. Only merging/persisting its
+    // result requires the previous subscriptions to have finished loading.
+    await _initialLoad;
+    if (!mounted) return;
+    _revision++;
     setState(() => _sources.insert(0, source));
     try {
-      await MoyueStorageService.instance.saveFeedSources(_sources);
+      await _saveSources();
       await _refreshSource(source);
     } on Object catch (error) {
       _sources.removeWhere((item) => item.id == source.id);
@@ -256,11 +301,14 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   }
 
   Future<void> _loadStoredFeeds() async {
+    final revision = _revision;
     try {
-      final sources = await MoyueStorageService.instance.loadFeedSources();
+      final sources = await _storage.loadFeedSources();
+      if (!mounted || revision != _revision) return;
       final articles = <FeedArticle>[];
       for (final source in sources) {
-        final xml = await MoyueStorageService.instance.readFeedXml(source);
+        final xml = await _storage.readFeedXml(source);
+        if (!mounted || revision != _revision) return;
         if (xml == null || xml.isEmpty) continue;
         try {
           articles.addAll(_rssService.parse(source, xml).articles);
@@ -268,7 +316,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           // Keep the subscription even if a previously saved feed is malformed.
         }
       }
-      if (mounted) {
+      if (mounted && revision == _revision) {
         setState(() {
           _sources
             ..clear()
@@ -290,37 +338,59 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   }
 
   Future<void> _deleteSelectedSources() async {
-    final selected = _sources
-        .where((source) => _selectedSourceIds.contains(source.id))
-        .toList(growable: false);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.deleteSubscriptionsQuestion(selected.length)),
-        content: Text(context.l10n.deleteSubscriptionsWarning),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.cancel),
+    if (_deleting || !mounted || _selectedSourceIds.isEmpty) return;
+    _deleting = true;
+    try {
+      final selected = _sources
+          .where((source) => _selectedSourceIds.contains(source.id))
+          .toList(growable: false);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            context.l10n.deleteSubscriptionsQuestion(selected.length),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.delete),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    for (final source in selected) {
-      await MoyueStorageService.instance.deleteFeed(source);
+          content: Text(context.l10n.deleteSubscriptionsWarning),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.delete),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      _revision++;
+      final ids = selected.map((source) => source.id).toSet();
+      _pendingDeletes.addAll(ids);
+      // Let any already-started write finish before removing its files. Network
+      // responses for these IDs are ignored and cannot recreate deleted data.
+      await _refreshCompletion;
+      if (!mounted) return;
+      for (final source in selected) {
+        await _storage.deleteFeed(source);
+        _sources.removeWhere((item) => item.id == source.id);
+        _articles.removeWhere((item) => item.sourceId == source.id);
+        _selectedSourceIds.remove(source.id);
+        // Persist each successful deletion so a later failure cannot restore it.
+        await _saveSources();
+        if (!mounted) return;
+      }
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.storageOperationFailed)),
+        );
+      }
+    } finally {
+      _pendingDeletes.clear();
+      _deleting = false;
+      if (mounted) setState(() {});
     }
-    _sources.removeWhere((item) => _selectedSourceIds.contains(item.id));
-    _articles = _articles
-        .where((item) => !_selectedSourceIds.contains(item.sourceId))
-        .toList();
-    _selectedSourceIds.clear();
-    await MoyueStorageService.instance.saveFeedSources(_sources);
-    if (mounted) setState(() {});
   }
 }
 

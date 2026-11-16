@@ -79,7 +79,6 @@ MoyueMaterialPageRoute<T> moyuePageRoute<T>({
       DisplayPreferencesScope.maybeOf(context)
           ?.effectivePredictiveBackEnabled ??
       true,
-  reduceMotion:
-      DisplayPreferencesScope.maybeOf(context)?.effectiveReduceMotion ?? false,
+  reduceMotion: moyueReduceMotionOf(context),
   inkMode: DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false,
 );

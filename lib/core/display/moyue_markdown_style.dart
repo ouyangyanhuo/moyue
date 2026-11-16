@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:highlighting/highlighting.dart' as syntax;
-import 'package:highlighting/languages/all.dart' as syntax_languages;
+import 'package:moyue_application/core/display/moyue_code_parse_cache.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_code_theme_registry.dart';
@@ -362,20 +362,13 @@ class MoyueCodeBlockBuilder extends MarkdownElementBuilder {
     final language = _language;
     _source = '';
     _language = 'plaintext';
-    final parserLanguage =
-        syntax_languages.builtinLanguages.containsKey(language)
-        ? language
-        : 'plaintext';
-    // flutter_highlighting's own public widget delegates to this singleton.
-    // Calling it here keeps syntax spans inside Moyue's SelectionArea.
-    // ignore: invalid_use_of_internal_member
-    final result = syntax.highlight.highlight(parserLanguage, source, true);
+    final nodes = moyueCodeParseCache.resolve(language, source);
     return MoyueCodeBlock(
       source: source,
       language: language,
       palette: palette,
       selectionColor: selectionColor,
-      spans: _convertNodes(result.nodes ?? const []),
+      spans: _convertNodes(nodes),
     );
   }
 
