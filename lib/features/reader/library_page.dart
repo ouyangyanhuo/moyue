@@ -202,15 +202,25 @@ class LibraryPageState extends State<LibraryPage> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 118),
               sliver: SliverList.separated(
                 itemCount: filteredFolders.length + filtered.length,
-                separatorBuilder: (_, _) => Divider(
-                  height: 1,
-                  thickness: 0.6,
-                  indent: 6,
-                  endIndent: 6,
-                  color: theme.colorScheme.outlineVariant.withValues(
-                    alpha: 0.55,
-                  ),
-                ),
+                separatorBuilder: (_, index) {
+                  bool isSelectedAt(int i) => i < filteredFolders.length
+                      ? _selectedFolderIds.contains(filteredFolders[i].id)
+                      : _selectedIds.contains(
+                          filtered[i - filteredFolders.length].id,
+                        );
+                  if (isSelectedAt(index) || isSelectedAt(index + 1)) {
+                    return const SizedBox(height: 2);
+                  }
+                  return Divider(
+                    height: 1,
+                    thickness: 0.6,
+                    indent: 8,
+                    endIndent: 8,
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.55,
+                    ),
+                  );
+                },
                 itemBuilder: (context, index) {
                   if (index < filteredFolders.length) {
                     final folder = filteredFolders[index];
@@ -711,15 +721,33 @@ class _FolderPageState extends State<_FolderPage> {
                       MediaQuery.paddingOf(context).bottom + 24,
                     ),
                     itemCount: itemCount,
-                    separatorBuilder: (context, _) => Divider(
-                      height: 1,
-                      thickness: 0.6,
-                      indent: 6,
-                      endIndent: 6,
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.outlineVariant.withValues(alpha: 0.55),
-                    ),
+                    separatorBuilder: (context, index) {
+                      bool isSelectedAt(int i) {
+                        if (i < children.dirs.length) {
+                          final name = children.dirs[i];
+                          final childPath = widget.subPath.isEmpty
+                              ? name
+                              : '${widget.subPath}/$name';
+                          return _selectedDirectories.contains(childPath);
+                        }
+                        return _selectedIds.contains(
+                          children.docs[i - children.dirs.length].id,
+                        );
+                      }
+
+                      if (isSelectedAt(index) || isSelectedAt(index + 1)) {
+                        return const SizedBox(height: 2);
+                      }
+                      return Divider(
+                        height: 1,
+                        thickness: 0.6,
+                        indent: 8,
+                        endIndent: 8,
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.outlineVariant.withValues(alpha: 0.55),
+                      );
+                    },
                     itemBuilder: (context, index) {
                       if (index < children.dirs.length) {
                         final name = children.dirs[index];

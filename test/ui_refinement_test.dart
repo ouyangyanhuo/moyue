@@ -88,7 +88,7 @@ void main() {
     expect(toolbar().offset, Offset.zero);
   });
 
-  testWidgets('多选文档使用中性纸墨选中态而非强调色圆角红块', (tester) async {
+  testWidgets('多选文档使用独立浅纸面卡片样式，无边缘提示线且相邻选中项之间有明显间隔', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final docs = [
@@ -126,22 +126,29 @@ void main() {
 
     await tester.longPress(find.text('第一篇'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('第二篇'));
+    await tester.pumpAndSettle();
 
     expect(find.byType(PaperSelectionMark), findsNWidgets(2));
-    final selectedRowMaterial = tester.widget<Material>(
-      find
-          .descendant(
-            of: find.byType(PaperSelectableRow).first,
-            matching: find.byType(Material),
-          )
-          .first,
-    );
+    final firstMaterialFinder = find
+        .descendant(
+          of: find.byType(PaperSelectableRow).at(0),
+          matching: find.byType(Material),
+        )
+        .first;
+    final secondMaterialFinder = find
+        .descendant(
+          of: find.byType(PaperSelectableRow).at(1),
+          matching: find.byType(Material),
+        )
+        .first;
+    final selectedRowMaterial = tester.widget<Material>(firstMaterialFinder);
     final scheme = Theme.of(tester.element(find.text('第一篇'))).colorScheme;
     expect(selectedRowMaterial.color, isNot(scheme.primaryContainer));
-    expect(
-      selectedRowMaterial.color,
-      isNot(scheme.primaryContainer.withValues(alpha: 0.52)),
-    );
-    expect(selectedRowMaterial.color, scheme.onSurface.withValues(alpha: 0.048));
+    expect(selectedRowMaterial.color, scheme.surfaceContainerLowest);
+
+    final firstRect = tester.getRect(firstMaterialFinder);
+    final secondRect = tester.getRect(secondMaterialFinder);
+    expect(secondRect.top - firstRect.bottom, greaterThanOrEqualTo(6));
   });
 }

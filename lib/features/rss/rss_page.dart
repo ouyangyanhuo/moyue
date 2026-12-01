@@ -163,15 +163,23 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                       )
                     : SliverList.separated(
                         itemCount: sources.length,
-                        separatorBuilder: (context, _) => Divider(
-                          height: 1,
-                          thickness: 0.6,
-                          indent: 6,
-                          endIndent: 6,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.outlineVariant.withValues(alpha: 0.45),
-                        ),
+                        separatorBuilder: (context, index) {
+                          final adjacentSelected =
+                              _selectedSourceIds.contains(sources[index].id) ||
+                              _selectedSourceIds.contains(
+                                sources[index + 1].id,
+                              );
+                          if (adjacentSelected) return const SizedBox(height: 2);
+                          return Divider(
+                            height: 1,
+                            thickness: 0.6,
+                            indent: 8,
+                            endIndent: 8,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.outlineVariant.withValues(alpha: 0.45),
+                          );
+                        },
                         itemBuilder: (context, index) {
                           final source = sources[index];
                           return _FeedSourceTile(
@@ -531,7 +539,7 @@ class _FeedSourceTile extends StatelessWidget {
       selected: selected,
       onTap: onTap,
       onLongPress: onLongPress,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       child: Row(
         children: [
           Container(

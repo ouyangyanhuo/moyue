@@ -4,10 +4,9 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Paper-native selectable list row.
 ///
-/// Avoids saturated rounded accent pills (which clash with paper surfaces and
-/// turn loud red/pink under warm wallpapers) by using a quiet neutral ink wash,
-/// a crisp 2.5px left ink bar when selected, and an opaque lifted paper sheet
-/// during drag feedback.
+/// Unselected rows rest directly on the page paper. Selected rows become
+/// distinct, crisp paper slips with a quiet ink border and a clean outer
+/// vertical margin so consecutive selected items never bleed together.
 class PaperSelectableRow extends StatelessWidget {
   const PaperSelectableRow({
     required this.selected,
@@ -16,7 +15,7 @@ class PaperSelectableRow extends StatelessWidget {
     this.elevated = false,
     this.onTap,
     this.onLongPress,
-    this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+    this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
     super.key,
   });
 
@@ -38,61 +37,58 @@ class PaperSelectableRow extends StatelessWidget {
     final Color fillColor;
     if (elevated) {
       fillColor = dark || inkMode
-          ? colors.surfaceContainer
+          ? colors.surfaceContainerHigh
           : colors.surfaceContainerLowest;
     } else if (dropTarget) {
       fillColor = inkMode
           ? colors.surfaceContainerHigh
-          : colors.onSurface.withValues(alpha: dark ? 0.13 : 0.075);
+          : dark
+          ? colors.surfaceContainerHigh
+          : colors.surfaceContainerLowest;
     } else if (selected) {
       fillColor = inkMode
           ? colors.surfaceContainerHigh
-          : colors.onSurface.withValues(alpha: dark ? 0.085 : 0.048);
+          : dark
+          ? colors.surfaceContainerHigh
+          : colors.surfaceContainerLowest;
     } else {
       fillColor = Colors.transparent;
     }
 
     final BorderSide borderSide;
-    if (elevated) {
-      borderSide = BorderSide(color: colors.outlineVariant, width: 0.8);
-    } else if (dropTarget) {
+    if (dropTarget) {
       borderSide = BorderSide(
-        color: colors.onSurface.withValues(alpha: 0.34),
-        width: 1,
+        color: colors.onSurface.withValues(alpha: dark ? 0.48 : 0.42),
+        width: 1.2,
+      );
+    } else if (selected || elevated) {
+      borderSide = BorderSide(
+        color: inkMode
+            ? colors.outline
+            : colors.onSurface.withValues(alpha: dark ? 0.24 : 0.18),
+        width: 0.9,
       );
     } else {
       borderSide = BorderSide.none;
     }
 
-    final radius = BorderRadius.circular(elevated ? 10 : 8);
+    final radius = BorderRadius.circular(12);
 
-    return Material(
-      color: fillColor,
-      elevation: elevated ? 5 : 0,
-      shadowColor: Colors.black.withValues(alpha: 0.14),
-      shape: RoundedRectangleBorder(borderRadius: radius, side: borderSide),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: radius,
-        child: Stack(
-          children: [
-            if (selected && !elevated)
-              Positioned(
-                left: 0,
-                top: 10,
-                bottom: 10,
-                child: Container(
-                  width: 2.5,
-                  decoration: BoxDecoration(
-                    color: colors.onSurface.withValues(alpha: 0.78),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-            Padding(padding: padding, child: child),
-          ],
+    return Padding(
+      padding: elevated
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(vertical: 3),
+      child: Material(
+        color: fillColor,
+        elevation: elevated ? 5 : 0,
+        shadowColor: Colors.black.withValues(alpha: 0.14),
+        shape: RoundedRectangleBorder(borderRadius: radius, side: borderSide),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          borderRadius: radius,
+          child: Padding(padding: padding, child: child),
         ),
       ),
     );
