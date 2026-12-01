@@ -73,7 +73,14 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   final Map<int, GlobalKey> _markdownHeadingKeys = {};
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final _readerMenuVisible = ValueNotifier<bool>(false);
+  final _chromeVisible = ValueNotifier<bool>(true);
   final _readerMessage = ValueNotifier<String?>(null);
+  int? _tapPointerId;
+  Offset? _tapDownPosition;
+  DateTime? _tapDownAt;
+  bool _tapMoved = false;
+  bool _suppressNextChromeToggle = false;
+  bool _hasActiveSelection = false;
   Timer? _readerMessageTimer;
   final _overlayTone = ValueNotifier<ReaderOverlayTone?>(null);
   String? _headingsContent;
@@ -245,6 +252,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _textScale = 1;
       _imageCache.clear();
       _markdownHeadingKeys.clear();
+      _chromeVisible.value = true;
       _initializeProgress();
     }
   }
@@ -258,6 +266,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     MoyueStorageService.instance.removeListener(_reloadDocument);
     _readerMessageTimer?.cancel();
     _readerMenuVisible.dispose();
+    _chromeVisible.dispose();
     _readerMessage.dispose();
     _scrollController.dispose();
     _overlayTone.dispose();
@@ -316,6 +325,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               headingKeys: _markdownHeadingKeys,
               bottomInset: readerBottomInset,
               imageCache: _imageCache,
+              onInteractiveTap: _suppressChromeToggle,
+              onSelectionChanged: (hasSelection) =>
+                  _hasActiveSelection = hasSelection,
               renderingMode: _expandedMarkdownSelection
                   ? MarkdownRenderingMode.wholeDocument
                   : display?.markdownRenderingMode ??
@@ -387,7 +399,21 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     );
     final readerContent = NotificationListener<ScrollNotification>(
       onNotification: _onReaderScroll,
-      child: nativeContent,
+      child: useWebView
+          ? nativeContent
+          : Listener(
+              key: const ValueKey('reader-immersive-tap-area'),
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: _handlePointerDown,
+              onPointerMove: _handlePointerMove,
+              onPointerUp: _handlePointerUp,
+              onPointerCancel: _handlePointerCancel,
+              child: nativeContent,
+            ),
+    );
+    final chromeDuration = moyueMotionDuration(
+      context,
+      const Duration(milliseconds: 220),
     );
     // 墨模式下前景色固定由纸墨灰阶决定，跳过逐帧采样以省电。
     return PopScope(
@@ -421,37 +447,82 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                 top: 0,
                 left: 0,
                 right: 0,
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                    child: ValueListenableBuilder<ReaderOverlayTone?>(
-                      valueListenable: _overlayTone,
-                      builder: (context, tone, _) => FloatingDocumentHeader(
-                        title: _document.title,
-                        onBack: _leaveReader,
-                        actionIcon: Icons.edit_outlined,
-                        actionLabel: context.l10n.editMarkdown,
-                        onAction: _document.kind == DocumentKind.markdown
-                            ? _editDocument
-                            : null,
-                        foregroundColor: _overlayForeground(
-                          tone?.top ?? fallbackBrightness,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _chromeVisible,
+                  builder: (context, visible, child) {
+                    final showHeader = useWebView || visible;
+                    return IgnorePointer(
+                      ignoring: !showHeader,
+                      child: AnimatedSlide(
+                        key: const ValueKey('reader-chrome-header'),
+                        offset: showHeader ? Offset.zero : const Offset(0, -1.2),
+                        duration: chromeDuration,
+                        curve: Curves.easeOutCubic,
+                        child: AnimatedOpacity(
+                          opacity: showHeader ? 1 : 0,
+                          duration: chromeDuration,
+                          curve: Curves.easeOutCubic,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: ValueListenableBuilder<ReaderOverlayTone?>(
+                        valueListenable: _overlayTone,
+                        builder: (context, tone, _) => FloatingDocumentHeader(
+                          title: _document.title,
+                          onBack: _leaveReader,
+                          actionIcon: Icons.edit_outlined,
+                          actionLabel: context.l10n.editMarkdown,
+                          onAction: _document.kind == DocumentKind.markdown
+                              ? _editDocument
+                              : null,
+                          foregroundColor: _overlayForeground(
+                            tone?.top ?? fallbackBrightness,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-              ValueListenableBuilder<bool>(
-                valueListenable: _readerMenuVisible,
-                builder: (context, visible, child) =>
-                    visible ? const SizedBox.shrink() : child!,
-                child: Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: MediaQuery.paddingOf(context).bottom + 12,
-                  height: 64,
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: MediaQuery.paddingOf(context).bottom + 12,
+                height: 64,
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([
+                    _chromeVisible,
+                    _readerMenuVisible,
+                  ]),
+                  builder: (context, child) {
+                    if (_readerMenuVisible.value) {
+                      return const SizedBox.shrink();
+                    }
+                    final showToolbar = useWebView || _chromeVisible.value;
+                    return IgnorePointer(
+                      ignoring: !showToolbar,
+                      child: AnimatedSlide(
+                        key: const ValueKey('reader-chrome-toolbar'),
+                        offset: showToolbar
+                            ? Offset.zero
+                            : const Offset(0, 1.35),
+                        duration: chromeDuration,
+                        curve: Curves.easeOutCubic,
+                        child: AnimatedOpacity(
+                          opacity: showToolbar ? 1 : 0,
+                          duration: chromeDuration,
+                          curve: Curves.easeOutCubic,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
                   child: ValueListenableBuilder<ReaderOverlayTone?>(
                     valueListenable: _overlayTone,
                     builder: (context, tone, _) => _ReaderToolbar(
@@ -498,6 +569,64 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           : ink!.grayRamp[0];
     }
     return background == Brightness.dark ? Colors.white : Colors.black;
+  }
+
+  void _suppressChromeToggle() {
+    _suppressNextChromeToggle = true;
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    if (_tapPointerId != null) {
+      // Multi-touch cancels single-tap toggle.
+      _tapMoved = true;
+      return;
+    }
+    _tapPointerId = event.pointer;
+    _tapDownPosition = event.position;
+    _tapDownAt = DateTime.now();
+    _tapMoved = false;
+    _suppressNextChromeToggle = _hasActiveSelection;
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (event.pointer != _tapPointerId || _tapDownPosition == null) return;
+    if ((event.position - _tapDownPosition!).distance > 10) {
+      _tapMoved = true;
+    }
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event) {
+    if (event.pointer != _tapPointerId) return;
+    _tapPointerId = null;
+    _tapDownPosition = null;
+    _tapDownAt = null;
+    _tapMoved = false;
+  }
+
+  void _handlePointerUp(PointerUpEvent event) {
+    if (event.pointer != _tapPointerId) return;
+    final downAt = _tapDownAt;
+    final moved = _tapMoved;
+    _tapPointerId = null;
+    _tapDownPosition = null;
+    _tapDownAt = null;
+    _tapMoved = false;
+    if (moved || downAt == null) return;
+    if (DateTime.now().difference(downAt) > const Duration(milliseconds: 280)) {
+      return;
+    }
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      final suppressed = _suppressNextChromeToggle;
+      _suppressNextChromeToggle = false;
+      if (suppressed) return;
+      _toggleChrome();
+    });
+  }
+
+  void _toggleChrome() {
+    if (_readerMenuVisible.value) return;
+    _chromeVisible.value = !_chromeVisible.value;
   }
 
   void _updateOverlayTone(ReaderOverlayTone tone) {
@@ -1053,6 +1182,8 @@ class _MarkdownDocument extends StatelessWidget {
     required this.imageCache,
     required this.renderingMode,
     required this.onSelectAllFromSegmented,
+    this.onInteractiveTap,
+    this.onSelectionChanged,
   });
   final String data;
   final ReadingDocument document;
@@ -1063,6 +1194,8 @@ class _MarkdownDocument extends StatelessWidget {
   final ReaderImageSessionCache imageCache;
   final MarkdownRenderingMode renderingMode;
   final ValueChanged<SelectableRegionState> onSelectAllFromSegmented;
+  final VoidCallback? onInteractiveTap;
+  final ValueChanged<bool>? onSelectionChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1084,10 +1217,14 @@ class _MarkdownDocument extends StatelessWidget {
         ),
         fit: BoxFit.contain,
         semanticLabel: alt,
-        onTap: (bytes) => unawaited(ImageLightbox.show(context, bytes)),
+        onTap: (bytes) {
+          onInteractiveTap?.call();
+          unawaited(ImageLightbox.show(context, bytes));
+        },
       ),
     );
     void onTapLink(String _, String? href, String _) {
+      onInteractiveTap?.call();
       final uri = href == null ? null : Uri.tryParse(href);
       if (uri != null) {
         unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
@@ -1130,6 +1267,10 @@ class _MarkdownDocument extends StatelessWidget {
     };
     return SelectionArea(
       key: const ValueKey('markdown-document-selection-area'),
+      onSelectionChanged: onSelectionChanged == null
+          ? null
+          : (content) =>
+                onSelectionChanged!(content?.plainText.isNotEmpty ?? false),
       contextMenuBuilder: (context, region) {
         return AdaptiveTextSelectionToolbar.buttonItems(
           anchors: _markdownSelectionMenuAnchors(context, region),

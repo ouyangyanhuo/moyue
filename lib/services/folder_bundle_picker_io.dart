@@ -10,9 +10,9 @@ FolderBundlePicker createFolderBundlePicker() => _IoFolderBundlePicker();
 class _IoFolderBundlePicker implements FolderBundlePicker {
   @override
   Future<FolderBundle?> pick() async {
-    final selected = await FilePicker.getDirectoryPath();
-    if (selected == null) return null;
-    final root = Directory(selected);
+    final uri = await FilePicker.pickDirectory();
+    if (uri == null || !uri.isScheme('file')) return null;
+    final root = Directory.fromUri(uri);
     final archive = Archive();
     var total = 0;
     await for (final entity in root.list(recursive: true, followLinks: false)) {

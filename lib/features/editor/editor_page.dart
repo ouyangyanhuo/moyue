@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -313,8 +312,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                             alignment: Alignment.centerLeft,
                             child: MoyueGlassIconButton(
                               icon: const Icon(
-                                CupertinoIcons.chevron_back,
-                                size: 21,
+                                Icons.chevron_left_rounded,
+                                size: 22,
                               ),
                               onPressed: _exitWithSave,
                               semanticLabel: l10n.back,
@@ -378,8 +377,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                 MoyueGlassIconButton(
                                   icon: Icon(
                                     _mode.value == 0
-                                        ? CupertinoIcons.eye
-                                        : CupertinoIcons.pencil,
+                                        ? Icons.visibility_outlined
+                                        : Icons.edit_outlined,
                                     size: 20,
                                   ),
                                   onPressed: () => setState(() {
@@ -402,7 +401,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                           ),
                                         )
                                       : const Icon(
-                                          CupertinoIcons.check_mark_circled,
+                                          Icons.check_rounded,
                                           size: 21,
                                         ),
                                   onPressed: _saving ? null : _save,

@@ -105,6 +105,7 @@ ThemeData buildMoyueTheme({
   required MoyueFontFamily fontFamily,
   ColorScheme? dynamicColorScheme,
   bool reduceMotion = false,
+  bool isCjkLocale = true,
 }) {
   final dark = brightness == Brightness.dark;
   final inkSurface = dark ? moyueInkGrayRamp[1] : moyueInkGrayRamp[15];
@@ -203,15 +204,15 @@ ThemeData buildMoyueTheme({
       .copyWith(
         headlineLarge: base.headlineLarge?.copyWith(
           fontSize: 30,
-          height: 1.18,
+          height: 1.2,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.6,
+          letterSpacing: isCjkLocale ? 0 : -0.45,
         ),
         headlineMedium: base.headlineMedium?.copyWith(
           fontSize: 24,
-          height: 1.25,
+          height: 1.26,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.35,
+          letterSpacing: isCjkLocale ? 0 : -0.25,
         ),
         titleLarge: base.titleLarge?.copyWith(
           fontSize: 20,
@@ -220,7 +221,7 @@ ThemeData buildMoyueTheme({
         ),
         titleMedium: base.titleMedium?.copyWith(
           fontSize: 16,
-          height: 1.35,
+          height: 1.38,
           fontWeight: FontWeight.w600,
         ),
         bodyLarge: base.bodyLarge?.copyWith(
@@ -290,8 +291,13 @@ ThemeData buildMoyueTheme({
       color: scheme.surfaceContainer,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: inkMode
+              ? scheme.outlineVariant
+              : scheme.outlineVariant.withValues(alpha: 0.55),
+          width: 0.8,
+        ),
       ),
     ),
     dividerTheme: DividerThemeData(

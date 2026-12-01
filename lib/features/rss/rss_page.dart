@@ -129,71 +129,98 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                 title: _selecting ? selectingTitle : l10n.subscriptionsTitle,
                 subtitle: _selecting
                     ? selectingSubtitle
+                    : _sources.isEmpty
+                    ? null
                     : l10n.subscriptionCountRefresh(_sources.length),
               ),
             ),
-            SliverToBoxAdapter(
-              child: SectionLabel(
-                l10n.sourcesSection,
-                action: Text(
-                  l10n.tapToRefresh,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              sliver: sources.isEmpty
-                  ? SliverToBoxAdapter(
-                      child: _EmptySources(
-                        hasQuery: query.isNotEmpty,
-                        onAdd: _showAddSource,
-                      ),
-                    )
-                  : SliverList.separated(
-                      itemCount: sources.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 6),
-                      itemBuilder: (context, index) {
-                        final source = sources[index];
-                        return _FeedSourceTile(
-                          source: source,
-                          loading: _loadingSourceId == source.id,
-                          selected: _selectedSourceIds.contains(source.id),
-                          onLongPress: () => _toggleSourceSelection(source),
-                          onTap: () => _selecting
-                              ? _toggleSourceSelection(source)
-                              : _refreshSource(source),
-                        );
-                      },
-                    ),
-            ),
-            SliverToBoxAdapter(
-              child: SectionLabel(
-                query.isEmpty ? l10n.latestArticles : l10n.searchResults,
-                action: Text(
-                  '${articles.length}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ),
-            if (articles.isEmpty)
-              SliverToBoxAdapter(
-                child: _EmptyArticles(hasQuery: query.isNotEmpty),
+            if (_sources.isEmpty && query.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _EmptySources(hasQuery: false, onAdd: _showAddSource),
               )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 118),
-                sliver: SliverList.separated(
-                  itemCount: articles.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) => _ArticleCard(
-                    article: articles[index],
-                    onTap: () => _openArticle(articles[index]),
+            else ...[
+              SliverToBoxAdapter(
+                child: SectionLabel(
+                  l10n.sourcesSection,
+                  action: Text(
+                    l10n.tapToRefresh,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: sources.isEmpty
+                    ? SliverToBoxAdapter(
+                        child: _EmptySources(
+                          hasQuery: query.isNotEmpty,
+                          onAdd: _showAddSource,
+                        ),
+                      )
+                    : SliverList.separated(
+                        itemCount: sources.length,
+                        separatorBuilder: (context, _) => Divider(
+                          height: 1,
+                          thickness: 0.6,
+                          indent: 6,
+                          endIndent: 6,
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.outlineVariant.withValues(alpha: 0.45),
+                        ),
+                        itemBuilder: (context, index) {
+                          final source = sources[index];
+                          return _FeedSourceTile(
+                            source: source,
+                            loading: _loadingSourceId == source.id,
+                            selected: _selectedSourceIds.contains(source.id),
+                            onLongPress: () => _toggleSourceSelection(source),
+                            onTap: () => _selecting
+                                ? _toggleSourceSelection(source)
+                                : _refreshSource(source),
+                          );
+                        },
+                      ),
+              ),
+              SliverToBoxAdapter(
+                child: SectionLabel(
+                  query.isEmpty ? l10n.latestArticles : l10n.searchResults,
+                  action: Text(
+                    '${articles.length}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+              if (articles.isEmpty)
+                SliverToBoxAdapter(
+                  child: _EmptyArticles(hasQuery: query.isNotEmpty),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 118),
+                  sliver: SliverList.separated(
+                    itemCount: articles.length,
+                    separatorBuilder: (context, _) => Divider(
+                      height: 1,
+                      thickness: 0.6,
+                      indent: 6,
+                      endIndent: 6,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.outlineVariant.withValues(alpha: 0.55),
+                    ),
+                    itemBuilder: (context, index) => _ArticleCard(
+                      article: articles[index],
+                      onTap: () => _openArticle(articles[index]),
+                    ),
+                  ),
+                ),
+            ],
           ],
         ),
       ),
@@ -491,42 +518,48 @@ class _FeedSourceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = [
-      const Color(0xFFA94642),
-      const Color(0xFF4B8883),
-      const Color(0xFF7A654D),
-      const Color(0xFF747C68),
-    ];
-    final color = colors[source.id.hashCode.abs() % colors.length];
+    final colors = theme.colorScheme;
+    final monogram = source.title.trim().isEmpty
+        ? 'R'
+        : source.title.trim().characters.first.toUpperCase();
     return Material(
       color: selected
-          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.72)
+          ? colors.primaryContainer.withValues(alpha: 0.52)
           : Colors.transparent,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: color,
-                foregroundColor: Colors.white,
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: colors.outlineVariant.withValues(alpha: 0.6),
+                    width: 0.8,
+                  ),
+                ),
                 child: loading
-                    ? const SizedBox.square(
-                        dimension: 16,
+                    ? SizedBox.square(
+                        dimension: 15,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: colors.onSurfaceVariant,
                         ),
                       )
                     : Text(
-                        source.title.characters.first.toUpperCase(),
+                        monogram,
                         style: theme.textTheme.labelLarge?.copyWith(
-                          color: Colors.white,
+                          color: colors.onSurface,
                         ),
                       ),
               ),
@@ -535,14 +568,21 @@ class _FeedSourceTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(source.title, style: theme.textTheme.titleMedium),
+                    Text(
+                      source.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
                     const SizedBox(height: 2),
                     Text(
-                      source.url.toString(),
+                      source.url.host.isEmpty
+                          ? source.url.toString()
+                          : source.url.host,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -551,7 +591,8 @@ class _FeedSourceTile extends StatelessWidget {
               if (selected)
                 Icon(
                   Icons.check_circle_rounded,
-                  color: theme.colorScheme.primary,
+                  size: 20,
+                  color: colors.primary,
                 ),
             ],
           ),
@@ -569,40 +610,57 @@ class _EmptySources extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    if (hasQuery) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(6, 12, 6, 18),
+        child: Text(
+          '${l10n.noMatchingSubscriptions} · ${l10n.subscriptionsTryAnotherKeyword}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 30),
+      padding: const EdgeInsets.fromLTRB(22, 28, 22, 120),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            hasQuery ? Icons.search_off_rounded : Icons.rss_feed_rounded,
-            size: 44,
-            color: theme.colorScheme.primary,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            hasQuery
-                ? context.l10n.noMatchingSubscriptions
-                : context.l10n.noSubscriptions,
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            hasQuery
-                ? context.l10n.subscriptionsTryAnotherKeyword
-                : context.l10n.subscriptionsEmptyHint,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          Container(
+            width: 32,
+            height: 2,
+            decoration: BoxDecoration(
+              color: colors.outlineVariant,
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
-          if (!hasQuery) ...[
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_rounded),
-              label: Text(context.l10n.addRssSubscription),
+          const SizedBox(height: 18),
+          Text(l10n.noSubscriptions, style: theme.textTheme.titleLarge),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Text(
+              l10n.emptySourcesNote,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
             ),
-          ],
+          ),
+          const SizedBox(height: 22),
+          OutlinedButton.icon(
+            onPressed: onAdd,
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              side: BorderSide(color: colors.outlineVariant),
+            ),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text(l10n.addRssSubscription),
+          ),
         ],
       ),
     );
@@ -617,59 +675,47 @@ class _ArticleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    final colors = theme.colorScheme;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-          child: Row(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      article.title.trim().isEmpty
-                          ? context.l10n.untitledArticle
-                          : article.title,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${article.sourceTitle} · ${_relativeTime(context, article.publishedAt)}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      article.summary.isEmpty
-                          ? context.l10n.readOriginal
-                          : article.summary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+              Text(
+                '${article.sourceTitle} · ${_relativeTime(context, article.publishedAt)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  letterSpacing: 0.2,
                 ),
               ),
-              const SizedBox(width: 12),
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(
-                  Icons.rss_feed_rounded,
-                  color: theme.colorScheme.primary,
-                ),
+              const SizedBox(height: 6),
+              Text(
+                article.title.trim().isEmpty
+                    ? context.l10n.untitledArticle
+                    : article.title,
+                style: theme.textTheme.titleMedium?.copyWith(height: 1.38),
               ),
+              if (article.summary.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  article.summary,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.55,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -697,22 +743,18 @@ class _EmptyArticles extends StatelessWidget {
   final bool hasQuery;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 42, 24, 120),
-    child: Column(
-      children: [
-        Icon(
-          Icons.rss_feed_rounded,
-          size: 44,
-          color: Theme.of(context).colorScheme.primary,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 14, 22, 120),
+      child: Text(
+        hasQuery
+            ? context.l10n.noMatchingArticles
+            : context.l10n.pullToRefreshSources,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
         ),
-        const SizedBox(height: 12),
-        Text(
-          hasQuery
-              ? context.l10n.noMatchingArticles
-              : context.l10n.pullToRefreshSources,
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }

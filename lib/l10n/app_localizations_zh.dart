@@ -899,4 +899,55 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get storageOperationFailed => '操作失败，请稍后重试';
+
+  @override
+  String folderCount(int count) {
+    return '$count 个文件夹';
+  }
+
+  @override
+  String get createSampleDocument => '打开示例文档';
+
+  @override
+  String get sampleDocumentTitle => '欢迎使用墨阅';
+
+  @override
+  String get emptyLibraryNote => '新建一篇 Markdown、导入本地文档，或先翻开示例文档看看排版效果。';
+
+  @override
+  String get emptySourcesNote => '点击右下角添加 HTTPS 订阅源，拉取后的原始订阅会缓存在本地。';
+
+  @override
+  String get justNow => '刚刚';
+
+  @override
+  String todayAt(String time) {
+    return '今天 $time';
+  }
+
+  @override
+  String get yesterday => '昨天';
+
+  @override
+  String get reduceMotionShort => '关闭页面转场与装饰动效';
+
+  @override
+  String get predictiveBackShort => '手势返回时预览上一页';
+
+  @override
+  String get fpsDisplayShort => '在右上角显示实时帧率';
+
+  @override
+  String get inkModeShort => '绿纸灰阶与衬线排版，切换需重启';
+
+  @override
+  String get webReaderShort => '用系统 WebView 渲染复杂 HTML';
+
+  @override
+  String readingProgressPercent(int percent) {
+    return '已读 $percent%';
+  }
+
+  @override
+  String get readingCompleted => '已读完';
 }

@@ -1741,6 +1741,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The operation failed. Try again later.'**
   String get storageOperationFailed;
+
+  /// No description provided for @folderCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 folder} other{{count} folders}}'**
+  String folderCount(int count);
+
+  /// No description provided for @createSampleDocument.
+  ///
+  /// In en, this message translates to:
+  /// **'Open sample document'**
+  String get createSampleDocument;
+
+  /// No description provided for @sampleDocumentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome to Moyue'**
+  String get sampleDocumentTitle;
+
+  /// No description provided for @emptyLibraryNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a Markdown note, import files from your device, or open a sample document to preview the reading layout.'**
+  String get emptyLibraryNote;
+
+  /// No description provided for @emptySourcesNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the button below to add an HTTPS feed. Fetched XML is cached locally.'**
+  String get emptySourcesNote;
+
+  /// No description provided for @justNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Just now'**
+  String get justNow;
+
+  /// No description provided for @todayAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Today {time}'**
+  String todayAt(String time);
+
+  /// No description provided for @yesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get yesterday;
+
+  /// No description provided for @reduceMotionShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize transitions and decorative motion'**
+  String get reduceMotionShort;
+
+  /// No description provided for @predictiveBackShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview previous page on back swipe'**
+  String get predictiveBackShort;
+
+  /// No description provided for @fpsDisplayShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Show live FPS badge at top-right'**
+  String get fpsDisplayShort;
+
+  /// No description provided for @inkModeShort.
+  ///
+  /// In en, this message translates to:
+  /// **'E-paper palette and serif type (restarts)'**
+  String get inkModeShort;
+
+  /// No description provided for @webReaderShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Use system WebView for complex HTML'**
+  String get webReaderShort;
+
+  /// No description provided for @readingProgressPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% read'**
+  String readingProgressPercent(int percent);
+
+  /// No description provided for @readingCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Finished'**
+  String get readingCompleted;
 }
 
 class _AppLocalizationsDelegate

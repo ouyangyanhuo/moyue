@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -36,12 +35,11 @@ class MoyueGlassIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
-    final resolvedForeground =
-        foregroundColor ?? CupertinoColors.label.resolveFrom(context);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final resolvedForeground = foregroundColor ?? onSurface;
     final iconColor = enabled
         ? resolvedForeground
-        : foregroundColor?.withValues(alpha: 0.38) ??
-              CupertinoColors.tertiaryLabel.resolveFrom(context);
+        : resolvedForeground.withValues(alpha: 0.38);
     // Premium's inverse-clipped custom shadow can leave a dark cached circle
     // while an own-layer button moves inside a scrolling viewport. Keep the
     // high-quality refraction, but let only the glass shape deform in place and

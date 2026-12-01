@@ -1,12 +1,8 @@
-import 'dart:io';
-
-import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/src/renderer/internal/geometry_raster_cache.dart';
-import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -60,70 +56,6 @@ void main() {
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
-  });
-
-  test('120 帧重复布局只需要一份相同的几何纹理', () {
-    final cache = GeometryRasterCache();
-    final shape = Object();
-    final geometry = Object();
-    const bounds = Rect.fromLTWH(0, 0, 44, 44);
-    var builds = 0;
-    for (var frame = 0; frame < 120; frame++) {
-      final entries = [(shape, geometry, Matrix4.identity())];
-      if (!cache.matches(entries, bounds, 3)) {
-        cache.record(entries, bounds, 3);
-        builds++;
-      }
-    }
-    expect(builds, 1);
-  });
-
-  test('尺寸、DPR、形状、顺序和亚像素形变均使缓存失效', () {
-    final cache = GeometryRasterCache();
-    final a = Object(), b = Object(), geometry = Object();
-    final matrix = Matrix4.identity();
-    final entries = [(a, geometry, matrix), (b, geometry, Matrix4.identity())];
-    const bounds = Rect.fromLTWH(0, 0, 44, 44);
-    cache.record(entries, bounds, 3);
-    expect(
-      cache.matches(entries, const Rect.fromLTWH(0, 0, 45, 44), 3),
-      isFalse,
-    );
-    expect(cache.matches(entries, bounds, 2), isFalse);
-    expect(cache.matches(entries.reversed.toList(), bounds, 3), isFalse);
-    expect(cache.matches(entries.take(1).toList(), bounds, 3), isFalse);
-    expect(
-      cache.matches([(a, Object(), matrix), entries.last], bounds, 3),
-      isFalse,
-    );
-    matrix.storage[12] = 0.001;
-    expect(cache.matches(entries, bounds, 3), isFalse);
-    matrix.storage[12] = 0;
-    expect(cache.matches(entries, bounds, 3), isTrue);
-    cache.clear();
-    expect(cache.matches(entries, bounds, 3), isFalse);
-  });
-
-  test('premium shader 与补丁前逐字节一致', () {
-    const hashes = {
-      'liquid_glass_final_render.frag':
-          'aaa8ff95e08623323e3f94aa23ce1d10088ee78de81acde0fa0744d2c2b95f9d',
-      'liquid_glass_geometry_blended.frag':
-          'c1c3882447442b1f0bbf0feb21d63e7e335c1c5f60565724822bed5aa7538103',
-      'interactive_indicator.frag':
-          'f916bb44681b6eeeac2ded0e8bec71d92202db75a17f4bfd8c06495ffb27780b',
-    };
-    for (final entry in hashes.entries) {
-      expect(
-        sha256
-            .convert(
-              File('third_party/liquid_glass_widgets/shaders/${entry.key}')
-                  .readAsBytesSync(),
-            )
-            .toString(),
-        entry.value,
-      );
-    }
   });
 
   testWidgets('页面进入与返回均不会驱动底层页面的第二套动画', (tester) async {

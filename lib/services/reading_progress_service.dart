@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Local-only reading history. No document content, title or path is stored.
@@ -73,6 +74,9 @@ class ReadingProgressService {
   SharedPreferencesAsync get _store => SharedPreferencesAsync();
   Future<void>? _writes;
 
+  /// Increments whenever a progress write finishes so library tiles can refresh.
+  final ValueNotifier<int> updates = ValueNotifier<int>(0);
+
   static String keyFor(String documentId) =>
       'reader.progress.v1.${Uri.encodeComponent(documentId)}';
 
@@ -86,11 +90,35 @@ class ReadingProgressService {
     }
   }
 
+  Future<Map<String, ReadingProgress>> readMany(
+    Iterable<String> documentIds,
+  ) async {
+    await _writes;
+    final ids = documentIds.toSet();
+    if (ids.isEmpty) return const {};
+    final result = <String, ReadingProgress>{};
+    await Future.wait([
+      for (final id in ids)
+        () async {
+          try {
+            final decoded = ReadingProgress.decode(
+              await _store.getString(keyFor(id)),
+            );
+            if (decoded != null) result[id] = decoded;
+          } on Object {
+            // Ignore transient read errors per entry.
+          }
+        }(),
+    ]);
+    return result;
+  }
+
   Future<void> save(String documentId, ReadingProgress progress) {
     final value = progress.encode();
     final write = (_writes ?? Future<void>.value()).then((_) async {
       try {
         await _store.setString(keyFor(documentId), value);
+        updates.value++;
       } on Object {
         // A temporarily unavailable preference store must not stop reading.
       }

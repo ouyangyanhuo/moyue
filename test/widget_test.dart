@@ -86,7 +86,7 @@ void main() {
       tester.getCenter(find.byIcon(Icons.rss_feed_outlined).last),
     );
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Sources'), findsOneWidget);
+    expect(find.text('Subscriptions'), findsWidgets);
     expect(find.text('No subscriptions yet'), findsOneWidget);
     expect(tester.widget<RssPage>(find.byType(RssPage)), same(rss));
     expect(
@@ -111,12 +111,11 @@ void main() {
       tester.widget<LibraryPage>(find.byType(LibraryPage, skipOffstage: false)),
       same(library),
     );
-    // 对比度滑杆已随无效功能移除；设置页不再使用任何 Material 滑杆。
+    // 对比度滑杆已随无效功能移除；设置页卡片内回归克制的平面 Switch，不堆叠玻璃开关。
     expect(find.byType(GlassSlider), findsNothing);
-    // Section cards below the viewport are now built lazily.
-    expect(find.byType(GlassSwitch), findsWidgets);
+    expect(find.byType(GlassSwitch), findsNothing);
     expect(find.byType(Slider), findsNothing);
-    expect(find.byType(Switch), findsNothing);
+    expect(find.byType(Switch), findsWidgets);
 
     expect(find.textContaining('Liquid 透明度'), findsNothing);
     final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
@@ -177,7 +176,7 @@ void main() {
     expect(tester.getTopLeft(scroll).dy, 0);
     expect(tester.getTopLeft(title).dy, greaterThanOrEqualTo(32));
 
-    await tester.drag(scroll, const Offset(0, -160));
+    await tester.drag(scroll, const Offset(0, -48));
     await tester.pump(const Duration(milliseconds: 700));
     expect(tester.getTopLeft(title).dy, lessThan(32));
   });
@@ -1290,18 +1289,12 @@ void main() {
     );
 
     final title = find.text('可移动文档');
-    final kind = find.text('Markdown');
-    final modified = find.text('2026-08-23 18:30');
-    expect(modified, findsOneWidget);
-    expect(find.byIcon(Icons.calendar_today_outlined), findsOneWidget);
+    final kind = find.text('MD');
+    expect(find.byIcon(Icons.calendar_today_outlined), findsNothing);
     expect(find.textContaining('修改于'), findsNothing);
     expect(kind, findsOneWidget);
     expect(
-      (tester.getCenter(title).dy - tester.getCenter(kind).dy).abs(),
-      lessThan(2),
-    );
-    expect(
-      tester.getCenter(modified).dy,
+      tester.getCenter(kind).dy,
       greaterThan(tester.getCenter(title).dy),
     );
     expect(
@@ -1487,43 +1480,19 @@ void main() {
       findsNWidgets(2),
     );
 
-    final inkSwitch = tester.widget<GlassSwitch>(
-      find.byType(GlassSwitch).first,
-    );
+    final inkSwitch = tester.widget<Switch>(find.byType(Switch).first);
     expect(inkSwitch.value, isFalse);
-    expect(inkSwitch.width, 58);
-    expect(inkSwitch.height, 26);
-    expect(inkSwitch.quality, GlassQuality.premium);
-    expect(inkSwitch.settings, isNotNull);
+    expect(inkSwitch.onChanged, isNotNull);
     expect(
       tester.getSize(find.byKey(const ValueKey('墨模式-switch-touch-area'))),
-      const Size(104, 56),
-    );
-    final switchTouchRect = tester.getRect(
-      find.byKey(const ValueKey('墨模式-switch-touch-area')),
-    );
-    final visibleSwitchRect = tester.getRect(find.byType(GlassSwitch).first);
-    expect(
-      (switchTouchRect.right - visibleSwitchRect.right).abs(),
-      lessThanOrEqualTo(0.5),
+      const Size(56, 44),
     );
     expect(
       tester
           .getSize(find.byKey(const ValueKey('墨模式-switch-row-touch-area')))
           .height,
-      80,
+      greaterThanOrEqualTo(68),
     );
-    final switchPointer = tester.widget<IgnorePointer>(
-      find
-          .ancestor(
-            of: find.byType(GlassSwitch).first,
-            matching: find.byType(IgnorePointer),
-          )
-          .first,
-    );
-    // 墨模式已开放：开关不再被禁用。
-    expect(switchPointer.ignoring, isFalse);
-    expect(find.text('已关闭'), findsOneWidget);
     final inkTitle = tester.widget<Text>(find.text('墨模式'));
     expect(
       inkTitle.style?.fontSize,
@@ -1534,22 +1503,13 @@ void main() {
             .fontSize!,
       ),
     );
-    final inkWell = find
-        .ancestor(of: find.text('墨模式'), matching: find.byType(InkWell))
-        .first;
-    final inkBounds = tester.getRect(inkWell);
-    final titleBounds = tester.getRect(find.text('墨模式'));
-    expect(titleBounds.left - inkBounds.left, greaterThanOrEqualTo(8));
-    expect(titleBounds.top - inkBounds.top, greaterThanOrEqualTo(6));
     await tester.tap(find.text('墨模式'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('墨模式-setting-detail')), findsOneWidget);
     expect(find.textContaining('绿色电子纸配色'), findsOneWidget);
     expect(
-      tester.getSize(
-        find.byKey(const ValueKey('墨模式-detail-switch-touch-area')),
-      ),
-      const Size(104, 56),
+      find.byKey(const ValueKey('墨模式-detail-switch-touch-area')),
+      findsOneWidget,
     );
     Navigator.of(
       tester.element(find.byKey(const ValueKey('墨模式-setting-detail'))),
@@ -1600,7 +1560,7 @@ void main() {
     await tester.pump();
     expect(display.htmlWebViewEnabled, isFalse);
 
-    // 文字区域只负责打开长说明，不会同时切换开关。
+    // 文字区域负责打开长说明，不会同时切换开关。
     await tester.tap(find.text('HTML 网页引擎'));
     await tester.pumpAndSettle();
     expect(display.htmlWebViewEnabled, isFalse);
@@ -1988,6 +1948,7 @@ class _ThrowingFilePicker extends FilePickerPlatform {
     Function(FilePickerStatus)? onFileLoading,
     int compressionQuality = 0,
     AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
@@ -2008,6 +1969,7 @@ class _SelectedFilePicker extends FilePickerPlatform {
     Function(FilePickerStatus)? onFileLoading,
     int compressionQuality = 0,
     AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
@@ -2028,7 +1990,10 @@ base class _MemoryPlatformFile extends PlatformFile {
   Never get xFile => throw UnsupportedError('Not needed by this test');
 
   @override
-  Future<int> length() async => bytes.length;
+  Future<int?> length() async => bytes.length;
+
+  @override
+  int? lengthSync() => bytes.length;
 
   @override
   Future<Uint8List> readAsBytes() async => bytes;

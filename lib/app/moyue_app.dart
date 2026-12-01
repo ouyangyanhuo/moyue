@@ -108,6 +108,10 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
           builder: (context, _) {
             final seedColor = Color(_display.effectiveSeedArgb);
             final useMonet = _display.useDynamicColor;
+            final effectiveLocale =
+                _display.locale ??
+                WidgetsBinding.instance.platformDispatcher.locale;
+            final isCjkLocale = effectiveLocale.languageCode == 'zh';
             final themeMode = switch (_display.themePreference) {
               MoyueThemePreference.system => ThemeMode.system,
               MoyueThemePreference.light => ThemeMode.light,
@@ -125,6 +129,7 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                 fontFamily: _display.effectiveAppFontFamily,
                 dynamicColorScheme: useMonet ? lightDynamic : null,
                 reduceMotion: _display.effectiveReduceMotion,
+                isCjkLocale: isCjkLocale,
               ),
               darkTheme: buildMoyueTheme(
                 inkMode: _display.isInkMode,
@@ -133,6 +138,7 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                 fontFamily: _display.effectiveAppFontFamily,
                 dynamicColorScheme: useMonet ? darkDynamic : null,
                 reduceMotion: _display.effectiveReduceMotion,
+                isCjkLocale: isCjkLocale,
               ),
               themeMode: themeMode,
               locale: _display.locale,

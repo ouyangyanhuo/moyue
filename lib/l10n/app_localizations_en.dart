@@ -954,4 +954,63 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storageOperationFailed => 'The operation failed. Try again later.';
+
+  @override
+  String folderCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count folders',
+      one: '1 folder',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get createSampleDocument => 'Open sample document';
+
+  @override
+  String get sampleDocumentTitle => 'Welcome to Moyue';
+
+  @override
+  String get emptyLibraryNote =>
+      'Write a Markdown note, import files from your device, or open a sample document to preview the reading layout.';
+
+  @override
+  String get emptySourcesNote =>
+      'Tap the button below to add an HTTPS feed. Fetched XML is cached locally.';
+
+  @override
+  String get justNow => 'Just now';
+
+  @override
+  String todayAt(String time) {
+    return 'Today $time';
+  }
+
+  @override
+  String get yesterday => 'Yesterday';
+
+  @override
+  String get reduceMotionShort => 'Minimize transitions and decorative motion';
+
+  @override
+  String get predictiveBackShort => 'Preview previous page on back swipe';
+
+  @override
+  String get fpsDisplayShort => 'Show live FPS badge at top-right';
+
+  @override
+  String get inkModeShort => 'E-paper palette and serif type (restarts)';
+
+  @override
+  String get webReaderShort => 'Use system WebView for complex HTML';
+
+  @override
+  String readingProgressPercent(int percent) {
+    return '$percent% read';
+  }
+
+  @override
+  String get readingCompleted => 'Finished';
 }

@@ -16,7 +16,6 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
-    - third_party/liquid_glass_widgets/**
 
 linter:
   # 可在下面的部分自定义应用于本项目的 lint 规则，以禁用上方引入的
@@ -24,8 +23,7 @@ linter:
   # 及其文档发布在 https://dart.dev/lints。
   #
   # 除了在下面的部分禁用整个项目的 lint 规则，也可以在产生 lint 的代码行或
-  # 特定 Dart 文件中使用 `// ignore: name_of_lint` 和
-  # `// ignore_for_file: name_of_lint` 语法来抑制单行或单个文件的 lint。
+  # 特定 Dart 文件中使用 `// ignore: name_of_lint` 和 `// ignore: prefer_single_quotes` 语法来抑制单行或单个文件的 lint。
   rules:
     # avoid_print: false  # 取消注释即可禁用 `avoid_print` 规则。
     # prefer_single_quotes: true  # 取消注释即可启用 `prefer_single_quotes` 规则。

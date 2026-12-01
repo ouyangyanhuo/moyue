@@ -33,34 +33,38 @@ class FloatingPageShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasActions =
+        trailing != null || (showSearch && onSearch != null);
     return Stack(
       children: [
         Positioned.fill(child: child),
-        Positioned(
-          top: 0,
-          right: 0,
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 16, 18, 0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (trailing != null) ...[
-                    trailing!,
-                    const SizedBox(width: 8),
+        if (hasActions)
+          Positioned(
+            top: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(0, 16, 18, 0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (trailing != null) ...[
+                      trailing!,
+                      if (showSearch && onSearch != null)
+                        const SizedBox(width: 8),
+                    ],
+                    if (showSearch && onSearch != null)
+                      ExpandableGlassSearch(
+                        key: searchKey,
+                        hintText: searchHint ?? '',
+                        onChanged: onSearch!,
+                      ),
                   ],
-                  if (showSearch && onSearch != null)
-                    ExpandableGlassSearch(
-                      key: searchKey,
-                      hintText: searchHint ?? '',
-                      onChanged: onSearch!,
-                    ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -70,25 +74,28 @@ class FloatingPageShell extends StatelessWidget {
 class FloatingPageTitle extends StatelessWidget {
   const FloatingPageTitle({
     required this.title,
-    required this.subtitle,
+    this.subtitle,
+    this.reserveActions = true,
     super.key,
   });
 
   final String title;
-  final String subtitle;
+  final String? subtitle;
+  final bool reserveActions;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final hasSubtitle = subtitle != null && subtitle!.trim().isNotEmpty;
     return Padding(
       // The status-bar inset belongs to the scrollable title rather than the
       // page viewport. The initial title remains clear of system icons, while
       // later content can scroll naturally behind the status bar.
       padding: EdgeInsets.fromLTRB(
         22,
-        MediaQuery.paddingOf(context).top + 18,
-        FloatingPageShell.actionsReserve,
-        12,
+        MediaQuery.paddingOf(context).top + 20,
+        reserveActions ? FloatingPageShell.actionsReserve : 22,
+        hasSubtitle ? 10 : 8,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -99,13 +106,16 @@ class FloatingPageTitle extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(height: 6),
-          Text(
-            subtitle,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          if (hasSubtitle) ...[
+            const SizedBox(height: 5),
+            Text(
+              subtitle!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 13.5,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
