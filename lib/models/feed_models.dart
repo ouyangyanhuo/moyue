@@ -36,6 +36,8 @@ class FeedArticle {
     required this.summary,
     required this.link,
     required this.publishedAt,
+    this.contentHtml,
+    this.author,
   });
 
   final String id;
@@ -45,4 +47,6 @@ class FeedArticle {
   final String summary;
   final Uri? link;
   final DateTime? publishedAt;
+  final String? contentHtml;
+  final String? author;
 }

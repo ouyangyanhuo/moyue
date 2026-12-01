@@ -1,0 +1,413 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
+import 'package:moyue_application/features/rss/rss_page.dart';
+import 'package:moyue_application/features/rss/rss_webview_extractor.dart';
+import 'package:moyue_application/models/feed_models.dart';
+import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/models/rss_reader_models.dart';
+import 'package:moyue_application/services/moyue_storage_service.dart';
+import 'package:moyue_application/services/rss_article_cache_service.dart';
+import 'package:moyue_application/services/rss_article_extractor.dart';
+import 'package:moyue_application/services/rss_service.dart';
+import 'package:moyue_application/widgets/stable_reader_image.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Valid 1x1 transparent PNG bytes for testing inline image rendering without network.
+final Uint8List _samplePng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII=',
+);
+
+class _FakeStorage implements MoyueStorageService {
+  final List<FeedSource> sources;
+  final Map<String, String> feedXmlById;
+  final List<({String title, String content, DocumentKind kind})> savedDocs =
+      [];
+
+  _FakeStorage({this.sources = const [], this.feedXmlById = const {}});
+
+  @override
+  Future<List<FeedSource>> loadFeedSources() async => sources;
+
+  @override
+  Future<String?> readFeedXml(FeedSource source) async =>
+      feedXmlById[source.id];
+
+  @override
+  Future<ReadingDocument> saveDocument({
+    required String title,
+    required String content,
+    required DocumentKind kind,
+    ReadingDocument? existingDocument,
+  }) async {
+    savedDocs.add((title: title, content: content, kind: kind));
+    return ReadingDocument(
+      id: 'saved-${savedDocs.length}',
+      title: title,
+      content: content,
+      kind: kind,
+      updatedAt: DateTime(2026, 12, 1),
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    RssArticleCacheService.instance.clearMemoryCache();
+  });
+
+  group('RssService full content & metadata parsing', () {
+    test('preserves RSS content:encoded HTML, author, and RFC-822 pubDate', () {
+      const xml = '''
+      <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <channel>
+          <title>深潜周刊</title>
+          <item>
+            <guid>post-1</guid>
+            <title>纸上阅读的回归</title>
+            <dc:creator>林青</dc:creator>
+            <pubDate>Mon, 17 Aug 2026 09:41:00 +0800</pubDate>
+            <link>https://example.com/posts/paper-reading</link>
+            <description>这是一段简短摘要。</description>
+            <content:encoded><![CDATA[
+              <p>第一段完整正文，讲述电子墨水与纸张排版的关系。</p>
+              <img data-src="/assets/ink.png" alt="墨水屏纹理" />
+              <p>第二段完整正文，展开讨论对比度与行距对专注力的影响。</p>
+            ]]></content:encoded>
+          </item>
+        </channel>
+      </rss>
+      ''';
+      final service = RssService();
+      addTearDown(service.dispose);
+      final parsed = service.parse(
+        FeedSource(
+          id: 's1',
+          title: '占位',
+          url: Uri.parse('https://example.com/feed.xml'),
+        ),
+        xml,
+      );
+
+      expect(parsed.articles, hasLength(1));
+      final article = parsed.articles.single;
+      expect(article.author, '林青');
+      expect(article.publishedAt, isNotNull);
+      expect(article.publishedAt!.toUtc(), DateTime.utc(2026, 8, 17, 1, 41));
+      expect(article.summary, '这是一段简短摘要。');
+      expect(article.contentHtml, contains('第一段完整正文'));
+      expect(article.contentHtml, contains('/assets/ink.png'));
+    });
+  });
+
+  group('RssArticleExtractor (Stage 1 + Stage 2)', () {
+    test('strips nav/sidebar/ads and keeps clean sentences, code, quotes, and lazy images', () {
+      const html = '''
+      <!doctype html>
+      <html>
+        <head>
+          <title>站点标题 - 纸质阅读器原理</title>
+          <meta property="og:title" content="纸质阅读器原理" />
+          <meta name="author" content="沈默" />
+        </head>
+        <body>
+          <header><nav><a href="/">首页</a><a href="/about">关于</a></nav></header>
+          <div class="sidebar">相关推荐：广告一、广告二、热门排行</div>
+          <main>
+            <article class="article-content">
+              <h1>纸质阅读器原理</h1>
+              <p>电子墨水屏依靠微胶囊里的黑白带电粒子在电场中上下移动，呈现出接近纸张印刷的反射式显示效果。</p>
+              <figure>
+                <img data-src="/images/carta.jpg" width="800" height="450" alt="Carta 微胶囊示意" />
+                <figcaption>Carta 微胶囊结构示意</figcaption>
+              </figure>
+              <img src="https://tracker.example.com/pixel.gif" width="1" height="1" />
+              <h2>为什么阅读模式更专注</h2>
+              <p>剥离导航栏、侧边推荐和弹窗之后，读者只需要把视线留给连续的句子和有意义的正文插图。</p>
+              <blockquote>好的排版应该像清澈的玻璃杯，让人忘记容器本身。</blockquote>
+              <ul>
+                <li>保留标题层次与引用</li>
+                <li>支持一键切到纯文字</li>
+              </ul>
+              <pre><code>final mode = ReadingDisplayMode.ink;</code></pre>
+            </article>
+          </main>
+          <section class="comments">用户评论区：沙发！</section>
+          <footer>Copyright 2026</footer>
+        </body>
+      </html>
+      ''';
+
+      final extractor = RssArticleExtractor();
+      addTearDown(extractor.dispose);
+      final article = FeedArticle(
+        id: 'art-1',
+        sourceId: 'src-1',
+        sourceTitle: '排版志',
+        title: '纸质阅读器原理',
+        summary: '简短摘要',
+        link: Uri.parse('https://example.com/post/1'),
+        publishedAt: DateTime(2026, 8, 17),
+      );
+
+      final result = extractor.extractFromDocumentHtml(
+        html: html,
+        baseUrl: article.link,
+        fallbackArticle: article,
+        origin: RssContentOrigin.httpReadability,
+      );
+
+      expect(result.title, '纸质阅读器原理');
+      expect(result.author, '沈默');
+      expect(result.origin, RssContentOrigin.httpReadability);
+      expect(result.isSubstantial, isTrue);
+
+      final allText = result.blocks.map((b) => b.text).join('\n');
+      expect(allText, contains('电子墨水屏依靠微胶囊'));
+      expect(allText, contains('为什么阅读模式更专注'));
+      expect(allText, contains('清澈的玻璃杯'));
+      expect(allText, contains('final mode = ReadingDisplayMode.ink;'));
+      // Noise must be gone.
+      expect(allText, isNot(contains('相关推荐')));
+      expect(allText, isNot(contains('用户评论区')));
+      expect(allText, isNot(contains('Copyright 2026')));
+      // Duplicate initial H1 matching title is skipped.
+      expect(
+        result.blocks.where(
+          (b) => b.type == RssBlockType.heading && b.text == '纸质阅读器原理',
+        ),
+        isEmpty,
+      );
+
+      // Lazy image resolved to absolute URL; 1x1 tracking pixel filtered out.
+      final images = result.blocks.where((b) => b.isImage).toList();
+      expect(images, hasLength(1));
+      expect(images.single.imageUrl, 'https://example.com/images/carta.jpg');
+      expect(images.single.text, 'Carta 微胶囊结构示意');
+
+      // Markdown export respects includeImages switch.
+      final mdWithImg = result.toMarkdown(includeImages: true);
+      final mdTextOnly = result.toMarkdown(includeImages: false);
+      expect(mdWithImg, contains('![Carta 微胶囊结构示意](https://example.com/images/carta.jpg)'));
+      expect(mdTextOnly, isNot(contains('carta.jpg')));
+      expect(mdTextOnly, contains('电子墨水屏依靠微胶囊'));
+    });
+
+    test('rejects short truncated RSS feed content so HTTP extraction takes over', () {
+      final extractor = RssArticleExtractor();
+      addTearDown(extractor.dispose);
+      final teaserArticle = FeedArticle(
+        id: 'teaser-1',
+        sourceId: 's1',
+        sourceTitle: '快讯',
+        title: '短摘要文章',
+        summary: '这是一篇只有两句话的摘要，点击阅读全文',
+        contentHtml: '<p>这是一篇只有两句话的摘要，点击阅读全文</p>',
+        link: Uri.parse('https://example.com/teaser'),
+        publishedAt: null,
+      );
+
+      expect(extractor.extractSubstantialFeedContent(teaserArticle), isNull);
+    });
+  });
+
+  group('RssArticleReaderPage widget integration', () {
+    testWidgets('tapping an RSS article opens built-in reader, toggles text-only mode, and saves to library', (tester) async {
+      final longBodyHtml = '''
+        <p>第一段：墨阅内置阅读模式会剥离网页里的侧边栏、导航和推荐卡片，让 RSS 文章直接以纸面排版呈现，每一句话都清晰易读。</p>
+        <p>第二段：默认保留文章中的关键插图，方便理解图表与摄影内容；如果只想安静地读纯文字，点击顶部的图文/纯文字开关就能立刻隐藏全部配图。</p>
+        <img src="https://example.com/photo.png" alt="配图说明文字" />
+        <p>第三段：同时支持把喜欢的订阅文章一键转存为本地 Markdown 文档，放进你的私人书库离线保存与继续批注，不再担心原网页失效或链接丢失。</p>
+        <p>第四段：在墨水屏模式下，阅读页会自动切换为暖灰石白底色、关闭玻璃动效，并提供点按翻页与页脚阅读进度。</p>
+      ''';
+
+      final source = FeedSource(
+        id: 'feed-1',
+        title: '墨阅通讯',
+        url: Uri.parse('https://example.com/rss.xml'),
+      );
+      final feedXml = '''
+        <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+          <channel>
+            <title>墨阅通讯</title>
+            <item>
+              <guid>full-1</guid>
+              <title>在阅读模式里安静读完一篇文章</title>
+              <link>https://example.com/article/full-1</link>
+              <description>这是一篇自带全文的 RSS 示例文章。</description>
+              <content:encoded><![CDATA[$longBodyHtml]]></content:encoded>
+            </item>
+          </channel>
+        </rss>
+      ''';
+
+      final storage = _FakeStorage(
+        sources: [source],
+        feedXmlById: {source.id: feedXml},
+      );
+      final imageClient = MockClient((_) async => http.Response.bytes(_samplePng, 200));
+      addTearDown(imageClient.close);
+
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: Scaffold(
+              body: RssPage(initialSources: [source], storage: storage),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap the article in the RSS feed list -> enters built-in reader instead of external browser.
+      await tester.tap(find.text('在阅读模式里安静读完一篇文章'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(RssArticleReaderPage), findsOneWidget);
+      expect(find.textContaining('第一段：墨阅内置阅读模式'), findsOneWidget);
+      expect(find.text('配图说明文字'), findsOneWidget);
+      expect(find.byType(StableReaderImage), findsOneWidget);
+
+      // Toggle pure-text mode: image block disappears immediately while sentences remain.
+      await tester.tap(find.byKey(const ValueKey('rss-text-only-toggle')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StableReaderImage), findsNothing);
+      expect(find.text('配图说明文字'), findsNothing);
+      expect(find.textContaining('第一段：墨阅内置阅读模式'), findsOneWidget);
+      expect(await RssArticleCacheService.instance.readTextOnlyMode(), isTrue);
+
+      // Save to library via the reader action menu.
+      await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, '保存到本地书库'));
+      await tester.pumpAndSettle();
+
+      expect(storage.savedDocs, hasLength(1));
+      expect(storage.savedDocs.single.kind, DocumentKind.markdown);
+      expect(storage.savedDocs.single.title, '在阅读模式里安静读完一篇文章');
+      expect(storage.savedDocs.single.content, contains('第一段：墨阅内置阅读模式'));
+      // Saved in text-only mode -> omits image links.
+      expect(storage.savedDocs.single.content, isNot(contains('photo.png')));
+    });
+
+    testWidgets('falls back to WebView Readability extractor when HTTP returns a JS-only SPA shell', (tester) async {
+      final httpClient = MockClient((_) async {
+        return http.Response(
+          '<html><body><div id="app"></div><script src="/bundle.js"></script></body></html>',
+          200,
+          headers: {'content-type': 'text/html; charset=utf-8'},
+        );
+      });
+      final extractor = RssArticleExtractor(client: httpClient);
+      addTearDown(extractor.dispose);
+      addTearDown(httpClient.close);
+
+      var webViewCalls = 0;
+      final article = FeedArticle(
+        id: 'spa-1',
+        sourceId: 's1',
+        sourceTitle: '前沿周报',
+        title: '动态渲染文章',
+        summary: '简短摘要',
+        link: Uri.parse('https://spa.example.com/post/1'),
+        publishedAt: DateTime(2026, 11, 20),
+      );
+
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: RssArticleReaderPage(
+              article: article,
+              extractor: extractor,
+              webViewExtractorOverride: (url) async {
+                webViewCalls++;
+                return RssWebViewExtractResult(
+                  title: '动态渲染文章',
+                  byline: '周刊作者',
+                  contentHtml: '''
+                    <p>这段正文是通过离屏 WebView 执行 Readability.js 后提取出来的完整内容，专门用于处理纯 HTTP 抓取不到的单页应用网站。</p>
+                    <p>提取完成后 WebView 会立刻销毁释放内存，正文仍然交由墨阅原生 Flutter 排版引擎进行渲染，保证流畅滚动与墨水屏兼容。</p>
+                    <p>同时结果会自动写入本地缓存，下一次点开这篇文章时无需等待即可秒开阅读。</p>
+                  ''',
+                  textLength: 210,
+                  finalUrl: url,
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(webViewCalls, 1);
+      expect(find.textContaining('离屏 WebView 执行 Readability.js'), findsOneWidget);
+      expect(find.text('深度提取'), findsOneWidget);
+
+      // Verify article was persisted in the local cache.
+      final cached = await RssArticleCacheService.instance.readArticle('spa-1');
+      expect(cached, isNotNull);
+      expect(cached!.origin, RssContentOrigin.cache);
+      expect(cached.textLength, greaterThan(100));
+    });
+
+    testWidgets('renders Ink Mode book footer and flat layout in ink mode', (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await display.setMode(ReadingDisplayMode.ink);
+
+      final article = FeedArticle(
+        id: 'ink-rss-1',
+        sourceId: 's1',
+        sourceTitle: '纸上杂志',
+        title: '墨水屏下的 RSS 阅读',
+        summary: '简短摘要',
+        contentHtml: '''
+          <p>第一段：在墨水屏模式下，RSS 内置阅读器会使用哑光石白底色与高对比碳墨正文，彻底去除玻璃模糊与阴影。</p>
+          <p>第二段：页面底部会展示静默的书页页脚进度，轻触屏幕左右区域即可直接翻页，阅读长文时就像翻阅纸书一样从容。</p>
+          <p>第三段：如果只想专注阅读文字句子，也可以随时切到纯文字模式，只保留文字段落并记住偏好设置。</p>
+        ''',
+        link: Uri.parse('https://example.com/ink-post'),
+        publishedAt: DateTime(2026, 11, 28),
+      );
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            theme: buildMoyueTheme(
+              inkMode: true,
+              brightness: Brightness.light,
+              seedColor: MoyuePalette.moss,
+              fontFamily: MoyueFontFamily.ink,
+            ),
+            home: RssArticleReaderPage(article: article),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('在墨水屏模式下'), findsOneWidget);
+      expect(find.text('已读 0%'), findsOneWidget);
+    });
+  });
+}

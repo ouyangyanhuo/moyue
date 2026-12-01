@@ -1831,6 +1831,174 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Finished'**
   String get readingCompleted;
+
+  /// No description provided for @rssReaderTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reader mode'**
+  String get rssReaderTitle;
+
+  /// No description provided for @rssTextOnlyMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Text only'**
+  String get rssTextOnlyMode;
+
+  /// No description provided for @rssWithImagesMode.
+  ///
+  /// In en, this message translates to:
+  /// **'With images'**
+  String get rssWithImagesMode;
+
+  /// No description provided for @rssSwitchToTextOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to text-only mode'**
+  String get rssSwitchToTextOnly;
+
+  /// No description provided for @rssSwitchToWithImages.
+  ///
+  /// In en, this message translates to:
+  /// **'Show article images'**
+  String get rssSwitchToWithImages;
+
+  /// No description provided for @rssTextOnlyEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched to text-only mode'**
+  String get rssTextOnlyEnabled;
+
+  /// No description provided for @rssImagesEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Article images restored'**
+  String get rssImagesEnabled;
+
+  /// No description provided for @rssExtractingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Extracting article text…'**
+  String get rssExtractingBody;
+
+  /// No description provided for @rssDeepExtractingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Running deep Reader Mode extraction…'**
+  String get rssDeepExtractingBody;
+
+  /// No description provided for @rssDeepExtractAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep extract article'**
+  String get rssDeepExtractAction;
+
+  /// No description provided for @rssRefreshExtractAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-extract article'**
+  String get rssRefreshExtractAction;
+
+  /// No description provided for @rssOpenInBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open original in browser'**
+  String get rssOpenInBrowser;
+
+  /// No description provided for @rssSaveToLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to library'**
+  String get rssSaveToLibrary;
+
+  /// No description provided for @rssSavedToLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to library'**
+  String get rssSavedToLibrary;
+
+  /// No description provided for @rssSaveToLibraryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to save to library'**
+  String get rssSaveToLibraryFailed;
+
+  /// No description provided for @rssOpenSavedDocument.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get rssOpenSavedDocument;
+
+  /// No description provided for @rssSummaryFallbackNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not extract the full page automatically. Showing the feed summary.'**
+  String get rssSummaryFallbackNotice;
+
+  /// No description provided for @rssEmptyArticleNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'No article preview available. Open the original link in your browser.'**
+  String get rssEmptyArticleNotice;
+
+  /// No description provided for @rssRetryExtract.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get rssRetryExtract;
+
+  /// No description provided for @rssOriginCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Cached'**
+  String get rssOriginCache;
+
+  /// No description provided for @rssOriginFeedFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Feed full text'**
+  String get rssOriginFeedFull;
+
+  /// No description provided for @rssOriginReader.
+  ///
+  /// In en, this message translates to:
+  /// **'Reader mode'**
+  String get rssOriginReader;
+
+  /// No description provided for @rssOriginDeepReader.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep extract'**
+  String get rssOriginDeepReader;
+
+  /// No description provided for @rssOriginSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Summary'**
+  String get rssOriginSummary;
+
+  /// No description provided for @rssIncreaseFontSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Larger text'**
+  String get rssIncreaseFontSize;
+
+  /// No description provided for @rssDecreaseFontSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Smaller text'**
+  String get rssDecreaseFontSize;
+
+  /// No description provided for @rssResetFontSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset text size'**
+  String get rssResetFontSize;
+
+  /// No description provided for @rssImageLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load image'**
+  String get rssImageLoadFailed;
 }
 
 class _AppLocalizationsDelegate

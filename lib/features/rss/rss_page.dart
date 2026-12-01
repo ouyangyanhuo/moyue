@@ -3,24 +3,27 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
+import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/section_label.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class RssPage extends StatefulWidget {
   const RssPage({
     this.initialSources = const [],
     this.rssService,
+    this.articleExtractor,
     this.storage,
     super.key,
   });
 
   final List<FeedSource> initialSources;
   final RssService? rssService;
+  final RssArticleExtractor? articleExtractor;
   final MoyueStorageService? storage;
 
   @override
@@ -298,13 +301,22 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   }
 
   Future<void> _openArticle(FeedArticle article) async {
-    final link = article.link;
-    if (link == null) {
+    final hasEmbeddedContent =
+        (article.contentHtml?.trim().isNotEmpty ?? false) ||
+        article.summary.trim().isNotEmpty;
+    if (article.link == null && !hasEmbeddedContent) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(context.l10n.articleHasNoLink)));
       return;
     }
-    await launchUrl(link, mode: LaunchMode.externalApplication);
+    await Navigator.of(context).push(
+      rssArticleReaderRoute(
+        context,
+        article,
+        extractor: widget.articleExtractor,
+        storage: _storage,
+      ),
+    );
   }
 
   Future<void> _showAddSource() async {

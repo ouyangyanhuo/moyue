@@ -89,6 +89,7 @@ flutter:
 
   assets:
     - assets/textures/ink_paper_fibers.png
+    - assets/scripts/readability.js
 
 # Android/iOS 使用 sqflite 平台原生 SQLite，不依赖 package:sqlite3 FFI；
 # Linux/macOS CI 与开发机使用系统 libsqlite3，跳过 GitHub 预编译库下载，避免网络失败与 APK 体积膨胀。

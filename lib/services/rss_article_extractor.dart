@@ -1,0 +1,875 @@
+import 'dart:math' as math;
+
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
+import 'package:http/http.dart' as http;
+import 'package:moyue_application/models/feed_models.dart';
+import 'package:moyue_application/models/rss_reader_models.dart';
+import 'package:moyue_application/services/text_decoder.dart';
+
+/// Pure-Dart Readability-style extractor for RSS articles and web pages.
+///
+/// Works in two stages:
+/// 1. Parses full-text RSS/Atom HTML directly without extra network requests
+///    when the feed already ships the complete article body.
+/// 2. Otherwise fetches the article URL over HTTP, strips page chrome/ads/nav,
+///    scores candidate content containers, and converts the article into clean
+///    reading blocks (paragraphs, headings, quotes, lists, code, and images).
+class RssArticleExtractor {
+  RssArticleExtractor({http.Client? client})
+    : _client = client ?? http.Client(),
+      _ownsClient = client == null;
+
+  final http.Client _client;
+  final bool _ownsClient;
+
+  static const _stripTags = {
+    'script',
+    'style',
+    'noscript',
+    'iframe',
+    'svg',
+    'canvas',
+    'nav',
+    'footer',
+    'aside',
+    'form',
+    'button',
+    'input',
+    'select',
+    'textarea',
+    'dialog',
+    'template',
+    'object',
+    'embed',
+    'audio',
+    'video',
+    'source',
+    'track',
+  };
+
+  static final _negativePattern = RegExp(
+    r'(combx|comment|community|disqus|extra|foot|header|menu|remark|rss|shoutbox|sidebar|sponsor|ad-break|agegate|pagination|pager|popup|modal|cookie|gdpr|consent|share|social|related|recommend|breadcrumb|toolbar|navbar|topbar|bottombar|copyright|subscribe|newsletter|promo|banner|widget|advert|ad_|ads_|ad-|ads-|login|signup|paywall|toc|table-of-contents)',
+    caseSensitive: false,
+  );
+
+  static final _positivePattern = RegExp(
+    r'(article|body|content|entry|hentry|h-entry|main|page|post|text|blog|story|markdown|prose|rich_media_content|js_content)',
+    caseSensitive: false,
+  );
+
+  static final _noiseImagePattern = RegExp(
+    r'(avatar|icon|logo|emoji|smiley|badge|spacer|blank|pixel|tracker|analytics|gravatar|doubleclick|googlesyndication|1x1)',
+    caseSensitive: false,
+  );
+
+  static final _truncationTeaserPattern = RegExp(
+    r'(阅读全文|查看原文|继续阅读|展开全文|点击查看|read\s+more|continue\s+reading|\[\.{3}\]|\.{3}|…)\s*$',
+    caseSensitive: false,
+  );
+
+  static final _punctuationPattern = RegExp(r'[，。；！？、,.!?;:]');
+
+  static const _semanticSelectors = [
+    '#js_content',
+    '.rich_media_content',
+    '[itemprop="articleBody"]',
+    'article',
+    'main',
+    '[role="main"]',
+    '.article-content',
+    '.post-content',
+    '.entry-content',
+    '.markdown-body',
+    '.article-body',
+    '.post-body',
+  ];
+
+  /// Attempts to build a full [RssReaderArticle] from the RSS feed's embedded
+  /// HTML when it already looks like a complete article rather than a teaser.
+  RssReaderArticle? extractSubstantialFeedContent(FeedArticle article) {
+    final extracted = extractFeedContent(article);
+    if (extracted == null || extracted.blocks.isEmpty) return null;
+    final textLength = extracted.textLength;
+    final cjkCount = RegExp(r'[\u4e00-\u9fff]').allMatches(
+      extracted.blocks.where((b) => !b.isImage).map((b) => b.text).join(),
+    ).length;
+    final effectiveLength = textLength + cjkCount;
+    final lastText = extracted.blocks
+        .where((block) => !block.isImage)
+        .map((block) => block.text.trim())
+        .where((text) => text.isNotEmpty)
+        .lastOrNull;
+    final looksTruncated =
+        lastText != null &&
+        _truncationTeaserPattern.hasMatch(lastText) &&
+        effectiveLength < 1000;
+    final raw = article.contentHtml ?? '';
+    final hasStructure =
+        extracted.blocks.length >= 3 ||
+        extracted.imageCount > 0 ||
+        raw.contains('<p') ||
+        raw.contains('<h2') ||
+        raw.contains('<blockquote') ||
+        raw.contains('<pre');
+    if (effectiveLength >= 300 && hasStructure && !looksTruncated) {
+      return extracted;
+    }
+    return null;
+  }
+
+  /// Parses whatever embedded HTML the feed provides, even when short, so L4
+  /// offline fallback can keep structured paragraphs & images over plain text.
+  RssReaderArticle? extractFeedContent(FeedArticle article) {
+    final raw = article.contentHtml?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final extracted = extractFromFragmentHtml(
+      html: raw,
+      baseUrl: article.link,
+      fallbackArticle: article,
+      origin: RssContentOrigin.feedFullText,
+    );
+    return extracted.blocks.isEmpty ? null : extracted;
+  }
+
+  /// Fetches the article's web page over HTTP and extracts its readable body.
+  Future<RssReaderArticle?> fetchAndExtract(FeedArticle article) async {
+    final link = article.link;
+    if (link == null) return null;
+    try {
+      final response = await _client
+          .get(
+            link,
+            headers: const {
+              'user-agent':
+                  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
+              'accept':
+                  'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+              'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final html = decodeImportedText(response.bodyBytes);
+      if (html.trim().isEmpty) return null;
+      return extractFromDocumentHtml(
+        html: html,
+        baseUrl: response.request?.url ?? link,
+        fallbackArticle: article,
+        origin: RssContentOrigin.httpReadability,
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Extracts a clean [RssReaderArticle] from a full HTML document (fetched via
+  /// HTTP or captured from WebView).
+  RssReaderArticle extractFromDocumentHtml({
+    required String html,
+    required FeedArticle fallbackArticle,
+    required RssContentOrigin origin,
+    Uri? baseUrl,
+    String? titleOverride,
+    String? authorOverride,
+  }) {
+    final document = html_parser.parse(html);
+    final metaTitle = _extractMetaTitle(document);
+    final metaAuthor = _extractMetaAuthor(document);
+    final effectiveTitle = _pickTitle(
+      preferred: titleOverride,
+      articleTitle: fallbackArticle.title,
+      metaTitle: metaTitle,
+      sourceTitle: fallbackArticle.sourceTitle,
+    );
+    final effectiveAuthor =
+        _cleanText(authorOverride) ??
+        _cleanText(fallbackArticle.author) ??
+        metaAuthor;
+
+    final body = document.body;
+    if (body == null) {
+      return RssReaderArticle.fromSummaryFallback(fallbackArticle);
+    }
+
+    _pruneNoise(body);
+    final contentRoot = _selectMainContainer(body) ?? body;
+    final blocks = _extractBlocks(
+      contentRoot,
+      baseUrl: baseUrl ?? fallbackArticle.link,
+      articleTitle: effectiveTitle,
+    );
+
+    return RssReaderArticle(
+      articleId: fallbackArticle.id,
+      title: effectiveTitle,
+      sourceTitle: fallbackArticle.sourceTitle,
+      author: effectiveAuthor,
+      publishedAt: fallbackArticle.publishedAt,
+      link: baseUrl ?? fallbackArticle.link,
+      blocks: blocks,
+      origin: origin,
+      extractedAt: DateTime.now(),
+    );
+  }
+
+  /// Extracts clean [RssContentBlock]s directly from an HTML fragment (such as
+  /// RSS `<content:encoded>` or Readability.js `contentHtml`).
+  RssReaderArticle extractFromFragmentHtml({
+    required String html,
+    required FeedArticle fallbackArticle,
+    required RssContentOrigin origin,
+    Uri? baseUrl,
+    String? titleOverride,
+    String? authorOverride,
+  }) {
+    final fragment = html_parser.parseFragment(html);
+    final wrapper = dom.Element.tag('div');
+    for (final node in fragment.nodes.toList(growable: false)) {
+      wrapper.append(node);
+    }
+    _pruneNoise(wrapper, keepHeaderTags: true);
+    final effectiveTitle = _pickTitle(
+      preferred: titleOverride,
+      articleTitle: fallbackArticle.title,
+      metaTitle: null,
+      sourceTitle: fallbackArticle.sourceTitle,
+    );
+    final blocks = _extractBlocks(
+      wrapper,
+      baseUrl: baseUrl ?? fallbackArticle.link,
+      articleTitle: effectiveTitle,
+    );
+    return RssReaderArticle(
+      articleId: fallbackArticle.id,
+      title: effectiveTitle,
+      sourceTitle: fallbackArticle.sourceTitle,
+      author: _cleanText(authorOverride) ?? _cleanText(fallbackArticle.author),
+      publishedAt: fallbackArticle.publishedAt,
+      link: baseUrl ?? fallbackArticle.link,
+      blocks: blocks,
+      origin: origin,
+      extractedAt: DateTime.now(),
+    );
+  }
+
+  void _pruneNoise(dom.Element root, {bool keepHeaderTags = false}) {
+    final toRemove = <dom.Element>[];
+    void walk(dom.Element element) {
+      for (final child in element.children) {
+        final tag = child.localName?.toLowerCase() ?? '';
+        if (_stripTags.contains(tag)) {
+          toRemove.add(child);
+          continue;
+        }
+        if (!keepHeaderTags && tag == 'header' && !_insideArticle(child)) {
+          toRemove.add(child);
+          continue;
+        }
+        if (_isHiddenElement(child)) {
+          toRemove.add(child);
+          continue;
+        }
+        if (tag != 'body' && tag != 'article' && tag != 'main') {
+          final marker = _classAndId(child);
+          final role = (child.attributes['role'] ?? '').toLowerCase();
+          final isRoleNoise =
+              role == 'navigation' ||
+              role == 'banner' ||
+              role == 'complementary' ||
+              role == 'contentinfo' ||
+              role == 'search';
+          if (isRoleNoise ||
+              (_negativePattern.hasMatch(marker) &&
+                  !_positivePattern.hasMatch(marker))) {
+            // Protect very long containers that happen to have a noisy wrapper name.
+            final textLen = _normalizedText(child).length;
+            if (isRoleNoise || textLen < 600 || _linkDensity(child) > 0.35) {
+              toRemove.add(child);
+              continue;
+            }
+          }
+        }
+        walk(child);
+      }
+    }
+
+    walk(root);
+    for (final element in toRemove) {
+      element.remove();
+    }
+  }
+
+  bool _insideArticle(dom.Element element) {
+    var parent = element.parent;
+    while (parent != null) {
+      if (parent.localName?.toLowerCase() == 'article') return true;
+      parent = parent.parent;
+    }
+    return false;
+  }
+
+  bool _isHiddenElement(dom.Element element) {
+    if (element.attributes.containsKey('hidden')) return true;
+    if (element.attributes['aria-hidden']?.toLowerCase() == 'true') return true;
+    final style = (element.attributes['style'] ?? '')
+        .toLowerCase()
+        .replaceAll(' ', '');
+    return style.contains('display:none') || style.contains('visibility:hidden');
+  }
+
+  dom.Element? _selectMainContainer(dom.Element body) {
+    // 1. Check high-confidence semantic selectors first.
+    dom.Element? bestSemantic;
+    double bestSemanticScore = 0;
+    for (final selector in _semanticSelectors) {
+      for (final candidate in body.querySelectorAll(selector)) {
+        final score = _scoreContainer(candidate, semanticBonus: 35);
+        if (score > bestSemanticScore) {
+          bestSemanticScore = score;
+          bestSemantic = candidate;
+        }
+      }
+    }
+    if (bestSemantic != null && _normalizedText(bestSemantic).length >= 160) {
+      return bestSemantic;
+    }
+
+    // 2. Fall back to Readability-style paragraph-weighted container scoring.
+    final scores = <dom.Element, double>{};
+    final textBlocks = body.querySelectorAll('p, pre, blockquote, section, div');
+    for (final node in textBlocks) {
+      final tag = node.localName?.toLowerCase() ?? '';
+      if ((tag == 'div' || tag == 'section') &&
+          node.querySelector('p, article, section') != null) {
+        continue;
+      }
+      final text = _normalizedText(node);
+      if (text.length < 24) continue;
+      final punctCount = _punctuationPattern.allMatches(text).length;
+      final points = 1.0 + punctCount + math.min(text.length / 80.0, 5.0);
+
+      final parent = node.parent;
+      if (parent != null) {
+        scores[parent] = (scores[parent] ?? _initialClassScore(parent)) + points;
+      }
+      final grandParent = parent?.parent;
+      if (grandParent != null) {
+        scores[grandParent] =
+            (scores[grandParent] ?? _initialClassScore(grandParent)) +
+            points * 0.5;
+      }
+    }
+
+    dom.Element? winner = bestSemantic;
+    double bestScore = bestSemanticScore;
+    for (final entry in scores.entries) {
+      final element = entry.key;
+      final linkDensity = _linkDensity(element);
+      final adjusted = entry.value * (1.0 - linkDensity.clamp(0.0, 0.85));
+      if (adjusted > bestScore) {
+        bestScore = adjusted;
+        winner = element;
+      }
+    }
+    return winner;
+  }
+
+  double _scoreContainer(dom.Element element, {double semanticBonus = 0}) {
+    final text = _normalizedText(element);
+    if (text.length < 40) return 0;
+    final linkDensity = _linkDensity(element);
+    if (linkDensity > 0.6) return 0;
+    final paragraphs = element.querySelectorAll('p').length;
+    final punctCount = _punctuationPattern.allMatches(text).length;
+    final raw =
+        semanticBonus +
+        _initialClassScore(element) +
+        math.min(text.length / 40.0, 80.0) +
+        paragraphs * 4.0 +
+        math.min(punctCount * 1.5, 60.0);
+    return raw * (1.0 - linkDensity.clamp(0.0, 0.85));
+  }
+
+  double _initialClassScore(dom.Element element) {
+    final tag = element.localName?.toLowerCase() ?? '';
+    var score = switch (tag) {
+      'article' || 'main' => 25.0,
+      'section' => 8.0,
+      'div' => 5.0,
+      'td' => 2.0,
+      _ => 0.0,
+    };
+    final marker = _classAndId(element);
+    if (_positivePattern.hasMatch(marker)) score += 20;
+    if (_negativePattern.hasMatch(marker)) score -= 25;
+    return score;
+  }
+
+  double _linkDensity(dom.Element element) {
+    final total = _normalizedText(element).length;
+    if (total == 0) return 0;
+    var linkLength = 0;
+    for (final anchor in element.querySelectorAll('a')) {
+      linkLength += _normalizedText(anchor).length;
+    }
+    return (linkLength / total).clamp(0.0, 1.0);
+  }
+
+  List<RssContentBlock> _extractBlocks(
+    dom.Element root, {
+    required Uri? baseUrl,
+    required String articleTitle,
+  }) {
+    final blocks = <RssContentBlock>[];
+    final normalizedTitle = _normalizeForCompare(articleTitle);
+    var skippedInitialTitle = false;
+
+    void emitTextParagraphs(String text, {RssBlockType type = RssBlockType.paragraph}) {
+      for (final chunk in text.split(RegExp(r'\n{2,}'))) {
+        final clean = _cleanParagraph(chunk);
+        if (clean.isEmpty) continue;
+        if (!skippedInitialTitle &&
+            blocks.isEmpty &&
+            _normalizeForCompare(clean) == normalizedTitle) {
+          skippedInitialTitle = true;
+          continue;
+        }
+        blocks.add(RssContentBlock(type: type, text: clean));
+      }
+    }
+
+    void emitImage(dom.Element img, {String? captionOverride}) {
+      final resolved = _resolveImageUrl(img, baseUrl);
+      if (resolved == null) return;
+      final caption =
+          _cleanText(captionOverride) ??
+          _cleanText(img.attributes['alt']) ??
+          _cleanText(img.attributes['title']) ??
+          '';
+      blocks.add(
+        RssContentBlock(
+          type: RssBlockType.image,
+          text: caption,
+          imageUrl: resolved,
+        ),
+      );
+    }
+
+    void walk(dom.Element element) {
+      final tag = element.localName?.toLowerCase() ?? '';
+      if (_stripTags.contains(tag) || _isHiddenElement(element)) return;
+
+      switch (tag) {
+        case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
+          final text = _cleanParagraph(_textWithBreaks(element));
+          if (text.isEmpty) return;
+          if (!skippedInitialTitle &&
+              blocks.isEmpty &&
+              _normalizeForCompare(text) == normalizedTitle) {
+            skippedInitialTitle = true;
+            return;
+          }
+          final level = int.tryParse(tag.substring(1)) ?? 2;
+          blocks.add(
+            RssContentBlock(
+              type: RssBlockType.heading,
+              text: text,
+              level: level.clamp(1, 4),
+            ),
+          );
+          return;
+
+        case 'pre':
+          final code = element.text.replaceAll('\r\n', '\n').trimRight();
+          if (code.trim().isNotEmpty) {
+            blocks.add(RssContentBlock(type: RssBlockType.codeBlock, text: code));
+          }
+          return;
+
+        case 'blockquote':
+          final text = _textWithBreaks(element)
+              .split('\n')
+              .map(_cleanParagraph)
+              .where((line) => line.isNotEmpty)
+              .join('\n');
+          if (text.isNotEmpty) {
+            blocks.add(
+              RssContentBlock(type: RssBlockType.blockquote, text: text),
+            );
+          }
+          return;
+
+        case 'ul' || 'ol':
+          final ordered = tag == 'ol';
+          var index = 1;
+          for (final item in element.children) {
+            if (item.localName?.toLowerCase() != 'li') continue;
+            final text = _cleanParagraph(_textWithBreaks(item));
+            if (text.isNotEmpty) {
+              blocks.add(
+                RssContentBlock(
+                  type: RssBlockType.listItem,
+                  text: text,
+                  ordered: ordered,
+                  level: index,
+                ),
+              );
+              index++;
+            }
+            for (final img in item.querySelectorAll('img')) {
+              emitImage(img);
+            }
+          }
+          return;
+
+        case 'figure':
+          final caption = element.querySelector('figcaption')?.text;
+          final imgs = element.querySelectorAll('img');
+          if (imgs.isNotEmpty) {
+            for (final img in imgs) {
+              emitImage(img, captionOverride: caption);
+            }
+            return;
+          }
+          break;
+
+        case 'img':
+          emitImage(element);
+          return;
+
+        case 'hr':
+          if (blocks.isNotEmpty && blocks.last.type != RssBlockType.divider) {
+            blocks.add(const RssContentBlock(type: RssBlockType.divider));
+          }
+          return;
+
+        case 'p':
+          _walkParagraphWithInlineImages(element, emitTextParagraphs, emitImage);
+          return;
+      }
+
+      // Container elements (div, section, article, main, table, etc.):
+      // Walk child nodes in document order so bare text between elements isn't lost.
+      final hasBlockChild = element.children.any(_isBlockElement);
+      if (!hasBlockChild) {
+        _walkParagraphWithInlineImages(element, emitTextParagraphs, emitImage);
+        return;
+      }
+
+      final inlineBuffer = StringBuffer();
+      void flushInline() {
+        final raw = inlineBuffer.toString();
+        inlineBuffer.clear();
+        if (raw.trim().isNotEmpty) {
+          emitTextParagraphs(raw);
+        }
+      }
+
+      for (final node in element.nodes) {
+        if (node is dom.Text) {
+          inlineBuffer.write(node.text);
+        } else if (node is dom.Element) {
+          final childTag = node.localName?.toLowerCase() ?? '';
+          if (childTag == 'br') {
+            inlineBuffer.write('\n\n');
+          } else if (childTag == 'img') {
+            flushInline();
+            emitImage(node);
+          } else if (_isBlockElement(node) ||
+              node.querySelector('img') != null) {
+            flushInline();
+            walk(node);
+          } else {
+            inlineBuffer.write(_textWithBreaks(node));
+          }
+        }
+      }
+      flushInline();
+    }
+
+    walk(root);
+    return _deduplicateBlocks(blocks);
+  }
+
+  void _walkParagraphWithInlineImages(
+    dom.Element element,
+    void Function(String text, {RssBlockType type}) emitText,
+    void Function(dom.Element img, {String? captionOverride}) emitImage,
+  ) {
+    if (element.querySelector('img') == null) {
+      emitText(_textWithBreaks(element));
+      return;
+    }
+    final buffer = StringBuffer();
+    void flush() {
+      final raw = buffer.toString();
+      buffer.clear();
+      if (raw.trim().isNotEmpty) emitText(raw);
+    }
+
+    void collect(dom.Node node) {
+      if (node is dom.Text) {
+        buffer.write(node.text);
+      } else if (node is dom.Element) {
+        final tag = node.localName?.toLowerCase() ?? '';
+        if (_stripTags.contains(tag) || _isHiddenElement(node)) return;
+        if (tag == 'br') {
+          buffer.write('\n\n');
+        } else if (tag == 'img') {
+          flush();
+          emitImage(node);
+        } else {
+          for (final child in node.nodes) {
+            collect(child);
+          }
+        }
+      }
+    }
+
+    for (final child in element.nodes) {
+      collect(child);
+    }
+    flush();
+  }
+
+  List<RssContentBlock> _deduplicateBlocks(List<RssContentBlock> input) {
+    final result = <RssContentBlock>[];
+    for (final block in input) {
+      if (result.isNotEmpty) {
+        final prev = result.last;
+        if (prev.type == block.type &&
+            prev.text == block.text &&
+            prev.imageUrl == block.imageUrl) {
+          continue;
+        }
+      }
+      result.add(block);
+    }
+    while (result.isNotEmpty && result.first.type == RssBlockType.divider) {
+      result.removeAt(0);
+    }
+    while (result.isNotEmpty && result.last.type == RssBlockType.divider) {
+      result.removeLast();
+    }
+    return result;
+  }
+
+  bool _isBlockElement(dom.Element element) {
+    const blockTags = {
+      'article',
+      'aside',
+      'blockquote',
+      'dd',
+      'details',
+      'div',
+      'dl',
+      'dt',
+      'figcaption',
+      'figure',
+      'footer',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'header',
+      'hr',
+      'li',
+      'main',
+      'nav',
+      'ol',
+      'p',
+      'pre',
+      'section',
+      'table',
+      'tbody',
+      'td',
+      'th',
+      'thead',
+      'tr',
+      'ul',
+    };
+    return blockTags.contains(element.localName?.toLowerCase());
+  }
+
+  String _textWithBreaks(dom.Element element) {
+    final buffer = StringBuffer();
+    void collect(dom.Node node) {
+      if (node is dom.Text) {
+        buffer.write(node.text);
+      } else if (node is dom.Element) {
+        final tag = node.localName?.toLowerCase() ?? '';
+        if (_stripTags.contains(tag) || _isHiddenElement(node)) return;
+        if (tag == 'br') {
+          buffer.write('\n');
+        } else {
+          for (final child in node.nodes) {
+            collect(child);
+          }
+        }
+      }
+    }
+
+    for (final child in element.nodes) {
+      collect(child);
+    }
+    return buffer.toString();
+  }
+
+  String? _resolveImageUrl(dom.Element img, Uri? baseUrl) {
+    final width = int.tryParse(img.attributes['width'] ?? '');
+    final height = int.tryParse(img.attributes['height'] ?? '');
+    if ((width != null && width > 0 && width <= 32) ||
+        (height != null && height > 0 && height <= 32)) {
+      return null;
+    }
+
+    final candidates = <String?>[
+      img.attributes['data-src'],
+      img.attributes['data-original'],
+      img.attributes['data-actualsrc'],
+      img.attributes['data-lazy-src'],
+      img.attributes['data-url'],
+      _pickSrcsetUrl(img.attributes['data-srcset']),
+      _pickSrcsetUrl(img.attributes['srcset']),
+      img.attributes['src'],
+    ];
+
+    String? chosen;
+    for (final candidate in candidates) {
+      final clean = _cleanText(candidate);
+      if (clean == null) continue;
+      if (clean.startsWith('data:')) continue;
+      chosen = clean;
+      break;
+    }
+    if (chosen == null) return null;
+
+    Uri? uri = Uri.tryParse(chosen);
+    if (uri == null) return null;
+    if (!uri.hasScheme) {
+      if (chosen.startsWith('//')) {
+        uri = Uri.tryParse('${baseUrl?.scheme ?? 'https'}:$chosen');
+      } else if (baseUrl != null) {
+        uri = baseUrl.resolveUri(uri);
+      }
+    }
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return null;
+    }
+
+    final urlString = uri.toString();
+    final marker = '${img.attributes['class'] ?? ''} ${img.attributes['alt'] ?? ''} $urlString';
+    if (_noiseImagePattern.hasMatch(marker) &&
+        width != null &&
+        width < 120) {
+      return null;
+    }
+    if (urlString.toLowerCase().endsWith('.svg') ||
+        _noiseImagePattern.hasMatch(urlString)) {
+      return null;
+    }
+    return urlString;
+  }
+
+  String? _pickSrcsetUrl(String? srcset) {
+    final clean = _cleanText(srcset);
+    if (clean == null) return null;
+    String? bestUrl;
+    var bestWeight = -1.0;
+    for (final part in clean.split(',')) {
+      final tokens = part.trim().split(RegExp(r'\s+'));
+      if (tokens.isEmpty || tokens.first.isEmpty) continue;
+      var weight = 1.0;
+      if (tokens.length > 1) {
+        final descriptor = tokens[1].toLowerCase();
+        if (descriptor.endsWith('w')) {
+          weight = double.tryParse(descriptor.substring(0, descriptor.length - 1)) ?? 1;
+        } else if (descriptor.endsWith('x')) {
+          weight = (double.tryParse(descriptor.substring(0, descriptor.length - 1)) ?? 1) * 500;
+        }
+      }
+      if (weight >= bestWeight) {
+        bestWeight = weight;
+        bestUrl = tokens.first;
+      }
+    }
+    return bestUrl;
+  }
+
+  String? _extractMetaTitle(dom.Document document) {
+    final selectors = [
+      'meta[property="og:title"]',
+      'meta[name="twitter:title"]',
+      'meta[name="title"]',
+    ];
+    for (final selector in selectors) {
+      final value = _cleanText(document.querySelector(selector)?.attributes['content']);
+      if (value != null) return value;
+    }
+    final h1 = _cleanText(document.querySelector('article h1, main h1, h1')?.text);
+    if (h1 != null && h1.length >= 4) return h1;
+    return _cleanText(document.querySelector('title')?.text);
+  }
+
+  String? _extractMetaAuthor(dom.Document document) {
+    final selectors = [
+      'meta[name="author"]',
+      'meta[property="article:author"]',
+      'meta[name="twitter:creator"]',
+      '[rel="author"]',
+      '[itemprop="author"]',
+    ];
+    for (final selector in selectors) {
+      final element = document.querySelector(selector);
+      final value = _cleanText(
+        element?.attributes['content'] ?? element?.text,
+      );
+      if (value != null && value.length <= 60) return value;
+    }
+    return null;
+  }
+
+  String _pickTitle({
+    required String? preferred,
+    required String articleTitle,
+    required String? metaTitle,
+    required String sourceTitle,
+  }) {
+    final cleanPreferred = _cleanText(preferred);
+    if (cleanPreferred != null && cleanPreferred.length >= 2) {
+      return cleanPreferred;
+    }
+    final cleanArticle = _cleanText(articleTitle);
+    if (cleanArticle != null && cleanArticle.isNotEmpty) {
+      return cleanArticle;
+    }
+    return _cleanText(metaTitle) ?? _cleanText(sourceTitle) ?? '';
+  }
+
+  String _classAndId(dom.Element element) =>
+      '${element.attributes['class'] ?? ''} ${element.attributes['id'] ?? ''}';
+
+  String _normalizedText(dom.Element element) =>
+      element.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  String _cleanParagraph(String value) =>
+      value.replaceAll('\u00A0', ' ').replaceAll(RegExp(r'[ \t\r\f\v]+'), ' ').trim();
+
+  String _normalizeForCompare(String value) =>
+      value.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+
+  String? _cleanText(String? value) {
+    if (value == null) return null;
+    final clean = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return clean.isEmpty ? null : clean;
+  }
+
+  void dispose() {
+    if (_ownsClient) _client.close();
+  }
+}

@@ -61,7 +61,12 @@ class RssService {
         articles: feed.items
             .take(30)
             .map((item) {
-              final link = item.links.isEmpty ? null : item.links.first.href;
+              final link = _pickAtomLink(item.links);
+              final rawHtml = _clean(item.content) ?? _clean(item.summary);
+              final author = item.authors
+                  .map((person) => _clean(person.name))
+                  .whereType<String>()
+                  .firstOrNull;
               return FeedArticle(
                 id: item.id ?? link ?? '${source.id}-${item.title}',
                 sourceId: source.id,
@@ -72,6 +77,8 @@ class RssService {
                 publishedAt: DateTime.tryParse(
                   item.updated ?? item.published ?? '',
                 ),
+                contentHtml: rawHtml,
+                author: author,
               );
             })
             .toList(growable: false),
@@ -86,18 +93,36 @@ class RssService {
       articles: feed.items
           .take(30)
           .map((item) {
+            final encoded = _clean(item.content?.value);
+            final description = _clean(item.description);
+            final rawHtml = encoded ?? description;
+            final author = _clean(item.dc?.creator) ?? _clean(item.author);
             return FeedArticle(
               id: item.guid ?? item.link ?? '${source.id}-${item.title}',
               sourceId: source.id,
               sourceTitle: sourceTitle,
               title: _clean(item.title) ?? '',
-              summary: _plainText(item.description ?? ''),
+              summary: _plainText(description ?? encoded ?? ''),
               link: item.link == null ? null : Uri.tryParse(item.link!),
               publishedAt: _parseRssDate(item.pubDate),
+              contentHtml: rawHtml,
+              author: author,
             );
           })
           .toList(growable: false),
     );
+  }
+
+  String? _pickAtomLink(List<AtomLink> links) {
+    if (links.isEmpty) return null;
+    for (final link in links) {
+      final rel = link.rel?.toLowerCase();
+      if ((rel == null || rel.isEmpty || rel == 'alternate') &&
+          _clean(link.href) != null) {
+        return link.href!.trim();
+      }
+    }
+    return _clean(links.first.href);
   }
 
   bool _looksLikeAtom(String value) {
@@ -116,8 +141,46 @@ class RssService {
   }
 
   DateTime? _parseRssDate(String? value) {
-    if (value == null) return null;
-    return DateTime.tryParse(value);
+    final clean = _clean(value);
+    if (clean == null) return null;
+    final iso = DateTime.tryParse(clean);
+    if (iso != null) return iso;
+    // RFC 822 / RFC 2822: e.g. "Mon, 17 Aug 2026 09:41:00 +0800" or "GMT".
+    final match = RegExp(
+      r'^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+(\d{2}):(\d{2})(?::(\d{2}))?\s*(GMT|UTC|[+-]\d{4})?$',
+      caseSensitive: false,
+    ).firstMatch(clean);
+    if (match == null) return null;
+    const months = {
+      'jan': 1,
+      'feb': 2,
+      'mar': 3,
+      'apr': 4,
+      'may': 5,
+      'jun': 6,
+      'jul': 7,
+      'aug': 8,
+      'sep': 9,
+      'oct': 10,
+      'nov': 11,
+      'dec': 12,
+    };
+    final month = months[match.group(2)!.toLowerCase()];
+    if (month == null) return null;
+    final day = int.parse(match.group(1)!);
+    final year = int.parse(match.group(3)!);
+    final hour = int.parse(match.group(4)!);
+    final minute = int.parse(match.group(5)!);
+    final second = int.parse(match.group(6) ?? '0');
+    final tz = match.group(7)?.toUpperCase();
+    var utc = DateTime.utc(year, month, day, hour, minute, second);
+    if (tz != null && (tz.startsWith('+') || tz.startsWith('-')) && tz.length == 5) {
+      final sign = tz.startsWith('+') ? 1 : -1;
+      final tzHours = int.tryParse(tz.substring(1, 3)) ?? 0;
+      final tzMinutes = int.tryParse(tz.substring(3, 5)) ?? 0;
+      utc = utc.subtract(Duration(minutes: sign * (tzHours * 60 + tzMinutes)));
+    }
+    return utc;
   }
 
   void dispose() => _client.close();

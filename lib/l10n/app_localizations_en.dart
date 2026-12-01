@@ -1013,4 +1013,90 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get readingCompleted => 'Finished';
+
+  @override
+  String get rssReaderTitle => 'Reader mode';
+
+  @override
+  String get rssTextOnlyMode => 'Text only';
+
+  @override
+  String get rssWithImagesMode => 'With images';
+
+  @override
+  String get rssSwitchToTextOnly => 'Switch to text-only mode';
+
+  @override
+  String get rssSwitchToWithImages => 'Show article images';
+
+  @override
+  String get rssTextOnlyEnabled => 'Switched to text-only mode';
+
+  @override
+  String get rssImagesEnabled => 'Article images restored';
+
+  @override
+  String get rssExtractingBody => 'Extracting article text…';
+
+  @override
+  String get rssDeepExtractingBody => 'Running deep Reader Mode extraction…';
+
+  @override
+  String get rssDeepExtractAction => 'Deep extract article';
+
+  @override
+  String get rssRefreshExtractAction => 'Re-extract article';
+
+  @override
+  String get rssOpenInBrowser => 'Open original in browser';
+
+  @override
+  String get rssSaveToLibrary => 'Save to library';
+
+  @override
+  String get rssSavedToLibrary => 'Saved to library';
+
+  @override
+  String get rssSaveToLibraryFailed => 'Failed to save to library';
+
+  @override
+  String get rssOpenSavedDocument => 'Open';
+
+  @override
+  String get rssSummaryFallbackNotice =>
+      'Could not extract the full page automatically. Showing the feed summary.';
+
+  @override
+  String get rssEmptyArticleNotice =>
+      'No article preview available. Open the original link in your browser.';
+
+  @override
+  String get rssRetryExtract => 'Retry';
+
+  @override
+  String get rssOriginCache => 'Cached';
+
+  @override
+  String get rssOriginFeedFull => 'Feed full text';
+
+  @override
+  String get rssOriginReader => 'Reader mode';
+
+  @override
+  String get rssOriginDeepReader => 'Deep extract';
+
+  @override
+  String get rssOriginSummary => 'Summary';
+
+  @override
+  String get rssIncreaseFontSize => 'Larger text';
+
+  @override
+  String get rssDecreaseFontSize => 'Smaller text';
+
+  @override
+  String get rssResetFontSize => 'Reset text size';
+
+  @override
+  String get rssImageLoadFailed => 'Failed to load image';
 }

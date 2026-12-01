@@ -950,4 +950,88 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readingCompleted => '已读完';
+
+  @override
+  String get rssReaderTitle => '阅读模式';
+
+  @override
+  String get rssTextOnlyMode => '纯文字';
+
+  @override
+  String get rssWithImagesMode => '图文';
+
+  @override
+  String get rssSwitchToTextOnly => '切换为纯文字模式';
+
+  @override
+  String get rssSwitchToWithImages => '显示正文插图';
+
+  @override
+  String get rssTextOnlyEnabled => '已切换为纯文字模式';
+
+  @override
+  String get rssImagesEnabled => '已恢复显示正文插图';
+
+  @override
+  String get rssExtractingBody => '正在提取网页正文…';
+
+  @override
+  String get rssDeepExtractingBody => '正在使用深度阅读模式提取正文…';
+
+  @override
+  String get rssDeepExtractAction => '深度提取正文';
+
+  @override
+  String get rssRefreshExtractAction => '重新提取正文';
+
+  @override
+  String get rssOpenInBrowser => '在浏览器中打开原文';
+
+  @override
+  String get rssSaveToLibrary => '保存到本地书库';
+
+  @override
+  String get rssSavedToLibrary => '已保存到书库';
+
+  @override
+  String get rssSaveToLibraryFailed => '保存到书库失败';
+
+  @override
+  String get rssOpenSavedDocument => '立即查看';
+
+  @override
+  String get rssSummaryFallbackNotice => '未能自动提取网页全文，当前显示订阅源摘要。';
+
+  @override
+  String get rssEmptyArticleNotice => '订阅源未提供正文摘要，请在浏览器中打开原文。';
+
+  @override
+  String get rssRetryExtract => '重试提取';
+
+  @override
+  String get rssOriginCache => '已缓存';
+
+  @override
+  String get rssOriginFeedFull => '订阅全文';
+
+  @override
+  String get rssOriginReader => '阅读模式';
+
+  @override
+  String get rssOriginDeepReader => '深度提取';
+
+  @override
+  String get rssOriginSummary => '摘要';
+
+  @override
+  String get rssIncreaseFontSize => '增大字号';
+
+  @override
+  String get rssDecreaseFontSize => '减小字号';
+
+  @override
+  String get rssResetFontSize => '恢复默认字号';
+
+  @override
+  String get rssImageLoadFailed => '图片加载失败';
 }
