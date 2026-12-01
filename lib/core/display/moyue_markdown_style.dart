@@ -207,16 +207,16 @@ MarkdownStyleSheet buildMoyueMarkdownStyleSheet(BuildContext context) {
     blockSpacing: inkMode ? 18 : 16,
     h1: theme.textTheme.headlineLarge?.copyWith(
       color: palette.heading,
-      height: 1.2,
-      fontWeight: FontWeight.w800,
-      letterSpacing: -0.65,
+      height: inkMode ? 1.28 : 1.2,
+      fontWeight: inkMode ? FontWeight.w700 : FontWeight.w800,
+      letterSpacing: inkMode ? 0 : -0.65,
     ),
     h1Padding: const EdgeInsets.only(top: 22, bottom: 9),
     h2: theme.textTheme.headlineMedium?.copyWith(
       color: palette.heading,
-      height: 1.27,
+      height: inkMode ? 1.32 : 1.27,
       fontWeight: FontWeight.w700,
-      letterSpacing: -0.38,
+      letterSpacing: inkMode ? 0 : -0.38,
     ),
     h2Padding: const EdgeInsets.only(top: 18, bottom: 8),
     h3: theme.textTheme.titleLarge?.copyWith(
@@ -243,19 +243,36 @@ MarkdownStyleSheet buildMoyueMarkdownStyleSheet(BuildContext context) {
       decorationColor: palette.mutedForeground,
     ),
     a: body.copyWith(
-      color: palette.link,
+      color: inkMode ? palette.heading : palette.link,
       fontWeight: FontWeight.w600,
       decoration: TextDecoration.underline,
-      decorationColor: palette.link.withValues(alpha: 0.52),
-      decorationThickness: 1.15,
+      decorationColor: inkMode
+          ? palette.heading
+          : palette.link.withValues(alpha: 0.52),
+      decorationThickness: inkMode ? 1.0 : 1.15,
     ),
-    blockquote: body.copyWith(color: palette.mutedForeground, height: 1.7),
-    blockquotePadding: const EdgeInsets.fromLTRB(18, 14, 17, 14),
-    blockquoteDecoration: BoxDecoration(
-      color: palette.blockquoteSurface,
-      border: Border(left: BorderSide(color: palette.accent, width: 3.5)),
-      borderRadius: BorderRadius.circular(13),
+    blockquote: body.copyWith(
+      color: palette.mutedForeground,
+      height: inkMode ? 1.8 : 1.7,
+      fontStyle: inkMode ? FontStyle.italic : null,
     ),
+    blockquotePadding: inkMode
+        ? const EdgeInsets.fromLTRB(16, 4, 8, 4)
+        : const EdgeInsets.fromLTRB(18, 14, 17, 14),
+    blockquoteDecoration: inkMode
+        ? BoxDecoration(
+            color: Colors.transparent,
+            border: Border(
+              left: BorderSide(color: palette.heading, width: 2.5),
+            ),
+          )
+        : BoxDecoration(
+            color: palette.blockquoteSurface,
+            border: Border(
+              left: BorderSide(color: palette.accent, width: 3.5),
+            ),
+            borderRadius: BorderRadius.circular(13),
+          ),
     // Inline code stays in the paragraph's TextSpan flow. Do not inherit
     // bodyMedium tracking/word spacing or introduce a separate line height.
     code: TextStyle(
@@ -276,7 +293,7 @@ MarkdownStyleSheet buildMoyueMarkdownStyleSheet(BuildContext context) {
     codeblockPadding: EdgeInsets.zero,
     codeblockDecoration: BoxDecoration(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(inkMode ? 4 : 16),
       boxShadow: inkMode
           ? const []
           : [
@@ -445,6 +462,7 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
   @override
   Widget build(BuildContext context) {
     final palette = widget.palette;
+    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
     final isDark =
         ThemeData.estimateBrightnessForColor(palette.background) ==
         Brightness.dark;
@@ -452,51 +470,62 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
       key: const ValueKey('moyue-code-block'),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            palette.background,
-            Color.alphaBlend(
-              palette.accent.withValues(alpha: isDark ? 0.025 : 0.018),
-              palette.background,
-            ),
-          ],
+        color: inkMode ? palette.background : null,
+        gradient: inkMode
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  palette.background,
+                  Color.alphaBlend(
+                    palette.accent.withValues(alpha: isDark ? 0.025 : 0.018),
+                    palette.background,
+                  ),
+                ],
+              ),
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 16),
+        border: Border.all(
+          color: inkMode ? palette.foreground : palette.outline,
+          width: inkMode ? 1.0 : 0.8,
         ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: palette.outline, width: 0.8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeader(context),
-          Container(height: 0.8, color: palette.outline),
+          _buildHeader(context, inkMode: inkMode),
+          Container(
+            height: inkMode ? 1.0 : 0.8,
+            color: inkMode ? palette.foreground : palette.outline,
+          ),
           _buildCode(context),
         ],
       ),
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(BuildContext context, {required bool inkMode}) {
     final palette = widget.palette;
     return SelectionContainer.disabled(
       child: ColoredBox(
         color: palette.headerBackground,
         child: SizedBox(
-          height: 44,
+          height: inkMode ? 38 : 44,
           child: Padding(
             padding: const EdgeInsets.only(left: 14, right: 4),
             child: Row(
               children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: palette.accent,
-                    shape: BoxShape.circle,
+                if (!inkMode) ...[
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: palette.accent,
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 9),
+                  const SizedBox(width: 9),
+                ],
                 Expanded(
                   child: Row(
                     children: [

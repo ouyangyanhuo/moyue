@@ -172,7 +172,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get inkModeDescription =>
-      '使用绿色电子纸配色与系统衬线字体，减少动态效果。切换需重启，原有的字体和配色设置会保留。';
+      '模拟 Carta 哑光石白墨水屏：无毛玻璃与阴影，采用实体墨线排版、误差扩散黑白图片与点按整屏翻页。切换需重启，原有设置会保留。';
 
   @override
   String get inkModeRestartDescription =>
@@ -186,7 +186,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get managedByInkModeDescription =>
-      '墨模式正在使用专属的绿色墨屏配色、系统衬线字体、固定字号与阅读风格。这里保存的原设置不会丢失，关闭墨模式后会自动恢复。';
+      '墨模式正在使用专属的石白墨水屏配色、系统衬线字体、实体墨线界面与印刷排版。这里保存的原设置不会丢失，关闭墨模式后会自动恢复。';
 
   @override
   String get inkTypeface => '系统衬线字体';
@@ -938,7 +938,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fpsDisplayShort => '在右上角显示实时帧率';
 
   @override
-  String get inkModeShort => '绿纸灰阶与衬线排版，切换需重启';
+  String get inkModeShort => '哑光石白墨水屏、去玻璃化与点按翻页';
 
   @override
   String get webReaderShort => '用系统 WebView 渲染复杂 HTML';

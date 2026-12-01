@@ -16,9 +16,9 @@ abstract final class MoyuePalette {
   static const mutedInk = Color(0xFF697068);
   static const moss = Color(0xFFC3C6B8);
   static const hairline = Color(0xFFCFD3C9);
-  static const eInkPaper = Color(0xFFDFE0D1);
-  static const eInkSurface = Color(0xFFCECFBE);
-  static const eInk = Color(0xFF1E201C);
+  static const eInkPaper = Color(0xFFE6E6DF);
+  static const eInkSurface = Color(0xFFD8D8CF);
+  static const eInk = Color(0xFF141513);
   static const nightPaper = Color(0xFF171A18);
   static const nightSurface = Color(0xFF202420);
   static const nightSurfaceStrong = Color(0xFF2A2F2A);
@@ -76,26 +76,26 @@ class MoyueInkTheme extends ThemeExtension<MoyueInkTheme> {
       other == null || t < 0.5 ? this : other;
 }
 
-/// 墨模式 16 级灰阶：模拟真实电子纸的暖中性色。
-/// 绿色通道略高于蓝色，呼应品牌苔绿；整体保持中性，长文阅读不腻。
-/// 同时供 [InkImageProcessor] 做图片 16 色量化，勿在此之外复制色值。
+/// 墨模式 16 级灰阶：模拟现代 E-Ink Carta 1300 的微暖石白哑光纸面与碳黑油墨。
+/// 整体高度中性，仅保留极微弱暖意（G 略高于 B 2–9 级），避免液晶发绿或纯白眩光。
+/// 同时供 [InkImageProcessor] 做图片 16 色误差扩散量化，勿在此之外复制色值。
 const List<Color> moyueInkGrayRamp = <Color>[
-  Color(0xFF1E201C),
-  Color(0xFF272925),
-  Color(0xFF30332D),
-  Color(0xFF3A3D36),
-  Color(0xFF45483F),
-  Color(0xFF505349),
-  Color(0xFF5C5F53),
-  Color(0xFF686B5E),
-  Color(0xFF75786A),
-  Color(0xFF83867A),
-  Color(0xFF909387),
-  Color(0xFF9EA294),
-  Color(0xFFADB1A2),
-  Color(0xFFBDC0AF),
-  Color(0xFFCECFBE),
-  Color(0xFFDFE0D1),
+  Color(0xFF141513),
+  Color(0xFF181917),
+  Color(0xFF232421),
+  Color(0xFF2F302D),
+  Color(0xFF3C3D39),
+  Color(0xFF4A4B47),
+  Color(0xFF585954),
+  Color(0xFF676862),
+  Color(0xFF777871),
+  Color(0xFF878880),
+  Color(0xFF989991),
+  Color(0xFFA9AAA2),
+  Color(0xFFBABBB3),
+  Color(0xFFCBCBC3),
+  Color(0xFFD8D8CF),
+  Color(0xFFE6E6DF),
 ];
 
 ThemeData buildMoyueTheme({
@@ -253,7 +253,7 @@ ThemeData buildMoyueTheme({
           ink: scheme.onSurface,
           mutedInk: scheme.onSurfaceVariant,
           grayRamp: moyueInkGrayRamp,
-          textureOpacity: dark ? 0.16 : 0.2,
+          textureOpacity: dark ? 0.11 : 0.15,
         )
       else
         MoyueInkTheme.disabled,
@@ -261,49 +261,104 @@ ThemeData buildMoyueTheme({
     splashFactory: inkMode || reduceMotion
         ? NoSplash.splashFactory
         : InkSparkle.splashFactory,
-    dividerColor: scheme.outlineVariant,
+    highlightColor: inkMode
+        ? scheme.onSurface.withValues(alpha: 0.08)
+        : null,
+    dividerColor: inkMode ? scheme.outline : scheme.outlineVariant,
     appBarTheme: AppBarTheme(
       elevation: 0,
       scrolledUnderElevation: 0,
-      backgroundColor: Colors.transparent,
+      backgroundColor: inkMode ? scheme.surface : Colors.transparent,
       foregroundColor: scheme.onSurface,
       titleTextStyle: textTheme.titleLarge,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.58),
+      fillColor: inkMode
+          ? scheme.surface
+          : scheme.surfaceContainerHighest.withValues(alpha: 0.58),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
-        borderSide: BorderSide.none,
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 18),
+        borderSide: inkMode
+            ? BorderSide(color: scheme.outline, width: 1)
+            : BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
-        borderSide: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 18),
+        borderSide: BorderSide(
+          color: inkMode ? scheme.outline : scheme.outlineVariant,
+          width: 1,
+        ),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
-        borderSide: BorderSide(color: scheme.primary, width: 1.4),
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 18),
+        borderSide: BorderSide(
+          color: inkMode ? scheme.onSurface : scheme.primary,
+          width: 1.4,
+        ),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
-      color: scheme.surfaceContainer,
+      color: inkMode ? scheme.surface : scheme.surfaceContainer,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 16),
         side: BorderSide(
           color: inkMode
-              ? scheme.outlineVariant
+              ? scheme.outline
               : scheme.outlineVariant.withValues(alpha: 0.55),
-          width: 0.8,
+          width: inkMode ? 1 : 0.8,
         ),
       ),
     ),
+    dialogTheme: inkMode
+        ? DialogThemeData(
+            elevation: 0,
+            backgroundColor: scheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+              side: BorderSide(color: scheme.onSurface, width: 1),
+            ),
+          )
+        : null,
+    bottomSheetTheme: inkMode
+        ? BottomSheetThemeData(
+            elevation: 0,
+            backgroundColor: scheme.surface,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.zero,
+            ),
+          )
+        : null,
+    filledButtonTheme: inkMode
+        ? FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              elevation: 0,
+              backgroundColor: scheme.onSurface,
+              foregroundColor: scheme.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          )
+        : null,
+    outlinedButtonTheme: inkMode
+        ? OutlinedButtonThemeData(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: scheme.onSurface,
+              side: BorderSide(color: scheme.onSurface, width: 1),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          )
+        : null,
     dividerTheme: DividerThemeData(
-      color: scheme.outlineVariant,
+      color: inkMode ? scheme.outlineVariant : scheme.outlineVariant,
       space: 1,
-      thickness: 1,
+      thickness: inkMode ? 0.9 : 1,
     ),
   );
 }

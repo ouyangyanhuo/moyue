@@ -22,8 +22,8 @@ void main() {
     expect(theme.textTheme.bodyLarge?.fontFamily, isNot('Source Han Serif SC'));
     expect(ink?.enabled, isTrue);
     expect(ink?.grayRamp, hasLength(16));
-    expect(ink?.grayRamp.first, const Color(0xFF1E201C));
-    expect(ink?.grayRamp.last, const Color(0xFFDFE0D1));
+    expect(ink?.grayRamp.first, const Color(0xFF141513));
+    expect(ink?.grayRamp.last, const Color(0xFFE6E6DF));
     expect(theme.colorScheme.primary, isNot(Colors.green));
     expect(theme.splashFactory, NoSplash.splashFactory);
     final allowed = ink!.grayRamp.map((color) => color.toARGB32()).toSet();

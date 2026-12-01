@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 enum MoyueCreateAction { markdown, folder, import }
 
@@ -17,34 +18,43 @@ class MoyueMaterialSheet extends StatelessWidget {
   final bool expand;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainerLow,
-    elevation: 2,
-    shadowColor: Colors.black.withValues(alpha: 0.12),
-    clipBehavior: Clip.antiAlias,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
-    child: SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-        children: [
-          Container(
-            width: 34,
-            height: 4,
-            margin: const EdgeInsets.only(top: 10, bottom: 8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.onSurfaceVariant
-                  .withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(99),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    return Material(
+      color: inkMode ? colors.surface : colors.surfaceContainerLow,
+      elevation: inkMode ? 0 : 2,
+      shadowColor: Colors.black.withValues(alpha: 0.12),
+      clipBehavior: Clip.antiAlias,
+      shape: inkMode
+          ? Border(top: BorderSide(color: colors.onSurface, width: 1.2))
+          : const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
             ),
-          ),
-          if (expand) Expanded(child: child) else child,
-        ],
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            if (!inkMode)
+              Container(
+                width: 34,
+                height: 4,
+                margin: const EdgeInsets.only(top: 10, bottom: 8),
+                decoration: BoxDecoration(
+                  color: colors.onSurfaceVariant.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              )
+            else
+              const SizedBox(height: 8),
+            if (expand) Expanded(child: child) else child,
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// 首页与文件夹页共用的 Material 新增面板。

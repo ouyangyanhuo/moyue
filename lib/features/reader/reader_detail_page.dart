@@ -74,7 +74,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final _readerMenuVisible = ValueNotifier<bool>(false);
   final _chromeVisible = ValueNotifier<bool>(true);
+  final _scrollProgress = ValueNotifier<double>(0);
   final _readerMessage = ValueNotifier<String?>(null);
+  bool _chromeInitialized = false;
   int? _tapPointerId;
   Offset? _tapDownPosition;
   DateTime? _tapDownAt;
@@ -105,9 +107,19 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     super.initState();
     _document = widget.document;
     WidgetsBinding.instance.addObserver(this);
-    _scrollController.addListener(_recordNativePosition);
+    _scrollController.addListener(_onScrollChanged);
     _initializeProgress();
     MoyueStorageService.instance.addListener(_reloadDocument);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_chromeInitialized) {
+      _chromeInitialized = true;
+      final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+      if (inkMode) _chromeVisible.value = false;
+    }
   }
 
   void _initializeProgress() {
@@ -166,6 +178,41 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if ((position.pixels - target).abs() > 0.5) {
       _scrollController.jumpTo(target);
     }
+    _updateScrollProgress();
+  }
+
+  void _onScrollChanged() {
+    _updateScrollProgress();
+    _recordNativePosition();
+  }
+
+  void _updateScrollProgress() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (!position.hasContentDimensions) return;
+    final max = position.maxScrollExtent;
+    final fraction = max <= 0 ? 1.0 : (position.pixels / max).clamp(0.0, 1.0);
+    if ((_scrollProgress.value - fraction).abs() > 0.004) {
+      _scrollProgress.value = fraction;
+    }
+  }
+
+  void _stepPage(int direction) {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (!position.hasContentDimensions) return;
+    _takeOverReading();
+    // Leave ~52px (~1.5 lines) overlap so the eye never loses its place.
+    final step = math.max(120.0, position.viewportDimension - 52.0);
+    final target = (position.pixels + direction * step).clamp(
+      0.0,
+      position.maxScrollExtent,
+    );
+    if ((target - position.pixels).abs() < 0.5) return;
+    _scrollController.jumpTo(target);
+    _updateScrollProgress();
+    _recordNativePosition();
+    unawaited(_progressSession.flush());
   }
 
   void _takeOverReading() {
@@ -252,7 +299,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _textScale = 1;
       _imageCache.clear();
       _markdownHeadingKeys.clear();
-      _chromeVisible.value = true;
+      _scrollProgress.value = 0;
+      _chromeVisible.value =
+          !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false);
       _initializeProgress();
     }
   }
@@ -267,6 +316,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _readerMessageTimer?.cancel();
     _readerMenuVisible.dispose();
     _chromeVisible.dispose();
+    _scrollProgress.dispose();
     _readerMessage.dispose();
     _scrollController.dispose();
     _overlayTone.dispose();
@@ -278,12 +328,16 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final display = DisplayPreferencesScope.maybeOf(context);
-    final readerTopInset = MediaQuery.paddingOf(context).top + 72;
-    final readerBottomInset = MediaQuery.paddingOf(context).bottom + 92;
+    final inkMode = display?.isInkMode ?? false;
     final useWebView =
         _document.kind == DocumentKind.html &&
         (display?.htmlWebViewEnabled ?? false);
-    final inkMode = display?.isInkMode ?? false;
+    final inkBookLayout = inkMode && !useWebView;
+    final readerTopInset =
+        MediaQuery.paddingOf(context).top + (inkBookLayout ? 22 : 72);
+    final readerBottomInset =
+        MediaQuery.paddingOf(context).bottom + (inkBookLayout ? 52 : 92);
+    final horizontalInset = inkBookLayout ? 26.0 : 24.0;
     final readerSurface = _document.kind == DocumentKind.markdown
         ? moyueMarkdownPaletteOf(context).surface
         : theme.colorScheme.surface;
@@ -321,6 +375,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               data: _document.content,
               document: _document,
               topInset: readerTopInset,
+              horizontalInset: horizontalInset,
               controller: _scrollController,
               headingKeys: _markdownHeadingKeys,
               bottomInset: readerBottomInset,
@@ -382,9 +437,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           : SingleChildScrollView(
               controller: _scrollController,
               padding: EdgeInsets.fromLTRB(
-                24,
+                horizontalInset,
                 readerTopInset,
-                24,
+                horizontalInset,
                 readerBottomInset,
               ),
               child: NativeHtmlView(
@@ -443,106 +498,179 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               ),
               if ((display?.isInkMode ?? false) && !useWebView)
                 const Positioned.fill(child: MoyueInkPaperTexture()),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: _chromeVisible,
-                  builder: (context, visible, child) {
-                    final showHeader = useWebView || visible;
-                    return IgnorePointer(
-                      ignoring: !showHeader,
-                      child: AnimatedSlide(
-                        key: const ValueKey('reader-chrome-header'),
-                        offset: showHeader ? Offset.zero : const Offset(0, -1.2),
-                        duration: chromeDuration,
-                        curve: Curves.easeOutCubic,
-                        child: AnimatedOpacity(
-                          opacity: showHeader ? 1 : 0,
+              if (inkBookLayout) ...[
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _chromeVisible,
+                      _readerMenuVisible,
+                    ]),
+                    builder: (context, _) {
+                      if (_chromeVisible.value || _readerMenuVisible.value) {
+                        return const SizedBox.shrink();
+                      }
+                      return _InkBookFooter(
+                        key: const ValueKey('ink-book-footer'),
+                        title: _document.title,
+                        progress: _scrollProgress,
+                      );
+                    },
+                  ),
+                ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _chromeVisible,
+                    builder: (context, visible, _) {
+                      if (!visible) return const SizedBox.shrink();
+                      return _InkReaderHeader(
+                        key: const ValueKey('ink-reader-header'),
+                        title: _document.title,
+                        onBack: _leaveReader,
+                        onEdit: _document.kind == DocumentKind.markdown
+                            ? _editDocument
+                            : null,
+                      );
+                    },
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _chromeVisible,
+                      _readerMenuVisible,
+                    ]),
+                    builder: (context, _) {
+                      if (!_chromeVisible.value || _readerMenuVisible.value) {
+                        return const SizedBox.shrink();
+                      }
+                      return _InkReaderToolbar(
+                        key: const ValueKey('ink-reader-toolbar'),
+                        textScale: _textScale,
+                        onTableOfContents: _showTableOfContents,
+                        onDecreaseText: () => setState(
+                          () => _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
+                        ),
+                        onIncreaseText: () => setState(
+                          () => _textScale = (_textScale + 0.1).clamp(0.8, 1.4),
+                        ),
+                        onShare: _shareDocument,
+                      );
+                    },
+                  ),
+                ),
+              ] else ...[
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _chromeVisible,
+                    builder: (context, visible, child) {
+                      final showHeader = useWebView || visible;
+                      return IgnorePointer(
+                        ignoring: !showHeader,
+                        child: AnimatedSlide(
+                          key: const ValueKey('reader-chrome-header'),
+                          offset: showHeader
+                              ? Offset.zero
+                              : const Offset(0, -1.2),
                           duration: chromeDuration,
                           curve: Curves.easeOutCubic,
-                          child: child,
+                          child: AnimatedOpacity(
+                            opacity: showHeader ? 1 : 0,
+                            duration: chromeDuration,
+                            curve: Curves.easeOutCubic,
+                            child: child,
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                  child: SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                      child: ValueListenableBuilder<ReaderOverlayTone?>(
-                        valueListenable: _overlayTone,
-                        builder: (context, tone, _) => FloatingDocumentHeader(
-                          title: _document.title,
-                          onBack: _leaveReader,
-                          actionIcon: Icons.edit_outlined,
-                          actionLabel: context.l10n.editMarkdown,
-                          onAction: _document.kind == DocumentKind.markdown
-                              ? _editDocument
-                              : null,
-                          foregroundColor: _overlayForeground(
-                            tone?.top ?? fallbackBrightness,
+                      );
+                    },
+                    child: SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        child: ValueListenableBuilder<ReaderOverlayTone?>(
+                          valueListenable: _overlayTone,
+                          builder: (context, tone, _) => FloatingDocumentHeader(
+                            title: _document.title,
+                            onBack: _leaveReader,
+                            actionIcon: Icons.edit_outlined,
+                            actionLabel: context.l10n.editMarkdown,
+                            onAction: _document.kind == DocumentKind.markdown
+                                ? _editDocument
+                                : null,
+                            foregroundColor: _overlayForeground(
+                              tone?.top ?? fallbackBrightness,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                left: 12,
-                right: 12,
-                bottom: MediaQuery.paddingOf(context).bottom + 12,
-                height: 64,
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([
-                    _chromeVisible,
-                    _readerMenuVisible,
-                  ]),
-                  builder: (context, child) {
-                    if (_readerMenuVisible.value) {
-                      return const SizedBox.shrink();
-                    }
-                    final showToolbar = useWebView || _chromeVisible.value;
-                    return IgnorePointer(
-                      ignoring: !showToolbar,
-                      child: AnimatedSlide(
-                        key: const ValueKey('reader-chrome-toolbar'),
-                        offset: showToolbar
-                            ? Offset.zero
-                            : const Offset(0, 1.35),
-                        duration: chromeDuration,
-                        curve: Curves.easeOutCubic,
-                        child: AnimatedOpacity(
-                          opacity: showToolbar ? 1 : 0,
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: MediaQuery.paddingOf(context).bottom + 12,
+                  height: 64,
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _chromeVisible,
+                      _readerMenuVisible,
+                    ]),
+                    builder: (context, child) {
+                      if (_readerMenuVisible.value) {
+                        return const SizedBox.shrink();
+                      }
+                      final showToolbar = useWebView || _chromeVisible.value;
+                      return IgnorePointer(
+                        ignoring: !showToolbar,
+                        child: AnimatedSlide(
+                          key: const ValueKey('reader-chrome-toolbar'),
+                          offset: showToolbar
+                              ? Offset.zero
+                              : const Offset(0, 1.35),
                           duration: chromeDuration,
                           curve: Curves.easeOutCubic,
-                          child: child,
+                          child: AnimatedOpacity(
+                            opacity: showToolbar ? 1 : 0,
+                            duration: chromeDuration,
+                            curve: Curves.easeOutCubic,
+                            child: child,
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                  child: ValueListenableBuilder<ReaderOverlayTone?>(
-                    valueListenable: _overlayTone,
-                    builder: (context, tone, _) => _ReaderToolbar(
-                      showTextControls: !useWebView,
-                      textControlsEnabled: !(display?.isInkMode ?? false),
-                      onTableOfContents: _showTableOfContents,
-                      onDecreaseText: () => setState(
-                        () => _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
-                      ),
-                      onIncreaseText: () => setState(
-                        () => _textScale = (_textScale + 0.1).clamp(0.8, 1.4),
-                      ),
-                      onShare: _shareDocument,
-                      foregroundColor: _overlayForeground(
-                        tone?.bottom ?? fallbackBrightness,
+                      );
+                    },
+                    child: ValueListenableBuilder<ReaderOverlayTone?>(
+                      valueListenable: _overlayTone,
+                      builder: (context, tone, _) => _ReaderToolbar(
+                        showTextControls: !useWebView,
+                        textControlsEnabled: true,
+                        onTableOfContents: _showTableOfContents,
+                        onDecreaseText: () => setState(
+                          () => _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
+                        ),
+                        onIncreaseText: () => setState(
+                          () => _textScale = (_textScale + 0.1).clamp(0.8, 1.4),
+                        ),
+                        onShare: _shareDocument,
+                        foregroundColor: _overlayForeground(
+                          tone?.bottom ?? fallbackBrightness,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
               Positioned.fill(
                 child: ValueListenableBuilder<String?>(
                   valueListenable: _readerMessage,
@@ -607,6 +735,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (event.pointer != _tapPointerId) return;
     final downAt = _tapDownAt;
     final moved = _tapMoved;
+    final position = event.position;
     _tapPointerId = null;
     _tapDownPosition = null;
     _tapDownAt = null;
@@ -620,6 +749,24 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       final suppressed = _suppressNextChromeToggle;
       _suppressNextChromeToggle = false;
       if (suppressed) return;
+      final inkMode =
+          DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+      if (inkMode && !_usesWebView) {
+        if (_chromeVisible.value) {
+          _chromeVisible.value = false;
+          return;
+        }
+        final size = MediaQuery.sizeOf(context);
+        if (position.dx < size.width * 0.22) {
+          _stepPage(-1);
+          return;
+        }
+        if (position.dx > size.width * 0.78 ||
+            position.dy > size.height * 0.75) {
+          _stepPage(1);
+          return;
+        }
+      }
       _toggleChrome();
     });
   }
@@ -1089,6 +1236,252 @@ class _ReaderHeading {
 
 enum _MarkdownShareOption { file, text, image }
 
+class _InkBookFooter extends StatelessWidget {
+  const _InkBookFooter({
+    required this.title,
+    required this.progress,
+    super.key,
+  });
+
+  final String title;
+  final ValueNotifier<double> progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Material(
+      color: colors.surface,
+      elevation: 0,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: colors.outlineVariant, width: 0.7),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 30,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 26),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 11.5,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ValueListenableBuilder<double>(
+                    valueListenable: progress,
+                    builder: (context, value, _) {
+                      final percent = (value * 100).round().clamp(0, 100);
+                      return Text(
+                        '$percent%',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 11.5,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: colors.onSurfaceVariant,
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InkReaderHeader extends StatelessWidget {
+  const _InkReaderHeader({
+    required this.title,
+    required this.onBack,
+    required this.onEdit,
+    super.key,
+  });
+
+  final String title;
+  final VoidCallback onBack;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    return Material(
+      color: colors.surface,
+      elevation: 0,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.onSurface, width: 1)),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: 52,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left_rounded, size: 24),
+                    tooltip: l10n.back,
+                    color: colors.onSurface,
+                    onPressed: onBack,
+                  ),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                    tooltip: l10n.editMarkdown,
+                    color: onEdit != null
+                        ? colors.onSurface
+                        : colors.outlineVariant,
+                    onPressed: onEdit,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InkReaderToolbar extends StatelessWidget {
+  const _InkReaderToolbar({
+    required this.textScale,
+    required this.onTableOfContents,
+    required this.onDecreaseText,
+    required this.onIncreaseText,
+    required this.onShare,
+    super.key,
+  });
+
+  final double textScale;
+  final VoidCallback onTableOfContents;
+  final VoidCallback onDecreaseText;
+  final VoidCallback onIncreaseText;
+  final VoidCallback onShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    return Material(
+      color: colors.surface,
+      elevation: 0,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.onSurface, width: 1)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 56,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.format_list_bulleted_rounded),
+                    tooltip: l10n.tableOfContents,
+                    color: colors.onSurface,
+                    onPressed: onTableOfContents,
+                  ),
+                  const Spacer(),
+                  _scaleButton(
+                    context,
+                    icon: Icons.text_decrease_rounded,
+                    tooltip: l10n.decreaseFontSize,
+                    onPressed: onDecreaseText,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      '${(textScale * 100).round()}%',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                  _scaleButton(
+                    context,
+                    icon: Icons.text_increase_rounded,
+                    tooltip: l10n.increaseFontSize,
+                    onPressed: onIncreaseText,
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.ios_share_rounded, size: 20),
+                    tooltip: l10n.shareDocument,
+                    color: colors.onSurface,
+                    onPressed: onShare,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _scaleButton(
+    BuildContext context, {
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: Material(
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+          side: BorderSide(color: colors.outline, width: 1),
+        ),
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(4),
+          child: SizedBox(
+            width: 38,
+            height: 34,
+            child: Icon(icon, size: 18, color: colors.onSurface),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ReaderToolbar extends StatelessWidget {
   const _ReaderToolbar({
     required this.showTextControls,
@@ -1176,6 +1569,7 @@ class _MarkdownDocument extends StatelessWidget {
     required this.data,
     required this.document,
     required this.topInset,
+    this.horizontalInset = 24,
     required this.controller,
     required this.headingKeys,
     required this.bottomInset,
@@ -1188,6 +1582,7 @@ class _MarkdownDocument extends StatelessWidget {
   final String data;
   final ReadingDocument document;
   final double topInset;
+  final double horizontalInset;
   final ScrollController controller;
   final Map<int, GlobalKey> headingKeys;
   final double bottomInset;
@@ -1241,7 +1636,12 @@ class _MarkdownDocument extends StatelessWidget {
         selectable: false,
         blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
         inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
-        padding: EdgeInsets.fromLTRB(24, topInset, 24, bottomInset),
+        padding: EdgeInsets.fromLTRB(
+          horizontalInset,
+          topInset,
+          horizontalInset,
+          bottomInset,
+        ),
         builders: builders,
         imageBuilder: imageBuilder,
         onTapLink: onTapLink,
@@ -1250,7 +1650,12 @@ class _MarkdownDocument extends StatelessWidget {
       MarkdownRenderingMode.wholeDocument => SingleChildScrollView(
         key: const ValueKey('markdown-whole-document-renderer'),
         controller: controller,
-        padding: EdgeInsets.fromLTRB(24, topInset, 24, bottomInset),
+        padding: EdgeInsets.fromLTRB(
+          horizontalInset,
+          topInset,
+          horizontalInset,
+          bottomInset,
+        ),
         child: MarkdownBody(
           data: data,
           // MarkdownBody creates the complete render tree, allowing the outer

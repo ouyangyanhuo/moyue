@@ -58,21 +58,23 @@ class PaperSelectableRow extends StatelessWidget {
     final BorderSide borderSide;
     if (dropTarget) {
       borderSide = BorderSide(
-        color: colors.onSurface.withValues(alpha: dark ? 0.48 : 0.42),
+        color: inkMode
+            ? colors.onSurface
+            : colors.onSurface.withValues(alpha: dark ? 0.48 : 0.42),
         width: 1.2,
       );
     } else if (selected || elevated) {
       borderSide = BorderSide(
         color: inkMode
-            ? colors.outline
+            ? colors.onSurface
             : colors.onSurface.withValues(alpha: dark ? 0.24 : 0.18),
-        width: 0.9,
+        width: inkMode ? 1.1 : 0.9,
       );
     } else {
       borderSide = BorderSide.none;
     }
 
-    final radius = BorderRadius.circular(12);
+    final radius = BorderRadius.circular(inkMode ? 4 : 12);
 
     return Padding(
       padding: elevated
@@ -80,7 +82,7 @@ class PaperSelectableRow extends StatelessWidget {
           : const EdgeInsets.symmetric(vertical: 3),
       child: Material(
         color: fillColor,
-        elevation: elevated ? 5 : 0,
+        elevation: elevated && !inkMode ? 5 : 0,
         shadowColor: Colors.black.withValues(alpha: 0.14),
         shape: RoundedRectangleBorder(borderRadius: radius, side: borderSide),
         clipBehavior: Clip.antiAlias,

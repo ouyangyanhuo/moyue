@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 
 /// 玻璃标题胶囊：文件夹页 / 阅读页 / 编辑页顶部的名称容器。
@@ -33,6 +34,40 @@ class MoyueGlassTitlePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    if (inkMode) {
+      final flat = Material(
+        color: colors.surface,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+          side: BorderSide(color: colors.onSurface, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            width: width,
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            child: ScrollingTitle(
+              title,
+              autoScroll: true,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: foregroundColor ?? colors.onSurface,
+              ),
+            ),
+          ),
+        ),
+      );
+      if (onTap == null) return flat;
+      return Semantics(button: true, label: semanticLabel, child: flat);
+    }
+
     // 与按钮一致：省去 premium 反向裁剪的自定义阴影，
     // 只保留折射与高光，避免移动时留下暗色缓存圆。
     final settings = moyueGlassSettings(context)

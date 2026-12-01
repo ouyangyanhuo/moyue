@@ -44,7 +44,8 @@ void main() {
     expect(find.text('阅读'), findsWidgets);
     expect(find.byType(LibraryPage), findsOneWidget);
 
-    // 墨模式下玻璃 Dock 降级为 standard。
+    // 墨模式下使用零玻璃纯纸面底栏，不再渲染 GlassTabBar。
+    expect(find.byKey(const ValueKey('ink-bottom-bar')), findsOneWidget);
     final context = tester.element(find.text('阅读').first);
     final theme = Theme.of(context);
     final ink = theme.extension<MoyueInkTheme>();

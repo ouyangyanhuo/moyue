@@ -6,9 +6,9 @@ import 'dart:ui' as ui;
 
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
-/// Converts the first frame of an image into a deterministic, 16-tone green
-/// LCD/e-paper rendering. Decode stays on Flutter's image pipeline while all
-/// pixel quantization is serialized through one long-lived worker isolate.
+/// Converts the first frame of an image into a deterministic, 16-tone Carta
+/// e-paper rendering using S-curve contrast shaping and Floyd-Steinberg
+/// error-diffusion dithering on a single long-lived worker isolate.
 class InkImageProcessor {
   const InkImageProcessor._();
 
@@ -188,26 +188,56 @@ class _InkPixelPayload {
 
 Uint8List _quantizeInkPixels(_InkPixelPayload payload) {
   final pixels = payload.pixels.materialize().asUint8List();
-  const bayer = <int>[0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-  final greenRamp = <int>[
+  final width = payload.width;
+  if (width <= 0 || pixels.length < 4) return pixels;
+  final totalPixels = pixels.length ~/ 4;
+  final height = totalPixels ~/ width;
+  if (height <= 0) return pixels;
+
+  final ramp = <int>[
     // 像素写回只取 RGB，去掉 Alpha 位以便与原始色值直接比较。
     for (final color in moyueInkGrayRamp) color.toARGB32() & 0xFFFFFF,
   ];
-  for (var offset = 0; offset + 3 < pixels.length; offset += 4) {
-    final pixel = offset ~/ 4;
-    final x = pixel % payload.width;
-    final y = pixel ~/ payload.width;
-    final luminance =
-        pixels[offset] * 0.2126 +
-        pixels[offset + 1] * 0.7152 +
-        pixels[offset + 2] * 0.0722;
-    final threshold = (bayer[(y & 3) * 4 + (x & 3)] - 7.5) / 16;
-    var level = ((luminance / 255 * 15) + threshold).round().clamp(0, 15);
-    if (payload.dark) level = 15 - level;
-    final color = greenRamp[level];
-    pixels[offset] = (color >> 16) & 0xFF;
-    pixels[offset + 1] = (color >> 8) & 0xFF;
-    pixels[offset + 2] = color & 0xFF;
+  final luma = Float32List(totalPixels);
+  for (var i = 0; i < totalPixels; i++) {
+    final offset = i * 4;
+    final raw =
+        (pixels[offset] * 0.2126 +
+            pixels[offset + 1] * 0.7152 +
+            pixels[offset + 2] * 0.0722) /
+        255.0;
+    // Gentle S-curve contrast lift for crisp e-ink print separation.
+    final centered = 2.0 * raw - 1.0;
+    final boosted = (raw + 0.14 * (raw - 0.5) * (1.0 - centered * centered))
+        .clamp(0.0, 1.0);
+    luma[i] = (payload.dark ? 1.0 - boosted : boosted) * 255.0;
+  }
+
+  // Floyd-Steinberg error-diffusion dithering across the 16-level Carta ramp.
+  const step = 255.0 / 15.0;
+  for (var y = 0; y < height; y++) {
+    final rowOffset = y * width;
+    for (var x = 0; x < width; x++) {
+      final index = rowOffset + x;
+      final oldVal = luma[index].clamp(0.0, 255.0);
+      final level = (oldVal / step).round().clamp(0, 15);
+      final newVal = level * step;
+      final err = oldVal - newVal;
+
+      if (x + 1 < width) luma[index + 1] += err * (7.0 / 16.0);
+      if (y + 1 < height) {
+        final nextRow = index + width;
+        if (x > 0) luma[nextRow - 1] += err * (3.0 / 16.0);
+        luma[nextRow] += err * (5.0 / 16.0);
+        if (x + 1 < width) luma[nextRow + 1] += err * (1.0 / 16.0);
+      }
+
+      final color = ramp[level];
+      final offset = index * 4;
+      pixels[offset] = (color >> 16) & 0xFF;
+      pixels[offset + 1] = (color >> 8) & 0xFF;
+      pixels[offset + 2] = color & 0xFF;
+    }
   }
   return pixels;
 }

@@ -46,12 +46,32 @@ void main() {
     await tester.pumpWidget(wrap(ReaderDetailPage(document: longDocument())));
     await tester.pumpAndSettle();
 
-    // 不再有翻页引导文案。
-    expect(find.text('点按屏幕两侧或左右滑动翻页'), findsNothing);
+    // 墨模式默认展示极简书页页脚，不遮挡正文；同时支持连续滚动与点按整屏翻页。
+    expect(find.byKey(const ValueKey('ink-book-footer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ink-reader-header')), findsNothing);
     expect(find.text('第1节'), findsOneWidget);
     expect(find.text('第40节'), findsNothing);
 
-    // 内容可以连续滚动到深处（Markdown 列表按视口懒构建）。
+    // 点按屏幕右侧区域向前翻一整屏（瞬切无动画）。
+    await tester.tapAt(const Offset(390, 450));
+    await tester.pumpAndSettle();
+    expect(find.text('第1节'), findsNothing);
+
+    // 点按屏幕左侧区域回到上一屏。
+    await tester.tapAt(const Offset(36, 450));
+    await tester.pumpAndSettle();
+    expect(find.text('第1节'), findsOneWidget);
+
+    // 点按屏幕中央呼出不透明纸面顶栏与底栏，再次点按收起。
+    await tester.tapAt(const Offset(215, 450));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ink-reader-header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ink-reader-toolbar')), findsOneWidget);
+    await tester.tapAt(const Offset(215, 450));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ink-reader-header')), findsNothing);
+
+    // 内容仍可连续向下拖拽滚动。
     await tester.drag(find.text('第1节'), const Offset(0, -600));
     await tester.pumpAndSettle();
     expect(find.text('第5节'), findsOneWidget);
@@ -89,11 +109,11 @@ void main() {
       fontFamily: MoyueFontFamily.ink,
     );
 
-    // 纸面为暖灰纸白，墨色接近纯黑。
-    expect(light.colorScheme.surface, const Color(0xFFDFE0D1));
-    expect(light.colorScheme.onSurface, const Color(0xFF1E201C));
-    expect(dark.colorScheme.surface, const Color(0xFF272925));
-    expect(dark.colorScheme.onSurface, const Color(0xFFCECFBE));
+    // 纸面为 Carta 石白微暖哑光灰纸，墨色为深碳黑。
+    expect(light.colorScheme.surface, const Color(0xFFE6E6DF));
+    expect(light.colorScheme.onSurface, const Color(0xFF141513));
+    expect(dark.colorScheme.surface, const Color(0xFF181917));
+    expect(dark.colorScheme.onSurface, const Color(0xFFD8D8CF));
 
     final grayRamp = light.extension<MoyueInkTheme>()!.grayRamp;
     expect(grayRamp.length, 16);
@@ -103,12 +123,12 @@ void main() {
       _ => (color.b * 255).round(),
     };
     for (final color in grayRamp) {
-      // 中性化：红绿差极小；绿略高于蓝，保留一丝苔绿底色（≤18/255）。
+      // 高度中性石白灰阶：红绿几乎相等（≤2），绿略高于蓝保持微暖哑光（≤10/255）。
       expect(
         (channel(color, 1) - channel(color, 0)).abs(),
-        lessThanOrEqualTo(4),
+        lessThanOrEqualTo(2),
       );
-      expect(channel(color, 1) - channel(color, 2), inInclusiveRange(0, 18));
+      expect(channel(color, 1) - channel(color, 2), inInclusiveRange(0, 10));
     }
   });
 }

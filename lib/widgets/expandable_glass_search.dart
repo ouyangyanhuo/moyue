@@ -3,6 +3,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 
 class ExpandableGlassSearch extends StatefulWidget {
@@ -51,6 +52,9 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
     return AnimatedSize(
       duration: moyueMotionDuration(context, const Duration(milliseconds: 280)),
       curve: Curves.easeOutCubic,
@@ -62,22 +66,62 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch> {
               child: Row(
                 children: [
                   Expanded(
-                    child: GlassTextField.search(
-                      controller: _controller,
-                      focusNode: _focusNode,
-                      placeholder: widget.hintText,
-                      prefixIcon: const Icon(Icons.search_rounded, size: 19),
-                      onChanged: _handleChanged,
-                      suffixIcon: _controller.text.isEmpty
-                          ? null
-                          : const Icon(Icons.cancel_rounded, size: 18),
-                      onSuffixTap: _controller.text.isEmpty ? null : _clear,
-                      useOwnLayer: true,
-                      quality: GlassQuality.standard,
-                      settings: moyueGlassSettings(context),
-                      interactionBehavior: GlassInteractionBehavior.scaleOnly,
-                      height: 46,
-                    ),
+                    child: inkMode
+                        ? SizedBox(
+                            height: 44,
+                            child: TextField(
+                              controller: _controller,
+                              focusNode: _focusNode,
+                              onChanged: _handleChanged,
+                              style: theme.textTheme.bodyMedium,
+                              decoration: InputDecoration(
+                                hintText: widget.hintText,
+                                isDense: true,
+                                filled: true,
+                                fillColor: colors.surface,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 10,
+                                ),
+                                prefixIcon: Icon(
+                                  Icons.search_rounded,
+                                  size: 19,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                                suffixIcon: _controller.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        icon: const Icon(
+                                          Icons.cancel_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: _clear,
+                                      ),
+                              ),
+                            ),
+                          )
+                        : GlassTextField.search(
+                            controller: _controller,
+                            focusNode: _focusNode,
+                            placeholder: widget.hintText,
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 19,
+                            ),
+                            onChanged: _handleChanged,
+                            suffixIcon: _controller.text.isEmpty
+                                ? null
+                                : const Icon(Icons.cancel_rounded, size: 18),
+                            onSuffixTap: _controller.text.isEmpty
+                                ? null
+                                : _clear,
+                            useOwnLayer: true,
+                            quality: GlassQuality.standard,
+                            settings: moyueGlassSettings(context),
+                            interactionBehavior:
+                                GlassInteractionBehavior.scaleOnly,
+                            height: 46,
+                          ),
                   ),
                   const SizedBox(width: 8),
                   MoyueGlassIconButton(

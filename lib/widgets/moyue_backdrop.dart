@@ -117,16 +117,26 @@ class MoyueInkPaperTexture extends StatelessWidget {
     final ink = Theme.of(context).extension<MoyueInkTheme>();
     if (ink == null || !ink.enabled) return const SizedBox.expand();
     final dark = Theme.of(context).brightness == Brightness.dark;
+    // Tile at high frequency instead of stretching BoxFit.cover so the matte
+    // micro-capsule grain stays crisp like a physical Carta e-paper screen.
     return IgnorePointer(
       child: RepaintBoundary(
-        child: Image.asset(
-          'assets/textures/ink_paper_fibers.png',
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.low,
-          color: dark ? ink.grayRamp[14] : ink.grayRamp[0],
-          colorBlendMode: BlendMode.srcIn,
-          opacity: AlwaysStoppedAnimation<double>(ink.textureOpacity),
-          gaplessPlayback: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            image: DecorationImage(
+              image: const AssetImage('assets/textures/ink_paper_fibers.png'),
+              repeat: ImageRepeat.repeat,
+              fit: BoxFit.none,
+              alignment: Alignment.topLeft,
+              scale: 2.5,
+              opacity: ink.textureOpacity,
+              colorFilter: ColorFilter.mode(
+                dark ? ink.grayRamp[14] : ink.grayRamp[0],
+                BlendMode.srcIn,
+              ),
+              filterQuality: FilterQuality.low,
+            ),
+          ),
         ),
       ),
     );

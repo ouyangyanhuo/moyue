@@ -1506,7 +1506,7 @@ void main() {
     await tester.tap(find.text('墨模式'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('墨模式-setting-detail')), findsOneWidget);
-    expect(find.textContaining('绿色电子纸配色'), findsOneWidget);
+    expect(find.textContaining('Carta'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('墨模式-detail-switch-touch-area')),
       findsOneWidget,

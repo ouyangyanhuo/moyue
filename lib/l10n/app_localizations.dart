@@ -413,7 +413,7 @@ abstract class AppLocalizations {
   /// No description provided for @inkModeDescription.
   ///
   /// In en, this message translates to:
-  /// **'Use a green e-paper palette, system serif type, and reduced motion. Switching requires a restart; your font and color preferences are preserved.'**
+  /// **'Simulate a matte Carta e-ink display with flat opaque ink borders, error-diffused monochrome images, and tap-to-turn paging. Switching restarts Moyue while preserving your preferences.'**
   String get inkModeDescription;
 
   /// No description provided for @inkModeRestartDescription.
@@ -437,7 +437,7 @@ abstract class AppLocalizations {
   /// No description provided for @managedByInkModeDescription.
   ///
   /// In en, this message translates to:
-  /// **'Ink mode is using its dedicated green display palette, system serif typeface, fixed size, and reader style. Your saved choices remain intact and return after ink mode is disabled.'**
+  /// **'Ink mode is using its dedicated matte e-ink palette, system serif typeface, flat ink chrome, and book typography. Your saved choices remain intact and return after ink mode is disabled.'**
   String get managedByInkModeDescription;
 
   /// No description provided for @inkTypeface.
@@ -1811,7 +1811,7 @@ abstract class AppLocalizations {
   /// No description provided for @inkModeShort.
   ///
   /// In en, this message translates to:
-  /// **'E-paper palette and serif type (restarts)'**
+  /// **'Matte e-ink paper, flat borders, tap paging'**
   String get inkModeShort;
 
   /// No description provided for @webReaderShort.

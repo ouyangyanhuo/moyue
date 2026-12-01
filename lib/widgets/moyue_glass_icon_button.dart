@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Moyue's standalone icon button interaction.
 ///
@@ -35,11 +36,47 @@ class MoyueGlassIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
-    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final onSurface = colors.onSurface;
     final resolvedForeground = foregroundColor ?? onSurface;
     final iconColor = enabled
         ? resolvedForeground
         : resolvedForeground.withValues(alpha: 0.38);
+
+    if (inkMode) {
+      return Semantics(
+        button: true,
+        enabled: enabled,
+        label: semanticLabel,
+        child: Material(
+          color: colors.surface,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(4),
+            side: BorderSide(
+              color: enabled ? colors.onSurface : colors.outlineVariant,
+              width: 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Center(
+                child: IconTheme(
+                  data: IconThemeData(color: iconColor, size: size * 0.48),
+                  child: icon,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     // Premium's inverse-clipped custom shadow can leave a dark cached circle
     // while an own-layer button moves inside a scrolling viewport. Keep the
     // high-quality refraction, but let only the glass shape deform in place and
