@@ -89,3 +89,13 @@ flutter:
 
   assets:
     - assets/textures/ink_paper_fibers.png
+
+# Android/iOS 使用 sqflite 平台原生 SQLite，不依赖 package:sqlite3 FFI。
+# 跳过 Android/iOS 上的 GitHub 预编译库下载，避免网络失败与 APK 体积膨胀。
+hooks:
+  user_defines:
+    sqlite3:
+      source:
+        android: system
+        ios: system
+        default: sqlite3
