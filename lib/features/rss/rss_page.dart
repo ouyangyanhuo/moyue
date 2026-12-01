@@ -7,6 +7,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
+import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -177,6 +178,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                             source: source,
                             loading: _loadingSourceId == source.id,
                             selected: _selectedSourceIds.contains(source.id),
+                            selecting: _selecting,
                             onLongPress: () => _toggleSourceSelection(source),
                             onTap: () => _selecting
                                 ? _toggleSourceSelection(source)
@@ -508,12 +510,14 @@ class _FeedSourceTile extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     required this.selected,
+    this.selecting = false,
   });
   final FeedSource source;
   final bool loading;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final bool selected;
+  final bool selecting;
 
   @override
   Widget build(BuildContext context) {
@@ -522,81 +526,71 @@ class _FeedSourceTile extends StatelessWidget {
     final monogram = source.title.trim().isEmpty
         ? 'R'
         : source.title.trim().characters.first.toUpperCase();
-    return Material(
-      color: selected
-          ? colors.primaryContainer.withValues(alpha: 0.52)
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: colors.outlineVariant.withValues(alpha: 0.6),
-                    width: 0.8,
+    final showMark = selecting || selected;
+    return PaperSelectableRow(
+      selected: selected,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: colors.outlineVariant.withValues(alpha: 0.6),
+                width: 0.8,
+              ),
+            ),
+            child: loading
+                ? SizedBox.square(
+                    dimension: 15,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  )
+                : Text(
+                    monogram,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  source.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  source.url.host.isEmpty
+                      ? source.url.toString()
+                      : source.url.host,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
-                child: loading
-                    ? SizedBox.square(
-                        dimension: 15,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      )
-                    : Text(
-                        monogram,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: colors.onSurface,
-                        ),
-                      ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      source.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      source.url.host.isEmpty
-                          ? source.url.toString()
-                          : source.url.host,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (selected)
-                Icon(
-                  Icons.check_circle_rounded,
-                  size: 20,
-                  color: colors.primary,
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
+          if (showMark) ...[
+            const SizedBox(width: 12),
+            PaperSelectionMark(selected: selected),
+          ],
+        ],
       ),
     );
   }

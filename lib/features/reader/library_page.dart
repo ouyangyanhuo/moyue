@@ -24,6 +24,7 @@ import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
+import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 
 Future<void> _showUnsupportedImportDialog(
@@ -241,6 +242,7 @@ class LibraryPageState extends State<LibraryPage> {
                           folders: dragFolders,
                         ),
                         selected: selected,
+                        selecting: _selecting,
                         dropTarget: candidates.isNotEmpty,
                         onDragStarted: () => _selectFolderForDrag(folder),
                         onTap: () {
@@ -282,6 +284,7 @@ class LibraryPageState extends State<LibraryPage> {
                       folders: selectedFolders,
                     ),
                     selected: selected,
+                    selecting: _selecting,
                     onDragStarted: () => _selectForDrag(document),
                     onTap: () {
                       if (_selecting) {
@@ -516,12 +519,14 @@ class _FolderTile extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.onLongPress,
+    this.selecting = false,
     this.dropTarget = false,
     this.elevated = false,
   });
 
   final LibraryFolder folder;
   final bool selected;
+  final bool selecting;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final bool dropTarget;
@@ -531,60 +536,42 @@ class _FolderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final fillColor = dropTarget
-        ? colors.secondaryContainer.withValues(alpha: 0.72)
-        : selected
-        ? colors.primaryContainer.withValues(alpha: 0.52)
-        : elevated
-        ? colors.surfaceContainer
-        : Colors.transparent;
-    return Material(
-      color: fillColor,
-      elevation: elevated ? 6 : 0,
-      shadowColor: Colors.black.withValues(alpha: 0.16),
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-          child: Row(
-            children: [
-              Icon(
-                dropTarget || selected
-                    ? Icons.folder_rounded
-                    : Icons.folder_outlined,
-                size: 22,
-                color: dropTarget || selected
-                    ? colors.primary
-                    : colors.onSurfaceVariant,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: ScrollingTitle(
-                  folder.name,
-                  style: theme.textTheme.titleMedium,
-                ),
-              ),
-              const SizedBox(width: 10),
-              if (selected)
-                Icon(
-                  Icons.check_circle_rounded,
-                  size: 20,
-                  color: colors.primary,
-                )
-              else
-                Text(
-                  context.l10n.documentCount(folder.documents.length),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-            ],
+    final showMark = selecting || selected;
+    return PaperSelectableRow(
+      selected: selected,
+      dropTarget: dropTarget,
+      elevated: elevated,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Row(
+        children: [
+          Icon(
+            dropTarget || selected
+                ? Icons.folder_rounded
+                : Icons.folder_outlined,
+            size: 22,
+            color: dropTarget || selected
+                ? colors.onSurface
+                : colors.onSurfaceVariant,
           ),
-        ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: ScrollingTitle(
+              folder.name,
+              style: theme.textTheme.titleMedium,
+            ),
+          ),
+          const SizedBox(width: 10),
+          if (showMark)
+            PaperSelectionMark(selected: selected)
+          else
+            Text(
+              context.l10n.documentCount(folder.documents.length),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -595,6 +582,7 @@ class _DraggableFolderTile extends StatelessWidget {
     required this.folder,
     required this.dragData,
     required this.selected,
+    this.selecting = false,
     required this.dropTarget,
     required this.onTap,
     required this.onDragStarted,
@@ -603,6 +591,7 @@ class _DraggableFolderTile extends StatelessWidget {
   final LibraryFolder folder;
   final _LibraryMovePayload dragData;
   final bool selected;
+  final bool selecting;
   final bool dropTarget;
   final VoidCallback onTap;
   final VoidCallback onDragStarted;
@@ -613,6 +602,7 @@ class _DraggableFolderTile extends StatelessWidget {
     final tile = _FolderTile(
       folder: folder,
       selected: selected,
+      selecting: selecting,
       dropTarget: dropTarget,
       onTap: onTap,
       onLongPress: null,
@@ -626,6 +616,7 @@ class _DraggableFolderTile extends StatelessWidget {
         child: _FolderTile(
           folder: folder,
           selected: true,
+          selecting: true,
           elevated: true,
           onTap: () {},
           onLongPress: null,
@@ -748,6 +739,7 @@ class _FolderPageState extends State<_FolderPage> {
                           name: name,
                           docCount: children.dirDocCounts[name] ?? 0,
                           selected: selected,
+                          selecting: _selecting,
                           dragData: _FolderMovePayload(
                             sourceRoot: _folder,
                             documents: selectedDocuments,
@@ -798,6 +790,7 @@ class _FolderPageState extends State<_FolderPage> {
                           ),
                         ),
                         selected: selected,
+                        selecting: _selecting,
                         onDragStarted: () => _selectForDrag(document),
                         onDragUpdate: _handleFolderDragUpdate,
                         onDragEnd: _finishDrag,
@@ -1468,12 +1461,14 @@ class _SubDirTile extends StatelessWidget {
     required this.docCount,
     required this.selected,
     required this.onTap,
+    this.selecting = false,
     this.elevated = false,
   });
 
   final String name;
   final int docCount;
   final bool selected;
+  final bool selecting;
   final VoidCallback onTap;
   final bool elevated;
 
@@ -1481,49 +1476,33 @@ class _SubDirTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Material(
-      color: selected
-          ? colors.primaryContainer.withValues(alpha: 0.52)
-          : elevated
-          ? colors.surfaceContainer
-          : Colors.transparent,
-      elevation: elevated ? 6 : 0,
-      shadowColor: Colors.black.withValues(alpha: 0.16),
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-          child: Row(
-            children: [
-              Icon(
-                selected ? Icons.folder_rounded : Icons.folder_outlined,
-                size: 22,
-                color: selected ? colors.primary : colors.onSurfaceVariant,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: ScrollingTitle(name, style: theme.textTheme.titleMedium),
-              ),
-              const SizedBox(width: 10),
-              if (selected)
-                Icon(
-                  Icons.check_circle_rounded,
-                  size: 20,
-                  color: colors.primary,
-                )
-              else
-                Text(
-                  context.l10n.documentCount(docCount),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-            ],
+    final showMark = selecting || selected;
+    return PaperSelectableRow(
+      selected: selected,
+      elevated: elevated,
+      onTap: onTap,
+      child: Row(
+        children: [
+          Icon(
+            selected ? Icons.folder_rounded : Icons.folder_outlined,
+            size: 22,
+            color: selected ? colors.onSurface : colors.onSurfaceVariant,
           ),
-        ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: ScrollingTitle(name, style: theme.textTheme.titleMedium),
+          ),
+          const SizedBox(width: 10),
+          if (showMark)
+            PaperSelectionMark(selected: selected)
+          else
+            Text(
+              context.l10n.documentCount(docCount),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1534,6 +1513,7 @@ class _DraggableSubDirTile extends StatelessWidget {
     required this.name,
     required this.docCount,
     required this.selected,
+    this.selecting = false,
     required this.dragData,
     required this.onTap,
     required this.onDragStarted,
@@ -1544,6 +1524,7 @@ class _DraggableSubDirTile extends StatelessWidget {
   final String name;
   final int docCount;
   final bool selected;
+  final bool selecting;
   final _FolderMovePayload dragData;
   final VoidCallback onTap;
   final VoidCallback onDragStarted;
@@ -1557,6 +1538,7 @@ class _DraggableSubDirTile extends StatelessWidget {
       name: name,
       docCount: docCount,
       selected: selected,
+      selecting: selecting,
       onTap: onTap,
     );
     return LongPressDraggable<_FolderMovePayload>(
@@ -1571,6 +1553,7 @@ class _DraggableSubDirTile extends StatelessWidget {
           name: name,
           docCount: docCount,
           selected: true,
+          selecting: true,
           elevated: true,
           onTap: () {},
         ),
@@ -1667,6 +1650,7 @@ class _DocumentTile extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     required this.selected,
+    this.selecting = false,
     this.progress,
     this.elevated = false,
   });
@@ -1674,6 +1658,7 @@ class _DocumentTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final bool selected;
+  final bool selecting;
   final ReadingProgress? progress;
   final bool elevated;
 
@@ -1695,84 +1680,68 @@ class _DocumentTile extends StatelessWidget {
       _formatDocumentTime(context, document.updatedAt),
       ?progressLabel,
     ].join(' · ');
+    final showMark = selecting || selected;
 
-    return Material(
-      color: selected
-          ? colors.primaryContainer.withValues(alpha: 0.52)
-          : elevated
-          ? colors.surfaceContainer
-          : Colors.transparent,
-      elevation: elevated ? 6 : 0,
-      shadowColor: Colors.black.withValues(alpha: 0.16),
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return PaperSelectableRow(
+      selected: selected,
+      elevated: elevated,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ScrollingTitle(
+                  document.title,
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                Row(
                   children: [
-                    ScrollingTitle(
-                      document.title,
-                      style: theme.textTheme.titleMedium,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5.5,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest.withValues(
+                          alpha: 0.75,
+                        ),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        formatTag,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10.5,
+                          letterSpacing: 0.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5.5,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerHighest.withValues(
-                              alpha: 0.75,
-                            ),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: Text(
-                            formatTag,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10.5,
-                              letterSpacing: 0.5,
-                              fontWeight: FontWeight.w600,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        metaText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            metaText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
-              ),
-              if (selected) ...[
-                const SizedBox(width: 10),
-                Icon(
-                  Icons.check_circle_rounded,
-                  size: 20,
-                  color: colors.primary,
-                ),
               ],
-            ],
+            ),
           ),
-        ),
+          if (showMark) ...[
+            const SizedBox(width: 12),
+            PaperSelectionMark(selected: selected),
+          ],
+        ],
       ),
     );
   }
@@ -1785,6 +1754,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
     required this.onTap,
     required this.onDragStarted,
     required this.selected,
+    this.selecting = false,
     this.progress,
     this.onDragUpdate,
     this.onDragEnd,
@@ -1797,6 +1767,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
   final ValueChanged<DragUpdateDetails>? onDragUpdate;
   final VoidCallback? onDragEnd;
   final bool selected;
+  final bool selecting;
   final ReadingProgress? progress;
 
   @override
@@ -1810,6 +1781,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
       // gesture arena 导致“能选择但拖不起来”。
       onLongPress: null,
       selected: selected,
+      selecting: selecting,
     );
     return LongPressDraggable<T>(
       data: dragData,
@@ -1825,6 +1797,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
           onTap: () {},
           onLongPress: null,
           selected: true,
+          selecting: true,
           elevated: true,
         ),
       ),
@@ -1987,33 +1960,36 @@ class _MoveTargetSurface extends StatelessWidget {
   final bool active;
 
   @override
-  Widget build(BuildContext context) => AnimatedContainer(
-    duration: moyueMotionDuration(context, const Duration(milliseconds: 140)),
-    constraints: const BoxConstraints(minWidth: 88, minHeight: 48),
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: BoxDecoration(
-      color: active
-          ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
-          : Theme.of(context).colorScheme.surface.withValues(alpha: 0.28),
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return AnimatedContainer(
+      duration: moyueMotionDuration(context, const Duration(milliseconds: 140)),
+      constraints: const BoxConstraints(minWidth: 88, minHeight: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
         color: active
-            ? Theme.of(context).colorScheme.primary
-            : Theme.of(context).colorScheme.outlineVariant,
-      ),
-    ),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 18),
-        const SizedBox(width: 7),
-        Flexible(
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ? colors.onSurface.withValues(alpha: 0.12)
+            : colors.surface.withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: active
+              ? colors.onSurface.withValues(alpha: 0.45)
+              : colors.outlineVariant,
         ),
-      ],
-    ),
-  );
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ExpandedFolderDropSheet extends StatefulWidget {
