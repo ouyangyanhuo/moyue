@@ -986,23 +986,17 @@ class _FolderPageState extends State<_FolderPage> {
                     ? 1.0
                     : 1.0 - 0.06 * progress;
                 final dimAlpha = inkMode ? 0.0 : 0.30 * progress;
-                Widget body = scale == 1.0
-                    ? child!
-                    : Transform.scale(scale: scale, child: child);
-                if (dimAlpha > 0.004) {
-                  body = Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      body,
-                      IgnorePointer(
-                        child: ColoredBox(
-                          color: Colors.black.withValues(alpha: dimAlpha),
-                        ),
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Transform.scale(scale: scale, child: child),
+                    IgnorePointer(
+                      child: ColoredBox(
+                        color: Colors.black.withValues(alpha: dimAlpha),
                       ),
-                    ],
-                  );
-                }
-                return body;
+                    ),
+                  ],
+                );
               },
             ),
           ),

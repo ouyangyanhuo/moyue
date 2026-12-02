@@ -150,9 +150,8 @@ class _MoyueStaggeredFadeItemState extends State<MoyueStaggeredFadeItem>
         final dy = _reduced ? 0.0 : (1.0 - t) * 8.0;
         return Opacity(
           opacity: t.clamp(0.0, 1.0),
-          child: dy == 0
-              ? child
-              : Transform.translate(offset: Offset(0, dy), child: child),
+          alwaysIncludeSemantics: true,
+          child: Transform.translate(offset: Offset(0, dy), child: child),
         );
       },
     );

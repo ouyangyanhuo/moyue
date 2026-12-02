@@ -197,19 +197,17 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
       animation: _controller,
       child: widget.child,
       builder: (context, child) {
-        if (!_controller.isAnimating && _controller.value >= 1) {
-          return child!;
-        }
-        final t = MoyueMotion.inPlaceCurve.transform(_controller.value);
-        final dy = _startOffsetY * (1.0 - t);
-        Widget result = child!;
-        if (dy.abs() > 0.1) {
-          result = Transform.translate(offset: Offset(0, dy), child: result);
-        }
-        if (_fadeIn) {
-          result = Opacity(opacity: t.clamp(0.0, 1.0), child: result);
-        }
-        return result;
+        final active = _controller.isAnimating || _controller.value < 1;
+        final t = active
+            ? MoyueMotion.inPlaceCurve.transform(_controller.value)
+            : 1.0;
+        final dy = active ? _startOffsetY * (1.0 - t) : 0.0;
+        final opacity = active && _fadeIn ? t.clamp(0.0, 1.0) : 1.0;
+        return Opacity(
+          opacity: opacity,
+          alwaysIncludeSemantics: true,
+          child: Transform.translate(offset: Offset(0, dy), child: child),
+        );
       },
     );
   }
