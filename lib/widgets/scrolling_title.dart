@@ -150,30 +150,31 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
     final run = ++_run;
     _running = true;
     try {
-      // Auto-scrolling header titles rest briefly so the reader takes in the
-      // opening words; hover/press-triggered list items respond more promptly.
       await _wait(
         widget.autoScroll
-            ? const Duration(milliseconds: 1200)
+            ? const Duration(milliseconds: 450)
             : const Duration(milliseconds: 320),
       );
       while (mounted && run == _run && _controller.hasClients) {
         final maxExtent = _controller.position.maxScrollExtent;
         if (maxExtent <= 0 || _cycleDistance <= 0) return;
         final target = math.min(_cycleDistance, maxExtent);
-        final durationMs = ((target / _pixelsPerSecond) * 1000)
-            .round()
-            .clamp(1600, 18000);
-        await _controller.animateTo(
-          target,
-          duration: Duration(milliseconds: durationMs),
-          curve: _curve,
-        );
+        final remaining = (target - _controller.offset).clamp(0.0, target);
+        if (remaining > 0.5) {
+          final durationMs = ((remaining / _pixelsPerSecond) * 1000)
+              .round()
+              .clamp(600, 18000);
+          await _controller.animateTo(
+            target,
+            duration: Duration(milliseconds: durationMs),
+            curve: _curve,
+          );
+        }
         if (!mounted || run != _run || !_controller.hasClients) return;
         // Seamless jump back to 0: the trailing ghost copy now aligns pixel-
         // for-pixel with the primary copy at offset 0.
         _controller.jumpTo(0);
-        await _wait(const Duration(milliseconds: 1400));
+        await _wait(const Duration(milliseconds: 1200));
       }
     } finally {
       if (run == _run) _running = false;

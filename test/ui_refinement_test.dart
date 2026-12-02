@@ -387,18 +387,19 @@ void main() {
     expect(docToolbar().offset, Offset.zero);
 
     // Scroll down -> auto hides header and toolbar.
-    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -320));
+    final docScrollable = find.byKey(const ValueKey('reader-immersive-tap-area'));
+    await tester.drag(docScrollable, const Offset(0, -320));
     await tester.pumpAndSettle();
     expect(docHeader().offset.dy, lessThan(0));
     expect(docToolbar().offset.dy, greaterThan(0));
 
     // Small upward scroll mid-article -> stays hidden (2A behavior).
-    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 60));
+    await tester.drag(docScrollable, const Offset(0, 60));
     await tester.pumpAndSettle();
     expect(docHeader().offset.dy, lessThan(0));
 
     // Scroll back to very top -> restores header and toolbar.
-    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 500));
+    await tester.drag(docScrollable, const Offset(0, 500));
     await tester.pumpAndSettle();
     expect(docHeader().offset, Offset.zero);
     expect(docToolbar().offset, Offset.zero);
