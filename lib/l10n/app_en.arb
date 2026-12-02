@@ -366,5 +366,11 @@
   "@rssStatusDownloadingReceived": {"placeholders": {"percent": {"type": "int"}, "size": {"type": "String"}}},
   "rssStatusUpdating": "Updating…",
   "rssStatusParsing": "Processing articles…",
-  "rssStatusUpdated": "Updated"
+  "rssStatusUpdated": "Updated",
+  "rssOpenInLibrary": "Open in library",
+  "rssUpdateLibraryCopy": "Update library copy",
+  "rssLibraryCopyUpdated": "Library copy updated",
+  "rssEditWarningTitle": "Edit RSS-linked document?",
+  "rssEditWarningBody": "This document was saved from an RSS feed. Saving changes will remove its RSS link so future RSS updates won't overwrite your edits. Continue editing?",
+  "continueEditing": "Continue editing"
 }

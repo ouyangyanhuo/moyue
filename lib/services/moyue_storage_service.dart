@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -5,6 +6,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/document_package_service.dart';
+import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/storage/storage_backend.dart';
 import 'package:moyue_application/services/storage/storage_backend_base.dart';
 
@@ -93,6 +95,9 @@ class MoyueStorageService extends ChangeNotifier {
 
   Future<void> deleteFolder(LibraryFolder folder) async {
     await _packages.deleteFolderById(folder.id);
+    for (final doc in folder.documents) {
+      unawaited(RssArticleCacheService.instance.unlinkByDocumentId(doc.id));
+    }
     notifyListeners();
   }
 
@@ -104,6 +109,13 @@ class MoyueStorageService extends ChangeNotifier {
       rootFolder: rootFolder,
       logicalPath: logicalPath,
     );
+    final prefix = '$logicalPath/';
+    for (final doc in rootFolder.documents) {
+      final path = doc.logicalPath;
+      if (path != null && (path == logicalPath || path.startsWith(prefix))) {
+        unawaited(RssArticleCacheService.instance.unlinkByDocumentId(doc.id));
+      }
+    }
     notifyListeners();
   }
 
@@ -399,6 +411,7 @@ class MoyueStorageService extends ChangeNotifier {
     } else {
       await _packages.deleteDocument(document);
     }
+    unawaited(RssArticleCacheService.instance.unlinkByDocumentId(document.id));
     notifyListeners();
   }
 

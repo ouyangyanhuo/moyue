@@ -9,10 +9,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/features/editor/editor_page.dart';
+import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/features/rss/rss_page.dart';
 import 'package:moyue_application/features/rss/rss_webview_extractor.dart';
 import 'package:moyue_application/models/feed_models.dart';
+import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/models/rss_reader_models.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
@@ -33,6 +36,7 @@ class _FakeStorage implements MoyueStorageService {
   final Map<String, String> feedXmlById;
   final List<({String title, String content, DocumentKind kind})> savedDocs =
       [];
+  final List<ReadingDocument> storedDocs = [];
 
   _FakeStorage({this.sources = const [], this.feedXmlById = const {}});
 
@@ -44,6 +48,13 @@ class _FakeStorage implements MoyueStorageService {
       feedXmlById[source.id];
 
   @override
+  Future<List<ReadingDocument>> loadDocuments() async =>
+      List<ReadingDocument>.of(storedDocs);
+
+  @override
+  Future<List<LibraryFolder>> loadFolders() async => const [];
+
+  @override
   Future<ReadingDocument> saveDocument({
     required String title,
     required String content,
@@ -51,13 +62,27 @@ class _FakeStorage implements MoyueStorageService {
     ReadingDocument? existingDocument,
   }) async {
     savedDocs.add((title: title, content: content, kind: kind));
-    return ReadingDocument(
-      id: 'saved-${savedDocs.length}',
+    if (existingDocument != null) {
+      final updated = ReadingDocument(
+        id: existingDocument.id,
+        title: title,
+        content: content,
+        kind: kind,
+        updatedAt: DateTime(2026, 12, 2),
+      );
+      storedDocs.removeWhere((doc) => doc.id == existingDocument.id);
+      storedDocs.add(updated);
+      return updated;
+    }
+    final created = ReadingDocument(
+      id: 'saved-${storedDocs.length + 1}',
       title: title,
       content: content,
       kind: kind,
       updatedAt: DateTime(2026, 12, 1),
     );
+    storedDocs.add(created);
+    return created;
   }
 
   @override
@@ -657,6 +682,125 @@ void main() {
       expect(innerScale().scale, 1.0);
       expect(find.byKey(const ValueKey('rss-progress-pill')), findsNothing);
       expect(find.text('weekly.example.com'), findsOneWidget);
+    });
+
+    testWidgets('RSS 保存书库建立索引避免重复创建，编辑本地副本弹窗提醒并在保存修改后删除索引', (tester) async {
+      final storage = _FakeStorage();
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      final article = FeedArticle(
+        id: 'dedupe-1',
+        sourceId: 's1',
+        sourceTitle: '深度周刊',
+        title: '去重索引测试文章',
+        summary: '简短摘要',
+        contentHtml: '''
+          <p>第一段：这是一篇用于验证 RSS 保存到本地书库后建立双向索引、避免重复新建文档的完整示例文章内容，包含足够丰富的段落文本让阅读器直接识别为订阅源全文。</p>
+          <p>第二段：已保存的文章再次打开时，底部操作栏与右上角菜单都会自动切换为“在书库打开”和“更新书库副本”，点击更新会在原文件上原地覆盖而不产生重复文档。</p>
+          <p>第三段：一旦用户在本地书库编辑器中修改并保存了这份文档，系统会自动解除对应的 RSS 索引，从而完整保护用户的个人批注与笔记不被后续同步覆盖。</p>
+        ''',
+        link: Uri.parse('https://example.com/dedupe-article'),
+        publishedAt: DateTime(2026, 12, 2),
+      );
+
+      // 1. First open: unsaved -> shows "保存到本地书库".
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: RssArticleReaderPage(article: article, storage: storage),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('保存到本地书库'), findsOneWidget);
+      expect(find.text('在书库打开'), findsNothing);
+      expect(find.text('更新书库副本'), findsNothing);
+
+      // Save once -> creates 1 document, records index, switches buttons.
+      await tester.ensureVisible(find.text('保存到本地书库'));
+      await tester.tap(find.text('保存到本地书库'));
+      await tester.pumpAndSettle();
+
+      expect(storage.storedDocs, hasLength(1));
+      final savedDoc = storage.storedDocs.single;
+      expect(
+        await RssArticleCacheService.instance.hasRssLinkForDocument(savedDoc.id),
+        isTrue,
+      );
+      expect(find.text('在书库打开'), findsOneWidget);
+      expect(find.text('更新书库副本'), findsOneWidget);
+      expect(find.text('保存到本地书库'), findsNothing);
+
+      // 2. Tap "更新书库副本" -> updates existing doc in place, still only 1 doc!
+      await tester.tap(find.text('更新书库副本'));
+      await tester.pumpAndSettle();
+
+      expect(storage.storedDocs, hasLength(1));
+      expect(storage.storedDocs.single.id, savedDoc.id);
+
+      // 3. Open saved doc in ReaderDetailPage and tap Edit -> warning dialog appears.
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(home: ReaderDetailPage(document: savedDoc)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+
+      expect(find.text('编辑来自 RSS 的文档？'), findsOneWidget);
+      expect(find.textContaining('删除对应的 RSS 索引'), findsOneWidget);
+
+      // Cancel warning -> stays in reader and keeps RSS link intact.
+      await tester.tap(find.widgetWithText(TextButton, '取消'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MarkdownEditorPage), findsNothing);
+      expect(
+        await RssArticleCacheService.instance.hasRssLinkForDocument(savedDoc.id),
+        isTrue,
+      );
+
+      // Confirm "继续编辑" -> opens editor; modifying and saving removes RSS link.
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: MarkdownEditorPage(document: savedDoc, storage: storage),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Enter text in body editor and trigger save via back navigation.
+      final bodyField = find.byType(TextField).last;
+      await tester.enterText(bodyField, '${savedDoc.content}\n\n我的个人批注');
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pumpAndSettle();
+
+      expect(
+        await RssArticleCacheService.instance.hasRssLinkForDocument(savedDoc.id),
+        isFalse,
+      );
+
+      // 4. Reopen RSS article -> index is gone, cleanly back to "保存到本地书库".
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: RssArticleReaderPage(article: article, storage: storage),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('保存到本地书库'), findsOneWidget);
+      expect(find.text('在书库打开'), findsNothing);
+      expect(find.text('更新书库副本'), findsNothing);
     });
   });
 }

@@ -366,5 +366,11 @@
   "@rssStatusDownloadingReceived": {"placeholders": {"percent": {"type": "int"}, "size": {"type": "String"}}},
   "rssStatusUpdating": "正在更新…",
   "rssStatusParsing": "正在整理文章…",
-  "rssStatusUpdated": "更新完成"
+  "rssStatusUpdated": "更新完成",
+  "rssOpenInLibrary": "在书库打开",
+  "rssUpdateLibraryCopy": "更新书库副本",
+  "rssLibraryCopyUpdated": "已更新书库副本",
+  "rssEditWarningTitle": "编辑来自 RSS 的文档？",
+  "rssEditWarningBody": "该文件来自 RSS 订阅，保存修改后会删除对应的 RSS 索引，之后不再与原 RSS 同步更新。是否继续编辑？",
+  "continueEditing": "继续编辑"
 }

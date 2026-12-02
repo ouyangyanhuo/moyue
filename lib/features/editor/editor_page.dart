@@ -13,6 +13,7 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
+import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
@@ -630,6 +631,9 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       );
       _currentDocument = document;
       saved = true;
+      unawaited(
+        RssArticleCacheService.instance.unlinkByDocumentId(document.id),
+      );
       if (mounted) {
         // A save may finish after the user has typed more text. Never mark
         // those newer edits as saved or clear their scheduled autosave.

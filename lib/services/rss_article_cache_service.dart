@@ -14,9 +14,20 @@ class RssArticleCacheService {
   static const _indexKey = 'rss.reader.cache.index.v2';
   static const _entryPrefix = 'rss.reader.cache.entry.v2.';
   static const _textOnlyKey = 'rss.reader.text_only_mode';
+  static const _savedLinksKey = 'rss.reader.saved_library_index.v1';
   static const _maxEntries = 40;
 
   final Map<String, RssReaderArticle> _memory = {};
+  Map<String, String>? _savedLinks;
+
+  /// Computes a stable key for linking an RSS article to a saved library copy.
+  static String articleIndexKey({required String articleId, Uri? link}) {
+    if (link != null && (link.scheme == 'http' || link.scheme == 'https')) {
+      final normalized = link.removeFragment().toString().trim();
+      if (normalized.isNotEmpty) return 'url:$normalized';
+    }
+    return 'id:${articleId.trim()}';
+  }
 
   String _storageKey(String articleId) {
     final digest = sha256.convert(utf8.encode(articleId)).toString();
@@ -98,5 +109,81 @@ class RssArticleCacheService {
     }
   }
 
-  void clearMemoryCache() => _memory.clear();
+  Future<Map<String, String>> _loadSavedLinks() async {
+    final cached = _savedLinks;
+    if (cached != null) return cached;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_savedLinksKey);
+      if (raw == null || raw.isEmpty) {
+        return _savedLinks = <String, String>{};
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return _savedLinks = <String, String>{};
+      final map = <String, String>{};
+      for (final entry in decoded.entries) {
+        if (entry.key is String &&
+            entry.value is String &&
+            (entry.key as String).isNotEmpty &&
+            (entry.value as String).isNotEmpty) {
+          map[entry.key as String] = entry.value as String;
+        }
+      }
+      return _savedLinks = map;
+    } on Object {
+      return _savedLinks = <String, String>{};
+    }
+  }
+
+  Future<void> _persistSavedLinks(Map<String, String> links) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_savedLinksKey, jsonEncode(links));
+    } on Object {
+      // Non-fatal persistence error.
+    }
+  }
+
+  Future<String?> readSavedDocumentId(String articleKey) async {
+    final links = await _loadSavedLinks();
+    return links[articleKey];
+  }
+
+  Future<bool> hasRssLinkForDocument(String documentId) async {
+    if (documentId.isEmpty) return false;
+    final links = await _loadSavedLinks();
+    return links.values.contains(documentId);
+  }
+
+  Future<void> linkSavedDocument({
+    required String articleKey,
+    required String documentId,
+  }) async {
+    if (articleKey.isEmpty || documentId.isEmpty) return;
+    final links = await _loadSavedLinks();
+    links[articleKey] = documentId;
+    await _persistSavedLinks(links);
+  }
+
+  Future<void> unlinkByArticleKey(String articleKey) async {
+    final links = await _loadSavedLinks();
+    if (links.remove(articleKey) != null) {
+      await _persistSavedLinks(links);
+    }
+  }
+
+  Future<void> unlinkByDocumentId(String documentId) async {
+    if (documentId.isEmpty) return;
+    final links = await _loadSavedLinks();
+    final before = links.length;
+    links.removeWhere((_, value) => value == documentId);
+    if (links.length != before) {
+      await _persistSavedLinks(links);
+    }
+  }
+
+  void clearMemoryCache() {
+    _memory.clear();
+    _savedLinks = null;
+  }
 }

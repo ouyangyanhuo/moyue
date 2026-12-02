@@ -55,6 +55,8 @@ enum _RssReaderMenuAction {
   decreaseFont,
   resetFont,
   saveToLibrary,
+  openInLibrary,
+  updateLibraryCopy,
   deepExtract,
   refreshExtract,
   openInBrowser,
@@ -115,6 +117,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
   bool _chromeInitialized = false;
   bool _savingToLibrary = false;
   bool _extractionFailed = false;
+  ReadingDocument? _savedLibraryDocument;
   double _textScale = 1.0;
   int _extractGeneration = 0;
 
@@ -192,13 +195,61 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     }
   }
 
+  String get _articleIndexKey => RssArticleCacheService.articleIndexKey(
+    articleId: widget.article.id,
+    link: widget.article.link,
+  );
+
   Future<void> _initPreferencesAndLoad() async {
     final textOnly = await _cache.readTextOnlyMode();
     if (!mounted) return;
     if (textOnly != _textOnly) {
       setState(() => _textOnly = textOnly);
     }
+    unawaited(_refreshSavedDocumentLink());
     await _loadArticle(forceRefresh: false, preferDeepExtract: false);
+  }
+
+  Future<ReadingDocument?> _findLibraryDocumentById(String documentId) async {
+    try {
+      final documents = await _storage.loadDocuments();
+      for (final doc in documents) {
+        if (doc.id == documentId) return doc;
+      }
+      final folders = await _storage.loadFolders();
+      for (final folder in folders) {
+        for (final doc in folder.documents) {
+          if (doc.id == documentId) return doc;
+        }
+      }
+    } on Object {
+      // Storage index unavailable or mocked without folder/doc listing.
+    }
+    return null;
+  }
+
+  Future<void> _refreshSavedDocumentLink() async {
+    final docId = await _cache.readSavedDocumentId(_articleIndexKey);
+    if (!mounted) return;
+    if (docId == null) {
+      if (_savedLibraryDocument != null) {
+        setState(() => _savedLibraryDocument = null);
+      }
+      return;
+    }
+    final existing = await _findLibraryDocumentById(docId);
+    if (!mounted) return;
+    if (existing == null) {
+      await _cache.unlinkByArticleKey(_articleIndexKey);
+      if (mounted && _savedLibraryDocument != null) {
+        setState(() => _savedLibraryDocument = null);
+      }
+      return;
+    }
+    if (_savedLibraryDocument?.id != existing.id ||
+        _savedLibraryDocument?.updatedAt != existing.updatedAt) {
+      setState(() => _savedLibraryDocument = existing);
+    }
   }
 
   bool get _canRunWebViewExtract =>
@@ -411,11 +462,42 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
       );
   }
 
-  Future<void> _saveToLibrary() async {
+  Future<void> _openSavedDocument(ReadingDocument document) async {
+    if (!mounted) return;
+    await Navigator.of(context).push(readerDetailRoute(context, document));
+    if (mounted) {
+      await _refreshSavedDocumentLink();
+    }
+  }
+
+  Future<void> _openInLibrary() async {
+    final current = _savedLibraryDocument;
+    if (current == null) return;
+    final verified = await _findLibraryDocumentById(current.id);
+    if (!mounted) return;
+    if (verified == null) {
+      await _cache.unlinkByArticleKey(_articleIndexKey);
+      if (mounted) setState(() => _savedLibraryDocument = null);
+      return;
+    }
+    await _openSavedDocument(verified);
+  }
+
+  Future<void> _saveToLibrary({bool updateExisting = false}) async {
     if (_savingToLibrary) return;
     setState(() => _savingToLibrary = true);
     final l10n = context.l10n;
     try {
+      ReadingDocument? existing;
+      if (updateExisting) {
+        final tracked = _savedLibraryDocument;
+        if (tracked != null) {
+          existing = await _findLibraryDocumentById(tracked.id);
+          if (existing == null) {
+            await _cache.unlinkByArticleKey(_articleIndexKey);
+          }
+        }
+      }
       final title = _readerArticle.title.trim().isEmpty
           ? _readerArticle.sourceTitle
           : _readerArticle.title.trim();
@@ -424,19 +506,26 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
         title: title,
         content: markdown,
         kind: DocumentKind.markdown,
+        existingDocument: existing,
+      );
+      await _cache.linkSavedDocument(
+        articleKey: _articleIndexKey,
+        documentId: saved.id,
       );
       if (!mounted) return;
+      setState(() => _savedLibraryDocument = saved);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text(l10n.rssSavedToLibrary),
+            content: Text(
+              existing != null
+                  ? l10n.rssLibraryCopyUpdated
+                  : l10n.rssSavedToLibrary,
+            ),
             action: SnackBarAction(
               label: l10n.rssOpenSavedDocument,
-              onPressed: () {
-                if (!mounted) return;
-                Navigator.of(context).push(readerDetailRoute(context, saved));
-              },
+              onPressed: () => unawaited(_openSavedDocument(saved)),
             ),
           ),
         );
@@ -505,11 +594,23 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
               ? Icons.image_outlined
               : Icons.notes_rounded,
         ),
-        MoyueMenuAction(
-          value: _RssReaderMenuAction.saveToLibrary,
-          label: l10n.rssSaveToLibrary,
-          icon: Icons.bookmark_add_outlined,
-        ),
+        if (_savedLibraryDocument != null) ...[
+          MoyueMenuAction(
+            value: _RssReaderMenuAction.openInLibrary,
+            label: l10n.rssOpenInLibrary,
+            icon: Icons.menu_book_outlined,
+          ),
+          MoyueMenuAction(
+            value: _RssReaderMenuAction.updateLibraryCopy,
+            label: l10n.rssUpdateLibraryCopy,
+            icon: Icons.sync_rounded,
+          ),
+        ] else
+          MoyueMenuAction(
+            value: _RssReaderMenuAction.saveToLibrary,
+            label: l10n.rssSaveToLibrary,
+            icon: Icons.bookmark_add_outlined,
+          ),
         MoyueMenuAction(
           value: _RssReaderMenuAction.increaseFont,
           label: l10n.rssIncreaseFontSize,
@@ -558,6 +659,10 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
         setState(() => _textScale = 1.0);
       case _RssReaderMenuAction.saveToLibrary:
         await _saveToLibrary();
+      case _RssReaderMenuAction.openInLibrary:
+        await _openInLibrary();
+      case _RssReaderMenuAction.updateLibraryCopy:
+        await _saveToLibrary(updateExisting: true);
       case _RssReaderMenuAction.refreshExtract:
         unawaited(_loadArticle(forceRefresh: true, preferDeepExtract: false));
       case _RssReaderMenuAction.deepExtract:
@@ -881,17 +986,43 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                                         spacing: 10,
                                         runSpacing: 8,
                                         children: [
-                                          _QuietFooterAction(
-                                            icon: Icons.bookmark_add_outlined,
-                                            label: l10n.rssSaveToLibrary,
-                                            palette: palette,
-                                            inkMode: inkMode,
-                                            busy: _savingToLibrary,
-                                            onInteractiveDown: () =>
-                                                _pointerHitInteractive = true,
-                                            onTap: () =>
-                                                unawaited(_saveToLibrary()),
-                                          ),
+                                          if (_savedLibraryDocument != null) ...[
+                                            _QuietFooterAction(
+                                              icon: Icons.menu_book_outlined,
+                                              label: l10n.rssOpenInLibrary,
+                                              palette: palette,
+                                              inkMode: inkMode,
+                                              onInteractiveDown: () =>
+                                                  _pointerHitInteractive = true,
+                                              onTap: () =>
+                                                  unawaited(_openInLibrary()),
+                                            ),
+                                            _QuietFooterAction(
+                                              icon: Icons.sync_rounded,
+                                              label: l10n.rssUpdateLibraryCopy,
+                                              palette: palette,
+                                              inkMode: inkMode,
+                                              busy: _savingToLibrary,
+                                              onInteractiveDown: () =>
+                                                  _pointerHitInteractive = true,
+                                              onTap: () => unawaited(
+                                                _saveToLibrary(
+                                                  updateExisting: true,
+                                                ),
+                                              ),
+                                            ),
+                                          ] else
+                                            _QuietFooterAction(
+                                              icon: Icons.bookmark_add_outlined,
+                                              label: l10n.rssSaveToLibrary,
+                                              palette: palette,
+                                              inkMode: inkMode,
+                                              busy: _savingToLibrary,
+                                              onInteractiveDown: () =>
+                                                  _pointerHitInteractive = true,
+                                              onTap: () =>
+                                                  unawaited(_saveToLibrary()),
+                                            ),
                                           _QuietFooterAction(
                                             icon: Icons.open_in_browser_rounded,
                                             label: l10n.rssOpenInBrowser,

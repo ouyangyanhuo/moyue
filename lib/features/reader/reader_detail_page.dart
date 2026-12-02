@@ -24,6 +24,7 @@ import 'package:moyue_application/features/reader/webview_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/ink_image_processor.dart';
+import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
@@ -869,7 +870,31 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _overlayTone.value = tone;
   }
 
-  void _editDocument() {
+  Future<void> _editDocument() async {
+    final hasRssLink = await RssArticleCacheService.instance
+        .hasRssLinkForDocument(_document.id);
+    if (!mounted) return;
+    if (hasRssLink) {
+      final l10n = context.l10n;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.rssEditWarningTitle),
+          content: Text(l10n.rssEditWarningBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.continueEditing),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
     _recordNativePosition();
     unawaited(_progressSession.flush());
     Navigator.of(context).restorablePush<ReadingDocument?>(

@@ -1061,4 +1061,20 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get rssStatusUpdated => '更新完成';
+
+  @override
+  String get rssOpenInLibrary => '在书库打开';
+
+  @override
+  String get rssUpdateLibraryCopy => '更新书库副本';
+
+  @override
+  String get rssLibraryCopyUpdated => '已更新书库副本';
+
+  @override
+  String get rssEditWarningTitle => '编辑来自 RSS 的文档？';
+
+  @override
+  String get rssEditWarningBody =>
+      '该文件来自 RSS 订阅，保存修改后会删除对应的 RSS 索引，之后不再与原 RSS 同步更新。是否继续编辑？';
 }

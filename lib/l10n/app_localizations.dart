@@ -2041,6 +2041,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Updated'**
   String get rssStatusUpdated;
+
+  /// No description provided for @rssOpenInLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in library'**
+  String get rssOpenInLibrary;
+
+  /// No description provided for @rssUpdateLibraryCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Update library copy'**
+  String get rssUpdateLibraryCopy;
+
+  /// No description provided for @rssLibraryCopyUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Library copy updated'**
+  String get rssLibraryCopyUpdated;
+
+  /// No description provided for @rssEditWarningTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit RSS-linked document?'**
+  String get rssEditWarningTitle;
+
+  /// No description provided for @rssEditWarningBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This document was saved from an RSS feed. Saving changes will remove its RSS link so future RSS updates won\'t overwrite your edits. Continue editing?'**
+  String get rssEditWarningBody;
 }
 
 class _AppLocalizationsDelegate

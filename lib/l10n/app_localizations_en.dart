@@ -1126,4 +1126,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rssStatusUpdated => 'Updated';
+
+  @override
+  String get rssOpenInLibrary => 'Open in library';
+
+  @override
+  String get rssUpdateLibraryCopy => 'Update library copy';
+
+  @override
+  String get rssLibraryCopyUpdated => 'Library copy updated';
+
+  @override
+  String get rssEditWarningTitle => 'Edit RSS-linked document?';
+
+  @override
+  String get rssEditWarningBody =>
+      'This document was saved from an RSS feed. Saving changes will remove its RSS link so future RSS updates won\'t overwrite your edits. Continue editing?';
 }
