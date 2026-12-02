@@ -356,5 +356,15 @@
   "rssIncreaseFontSize": "增大字号",
   "rssDecreaseFontSize": "减小字号",
   "rssResetFontSize": "恢复默认字号",
-  "rssImageLoadFailed": "图片加载失败"
+  "rssImageLoadFailed": "图片加载失败",
+  "rssStatusConnecting": "正在连接…",
+  "rssStatusDownloading": "正在更新 {percent}%",
+  "@rssStatusDownloading": {"placeholders": {"percent": {"type": "int"}}},
+  "rssStatusDownloadingTotal": "{percent}%（共 {size}）",
+  "@rssStatusDownloadingTotal": {"placeholders": {"percent": {"type": "int"}, "size": {"type": "String"}}},
+  "rssStatusDownloadingReceived": "{percent}%（已收 {size}）",
+  "@rssStatusDownloadingReceived": {"placeholders": {"percent": {"type": "int"}, "size": {"type": "String"}}},
+  "rssStatusUpdating": "正在更新…",
+  "rssStatusParsing": "正在整理文章…",
+  "rssStatusUpdated": "更新完成"
 }

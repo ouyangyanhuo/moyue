@@ -32,8 +32,14 @@ class FakeRss extends RssService {
   final response = Completer<FeedLoadResult>();
   int loads = 0;
   @override
-  Future<FeedLoadResult> load(FeedSource source) {
+  Future<FeedLoadResult> load(
+    FeedSource source, {
+    void Function(FeedRefreshProgress progress)? onProgress,
+  }) {
     loads++;
+    onProgress?.call(
+      const FeedRefreshProgress(phase: FeedRefreshPhase.connecting),
+    );
     return response.future;
   }
 }

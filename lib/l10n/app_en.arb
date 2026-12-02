@@ -356,5 +356,15 @@
   "rssIncreaseFontSize": "Larger text",
   "rssDecreaseFontSize": "Smaller text",
   "rssResetFontSize": "Reset text size",
-  "rssImageLoadFailed": "Failed to load image"
+  "rssImageLoadFailed": "Failed to load image",
+  "rssStatusConnecting": "Connecting…",
+  "rssStatusDownloading": "Updating {percent}%",
+  "@rssStatusDownloading": {"placeholders": {"percent": {"type": "int"}}},
+  "rssStatusDownloadingTotal": "{percent}% ({size})",
+  "@rssStatusDownloadingTotal": {"placeholders": {"percent": {"type": "int"}, "size": {"type": "String"}}},
+  "rssStatusDownloadingReceived": "{percent}% ({size})",
+  "@rssStatusDownloadingReceived": {"placeholders": {"percent": {"type": "int"}, "size": {"type": "String"}}},
+  "rssStatusUpdating": "Updating…",
+  "rssStatusParsing": "Processing articles…",
+  "rssStatusUpdated": "Updated"
 }

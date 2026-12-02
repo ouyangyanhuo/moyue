@@ -1099,4 +1099,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rssImageLoadFailed => 'Failed to load image';
+
+  @override
+  String get rssStatusConnecting => 'Connecting…';
+
+  @override
+  String rssStatusDownloading(int percent) {
+    return 'Updating $percent%';
+  }
+
+  @override
+  String rssStatusDownloadingTotal(int percent, String size) {
+    return '$percent% ($size)';
+  }
+
+  @override
+  String rssStatusDownloadingReceived(int percent, String size) {
+    return '$percent% ($size)';
+  }
+
+  @override
+  String get rssStatusUpdating => 'Updating…';
+
+  @override
+  String get rssStatusParsing => 'Processing articles…';
+
+  @override
+  String get rssStatusUpdated => 'Updated';
 }

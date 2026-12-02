@@ -1999,6 +1999,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Failed to load image'**
   String get rssImageLoadFailed;
+
+  /// No description provided for @rssStatusConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting…'**
+  String get rssStatusConnecting;
+
+  /// No description provided for @rssStatusDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating {percent}%'**
+  String rssStatusDownloading(int percent);
+
+  /// No description provided for @rssStatusDownloadingTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% ({size})'**
+  String rssStatusDownloadingTotal(int percent, String size);
+
+  /// No description provided for @rssStatusDownloadingReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% ({size})'**
+  String rssStatusDownloadingReceived(int percent, String size);
+
+  /// No description provided for @rssStatusUpdating.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating…'**
+  String get rssStatusUpdating;
+
+  /// No description provided for @rssStatusParsing.
+  ///
+  /// In en, this message translates to:
+  /// **'Processing articles…'**
+  String get rssStatusParsing;
+
+  /// No description provided for @rssStatusUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Updated'**
+  String get rssStatusUpdated;
 }
 
 class _AppLocalizationsDelegate

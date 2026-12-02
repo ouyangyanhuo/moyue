@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
@@ -10,6 +12,7 @@ import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
+import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
 class RssPage extends StatefulWidget {
@@ -36,6 +39,8 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   List<FeedArticle> _articles = [];
   String _query = '';
   String? _loadingSourceId;
+  FeedRefreshProgress? _loadingProgress;
+  Timer? _completionHoldTimer;
   final Set<String> _selectedSourceIds = {};
   final Set<String> _pendingDeletes = {};
   Future<void>? _refreshCompletion;
@@ -75,6 +80,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   @override
   void dispose() {
+    _completionHoldTimer?.cancel();
     if (widget.rssService == null) _rssService.dispose();
     super.dispose();
   }
@@ -185,9 +191,11 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                         },
                         itemBuilder: (context, index) {
                           final source = sources[index];
+                          final isLoading = _loadingSourceId == source.id;
                           return _FeedSourceTile(
                             source: source,
-                            loading: _loadingSourceId == source.id,
+                            loading: isLoading,
+                            refreshProgress: isLoading ? _loadingProgress : null,
                             selected: _selectedSourceIds.contains(source.id),
                             selecting: _selecting,
                             onLongPress: () => _toggleSourceSelection(source),
@@ -253,9 +261,25 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   }
 
   Future<void> _refreshSourceImpl(FeedSource source) async {
-    setState(() => _loadingSourceId = source.id);
+    _completionHoldTimer?.cancel();
+    _completionHoldTimer = null;
+    var holdCompletion = false;
+    setState(() {
+      _loadingSourceId = source.id;
+      _loadingProgress = const FeedRefreshProgress(
+        phase: FeedRefreshPhase.connecting,
+      );
+    });
     try {
-      final result = await _rssService.load(source);
+      final result = await _rssService.load(
+        source,
+        onProgress: (progress) {
+          if (!mounted || !_canRefresh(source.id) || _loadingSourceId != source.id) {
+            return;
+          }
+          setState(() => _loadingProgress = progress);
+        },
+      );
       if (!mounted || !_canRefresh(source.id)) return;
       if (result.errorMessage case final message?) {
         ScaffoldMessenger.of(context)
@@ -276,8 +300,30 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           ...result.articles,
           ..._articles.where((article) => article.sourceId != source.id),
         ];
+        _loadingProgress = const FeedRefreshProgress(
+          phase: FeedRefreshPhase.completed,
+          fraction: 1.0,
+        );
       });
       await _saveSources();
+      if (mounted && _canRefresh(source.id)) {
+        final hold = moyueMotionDuration(
+          context,
+          const Duration(milliseconds: 280),
+        );
+        if (hold > Duration.zero) {
+          holdCompletion = true;
+          final completedId = source.id;
+          _completionHoldTimer = Timer(hold, () {
+            _completionHoldTimer = null;
+            if (!mounted || _loadingSourceId != completedId) return;
+            setState(() {
+              _loadingSourceId = null;
+              _loadingProgress = null;
+            });
+          });
+        }
+      }
     } on Object catch (error) {
       if (mounted && _canRefresh(source.id)) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -289,7 +335,12 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         );
       }
     } finally {
-      if (mounted) setState(() => _loadingSourceId = null);
+      if (mounted && !holdCompletion) {
+        setState(() {
+          _loadingSourceId = null;
+          _loadingProgress = null;
+        });
+      }
     }
   }
 
@@ -530,56 +581,86 @@ class _FeedSourceTile extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     required this.selected,
+    this.refreshProgress,
     this.selecting = false,
   });
   final FeedSource source;
   final bool loading;
+  final FeedRefreshProgress? refreshProgress;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final bool selected;
   final bool selecting;
 
+  String _formatBytes(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+    }
+    if (bytes >= 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '$bytes B';
+  }
+
+  String _subtitleText(BuildContext context) {
+    if (!loading) {
+      return source.url.host.isEmpty
+          ? source.url.toString()
+          : source.url.host;
+    }
+    final l10n = context.l10n;
+    final progress = refreshProgress;
+    if (progress == null) return l10n.rssStatusConnecting;
+    return switch (progress.phase) {
+      FeedRefreshPhase.connecting => l10n.rssStatusConnecting,
+      FeedRefreshPhase.downloading => () {
+        if (progress.fraction == null) return l10n.rssStatusUpdating;
+        final percent = (progress.fraction! * 100).round().clamp(1, 99);
+        if (progress.totalBytes != null && progress.totalBytes! > 0) {
+          return l10n.rssStatusDownloadingTotal(
+            percent,
+            _formatBytes(progress.totalBytes!),
+          );
+        }
+        if (progress.receivedBytes > 0) {
+          return l10n.rssStatusDownloadingReceived(
+            percent,
+            _formatBytes(progress.receivedBytes),
+          );
+        }
+        return l10n.rssStatusDownloading(percent);
+      }(),
+      FeedRefreshPhase.parsing => l10n.rssStatusParsing,
+      FeedRefreshPhase.completed => l10n.rssStatusUpdated,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
     final monogram = source.title.trim().isEmpty
         ? 'R'
         : source.title.trim().characters.first.toUpperCase();
     final showMark = selecting || selected;
+    final subtitle = _subtitleText(context);
     return PaperSelectableRow(
       selected: selected,
       onTap: onTap,
       onLongPress: onLongPress,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerHighest.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(
-                color: colors.outlineVariant.withValues(alpha: 0.6),
-                width: 0.8,
+          PlayDownloadProgressIcon(
+            active: loading,
+            progress: loading ? refreshProgress?.fraction : null,
+            child: Text(
+              monogram,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: colors.onSurface,
               ),
             ),
-            child: loading
-                ? SizedBox.square(
-                    dimension: 15,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  )
-                : Text(
-                    monogram,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colors.onSurface,
-                    ),
-                  ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -592,17 +673,44 @@ class _FeedSourceTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  source.url.host.isEmpty
-                      ? source.url.toString()
-                      : source.url.host,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
+                const SizedBox(height: 3),
+                if (loading)
+                  Container(
+                    key: const ValueKey('rss-progress-pill'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: inkMode
+                          ? Colors.transparent
+                          : colors.surfaceContainerHighest.withValues(
+                              alpha: 0.72,
+                            ),
+                      borderRadius: BorderRadius.circular(inkMode ? 4 : 999),
+                      border: inkMode
+                          ? Border.all(color: colors.outline, width: 0.8)
+                          : null,
+                    ),
+                    child: Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
-                ),
               ],
             ),
           ),

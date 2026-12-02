@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -18,6 +19,7 @@ import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
+import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,7 +61,32 @@ class _FakeStorage implements MoyueStorageService {
   }
 
   @override
+  Future<FeedSource> saveFeedXml(FeedSource source, String xml) async => source;
+
+  @override
+  Future<void> saveFeedSources(List<FeedSource> sources) async {}
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StreamingRssService extends RssService {
+  void Function(FeedRefreshProgress progress)? _onProgress;
+  final Completer<FeedLoadResult> completer = Completer<FeedLoadResult>();
+
+  void emit(FeedRefreshProgress progress) => _onProgress?.call(progress);
+
+  @override
+  Future<FeedLoadResult> load(
+    FeedSource source, {
+    void Function(FeedRefreshProgress progress)? onProgress,
+  }) {
+    _onProgress = onProgress;
+    onProgress?.call(
+      const FeedRefreshProgress(phase: FeedRefreshPhase.connecting),
+    );
+    return completer.future;
+  }
 }
 
 void main() {
@@ -504,6 +531,132 @@ void main() {
 
       expect(find.byType(StableReaderImage), findsNothing);
       expect(find.byType(Math), findsNWidgets(4));
+    });
+
+    test('RssService.load reports streaming connecting -> downloading -> parsing progress', () async {
+      final xmlBytes = utf8.encode('''
+        <rss version="2.0"><channel>
+          <title>流式订阅</title>
+          <item><guid>1</guid><title>文章一</title><description>正文</description></item>
+        </channel></rss>
+      ''');
+      final client = MockClient.streaming((request, bodyStream) async {
+        final half = xmlBytes.length ~/ 2;
+        final stream = Stream<List<int>>.fromIterable([
+          xmlBytes.sublist(0, half),
+          xmlBytes.sublist(half),
+        ]);
+        return http.StreamedResponse(
+          stream,
+          200,
+          contentLength: xmlBytes.length,
+        );
+      });
+      final service = RssService(client: client);
+      addTearDown(service.dispose);
+
+      final phases = <FeedRefreshPhase>[];
+      final fractions = <double>[];
+      final result = await service.load(
+        FeedSource(
+          id: 'stream-1',
+          title: '占位',
+          url: Uri.parse('https://example.com/stream.xml'),
+        ),
+        onProgress: (p) {
+          phases.add(p.phase);
+          if (p.fraction != null) fractions.add(p.fraction!);
+        },
+      );
+
+      expect(result.errorMessage, isNull);
+      expect(result.title, '流式订阅');
+      expect(phases.first, FeedRefreshPhase.connecting);
+      expect(phases, contains(FeedRefreshPhase.downloading));
+      expect(phases.last, FeedRefreshPhase.parsing);
+      expect(fractions.length, greaterThanOrEqualTo(3));
+      expect(fractions.last, greaterThan(fractions.first));
+    });
+
+    testWidgets('RSS 刷新使用类谷歌商店内缩图标与外圈环形进度条，完成后回弹恢复', (tester) async {
+      final source = FeedSource(
+        id: 'play-1',
+        title: '墨阅周刊',
+        url: Uri.parse('https://weekly.example.com/rss.xml'),
+      );
+      final rss = _StreamingRssService();
+      addTearDown(rss.dispose);
+      final storage = _FakeStorage(sources: [source]);
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: Scaffold(
+              body: RssPage(
+                initialSources: [source],
+                rssService: rss,
+                storage: storage,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      AnimatedScale innerScale() => tester.widget<AnimatedScale>(
+        find.byKey(const ValueKey('play-progress-inner-scale')),
+      );
+      expect(innerScale().scale, 1.0);
+      expect(find.text('墨'), findsOneWidget);
+      expect(find.text('weekly.example.com'), findsOneWidget);
+
+      // Tap source to refresh -> icon shrinks to center while monogram stays visible.
+      await tester.tap(find.text('墨阅周刊'));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(innerScale().scale, closeTo(0.62, 0.01));
+      expect(find.text('墨'), findsOneWidget);
+      expect(find.text('正在连接…'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rss-progress-pill')), findsOneWidget);
+      expect(find.byKey(const ValueKey('play-progress-ring')), findsOneWidget);
+
+      // Determinate download progress updates wavy ring & Play-style byte pill.
+      rss.emit(
+        const FeedRefreshProgress(
+          phase: FeedRefreshPhase.downloading,
+          fraction: 0.91,
+          hasExactRatio: true,
+          receivedBytes: 116 * 1024,
+          totalBytes: 128 * 1024,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('91%（共 128.0 KB）'), findsOneWidget);
+      expect(
+        tester
+            .widget<PlayDownloadProgressIcon>(
+              find.byType(PlayDownloadProgressIcon),
+            )
+            .progress,
+        closeTo(0.91, 0.001),
+      );
+
+      // Finish refresh -> flattens ring at 100%, then springs back to full icon size.
+      rss.completer.complete(
+        const FeedLoadResult(
+          title: '墨阅周刊',
+          rawBody: '<rss/>',
+          articles: [],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(innerScale().scale, 1.0);
+      expect(find.byKey(const ValueKey('rss-progress-pill')), findsNothing);
+      expect(find.text('weekly.example.com'), findsOneWidget);
     });
   });
 }

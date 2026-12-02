@@ -1034,4 +1034,31 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get rssImageLoadFailed => '图片加载失败';
+
+  @override
+  String get rssStatusConnecting => '正在连接…';
+
+  @override
+  String rssStatusDownloading(int percent) {
+    return '正在更新 $percent%';
+  }
+
+  @override
+  String rssStatusDownloadingTotal(int percent, String size) {
+    return '$percent%（共 $size）';
+  }
+
+  @override
+  String rssStatusDownloadingReceived(int percent, String size) {
+    return '$percent%（已收 $size）';
+  }
+
+  @override
+  String get rssStatusUpdating => '正在更新…';
+
+  @override
+  String get rssStatusParsing => '正在整理文章…';
+
+  @override
+  String get rssStatusUpdated => '更新完成';
 }

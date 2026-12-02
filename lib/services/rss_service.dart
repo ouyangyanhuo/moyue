@@ -1,8 +1,33 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:rss_dart/dart_rss.dart';
+
+enum FeedRefreshPhase { connecting, downloading, parsing, completed }
+
+class FeedRefreshProgress {
+  const FeedRefreshProgress({
+    required this.phase,
+    this.fraction,
+    this.hasExactRatio = false,
+    this.receivedBytes = 0,
+    this.totalBytes,
+  });
+
+  final FeedRefreshPhase phase;
+
+  /// Null while indeterminate (connecting); 0.0..1.0 during download/parse/done.
+  final double? fraction;
+
+  /// True when derived from an explicit HTTP `Content-Length` header.
+  final bool hasExactRatio;
+  final int receivedBytes;
+  final int? totalBytes;
+}
 
 class FeedLoadResult {
   const FeedLoadResult({
@@ -21,18 +46,24 @@ class RssService {
   RssService({http.Client? client}) : _client = client ?? http.Client();
   final http.Client _client;
 
-  Future<FeedLoadResult> load(FeedSource source) async {
+  Future<FeedLoadResult> load(
+    FeedSource source, {
+    void Function(FeedRefreshProgress progress)? onProgress,
+  }) async {
     try {
+      onProgress?.call(
+        const FeedRefreshProgress(phase: FeedRefreshPhase.connecting),
+      );
+      final request = http.Request('GET', source.url)
+        ..headers.addAll(const {
+          'accept': 'application/rss+xml, application/atom+xml, text/xml',
+          'user-agent': 'Moyue/1.0 RSS Reader',
+        });
       final response = await _client
-          .get(
-            source.url,
-            headers: const {
-              'accept': 'application/rss+xml, application/atom+xml, text/xml',
-              'user-agent': 'Moyue/1.0 RSS Reader',
-            },
-          )
+          .send(request)
           .timeout(const Duration(seconds: 12));
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        await response.stream.drain<void>();
         return FeedLoadResult(
           title: source.title,
           articles: const [],
@@ -40,7 +71,55 @@ class RssService {
           errorMessage: '订阅源返回 ${response.statusCode}',
         );
       }
-      return parse(source, decodeImportedText(response.bodyBytes));
+
+      final contentLength = response.contentLength;
+      final hasExact = contentLength != null && contentLength > 0;
+      final builder = BytesBuilder(copy: false);
+      var received = 0;
+
+      onProgress?.call(
+        FeedRefreshProgress(
+          phase: FeedRefreshPhase.downloading,
+          fraction: 0.08,
+          hasExactRatio: hasExact,
+          receivedBytes: 0,
+          totalBytes: hasExact ? contentLength : null,
+        ),
+      );
+
+      await for (final chunk
+          in response.stream.timeout(const Duration(seconds: 12))) {
+        builder.add(chunk);
+        received += chunk.length;
+        final double fraction;
+        if (hasExact) {
+          final raw = (received / contentLength).clamp(0.0, 1.0);
+          fraction = 0.08 + raw * 0.82;
+        } else {
+          final estimated = 1.0 - math.exp(-received / 65536.0);
+          fraction = 0.12 + estimated * 0.76;
+        }
+        onProgress?.call(
+          FeedRefreshProgress(
+            phase: FeedRefreshPhase.downloading,
+            fraction: fraction.clamp(0.08, 0.90),
+            hasExactRatio: hasExact,
+            receivedBytes: received,
+            totalBytes: hasExact ? contentLength : null,
+          ),
+        );
+      }
+
+      onProgress?.call(
+        FeedRefreshProgress(
+          phase: FeedRefreshPhase.parsing,
+          fraction: 0.94,
+          hasExactRatio: hasExact,
+          receivedBytes: received,
+          totalBytes: hasExact ? contentLength : null,
+        ),
+      );
+      return parse(source, decodeImportedText(builder.takeBytes()));
     } on Object catch (error) {
       return FeedLoadResult(
         title: source.title,
