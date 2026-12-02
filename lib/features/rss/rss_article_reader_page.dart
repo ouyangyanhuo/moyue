@@ -9,6 +9,7 @@ import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/features/reader/markdown_math.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/features/rss/rss_webview_extractor.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -950,13 +951,17 @@ class _ArticleEditorialHeader extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 8),
-        Text(
-          article.title.trim().isEmpty ? article.sourceTitle : article.title,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            color: palette.heading,
-            fontWeight: FontWeight.w700,
-            height: 1.32,
-          ),
+        MoyueRichMathText(
+          text: article.title.trim().isEmpty
+              ? article.sourceTitle
+              : article.title,
+          style:
+              (theme.textTheme.headlineSmall ?? const TextStyle(fontSize: 22))
+                  .copyWith(
+                    color: palette.heading,
+                    fontWeight: FontWeight.w700,
+                    height: 1.32,
+                  ),
         ),
         const SizedBox(height: 14),
         Row(
@@ -1116,11 +1121,12 @@ class _RssBlockWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(
-      color: palette.foreground,
-      height: inkMode ? 1.88 : 1.8,
-      letterSpacing: 0.15,
-    );
+    final bodyStyle = (theme.textTheme.bodyLarge ?? const TextStyle(fontSize: 16))
+        .copyWith(
+          color: palette.foreground,
+          height: inkMode ? 1.88 : 1.8,
+          letterSpacing: 0.15,
+        );
 
     switch (block.type) {
       case RssBlockType.heading:
@@ -1132,9 +1138,9 @@ class _RssBlockWidget extends StatelessWidget {
         };
         return Padding(
           padding: const EdgeInsets.only(top: 18, bottom: 10),
-          child: Text(
-            block.text,
-            style: headingStyle?.copyWith(
+          child: MoyueRichMathText(
+            text: block.text,
+            style: (headingStyle ?? const TextStyle(fontSize: 18)).copyWith(
               color: palette.heading,
               fontWeight: FontWeight.w700,
               height: 1.38,
@@ -1145,7 +1151,7 @@ class _RssBlockWidget extends StatelessWidget {
       case RssBlockType.paragraph:
         return Padding(
           padding: const EdgeInsets.only(bottom: 16),
-          child: Text(block.text, style: bodyStyle),
+          child: MoyueRichMathText(text: block.text, style: bodyStyle),
         );
 
       case RssBlockType.blockquote:
@@ -1165,9 +1171,9 @@ class _RssBlockWidget extends StatelessWidget {
                 ),
               ),
             ),
-            child: Text(
-              block.text,
-              style: bodyStyle?.copyWith(
+            child: MoyueRichMathText(
+              text: block.text,
+              style: bodyStyle.copyWith(
                 color: palette.mutedForeground,
                 height: 1.72,
               ),
@@ -1186,13 +1192,15 @@ class _RssBlockWidget extends StatelessWidget {
                 width: block.ordered ? 26 : 18,
                 child: Text(
                   marker,
-                  style: bodyStyle?.copyWith(
+                  style: bodyStyle.copyWith(
                     color: palette.mutedForeground,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              Expanded(child: Text(block.text, style: bodyStyle)),
+              Expanded(
+                child: MoyueRichMathText(text: block.text, style: bodyStyle),
+              ),
             ],
           ),
         );
@@ -1222,6 +1230,16 @@ class _RssBlockWidget extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        );
+
+      case RssBlockType.mathBlock:
+        return Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 16),
+          child: MoyueMathBlockWidget(
+            expression: block.text,
+            style: bodyStyle,
+            inkMode: inkMode,
           ),
         );
 

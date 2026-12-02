@@ -133,11 +133,115 @@
     } catch (e) {}
   }
 
+  function normalizeMathNodes(root) {
+    function makeMarker(tex, display) {
+      var el = document.createElement(display ? 'div' : 'span');
+      el.setAttribute(display ? 'data-moyue-math-block' : 'data-moyue-math-inline', '1');
+      el.textContent = tex;
+      return el;
+    }
+
+    function extractTex(el) {
+      var ann = el.querySelector('annotation[encoding*="tex" i], annotation[encoding*="latex" i]');
+      if (ann && ann.textContent && ann.textContent.trim()) {
+        return ann.textContent.trim();
+      }
+      var attr =
+        el.getAttribute('alttext') ||
+        el.getAttribute('data-tex') ||
+        el.getAttribute('data-latex') ||
+        el.getAttribute('data-formula');
+      if (attr && attr.trim()) return attr.trim();
+      var nestedMath = el.querySelector('math[alttext]');
+      if (nestedMath && nestedMath.getAttribute('alttext')) {
+        return nestedMath.getAttribute('alttext').trim();
+      }
+      return '';
+    }
+
+    // 1. MathJax v2 <script type="math/tex">
+    var scripts = root.querySelectorAll('script[type^="math/" i]');
+    for (var i = 0; i < scripts.length; i++) {
+      var sc = scripts[i];
+      if (!sc.parentNode) continue;
+      var type = (sc.getAttribute('type') || '').toLowerCase();
+      var tex = (sc.textContent || '').trim();
+      var prev = sc.previousElementSibling;
+      for (var k = 0; k < 2 && prev; k++) {
+        var nextPrev = prev.previousElementSibling;
+        var cls = (prev.className && typeof prev.className === 'string') ? prev.className : '';
+        if (cls.indexOf('MathJax') >= 0 || cls.indexOf('MJX') >= 0) {
+          prev.parentNode.removeChild(prev);
+        }
+        prev = nextPrev;
+      }
+      if (tex) {
+        sc.parentNode.replaceChild(makeMarker(tex, type.indexOf('mode=display') >= 0), sc);
+      } else {
+        sc.parentNode.removeChild(sc);
+      }
+    }
+
+    // 2. KaTeX display & inline
+    var katexDisplay = root.querySelectorAll('.katex-display');
+    for (var kd = 0; kd < katexDisplay.length; kd++) {
+      if (!katexDisplay[kd].parentNode) continue;
+      var kdTex = extractTex(katexDisplay[kd]);
+      if (kdTex) katexDisplay[kd].parentNode.replaceChild(makeMarker(kdTex, true), katexDisplay[kd]);
+    }
+    var katexInline = root.querySelectorAll('.katex');
+    for (var ki = 0; ki < katexInline.length; ki++) {
+      if (!katexInline[ki].parentNode) continue;
+      var kiTex = extractTex(katexInline[ki]);
+      if (kiTex) katexInline[ki].parentNode.replaceChild(makeMarker(kiTex, false), katexInline[ki]);
+    }
+
+    // 3. MathJax v3 <mjx-container>
+    var mjx = root.querySelectorAll('mjx-container');
+    for (var m = 0; m < mjx.length; m++) {
+      if (!mjx[m].parentNode) continue;
+      var mTex = extractTex(mjx[m]);
+      if (mTex) {
+        var mDisp = (mjx[m].getAttribute('display') || '').toLowerCase() === 'true';
+        mjx[m].parentNode.replaceChild(makeMarker(mTex, mDisp), mjx[m]);
+      }
+    }
+
+    // 4. Data attributes (Zhihu, CSDN, Juejin, Notion)
+    var dataMath = root.querySelectorAll('[data-tex], [data-latex], [data-formula]');
+    for (var dm = 0; dm < dataMath.length; dm++) {
+      if (!dataMath[dm].parentNode) continue;
+      var dmTex = extractTex(dataMath[dm]);
+      if (!dmTex) continue;
+      var dmTag = dataMath[dm].tagName;
+      var dmCls = (dataMath[dm].className && typeof dataMath[dm].className === 'string') ? dataMath[dm].className.toLowerCase() : '';
+      var dmDisp = dmTag === 'DIV' || dmTag === 'P' || dmCls.indexOf('display') >= 0 || dmCls.indexOf('block') >= 0;
+      dataMath[dm].parentNode.replaceChild(makeMarker(dmTex, dmDisp), dataMath[dm]);
+    }
+
+    // 5. Standard MathML <math>
+    var mathEls = root.querySelectorAll('math');
+    for (var mm = 0; mm < mathEls.length; mm++) {
+      if (!mathEls[mm].parentNode) continue;
+      var mmTex = extractTex(mathEls[mm]);
+      if (!mmTex) continue;
+      var target = mathEls[mm].parentElement && mathEls[mm].parentElement.classList && mathEls[mm].parentElement.classList.contains('mwe-math-element')
+        ? mathEls[mm].parentElement
+        : mathEls[mm];
+      var mmDisp = (mathEls[mm].getAttribute('display') || '').toLowerCase() === 'block' ||
+        !!(target.querySelector && target.querySelector('.mwe-math-fallback-image-display'));
+      target.parentNode.replaceChild(makeMarker(mmTex, mmDisp), target);
+    }
+  }
+
   function pruneNoise(root) {
     var all = root.querySelectorAll('*');
     var toRemove = [];
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
+      if (el.hasAttribute('data-moyue-math-block') || el.hasAttribute('data-moyue-math-inline')) {
+        continue;
+      }
       if (STRIP_TAGS[el.tagName]) {
         toRemove.push(el);
         continue;
@@ -196,6 +300,7 @@
       }
       var clone = body.cloneNode(true);
       markHiddenNodes(body, clone);
+      normalizeMathNodes(clone);
       pruneNoise(clone);
       resolveLazyImages(clone, document.baseURI || location.href);
 

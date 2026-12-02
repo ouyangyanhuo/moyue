@@ -70,6 +70,19 @@ class RssArticleExtractor {
 
   static final _punctuationPattern = RegExp(r'[，。；！？、,.!?;:]');
 
+  static final _displayMathPattern = RegExp(
+    r'(?:\$\$([\s\S]+?)\$\$)|(?:\\\[([\s\S]+?)\\\])',
+  );
+
+  static final _mathScriptTypePattern = RegExp(
+    r'^math/(?:tex|latex|asciimath)',
+    caseSensitive: false,
+  );
+
+  static final _displayStyleWrapperPattern = RegExp(
+    r'^\{\s*\\(?:display|text)style\s+([\s\S]+)\}$',
+  );
+
   static const _semanticSelectors = [
     '#js_content',
     '.rich_media_content',
@@ -194,6 +207,7 @@ class RssArticleExtractor {
       return RssReaderArticle.fromSummaryFallback(fallbackArticle);
     }
 
+    _normalizeMathElements(body);
     _pruneNoise(body);
     final contentRoot = _selectMainContainer(body) ?? body;
     final blocks = _extractBlocks(
@@ -230,6 +244,7 @@ class RssArticleExtractor {
     for (final node in fragment.nodes.toList(growable: false)) {
       wrapper.append(node);
     }
+    _normalizeMathElements(wrapper);
     _pruneNoise(wrapper, keepHeaderTags: true);
     final effectiveTitle = _pickTitle(
       preferred: titleOverride,
@@ -255,10 +270,204 @@ class RssArticleExtractor {
     );
   }
 
+  void _normalizeMathElements(dom.Element root) {
+    // 1. MathJax v2 <script type="math/tex"> / <script type="math/tex; mode=display">
+    for (final script in root.querySelectorAll('script').toList(growable: false)) {
+      final type = (script.attributes['type'] ?? '').trim();
+      if (!_mathScriptTypePattern.hasMatch(type)) continue;
+      final tex = _cleanLatexSource(script.text);
+      final display = type.toLowerCase().contains('mode=display');
+      _removeMathJaxSiblings(script);
+      if (tex.isEmpty) {
+        script.remove();
+        continue;
+      }
+      script.replaceWith(_buildMathMarker(tex, display: display));
+    }
+
+    // 2. KaTeX display & inline containers (.katex-display, .katex)
+    for (final el in root.querySelectorAll('.katex-display').toList(growable: false)) {
+      if (el.parent == null) continue;
+      final tex = _extractTexFromElement(el);
+      if (tex != null) {
+        el.replaceWith(_buildMathMarker(tex, display: true));
+      }
+    }
+    for (final el in root.querySelectorAll('.katex').toList(growable: false)) {
+      if (el.parent == null) continue;
+      final tex = _extractTexFromElement(el);
+      if (tex != null) {
+        el.replaceWith(_buildMathMarker(tex, display: false));
+      }
+    }
+
+    // 3. MathJax v3 <mjx-container>
+    for (final el in root.querySelectorAll('mjx-container').toList(growable: false)) {
+      if (el.parent == null) continue;
+      final tex = _extractTexFromElement(el);
+      if (tex != null) {
+        final display =
+            el.attributes['display']?.toLowerCase() == 'true' ||
+            (el.attributes['jax']?.toUpperCase() == 'CHTML' &&
+                el.classes.contains('MathJax_Display'));
+        el.replaceWith(_buildMathMarker(tex, display: display));
+      }
+    }
+
+    // 4. Explicit TeX data attributes (Zhihu .ztext-math, CSDN, Juejin, Notion, etc.)
+    for (final el in root
+        .querySelectorAll('[data-tex], [data-latex], [data-formula]')
+        .toList(growable: false)) {
+      if (el.parent == null) continue;
+      final raw =
+          el.attributes['data-tex'] ??
+          el.attributes['data-latex'] ??
+          el.attributes['data-formula'];
+      final tex = _cleanLatexSource(raw ?? '');
+      if (tex.isEmpty) continue;
+      final display = _looksLikeDisplayMathElement(el);
+      el.replaceWith(_buildMathMarker(tex, display: display));
+    }
+
+    // 5. Standard MathML <math> (Wikipedia, ar5iv, LaTeXML, MathML annotations)
+    for (final el in root.querySelectorAll('math').toList(growable: false)) {
+      if (el.parent == null) continue;
+      final tex = _extractTexFromElement(el);
+      if (tex != null) {
+        final display =
+            el.attributes['display']?.toLowerCase() == 'block' ||
+            (el.parent?.classes.contains('mwe-math-element') == true &&
+                (el.parent?.querySelector('.mwe-math-fallback-image-display') !=
+                    null));
+        // If wrapped in Wikipedia's `.mwe-math-element`, replace the wrapper so
+        // its fallback SVG/PNG image doesn't render alongside the formula.
+        final target =
+            el.parent?.classes.contains('mwe-math-element') == true
+            ? el.parent!
+            : el;
+        target.replaceWith(_buildMathMarker(tex, display: display));
+      }
+    }
+
+    // 6. Fallback math images (Wikipedia / WordPress / LaTeX-to-PNG sites)
+    for (final img in root.querySelectorAll('img').toList(growable: false)) {
+      if (img.parent == null) continue;
+      final classes = (img.attributes['class'] ?? '').toLowerCase();
+      final isMathImg =
+          classes.contains('mwe-math-fallback-image') ||
+          classes.contains('latex') ||
+          RegExp(r'(?:^|\s)(?:tex|math|formula)(?:\s|$)').hasMatch(classes);
+      if (!isMathImg) continue;
+      final alt = _cleanLatexSource(img.attributes['alt'] ?? '');
+      if (alt.isEmpty) continue;
+      final display =
+          classes.contains('display') ||
+          classes.contains('block') ||
+          (img.parent?.localName?.toLowerCase() == 'p' &&
+              _normalizedText(img.parent!).isEmpty);
+      img.replaceWith(_buildMathMarker(alt, display: display));
+    }
+  }
+
+  void _removeMathJaxSiblings(dom.Element script) {
+    final parent = script.parent;
+    if (parent == null) return;
+    final siblings = parent.children;
+    final idx = siblings.indexOf(script);
+    if (idx <= 0) return;
+    for (var i = idx - 1; i >= math.max(0, idx - 2); i--) {
+      final prev = siblings[i];
+      final cls = prev.attributes['class'] ?? '';
+      if (cls.contains('MathJax') || cls.contains('MJX')) {
+        prev.remove();
+      }
+    }
+  }
+
+  String? _extractTexFromElement(dom.Element element) {
+    for (final annotation in element.querySelectorAll('annotation')) {
+      final encoding = (annotation.attributes['encoding'] ?? '').toLowerCase();
+      if (encoding.contains('tex') || encoding.contains('latex')) {
+        final tex = _cleanLatexSource(annotation.text);
+        if (tex.isNotEmpty) return tex;
+      }
+    }
+    final attr =
+        element.attributes['alttext'] ??
+        element.attributes['data-tex'] ??
+        element.attributes['data-latex'] ??
+        element.attributes['data-formula'];
+    if (attr != null) {
+      final tex = _cleanLatexSource(attr);
+      if (tex.isNotEmpty) return tex;
+    }
+    final nestedMath = element.querySelector('math[alttext]');
+    if (nestedMath != null) {
+      final tex = _cleanLatexSource(nestedMath.attributes['alttext'] ?? '');
+      if (tex.isNotEmpty) return tex;
+    }
+    return null;
+  }
+
+  bool _looksLikeDisplayMathElement(dom.Element element) {
+    final tag = element.localName?.toLowerCase() ?? '';
+    final cls = (element.attributes['class'] ?? '').toLowerCase();
+    if (element.attributes['display']?.toLowerCase() == 'block' ||
+        element.attributes['display']?.toLowerCase() == 'true') {
+      return true;
+    }
+    if (cls.contains('display') || cls.contains('block')) return true;
+    if (tag == 'div' || tag == 'p' || tag == 'figure') return true;
+    return false;
+  }
+
+  dom.Element _buildMathMarker(String tex, {required bool display}) {
+    final marker = dom.Element.tag(display ? 'div' : 'span');
+    marker.attributes[display
+            ? 'data-moyue-math-block'
+            : 'data-moyue-math-inline'] =
+        '1';
+    marker.text = tex;
+    return marker;
+  }
+
+  String _cleanLatexSource(String raw) {
+    var tex = raw.trim();
+    if (tex.isEmpty) return '';
+    if (tex.startsWith(r'$$') && tex.endsWith(r'$$') && tex.length > 4) {
+      tex = tex.substring(2, tex.length - 2).trim();
+    } else if (tex.startsWith(r'\[') && tex.endsWith(r'\]') && tex.length > 4) {
+      tex = tex.substring(2, tex.length - 2).trim();
+    } else if (tex.startsWith(r'\(') && tex.endsWith(r'\)') && tex.length > 4) {
+      tex = tex.substring(2, tex.length - 2).trim();
+    } else if (tex.startsWith(r'$') &&
+        tex.endsWith(r'$') &&
+        !tex.startsWith(r'$$') &&
+        tex.length > 2) {
+      tex = tex.substring(1, tex.length - 1).trim();
+    }
+    final styleMatch = _displayStyleWrapperPattern.firstMatch(tex);
+    if (styleMatch != null) {
+      tex = styleMatch.group(1)!.trim();
+    }
+    return tex;
+  }
+
+  String _wrapInlineLatex(String raw) {
+    final tex = _cleanLatexSource(raw);
+    if (tex.isEmpty) return '';
+    if (tex.contains(r'$')) return r'\(' + tex + r'\)';
+    return r'$' + tex + r'$';
+  }
+
   void _pruneNoise(dom.Element root, {bool keepHeaderTags = false}) {
     final toRemove = <dom.Element>[];
     void walk(dom.Element element) {
       for (final child in element.children) {
+        if (child.attributes.containsKey('data-moyue-math-block') ||
+            child.attributes.containsKey('data-moyue-math-inline')) {
+          continue;
+        }
         final tag = child.localName?.toLowerCase() ?? '';
         if (_stripTags.contains(tag)) {
           toRemove.add(child);
@@ -427,7 +636,32 @@ class RssArticleExtractor {
     final normalizedTitle = _normalizeForCompare(articleTitle);
     var skippedInitialTitle = false;
 
+    void emitMathBlock(String rawTex) {
+      final tex = _cleanLatexSource(rawTex);
+      if (tex.isEmpty) return;
+      blocks.add(RssContentBlock(type: RssBlockType.mathBlock, text: tex));
+    }
+
     void emitTextParagraphs(String text, {RssBlockType type = RssBlockType.paragraph}) {
+      if (type == RssBlockType.paragraph &&
+          (text.contains(r'$$') || text.contains(r'\['))) {
+        final matches = _displayMathPattern.allMatches(text).toList(growable: false);
+        if (matches.isNotEmpty) {
+          var cursor = 0;
+          for (final match in matches) {
+            if (match.start > cursor) {
+              emitTextParagraphs(text.substring(cursor, match.start), type: type);
+            }
+            final tex = match.group(1) ?? match.group(2) ?? '';
+            emitMathBlock(tex);
+            cursor = match.end;
+          }
+          if (cursor < text.length) {
+            emitTextParagraphs(text.substring(cursor), type: type);
+          }
+          return;
+        }
+      }
       for (final chunk in text.split(RegExp(r'\n{2,}'))) {
         final clean = _cleanParagraph(chunk);
         if (clean.isEmpty) continue;
@@ -459,6 +693,14 @@ class RssArticleExtractor {
     }
 
     void walk(dom.Element element) {
+      if (element.attributes.containsKey('data-moyue-math-block')) {
+        emitMathBlock(element.text);
+        return;
+      }
+      if (element.attributes.containsKey('data-moyue-math-inline')) {
+        emitTextParagraphs(_wrapInlineLatex(element.text));
+        return;
+      }
       final tag = element.localName?.toLowerCase() ?? '';
       if (_stripTags.contains(tag) || _isHiddenElement(element)) return;
 
@@ -547,7 +789,12 @@ class RssArticleExtractor {
           return;
 
         case 'p':
-          _walkParagraphWithInlineImages(element, emitTextParagraphs, emitImage);
+          _walkParagraphWithInlineMedia(
+            element,
+            emitTextParagraphs,
+            emitImage,
+            emitMathBlock,
+          );
           return;
       }
 
@@ -555,7 +802,12 @@ class RssArticleExtractor {
       // Walk child nodes in document order so bare text between elements isn't lost.
       final hasBlockChild = element.children.any(_isBlockElement);
       if (!hasBlockChild) {
-        _walkParagraphWithInlineImages(element, emitTextParagraphs, emitImage);
+        _walkParagraphWithInlineMedia(
+          element,
+          emitTextParagraphs,
+          emitImage,
+          emitMathBlock,
+        );
         return;
       }
 
@@ -573,13 +825,18 @@ class RssArticleExtractor {
           inlineBuffer.write(node.text);
         } else if (node is dom.Element) {
           final childTag = node.localName?.toLowerCase() ?? '';
-          if (childTag == 'br') {
+          if (node.attributes.containsKey('data-moyue-math-block')) {
+            flushInline();
+            emitMathBlock(node.text);
+          } else if (node.attributes.containsKey('data-moyue-math-inline')) {
+            inlineBuffer.write(_wrapInlineLatex(node.text));
+          } else if (childTag == 'br') {
             inlineBuffer.write('\n\n');
           } else if (childTag == 'img') {
             flushInline();
             emitImage(node);
           } else if (_isBlockElement(node) ||
-              node.querySelector('img') != null) {
+              node.querySelector('img, [data-moyue-math-block]') != null) {
             flushInline();
             walk(node);
           } else {
@@ -594,12 +851,13 @@ class RssArticleExtractor {
     return _deduplicateBlocks(blocks);
   }
 
-  void _walkParagraphWithInlineImages(
+  void _walkParagraphWithInlineMedia(
     dom.Element element,
     void Function(String text, {RssBlockType type}) emitText,
     void Function(dom.Element img, {String? captionOverride}) emitImage,
+    void Function(String rawTex) emitMathBlock,
   ) {
-    if (element.querySelector('img') == null) {
+    if (element.querySelector('img, [data-moyue-math-block]') == null) {
       emitText(_textWithBreaks(element));
       return;
     }
@@ -614,6 +872,15 @@ class RssArticleExtractor {
       if (node is dom.Text) {
         buffer.write(node.text);
       } else if (node is dom.Element) {
+        if (node.attributes.containsKey('data-moyue-math-block')) {
+          flush();
+          emitMathBlock(node.text);
+          return;
+        }
+        if (node.attributes.containsKey('data-moyue-math-inline')) {
+          buffer.write(_wrapInlineLatex(node.text));
+          return;
+        }
         final tag = node.localName?.toLowerCase() ?? '';
         if (_stripTags.contains(tag) || _isHiddenElement(node)) return;
         if (tag == 'br') {
@@ -702,6 +969,17 @@ class RssArticleExtractor {
       if (node is dom.Text) {
         buffer.write(node.text);
       } else if (node is dom.Element) {
+        if (node.attributes.containsKey('data-moyue-math-inline')) {
+          buffer.write(_wrapInlineLatex(node.text));
+          return;
+        }
+        if (node.attributes.containsKey('data-moyue-math-block')) {
+          final tex = _cleanLatexSource(node.text);
+          if (tex.isNotEmpty) {
+            buffer.write('\n\n\$\$\n$tex\n\$\$\n\n');
+          }
+          return;
+        }
         final tag = node.localName?.toLowerCase() ?? '';
         if (_stripTags.contains(tag) || _isHiddenElement(node)) return;
         if (tag == 'br') {

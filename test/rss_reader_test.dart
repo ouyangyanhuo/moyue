@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -408,6 +409,101 @@ void main() {
 
       expect(find.textContaining('在墨水屏模式下'), findsOneWidget);
       expect(find.text('已读 0%'), findsOneWidget);
+    });
+
+    test('extracts KaTeX, MathJax script, Zhihu data-tex, MathML alttext, and raw TeX delimiters', () {
+      const html = r'''
+      <html><body><article>
+        <p>行内 KaTeX：<span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex">E = mc^2</annotation></semantics></math></span><span class="katex-html">E=mc2GARBAGE</span></span> 结束。</p>
+        <div class="katex-display"><span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex">\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}</annotation></semantics></math></span><span class="katex-html">GARBAGE</span></span></div>
+        <p>MathJax 行内：<span class="MathJax">OLD</span><script type="math/tex">\alpha + \beta</script>，知乎公式：<span class="ztext-math" data-tex="\sum_{i=1}^n i">fallback</span>。</p>
+        <span class="MathJax_Display">OLD_DISPLAY</span><script type="math/tex; mode=display">a^2 + b^2 = c^2</script>
+        <p>维基公式：<span class="mwe-math-element"><math alttext="{\displaystyle \nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}}"><mi>E</mi></math><img class="mwe-math-fallback-image-inline" src="/math.svg" alt="{\displaystyle \nabla \cdot \mathbf{E}}" /></span>。</p>
+        <p>原始公式前文 $$\lim_{n\to\infty}\left(1+\frac{1}{n}\right)^n = e$$ 原始公式后文。</p>
+      </article></body></html>
+      ''';
+
+      final extractor = RssArticleExtractor();
+      addTearDown(extractor.dispose);
+      final article = FeedArticle(
+        id: 'math-extract-1',
+        sourceId: 's1',
+        sourceTitle: '数学札记',
+        title: '公式测试',
+        summary: '',
+        link: Uri.parse('https://example.com/math'),
+        publishedAt: null,
+      );
+
+      final result = extractor.extractFromDocumentHtml(
+        html: html,
+        baseUrl: article.link,
+        fallbackArticle: article,
+        origin: RssContentOrigin.httpReadability,
+      );
+
+      final allText = result.blocks.map((b) => b.text).join('\n');
+      expect(allText, isNot(contains('GARBAGE')));
+      expect(allText, isNot(contains('OLD_DISPLAY')));
+      expect(allText, contains(r'$E = mc^2$'));
+      expect(allText, contains(r'$\alpha + \beta$'));
+      expect(allText, contains(r'$\sum_{i=1}^n i$'));
+      expect(allText, contains(r'$\nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}$'));
+
+      final mathBlocks = result.blocks
+          .where((b) => b.type == RssBlockType.mathBlock)
+          .map((b) => b.text)
+          .toList();
+      expect(mathBlocks, hasLength(3));
+      expect(mathBlocks[0], r'\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}');
+      expect(mathBlocks[1], r'a^2 + b^2 = c^2');
+      expect(mathBlocks[2], r'\lim_{n\to\infty}\left(1+\frac{1}{n}\right)^n = e');
+
+      final markdown = result.toMarkdown();
+      expect(markdown, contains('\$\$\na^2 + b^2 = c^2\n\$\$'));
+      expect(markdown, contains(r'$E = mc^2$'));
+    });
+
+    testWidgets('renders inline and display LaTeX natively via flutter_math_fork and preserves math in text-only mode', (tester) async {
+      final article = FeedArticle(
+        id: 'math-widget-1',
+        sourceId: 's1',
+        sourceTitle: '物理评论',
+        title: r'欧拉公式 $e^{i\pi} + 1 = 0$',
+        summary: '包含行内与块级公式的文章。',
+        contentHtml: r'''
+          <p>第一段：最优雅的恒等式之一是行内公式 $e^{i\pi} + 1 = 0$，它把五个最重要的数学常数连接在了一起，在分析学和物理学中都极为常见。</p>
+          <p>$$ \int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi} $$</p>
+          <img src="https://example.com/diagram.png" alt="配图" />
+          <p>第二段：此外也可以用括号分隔符 \(\sum_{k=1}^{n} k = \frac{n(n+1)}{2}\) 书写行内公式，即使切到纯文字模式也会继续作为矢量公式完整渲染。</p>
+        ''',
+        link: Uri.parse('https://example.com/euler'),
+        publishedAt: DateTime(2026, 12, 1),
+      );
+
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(home: RssArticleReaderPage(article: article)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('rss-latex-inline')), findsNWidgets(3));
+      expect(find.byKey(const ValueKey('rss-latex-block')), findsOneWidget);
+      // Viewport-visible formulas activate lazily via Moyue's shared TeX cache.
+      expect(find.byType(Math), findsAtLeastNWidgets(3));
+      expect(find.byType(StableReaderImage), findsOneWidget);
+
+      // Switching to text-only hides images, bringing all 4 formulas into view.
+      await tester.tap(find.byKey(const ValueKey('rss-text-only-toggle')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StableReaderImage), findsNothing);
+      expect(find.byType(Math), findsNWidgets(4));
     });
   });
 }

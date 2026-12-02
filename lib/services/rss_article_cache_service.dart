@@ -11,8 +11,8 @@ class RssArticleCacheService {
 
   static final instance = RssArticleCacheService._();
 
-  static const _indexKey = 'rss.reader.cache.index.v1';
-  static const _entryPrefix = 'rss.reader.cache.entry.';
+  static const _indexKey = 'rss.reader.cache.index.v2';
+  static const _entryPrefix = 'rss.reader.cache.entry.v2.';
   static const _textOnlyKey = 'rss.reader.text_only_mode';
   static const _maxEntries = 40;
 

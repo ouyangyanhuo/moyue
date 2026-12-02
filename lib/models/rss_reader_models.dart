@@ -16,6 +16,7 @@ enum RssBlockType {
   blockquote,
   listItem,
   codeBlock,
+  mathBlock,
   image,
   divider,
 }
@@ -178,6 +179,14 @@ class RssReaderArticle {
           buffer.writeln(block.text.trimRight());
           buffer.writeln('```');
           buffer.writeln();
+        case RssBlockType.mathBlock:
+          final tex = block.text.trim();
+          if (tex.isNotEmpty) {
+            buffer.writeln(r'$$');
+            buffer.writeln(tex);
+            buffer.writeln(r'$$');
+            buffer.writeln();
+          }
         case RssBlockType.image:
           if (includeImages &&
               block.imageUrl != null &&

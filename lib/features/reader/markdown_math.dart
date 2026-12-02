@@ -563,3 +563,194 @@ class MoyueLatexBuilder extends MarkdownElementBuilder {
     );
   }
 }
+
+/// Renders a standalone display LaTeX equation (`$$ ... $$` / `\[ ... \]`)
+/// using Moyue's shared cached pure-Flutter `flutter_math_fork` pipeline.
+class MoyueMathBlockWidget extends StatelessWidget {
+  const MoyueMathBlockWidget({
+    required this.expression,
+    required this.style,
+    this.inkMode = false,
+    super.key,
+  });
+
+  final String expression;
+  final TextStyle style;
+  final bool inkMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = expression.trim();
+    if (trimmed.isEmpty) return const SizedBox.shrink();
+    final palette = moyueMarkdownPaletteOf(context);
+    final formulaStyle = style.copyWith(
+      color: palette.foreground,
+      fontSize: (style.fontSize ?? 16) * 1.06,
+      height: 1.25,
+    );
+    final fallbackText = r'$$' + trimmed + r'$$';
+    final formula = Stack(
+      alignment: Alignment.center,
+      children: [
+        Semantics(
+          label: 'LaTeX: $trimmed',
+          child: _MoyueLazyMath(
+            expression: trimmed,
+            display: true,
+            style: formulaStyle,
+            errorColor: palette.mutedForeground,
+            fallbackText: fallbackText,
+          ),
+        ),
+        ExcludeSemantics(
+          child: Opacity(
+            opacity: 0,
+            child: Text(
+              fallbackText,
+              style: formulaStyle.copyWith(fontSize: 1, height: 1),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return SizedBox(
+      width: double.infinity,
+      child: Container(
+        key: const ValueKey('rss-latex-block'),
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        decoration: BoxDecoration(
+          color: inkMode
+              ? palette.surface
+              : palette.inlineCodeSurface.withValues(alpha: 0.58),
+          border: Border.all(
+            color: palette.outline.withValues(alpha: inkMode ? 0.85 : 0.72),
+            width: inkMode ? 0.9 : 0.7,
+          ),
+          borderRadius: BorderRadius.circular(inkMode ? 4 : 12),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+              child: Center(child: formula),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Renders prose that may contain inline LaTeX (`$...$` or `\(...\)`).
+///
+/// Short-circuits to a plain [Text] widget with zero regex overhead when no
+/// math delimiter is present.
+class MoyueRichMathText extends StatelessWidget {
+  const MoyueRichMathText({
+    required this.text,
+    required this.style,
+    this.textAlign = TextAlign.start,
+    super.key,
+  });
+
+  final String text;
+  final TextStyle style;
+  final TextAlign textAlign;
+
+  static final _inlineMathPattern = RegExp(
+    r'(?:\\\((.+?)\\\))|(?:(?<![\\$])\$(?!\$|\s)((?:\\.|[^$\n])*?[^\s$])\$(?!\$))',
+    dotAll: true,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!text.contains(r'$') && !text.contains(r'\(')) {
+      return Text(text, style: style, textAlign: textAlign);
+    }
+
+    final matches = _inlineMathPattern.allMatches(text).toList(growable: false);
+    if (matches.isEmpty) {
+      return Text(text, style: style, textAlign: textAlign);
+    }
+
+    final palette = moyueMarkdownPaletteOf(context);
+    final formulaStyle = style.copyWith(
+      color: style.color ?? palette.foreground,
+      height: 1.25,
+    );
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+
+    for (final match in matches) {
+      if (match.start > cursor) {
+        spans.add(
+          TextSpan(
+            text: _unescapeDollar(text.substring(cursor, match.start)),
+            style: style,
+          ),
+        );
+      }
+      final expression = (match.group(1) ?? match.group(2) ?? '').trim();
+      if (expression.isEmpty) {
+        spans.add(TextSpan(text: match.group(0), style: style));
+      } else {
+        final fallback = r'$' + expression + r'$';
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: KeyedSubtree(
+              key: const ValueKey('rss-latex-inline'),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Semantics(
+                      label: 'LaTeX: $expression',
+                      child: _MoyueLazyMath(
+                        expression: expression,
+                        display: false,
+                        style: formulaStyle,
+                        errorColor: palette.mutedForeground,
+                        fallbackText: fallback,
+                      ),
+                    ),
+                    ExcludeSemantics(
+                      child: Opacity(
+                        opacity: 0,
+                        child: Text(
+                          fallback,
+                          style: formulaStyle.copyWith(fontSize: 1, height: 1),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      cursor = match.end;
+    }
+
+    if (cursor < text.length) {
+      spans.add(
+        TextSpan(
+          text: _unescapeDollar(text.substring(cursor)),
+          style: style,
+        ),
+      );
+    }
+
+    return Text.rich(
+      TextSpan(style: style, children: spans),
+      textAlign: textAlign,
+    );
+  }
+
+  String _unescapeDollar(String value) => value.replaceAll(r'\$', r'$');
+}
