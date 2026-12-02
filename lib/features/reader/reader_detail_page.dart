@@ -83,6 +83,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   bool _tapMoved = false;
   bool _suppressNextChromeToggle = false;
   bool _hasActiveSelection = false;
+  bool _userScrolling = false;
+  bool _scrolledPastTop = false;
+  double? _scrollHideAnchor;
   Timer? _readerMessageTimer;
   final _overlayTone = ValueNotifier<ReaderOverlayTone?>(null);
   String? _headingsContent;
@@ -242,16 +245,50 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   bool _onReaderScroll(ScrollNotification notification) {
-    if (notification.depth != 0) return false;
-    if (notification is ScrollStartNotification &&
-            notification.dragDetails != null ||
-        notification is UserScrollNotification &&
-            notification.direction != ScrollDirection.idle) {
-      _takeOverReading();
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
     }
-    if (notification is ScrollEndNotification && !_restoring) {
-      _recordNativePosition();
-      unawaited(_progressSession.flush());
+    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _takeOverReading();
+      _userScrolling = true;
+      _scrollHideAnchor = notification.metrics.pixels;
+    } else if (notification is UserScrollNotification &&
+        notification.direction != ScrollDirection.idle) {
+      _takeOverReading();
+      _userScrolling = true;
+      _scrollHideAnchor ??= notification.metrics.pixels;
+    } else if (notification is ScrollUpdateNotification &&
+        !_restoring &&
+        (_userScrolling || notification.dragDetails != null)) {
+      final pixels = notification.metrics.pixels;
+      if (pixels > 40) _scrolledPastTop = true;
+      if (pixels <= 12 && _scrolledPastTop) {
+        _scrolledPastTop = false;
+        if (!inkMode && !_chromeVisible.value) {
+          _chromeVisible.value = true;
+        }
+      } else if (_chromeVisible.value && pixels > 12) {
+        final anchor = _scrollHideAnchor ?? pixels;
+        if ((pixels - anchor).abs() >= 24) {
+          _chromeVisible.value = false;
+        }
+      }
+    } else if (notification is ScrollEndNotification) {
+      if (!_restoring) {
+        if (_userScrolling &&
+            notification.metrics.pixels <= 12 &&
+            _scrolledPastTop &&
+            !inkMode) {
+          _scrolledPastTop = false;
+          _chromeVisible.value = true;
+        }
+        _recordNativePosition();
+        unawaited(_progressSession.flush());
+      }
+      _userScrolling = false;
+      _scrollHideAnchor = null;
     }
     return false;
   }
@@ -300,6 +337,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _imageCache.clear();
       _markdownHeadingKeys.clear();
       _scrollProgress.value = 0;
+      _userScrolling = false;
+      _scrolledPastTop = false;
+      _scrollHideAnchor = null;
       _chromeVisible.value =
           !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false);
       _initializeProgress();

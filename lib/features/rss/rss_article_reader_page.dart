@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:http/http.dart' as http;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
@@ -129,6 +130,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
   bool _tapMoved = false;
   bool _hasActiveSelection = false;
   bool _pointerHitInteractive = false;
+  bool _userScrolling = false;
+  bool _scrolledPastTop = false;
+  double? _scrollHideAnchor;
 
   @override
   void initState() {
@@ -632,6 +636,48 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     _overlayTone.value = tone;
   }
 
+  bool _onRssScroll(ScrollNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _userScrolling = true;
+      _scrollHideAnchor = notification.metrics.pixels;
+    } else if (notification is UserScrollNotification &&
+        notification.direction != ScrollDirection.idle) {
+      _userScrolling = true;
+      _scrollHideAnchor ??= notification.metrics.pixels;
+    } else if (notification is ScrollUpdateNotification &&
+        (_userScrolling || notification.dragDetails != null)) {
+      final pixels = notification.metrics.pixels;
+      if (pixels > 40) _scrolledPastTop = true;
+      if (pixels <= 12 && _scrolledPastTop) {
+        _scrolledPastTop = false;
+        if (!inkMode && !_chromeVisible.value) {
+          _chromeVisible.value = true;
+        }
+      } else if (_chromeVisible.value && pixels > 12) {
+        final anchor = _scrollHideAnchor ?? pixels;
+        if ((pixels - anchor).abs() >= 24) {
+          _chromeVisible.value = false;
+        }
+      }
+    } else if (notification is ScrollEndNotification) {
+      if (_userScrolling &&
+          notification.metrics.pixels <= 12 &&
+          _scrolledPastTop &&
+          !inkMode) {
+        _scrolledPastTop = false;
+        _chromeVisible.value = true;
+      }
+      _userScrolling = false;
+      _scrollHideAnchor = null;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -658,7 +704,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
         ? _readerArticle.sourceTitle
         : _readerArticle.title.trim();
 
-    final readerScrollBody = Listener(
+    final readerScrollBody = NotificationListener<ScrollNotification>(
+      onNotification: _onRssScroll,
+      child: Listener(
               behavior: HitTestBehavior.translucent,
               onPointerDown: (event) {
                 _tapPointerId = event.pointer;
@@ -868,8 +916,13 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                   ),
                 ),
               ),
-            );
+            ),
+          );
 
+    final chromeDuration = moyueMotionDuration(
+      context,
+      const Duration(milliseconds: 220),
+    );
     return Scaffold(
       backgroundColor: palette.surface,
       body: Stack(
@@ -914,33 +967,38 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                 valueListenable: _chromeVisible,
                 builder: (context, visible, _) => IgnorePointer(
                   ignoring: !visible,
-                  child: AnimatedOpacity(
-                    opacity: visible ? 1 : 0,
-                    duration: inkMode
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                    child: ValueListenableBuilder<ReaderOverlayTone?>(
-                      valueListenable: _overlayTone,
-                      builder: (context, tone, _) {
-                        final titleColor = _overlayForeground(
-                          tone?.topTitle ?? fallbackBrightness,
-                        );
-                        return FloatingDocumentHeader(
-                          title: headerTitle,
-                          onBack: () => Navigator.of(context).maybePop(),
-                          actionIcon: Icons.more_horiz_rounded,
-                          actionLabel: l10n.rssReaderTitle,
-                          onAction: _showReaderMenu,
-                          foregroundColor: titleColor,
-                          leadingForegroundColor: _overlayForeground(
-                            tone?.topLeading ?? fallbackBrightness,
-                          ),
-                          titleForegroundColor: titleColor,
-                          actionForegroundColor: _overlayForeground(
-                            tone?.topAction ?? fallbackBrightness,
-                          ),
-                        );
-                      },
+                  child: AnimatedSlide(
+                    key: const ValueKey('rss-reader-chrome-header'),
+                    offset: visible ? Offset.zero : const Offset(0, -1.2),
+                    duration: inkMode ? Duration.zero : chromeDuration,
+                    curve: Curves.easeOutCubic,
+                    child: AnimatedOpacity(
+                      opacity: visible ? 1 : 0,
+                      duration: inkMode ? Duration.zero : chromeDuration,
+                      curve: Curves.easeOutCubic,
+                      child: ValueListenableBuilder<ReaderOverlayTone?>(
+                        valueListenable: _overlayTone,
+                        builder: (context, tone, _) {
+                          final titleColor = _overlayForeground(
+                            tone?.topTitle ?? fallbackBrightness,
+                          );
+                          return FloatingDocumentHeader(
+                            title: headerTitle,
+                            onBack: () => Navigator.of(context).maybePop(),
+                            actionIcon: Icons.more_horiz_rounded,
+                            actionLabel: l10n.rssReaderTitle,
+                            onAction: _showReaderMenu,
+                            foregroundColor: titleColor,
+                            leadingForegroundColor: _overlayForeground(
+                              tone?.topLeading ?? fallbackBrightness,
+                            ),
+                            titleForegroundColor: titleColor,
+                            actionForegroundColor: _overlayForeground(
+                              tone?.topAction ?? fallbackBrightness,
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),

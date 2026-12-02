@@ -90,12 +90,13 @@ class MoyueGlassTitlePill extends StatelessWidget {
       platformViewBackdrop: false,
       settings: useOwnLayer ? settings : null,
       shape: const LiquidRoundedSuperellipse(borderRadius: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       alignment: Alignment.center,
       child: ScrollingTitle(
         title,
         autoScroll: true,
         textAlign: TextAlign.center,
+        edgeFadeWidth: 20,
         style: Theme.of(context).textTheme.labelLarge?.copyWith(
           color: foregroundColor,
           shadows: textShadows,

@@ -7,13 +7,16 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
+import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
+import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -340,5 +343,127 @@ void main() {
     final folderSize = tester.getSize(rows.at(0));
     final docSize = tester.getSize(rows.at(1));
     expect(folderSize.height, closeTo(docSize.height, 0.5));
+    // Only folder has folder icon; file keeps original MD badge without left icon.
+    expect(
+      find.descendant(of: rows.at(0), matching: find.byIcon(Icons.folder_outlined)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rows.at(1), matching: find.byIcon(Icons.folder_outlined)),
+      findsNothing,
+    );
+    expect(find.descendant(of: rows.at(1), matching: find.text('MD')), findsOneWidget);
+  });
+
+  testWidgets('文档阅读器与 RSS 阅读器滚动时自动隐藏顶栏/工具栏，滚回顶部自动恢复（2A）', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final longMarkdown = List.generate(
+      40,
+      (i) => '第 ${i + 1} 段：这是一段用于测试阅读器滚动自动隐藏顶栏与底栏的长正文内容。',
+    ).join('\n\n');
+    final document = ReadingDocument(
+      id: 'scroll-hide-doc',
+      title: '滚动隐藏测试',
+      content: longMarkdown,
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(home: ReaderDetailPage(document: document)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    AnimatedSlide docHeader() => tester.widget<AnimatedSlide>(
+      find.byKey(const ValueKey('reader-chrome-header')),
+    );
+    AnimatedSlide docToolbar() => tester.widget<AnimatedSlide>(
+      find.byKey(const ValueKey('reader-chrome-toolbar')),
+    );
+    expect(docHeader().offset, Offset.zero);
+    expect(docToolbar().offset, Offset.zero);
+
+    // Scroll down -> auto hides header and toolbar.
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(docHeader().offset.dy, lessThan(0));
+    expect(docToolbar().offset.dy, greaterThan(0));
+
+    // Small upward scroll mid-article -> stays hidden (2A behavior).
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 60));
+    await tester.pumpAndSettle();
+    expect(docHeader().offset.dy, lessThan(0));
+
+    // Scroll back to very top -> restores header and toolbar.
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 500));
+    await tester.pumpAndSettle();
+    expect(docHeader().offset, Offset.zero);
+    expect(docToolbar().offset, Offset.zero);
+
+    // Verify RSS built-in reader behaves identically.
+    final longHtml = List.generate(
+      30,
+      (i) => '<p>RSS 第 ${i + 1} 段：用于验证内置 RSS 阅读器滚动自动隐藏顶部标题栏的长正文内容。</p>',
+    ).join();
+    final rssArticle = FeedArticle(
+      id: 'rss-scroll-hide-1',
+      sourceId: 's1',
+      sourceTitle: '测试订阅',
+      title: 'RSS 滚动隐藏测试',
+      summary: '摘要',
+      contentHtml: longHtml,
+      link: Uri.parse('https://example.com/scroll-hide'),
+      publishedAt: DateTime(2026, 12, 1),
+    );
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(home: RssArticleReaderPage(article: rssArticle)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    AnimatedSlide rssHeader() => tester.widget<AnimatedSlide>(
+      find.byKey(const ValueKey('rss-reader-chrome-header')),
+    );
+    expect(rssHeader().offset, Offset.zero);
+
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(rssHeader().offset.dy, lessThan(0));
+
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 500));
+    await tester.pumpAndSettle();
+    expect(rssHeader().offset, Offset.zero);
+  });
+
+  testWidgets('超长标题启用动态边缘羽化遮罩且短标题不加遮罩', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              SizedBox(
+                width: 120,
+                child: ScrollingTitle('这是一个明显超过顶部玻璃胶囊宽度的超长文章标题名称', autoScroll: true),
+              ),
+              SizedBox(
+                width: 240,
+                child: ScrollingTitle('短标题', autoScroll: true),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('scrolling-title-edge-fade')), findsOneWidget);
+    // Ghost copy uses CustomPaint so find.text only matches once.
+    expect(find.text('这是一个明显超过顶部玻璃胶囊宽度的超长文章标题名称'), findsOneWidget);
+    expect(find.text('短标题'), findsOneWidget);
   });
 }
