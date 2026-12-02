@@ -11,6 +11,7 @@ import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
@@ -523,6 +524,135 @@ class LibraryPageState extends State<LibraryPage> {
   }
 }
 
+DateTime? _latestDocumentTime(Iterable<ReadingDocument> documents) {
+  DateTime? latest;
+  for (final doc in documents) {
+    if (latest == null || doc.updatedAt.isAfter(latest)) {
+      latest = doc.updatedAt;
+    }
+  }
+  return latest;
+}
+
+/// Unified list row frame shared by root folders, subfolders, and documents.
+/// Guarantees identical row height, left anchor geometry, and 2-line baseline
+/// alignment across mixed folder + document lists.
+class _LibraryEntryRow extends StatelessWidget {
+  const _LibraryEntryRow({
+    required this.anchor,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+    this.onLongPress,
+    this.selecting = false,
+    this.dropTarget = false,
+    this.elevated = false,
+    this.showChevron = false,
+  });
+
+  final Widget anchor;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final bool selecting;
+  final bool dropTarget;
+  final bool elevated;
+  final bool showChevron;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final showMark = selecting || selected;
+    return PaperSelectableRow(
+      selected: selected,
+      dropTarget: dropTarget,
+      elevated: elevated,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 46),
+        child: Row(
+          children: [
+            anchor,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ScrollingTitle(title, style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (showMark) ...[
+              const SizedBox(width: 12),
+              PaperSelectionMark(selected: selected),
+            ] else if (showChevron) ...[
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: colors.onSurfaceVariant.withValues(alpha: 0.65),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LibraryAnchorBox extends StatelessWidget {
+  const _LibraryAnchorBox({
+    required this.child,
+    this.emphasized = false,
+  });
+
+  final Widget child;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    return Container(
+      width: 34,
+      height: 38,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: inkMode
+            ? Colors.transparent
+            : emphasized
+            ? colors.surfaceContainerHighest.withValues(alpha: 0.78)
+            : colors.surfaceContainerHighest.withValues(alpha: 0.44),
+        borderRadius: BorderRadius.circular(inkMode ? 3 : 7),
+        border: Border.all(
+          color: inkMode
+              ? (emphasized ? colors.onSurface : colors.outline)
+              : colors.outlineVariant.withValues(alpha: emphasized ? 0.9 : 0.65),
+          width: inkMode ? 0.9 : 0.75,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
 class _FolderTile extends StatelessWidget {
   const _FolderTile({
     required this.folder,
@@ -544,44 +674,30 @@ class _FolderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final showMark = selecting || selected;
-    return PaperSelectableRow(
+    final colors = Theme.of(context).colorScheme;
+    final emphasized = dropTarget || selected;
+    final latest = _latestDocumentTime(folder.documents);
+    final subtitle = [
+      context.l10n.documentCount(folder.documents.length),
+      if (latest != null) _formatDocumentTime(context, latest),
+    ].join(' · ');
+    return _LibraryEntryRow(
       selected: selected,
+      selecting: selecting,
       dropTarget: dropTarget,
       elevated: elevated,
+      showChevron: true,
       onTap: onTap,
       onLongPress: onLongPress,
-      child: Row(
-        children: [
-          Icon(
-            dropTarget || selected
-                ? Icons.folder_rounded
-                : Icons.folder_outlined,
-            size: 22,
-            color: dropTarget || selected
-                ? colors.onSurface
-                : colors.onSurfaceVariant,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: ScrollingTitle(
-              folder.name,
-              style: theme.textTheme.titleMedium,
-            ),
-          ),
-          const SizedBox(width: 10),
-          if (showMark)
-            PaperSelectionMark(selected: selected)
-          else
-            Text(
-              context.l10n.documentCount(folder.documents.length),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-        ],
+      title: folder.name,
+      subtitle: subtitle,
+      anchor: _LibraryAnchorBox(
+        emphasized: emphasized,
+        child: Icon(
+          emphasized ? Icons.folder_rounded : Icons.folder_outlined,
+          size: 19,
+          color: emphasized ? colors.onSurface : colors.onSurfaceVariant,
+        ),
       ),
     );
   }
@@ -766,6 +882,7 @@ class _FolderPageState extends State<_FolderPage> {
                         return _DraggableSubDirTile(
                           name: name,
                           docCount: children.dirDocCounts[name] ?? 0,
+                          latestUpdatedAt: children.dirLatestUpdated[name],
                           selected: selected,
                           selecting: _selecting,
                           dragData: _FolderMovePayload(
@@ -909,6 +1026,7 @@ class _FolderPageState extends State<_FolderPage> {
   ({
     List<String> dirs,
     Map<String, int> dirDocCounts,
+    Map<String, DateTime> dirLatestUpdated,
     List<ReadingDocument> docs,
   })
   _childrenOf(List<ReadingDocument> documents) {
@@ -916,6 +1034,7 @@ class _FolderPageState extends State<_FolderPage> {
         ? const <String>[]
         : widget.subPath.split('/');
     final dirDocCounts = <String, int>{};
+    final dirLatestUpdated = <String, DateTime>{};
     final docs = <ReadingDocument>[];
     for (final path in _folder.subfolderPaths) {
       final segments = path
@@ -948,11 +1067,20 @@ class _FolderPageState extends State<_FolderPage> {
       } else {
         final name = inner[prefix.length];
         dirDocCounts[name] = (dirDocCounts[name] ?? 0) + 1;
+        final existing = dirLatestUpdated[name];
+        if (existing == null || document.updatedAt.isAfter(existing)) {
+          dirLatestUpdated[name] = document.updatedAt;
+        }
       }
     }
     final dirs = dirDocCounts.keys.toList()..sort();
     docs.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return (dirs: dirs, dirDocCounts: dirDocCounts, docs: docs);
+    return (
+      dirs: dirs,
+      dirDocCounts: dirDocCounts,
+      dirLatestUpdated: dirLatestUpdated,
+      docs: docs,
+    );
   }
 
   bool _startsWithPath(List<String> path, List<String> prefix) {
@@ -1487,6 +1615,7 @@ class _SubDirTile extends StatelessWidget {
   const _SubDirTile({
     required this.name,
     required this.docCount,
+    this.latestUpdatedAt,
     required this.selected,
     required this.onTap,
     this.selecting = false,
@@ -1495,6 +1624,7 @@ class _SubDirTile extends StatelessWidget {
 
   final String name;
   final int docCount;
+  final DateTime? latestUpdatedAt;
   final bool selected;
   final bool selecting;
   final VoidCallback onTap;
@@ -1502,35 +1632,27 @@ class _SubDirTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final showMark = selecting || selected;
-    return PaperSelectableRow(
+    final colors = Theme.of(context).colorScheme;
+    final subtitle = [
+      context.l10n.documentCount(docCount),
+      if (latestUpdatedAt != null)
+        _formatDocumentTime(context, latestUpdatedAt!),
+    ].join(' · ');
+    return _LibraryEntryRow(
       selected: selected,
+      selecting: selecting,
       elevated: elevated,
+      showChevron: true,
       onTap: onTap,
-      child: Row(
-        children: [
-          Icon(
-            selected ? Icons.folder_rounded : Icons.folder_outlined,
-            size: 22,
-            color: selected ? colors.onSurface : colors.onSurfaceVariant,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: ScrollingTitle(name, style: theme.textTheme.titleMedium),
-          ),
-          const SizedBox(width: 10),
-          if (showMark)
-            PaperSelectionMark(selected: selected)
-          else
-            Text(
-              context.l10n.documentCount(docCount),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-        ],
+      title: name,
+      subtitle: subtitle,
+      anchor: _LibraryAnchorBox(
+        emphasized: selected,
+        child: Icon(
+          selected ? Icons.folder_rounded : Icons.folder_outlined,
+          size: 19,
+          color: selected ? colors.onSurface : colors.onSurfaceVariant,
+        ),
       ),
     );
   }
@@ -1540,6 +1662,7 @@ class _DraggableSubDirTile extends StatelessWidget {
   const _DraggableSubDirTile({
     required this.name,
     required this.docCount,
+    this.latestUpdatedAt,
     required this.selected,
     this.selecting = false,
     required this.dragData,
@@ -1551,6 +1674,7 @@ class _DraggableSubDirTile extends StatelessWidget {
 
   final String name;
   final int docCount;
+  final DateTime? latestUpdatedAt;
   final bool selected;
   final bool selecting;
   final _FolderMovePayload dragData;
@@ -1565,6 +1689,7 @@ class _DraggableSubDirTile extends StatelessWidget {
     final tile = _SubDirTile(
       name: name,
       docCount: docCount,
+      latestUpdatedAt: latestUpdatedAt,
       selected: selected,
       selecting: selecting,
       onTap: onTap,
@@ -1580,6 +1705,7 @@ class _DraggableSubDirTile extends StatelessWidget {
         child: _SubDirTile(
           name: name,
           docCount: docCount,
+          latestUpdatedAt: latestUpdatedAt,
           selected: true,
           selecting: true,
           elevated: true,
@@ -1695,7 +1821,8 @@ class _DocumentTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final formatTag = document.kind == DocumentKind.markdown ? 'MD' : 'HTML';
+    final isHtml = document.kind == DocumentKind.html;
+    final formatTag = isHtml ? 'HTML' : 'MD';
     final percent = progress != null && progress!.extent > 0
         ? (progress!.fraction * 100).round().clamp(0, 100)
         : null;
@@ -1708,68 +1835,27 @@ class _DocumentTile extends StatelessWidget {
       _formatDocumentTime(context, document.updatedAt),
       ?progressLabel,
     ].join(' · ');
-    final showMark = selecting || selected;
 
-    return PaperSelectableRow(
+    return _LibraryEntryRow(
       selected: selected,
+      selecting: selecting,
       elevated: elevated,
       onTap: onTap,
       onLongPress: onLongPress,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ScrollingTitle(
-                  document.title,
-                  style: theme.textTheme.titleMedium,
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5.5,
-                        vertical: 1.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerHighest.withValues(
-                          alpha: 0.75,
-                        ),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        formatTag,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 10.5,
-                          letterSpacing: 0.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        metaText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+      title: document.title,
+      subtitle: metaText,
+      anchor: _LibraryAnchorBox(
+        emphasized: selected,
+        child: Text(
+          formatTag,
+          maxLines: 1,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: isHtml ? 8.8 : 10.5,
+            letterSpacing: isHtml ? 0.1 : 0.4,
+            fontWeight: FontWeight.w700,
+            color: selected ? colors.onSurface : colors.onSurfaceVariant,
           ),
-          if (showMark) ...[
-            const SizedBox(width: 12),
-            PaperSelectionMark(selected: selected),
-          ],
-        ],
+        ),
       ),
     );
   }

@@ -86,6 +86,17 @@ class MoyueGlassIconButton extends StatelessWidget {
       shadow: const [],
     );
 
+    final iconShadows = foregroundColor == null
+        ? null
+        : [
+            Shadow(
+              color: resolvedForeground.computeLuminance() > 0.5
+                  ? const Color(0x55000000)
+                  : const Color(0x45FFFFFF),
+              blurRadius: 4,
+            ),
+          ];
+
     return GlassButton.custom(
       onTap: onPressed ?? () {},
       enabled: enabled,
@@ -108,7 +119,11 @@ class MoyueGlassIconButton extends StatelessWidget {
       glowOpacity: 0,
       ambientBaseLight: 0,
       child: IconTheme(
-        data: IconThemeData(color: iconColor, size: size * 0.5),
+        data: IconThemeData(
+          color: iconColor,
+          size: size * 0.5,
+          shadows: enabled ? iconShadows : null,
+        ),
         child: icon,
       ),
     );

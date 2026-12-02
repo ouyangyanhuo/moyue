@@ -25,6 +25,9 @@ class WebViewHtmlView extends StatefulWidget {
     required this.bottomInset,
     required this.textScale,
     required this.fallbackSurfaceColor,
+    this.topLeadingXRatio = 0.08,
+    this.topActionXRatio = 0.92,
+    this.bottomSlotXRatios = const [0.09, 0.24],
     this.onOverlayBrightnessChanged,
     this.initialProgress,
     this.progressLayout = '',
@@ -38,6 +41,9 @@ class WebViewHtmlView extends StatefulWidget {
   final double bottomInset;
   final double textScale;
   final Color fallbackSurfaceColor;
+  final double topLeadingXRatio;
+  final double topActionXRatio;
+  final List<double> bottomSlotXRatios;
   final ValueChanged<ReaderOverlayTone>? onOverlayBrightnessChanged;
   final Future<ReadingProgress?>? initialProgress;
   final String progressLayout;
@@ -54,8 +60,7 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
   WebViewController? _controller;
   bool _loading = true;
   String? _error;
-  Brightness? _topSurfaceBrightness;
-  Brightness? _bottomSurfaceBrightness;
+  ReaderOverlayTone? _lastSurfaceTone;
   ReadingProgress? _latestProgress;
   int _loadGeneration = 0;
 
@@ -272,22 +277,60 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
         !bottomLuminance.isFinite) {
       return;
     }
-    final top = webViewSurfaceBrightness(
-      topLuminance.clamp(0, 1),
-      previous: _topSurfaceBrightness,
+    final prev = _lastSurfaceTone;
+    final topTitleLum = (decoded['topTitle'] as num?)?.toDouble() ?? topLuminance;
+    final topLeadingLum =
+        (decoded['topLeading'] as num?)?.toDouble() ?? topLuminance;
+    final topActionLum =
+        (decoded['topAction'] as num?)?.toDouble() ?? topLuminance;
+
+    final topTitle = webViewSurfaceBrightness(
+      topTitleLum.clamp(0, 1),
+      previous: prev?.topTitle,
+    );
+    final topLeading = webViewSurfaceBrightness(
+      topLeadingLum.clamp(0, 1),
+      previous: prev?.topLeading,
+    );
+    final topAction = webViewSurfaceBrightness(
+      topActionLum.clamp(0, 1),
+      previous: prev?.topAction,
     );
     final bottom = webViewSurfaceBrightness(
       bottomLuminance.clamp(0, 1),
-      previous: _bottomSurfaceBrightness,
+      previous: prev?.bottom,
     );
-    if (_topSurfaceBrightness == top && _bottomSurfaceBrightness == bottom) {
+
+    final bottomSlots = <Brightness>[];
+    final rawSlots = decoded['bottomSlots'];
+    if (rawSlots is List) {
+      for (var i = 0; i < rawSlots.length; i++) {
+        final value = (rawSlots[i] as num?)?.toDouble();
+        if (value == null || !value.isFinite) continue;
+        bottomSlots.add(
+          webViewSurfaceBrightness(
+            value.clamp(0, 1),
+            previous: prev != null && i < prev.bottomSlots.length
+                ? prev.bottomSlots[i]
+                : prev?.bottom,
+          ),
+        );
+      }
+    }
+
+    final nextTone = ReaderOverlayTone(
+      top: topTitle,
+      bottom: bottom,
+      topLeading: topLeading,
+      topTitle: topTitle,
+      topAction: topAction,
+      bottomSlots: bottomSlots,
+    );
+    if (_lastSurfaceTone == nextTone) {
       return;
     }
-    _topSurfaceBrightness = top;
-    _bottomSurfaceBrightness = bottom;
-    widget.onOverlayBrightnessChanged?.call(
-      ReaderOverlayTone(top: top, bottom: bottom),
-    );
+    _lastSurfaceTone = nextTone;
+    widget.onOverlayBrightnessChanged?.call(nextTone);
   }
 
   Future<void> _installSurfaceToneObserver() async {
@@ -301,6 +344,10 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
     final bottomOffset = (widget.bottomInset - 48)
         .clamp(1, 10000)
         .toStringAsFixed(1);
+    final leadingX = widget.topLeadingXRatio.clamp(0.02, 0.45).toStringAsFixed(3);
+    final actionX = widget.topActionXRatio.clamp(0.55, 0.98).toStringAsFixed(3);
+    final bottomRatiosJs =
+        '[${widget.bottomSlotXRatios.map((r) => r.clamp(0.02, 0.98).toStringAsFixed(3)).join(', ')}]';
     try {
       await controller.runJavaScript('''
 (() => {
@@ -308,9 +355,9 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
   const channel = window.$_surfaceToneChannel;
   if (!channel || typeof channel.postMessage !== 'function') return;
   const fallback = [$fallbackRed, $fallbackGreen, $fallbackBlue, 1];
+  const bottomSlotRatios = $bottomRatiosJs;
   let frame = 0;
-  let lastTop = -1;
-  let lastBottom = -1;
+  let lastKey = '';
 
   const parseColor = (value) => {
     if (!value || value === 'transparent') return null;
@@ -394,16 +441,32 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
       1,
       Math.min(innerHeight - 1, innerHeight - $bottomOffset)
     );
-    const top = luminanceAt(topY, [0.34, 0.5, 0.66]);
-    const bottom = luminanceAt(bottomY, [0.1, 0.25, 0.4, 0.55]);
-    if (
-      lastTop < 0 ||
-      Math.abs(top - lastTop) >= 0.025 ||
-      Math.abs(bottom - lastBottom) >= 0.025
-    ) {
-      lastTop = top;
-      lastBottom = bottom;
-      channel.postMessage(JSON.stringify({top, bottom}));
+    const spot = (c) => [
+      Math.max(0.01, c - 0.02),
+      c,
+      Math.min(0.99, c + 0.02),
+    ];
+    const topTitle = luminanceAt(topY, [0.34, 0.5, 0.66]);
+    const topLeading = luminanceAt(topY, spot($leadingX));
+    const topAction = luminanceAt(topY, spot($actionX));
+    const bottomSlots = bottomSlotRatios.map((r) => luminanceAt(bottomY, spot(r)));
+    const bottom = bottomSlots.length
+      ? bottomSlots.reduce((a, b) => a + b, 0) / bottomSlots.length
+      : luminanceAt(bottomY, [0.1, 0.25, 0.4, 0.55]);
+    const values = [topTitle, topLeading, topAction, bottom, ...bottomSlots];
+    const key = values.map((v) => Math.round(v * 40)).join(',');
+    if (key !== lastKey) {
+      lastKey = key;
+      channel.postMessage(
+        JSON.stringify({
+          top: topTitle,
+          bottom,
+          topLeading,
+          topTitle,
+          topAction,
+          bottomSlots,
+        })
+      );
     }
   };
   const schedule = () => {

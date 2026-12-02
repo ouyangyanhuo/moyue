@@ -9,8 +9,10 @@ import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/markdown_math.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/features/rss/rss_webview_extractor.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -103,6 +105,8 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final ValueNotifier<bool> _chromeVisible = ValueNotifier<bool>(true);
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
+  final ValueNotifier<ReaderOverlayTone?> _overlayTone =
+      ValueNotifier<ReaderOverlayTone?>(null);
 
   late RssReaderArticle _readerArticle;
   _ExtractionStage _stage = _ExtractionStage.idle;
@@ -163,6 +167,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     _scrollController.dispose();
     _chromeVisible.dispose();
     _scrollProgress.dispose();
+    _overlayTone.dispose();
     _imageCache.clear();
     if (_ownsExtractor) _extractor.dispose();
     if (_ownsImageClient) _imageClient.close();
@@ -612,6 +617,21 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     return '${local.year}-$mm-$dd';
   }
 
+  Color _overlayForeground(Brightness background) {
+    final ink = Theme.of(context).extension<MoyueInkTheme>();
+    if (ink?.enabled ?? false) {
+      return background == Brightness.dark
+          ? ink!.grayRamp[14]
+          : ink!.grayRamp[0];
+    }
+    return background == Brightness.dark ? Colors.white : Colors.black;
+  }
+
+  void _updateOverlayTone(ReaderOverlayTone tone) {
+    if (!mounted || _overlayTone.value == tone) return;
+    _overlayTone.value = tone;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -620,6 +640,13 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     final palette = moyueMarkdownPaletteOf(context);
     final theme = Theme.of(context);
     final mediaQuery = MediaQuery.of(context);
+    final fallbackBrightness = ThemeData.estimateBrightnessForColor(
+      palette.surface,
+    );
+    final viewportWidth = math.max(1.0, mediaQuery.size.width);
+    final topLeadingXRatio = ((16.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final topActionXRatio = ((viewportWidth - 16.0 - 22.0) / viewportWidth)
+        .clamp(0.65, 0.97);
     final topInset = mediaQuery.padding.top + (inkMode ? 22 : 76);
     final bottomInset = mediaQuery.padding.bottom + (inkMode ? 54 : 72);
     final visibleBlocks = _textOnly
@@ -631,16 +658,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
         ? _readerArticle.sourceTitle
         : _readerArticle.title.trim();
 
-    return Scaffold(
-      backgroundColor: palette.surface,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (inkMode && display != null)
-            const Positioned.fill(child: MoyueBackdrop())
-          else
-            Positioned.fill(child: ColoredBox(color: palette.surface)),
-            Listener(
+    final readerScrollBody = Listener(
               behavior: HitTestBehavior.translucent,
               onPointerDown: (event) {
                 _tapPointerId = event.pointer;
@@ -850,6 +868,28 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                   ),
                 ),
               ),
+            );
+
+    return Scaffold(
+      backgroundColor: palette.surface,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (inkMode && display != null) ...[
+            const Positioned.fill(child: MoyueBackdrop()),
+            Positioned.fill(child: readerScrollBody),
+          ] else
+            Positioned.fill(
+              child: ReaderOverlayToneSampler(
+                backgroundColor: palette.surface,
+                topSampleY: mediaQuery.padding.top + 30,
+                bottomSampleY: mediaQuery.size.height - 32,
+                topLeadingXRatio: topLeadingXRatio,
+                topActionXRatio: topActionXRatio,
+                bottomSlotXRatios: const [],
+                onChanged: _updateOverlayTone,
+                child: readerScrollBody,
+              ),
             ),
             if (inkMode)
               Positioned(
@@ -879,12 +919,28 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                     duration: inkMode
                         ? Duration.zero
                         : const Duration(milliseconds: 180),
-                    child: FloatingDocumentHeader(
-                      title: headerTitle,
-                      onBack: () => Navigator.of(context).maybePop(),
-                      actionIcon: Icons.more_horiz_rounded,
-                      actionLabel: l10n.rssReaderTitle,
-                      onAction: _showReaderMenu,
+                    child: ValueListenableBuilder<ReaderOverlayTone?>(
+                      valueListenable: _overlayTone,
+                      builder: (context, tone, _) {
+                        final titleColor = _overlayForeground(
+                          tone?.topTitle ?? fallbackBrightness,
+                        );
+                        return FloatingDocumentHeader(
+                          title: headerTitle,
+                          onBack: () => Navigator.of(context).maybePop(),
+                          actionIcon: Icons.more_horiz_rounded,
+                          actionLabel: l10n.rssReaderTitle,
+                          onAction: _showReaderMenu,
+                          foregroundColor: titleColor,
+                          leadingForegroundColor: _overlayForeground(
+                            tone?.topLeading ?? fallbackBrightness,
+                          ),
+                          titleForegroundColor: titleColor,
+                          actionForegroundColor: _overlayForeground(
+                            tone?.topAction ?? fallbackBrightness,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -1159,23 +1215,33 @@ class _RssBlockWidget extends StatelessWidget {
           padding: const EdgeInsets.only(top: 4, bottom: 16),
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-            decoration: BoxDecoration(
-              color: palette.blockquoteSurface,
-              border: Border(
-                left: BorderSide(
-                  color: inkMode
-                      ? palette.foreground.withValues(alpha: 0.72)
-                      : palette.accent,
-                  width: 3,
-                ),
-              ),
-            ),
+            padding: inkMode
+                ? const EdgeInsets.fromLTRB(18, 10, 14, 10)
+                : const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            decoration: inkMode
+                ? BoxDecoration(
+                    color: Colors.transparent,
+                    border: Border.symmetric(
+                      horizontal: BorderSide(
+                        color: palette.outline.withValues(alpha: 0.8),
+                        width: 0.8,
+                      ),
+                    ),
+                  )
+                : BoxDecoration(
+                    color: palette.blockquoteSurface,
+                    border: Border.all(
+                      color: palette.outline.withValues(alpha: 0.45),
+                      width: 0.7,
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
             child: MoyueRichMathText(
               text: block.text,
               style: bodyStyle.copyWith(
                 color: palette.mutedForeground,
-                height: 1.72,
+                height: inkMode ? 1.8 : 1.72,
+                fontStyle: inkMode ? FontStyle.italic : null,
               ),
             ),
           ),

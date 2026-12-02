@@ -253,25 +253,29 @@ MarkdownStyleSheet buildMoyueMarkdownStyleSheet(BuildContext context) {
     ),
     blockquote: body.copyWith(
       color: palette.mutedForeground,
-      height: inkMode ? 1.8 : 1.7,
+      height: inkMode ? 1.8 : 1.72,
       fontStyle: inkMode ? FontStyle.italic : null,
     ),
     blockquotePadding: inkMode
-        ? const EdgeInsets.fromLTRB(16, 4, 8, 4)
-        : const EdgeInsets.fromLTRB(18, 14, 17, 14),
+        ? const EdgeInsets.fromLTRB(18, 10, 14, 10)
+        : const EdgeInsets.fromLTRB(16, 12, 16, 12),
     blockquoteDecoration: inkMode
         ? BoxDecoration(
             color: Colors.transparent,
-            border: Border(
-              left: BorderSide(color: palette.heading, width: 2.5),
+            border: Border.symmetric(
+              horizontal: BorderSide(
+                color: palette.outline.withValues(alpha: 0.8),
+                width: 0.8,
+              ),
             ),
           )
         : BoxDecoration(
             color: palette.blockquoteSurface,
-            border: Border(
-              left: BorderSide(color: palette.accent, width: 3.5),
+            border: Border.all(
+              color: palette.outline.withValues(alpha: 0.45),
+              width: 0.7,
             ),
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(8),
           ),
     // Inline code stays in the paragraph's TextSpan flow. Do not inherit
     // bodyMedium tracking/word spacing or introduce a separate line height.

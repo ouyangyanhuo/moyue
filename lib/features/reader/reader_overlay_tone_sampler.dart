@@ -1,16 +1,53 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 class ReaderOverlayTone {
-  const ReaderOverlayTone({required this.top, required this.bottom});
+  const ReaderOverlayTone({
+    required this.top,
+    required this.bottom,
+    Brightness? topLeading,
+    Brightness? topTitle,
+    Brightness? topAction,
+    List<Brightness>? bottomSlots,
+  }) : topLeading = topLeading ?? top,
+       topTitle = topTitle ?? top,
+       topAction = topAction ?? top,
+       bottomSlots = bottomSlots ?? const [];
 
   final Brightness top;
   final Brightness bottom;
+  final Brightness topLeading;
+  final Brightness topTitle;
+  final Brightness topAction;
+  final List<Brightness> bottomSlots;
+
+  Brightness bottomAt(int index) =>
+      index >= 0 && index < bottomSlots.length ? bottomSlots[index] : bottom;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReaderOverlayTone &&
+      top == other.top &&
+      bottom == other.bottom &&
+      topLeading == other.topLeading &&
+      topTitle == other.topTitle &&
+      topAction == other.topAction &&
+      listEquals(bottomSlots, other.bottomSlots);
+
+  @override
+  int get hashCode => Object.hash(
+    top,
+    bottom,
+    topLeading,
+    topTitle,
+    topAction,
+    Object.hashAll(bottomSlots),
+  );
 }
 
 Brightness readerSurfaceBrightness(double luminance, {Brightness? previous}) {
@@ -61,10 +98,10 @@ class ReaderToneSamplingPolicy {
   }
 }
 
-/// Samples the already-painted native Flutter reader viewport at the floating
-/// header and toolbar heights. Capturing at a very low pixel ratio keeps the
-/// work bounded to a small image while still accounting for document colors,
-/// CSS-backed native HTML blocks, and images passing below the glass controls.
+/// Samples the already-painted native Flutter reader viewport independently
+/// behind each floating header control (back button, title pill, action button)
+/// and each bottom toolbar button so every icon and label renders with its own
+/// high-contrast foreground color.
 class ReaderOverlayToneSampler extends StatefulWidget {
   const ReaderOverlayToneSampler({
     required this.backgroundColor,
@@ -72,12 +109,18 @@ class ReaderOverlayToneSampler extends StatefulWidget {
     required this.bottomSampleY,
     required this.onChanged,
     required this.child,
+    this.topLeadingXRatio = 0.08,
+    this.topActionXRatio = 0.92,
+    this.bottomSlotXRatios = const [0.09, 0.24, 0.39, 0.54],
     super.key,
   });
 
   final Color backgroundColor;
   final double topSampleY;
   final double bottomSampleY;
+  final double topLeadingXRatio;
+  final double topActionXRatio;
+  final List<double> bottomSlotXRatios;
   final ValueChanged<ReaderOverlayTone> onChanged;
   final Widget child;
 
@@ -91,8 +134,7 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
   Timer? _timer;
   bool _sampling = false;
   bool _sampleAgain = false;
-  Brightness? _topBrightness;
-  Brightness? _bottomBrightness;
+  ReaderOverlayTone? _lastTone;
   Animation<double>? _routeAnimation;
   Animation<double>? _secondaryAnimation;
   bool _tickersEnabled = true;
@@ -148,6 +190,9 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     if (oldWidget.backgroundColor != widget.backgroundColor ||
         oldWidget.topSampleY != widget.topSampleY ||
         oldWidget.bottomSampleY != widget.bottomSampleY ||
+        oldWidget.topLeadingXRatio != widget.topLeadingXRatio ||
+        oldWidget.topActionXRatio != widget.topActionXRatio ||
+        !listEquals(oldWidget.bottomSlotXRatios, widget.bottomSlotXRatios) ||
         oldWidget.child != widget.child) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleSample());
     }
@@ -191,6 +236,12 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     });
   }
 
+  List<double> _spotRatios(double center) => [
+    (center - 0.025).clamp(0.01, 0.99),
+    center.clamp(0.01, 0.99),
+    (center + 0.025).clamp(0.01, 0.99),
+  ];
+
   Future<void> _sample() async {
     if (!_canSample || _sampling) return;
     final renderObject = _boundaryKey.currentContext?.findRenderObject();
@@ -215,30 +266,87 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
         data.lengthInBytes,
       );
       final logicalHeight = renderObject.size.height;
-      final topLuminance = _medianLuminance(
+      final topY = widget.topSampleY / logicalHeight;
+      final bottomY = widget.bottomSampleY / logicalHeight;
+      final prev = _lastTone;
+
+      final topTitleLuminance = _medianLuminance(
         image,
         bytes,
         xRatios: const [0.34, 0.5, 0.66],
-        yRatio: widget.topSampleY / logicalHeight,
+        yRatio: topY,
       );
-      final bottomLuminance = _medianLuminance(
+      final topLeadingLuminance = _medianLuminance(
         image,
         bytes,
-        xRatios: const [0.1, 0.25, 0.4, 0.55],
-        yRatio: widget.bottomSampleY / logicalHeight,
+        xRatios: _spotRatios(widget.topLeadingXRatio),
+        yRatio: topY,
       );
-      final top = readerSurfaceBrightness(
-        topLuminance,
-        previous: _topBrightness,
+      final topActionLuminance = _medianLuminance(
+        image,
+        bytes,
+        xRatios: _spotRatios(widget.topActionXRatio),
+        yRatio: topY,
+      );
+
+      final bottomSlots = <Brightness>[];
+      final slotLuminances = <double>[];
+      for (var i = 0; i < widget.bottomSlotXRatios.length; i++) {
+        final lum = _medianLuminance(
+          image,
+          bytes,
+          xRatios: _spotRatios(widget.bottomSlotXRatios[i]),
+          yRatio: bottomY,
+        );
+        slotLuminances.add(lum);
+        bottomSlots.add(
+          readerSurfaceBrightness(
+            lum,
+            previous: prev != null && i < prev.bottomSlots.length
+                ? prev.bottomSlots[i]
+                : prev?.bottom,
+          ),
+        );
+      }
+
+      final bottomFallbackLuminance = slotLuminances.isEmpty
+          ? _medianLuminance(
+              image,
+              bytes,
+              xRatios: const [0.1, 0.25, 0.4, 0.55],
+              yRatio: bottomY,
+            )
+          : (List<double>.of(slotLuminances)..sort())[slotLuminances.length ~/
+                2];
+
+      final topTitle = readerSurfaceBrightness(
+        topTitleLuminance,
+        previous: prev?.topTitle,
+      );
+      final topLeading = readerSurfaceBrightness(
+        topLeadingLuminance,
+        previous: prev?.topLeading,
+      );
+      final topAction = readerSurfaceBrightness(
+        topActionLuminance,
+        previous: prev?.topAction,
       );
       final bottom = readerSurfaceBrightness(
-        bottomLuminance,
-        previous: _bottomBrightness,
+        bottomFallbackLuminance,
+        previous: prev?.bottom,
       );
-      if (_topBrightness != top || _bottomBrightness != bottom) {
-        _topBrightness = top;
-        _bottomBrightness = bottom;
-        widget.onChanged(ReaderOverlayTone(top: top, bottom: bottom));
+
+      final nextTone = ReaderOverlayTone(
+        top: topTitle,
+        bottom: bottom,
+        topLeading: topLeading,
+        topTitle: topTitle,
+        topAction: topAction,
+        bottomSlots: bottomSlots,
+      );
+      if (_lastTone != nextTone) {
+        _lastTone = nextTone;
+        widget.onChanged(nextTone);
       }
     } on Object {
       // A frame can become dirty between the check and capture. The next

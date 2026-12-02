@@ -15,6 +15,9 @@ class FloatingDocumentHeader extends StatelessWidget {
     this.onTitleTap,
     this.useOwnLayer = true,
     this.foregroundColor,
+    this.leadingForegroundColor,
+    this.titleForegroundColor,
+    this.actionForegroundColor,
     super.key,
   });
 
@@ -27,39 +30,47 @@ class FloatingDocumentHeader extends StatelessWidget {
   final VoidCallback? onTitleTap;
   final bool useOwnLayer;
   final Color? foregroundColor;
+  final Color? leadingForegroundColor;
+  final Color? titleForegroundColor;
+  final Color? actionForegroundColor;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      MoyueGlassIconButton(
-        onPressed: onBack,
-        icon: const Icon(Icons.chevron_left_rounded, size: 22),
-        semanticLabel: context.l10n.back,
-        size: 44,
-        useOwnLayer: useOwnLayer,
-        settings: moyueGlassSettings(context),
-        foregroundColor: foregroundColor,
-      ),
-      const SizedBox(width: 8),
-      Expanded(
-        child: MoyueGlassTitlePill(
-          title: title,
-          onTap: onTitleTap,
-          semanticLabel: context.l10n.renameFolder,
+  Widget build(BuildContext context) {
+    final leadingColor = leadingForegroundColor ?? foregroundColor;
+    final titleColor = titleForegroundColor ?? foregroundColor;
+    final trailingColor = actionForegroundColor ?? foregroundColor;
+    return Row(
+      children: [
+        MoyueGlassIconButton(
+          onPressed: onBack,
+          icon: const Icon(Icons.chevron_left_rounded, size: 22),
+          semanticLabel: context.l10n.back,
+          size: 44,
           useOwnLayer: useOwnLayer,
-          foregroundColor: foregroundColor,
+          settings: moyueGlassSettings(context),
+          foregroundColor: leadingColor,
         ),
-      ),
-      const SizedBox(width: 8),
-      MoyueGlassIconButton(
-        icon: Icon(actionIcon, color: actionColor),
-        semanticLabel: actionLabel,
-        onPressed: onAction,
-        useOwnLayer: useOwnLayer,
-        settings: moyueGlassSettings(context),
-        size: 44,
-        foregroundColor: foregroundColor,
-      ),
-    ],
-  );
+        const SizedBox(width: 8),
+        Expanded(
+          child: MoyueGlassTitlePill(
+            title: title,
+            onTap: onTitleTap,
+            semanticLabel: context.l10n.renameFolder,
+            useOwnLayer: useOwnLayer,
+            foregroundColor: titleColor,
+          ),
+        ),
+        const SizedBox(width: 8),
+        MoyueGlassIconButton(
+          icon: Icon(actionIcon, color: actionColor),
+          semanticLabel: actionLabel,
+          onPressed: onAction,
+          useOwnLayer: useOwnLayer,
+          settings: moyueGlassSettings(context),
+          size: 44,
+          foregroundColor: trailingColor,
+        ),
+      ],
+    );
+  }
 }

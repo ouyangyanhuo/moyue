@@ -72,6 +72,16 @@ class MoyueGlassTitlePill extends StatelessWidget {
     // 只保留折射与高光，避免移动时留下暗色缓存圆。
     final settings = moyueGlassSettings(context)
         .copyWith(shadowElevation: 0, shadow: const []);
+    final textShadows = foregroundColor == null
+        ? null
+        : [
+            Shadow(
+              color: foregroundColor!.computeLuminance() > 0.5
+                  ? const Color(0x55000000)
+                  : const Color(0x45FFFFFF),
+              blurRadius: 4,
+            ),
+          ];
     final pill = GlassContainer(
       width: width,
       height: 42,
@@ -86,8 +96,10 @@ class MoyueGlassTitlePill extends StatelessWidget {
         title,
         autoScroll: true,
         textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.labelLarge
-            ?.copyWith(color: foregroundColor),
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+          color: foregroundColor,
+          shadows: textShadows,
+        ),
       ),
     );
     if (onTap == null) return pill;

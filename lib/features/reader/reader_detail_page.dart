@@ -367,6 +367,21 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     ].join(':');
     // 墨模式与纸张模式共用同一套滚动排版：滚动是电子纸上最自然、
     // 性能最好的阅读方式，不做分页与逐行刷新模拟。
+    final viewportWidth = math.max(1.0, mediaQuery.size.width);
+    final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final topActionXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
+        .clamp(0.65, 0.97);
+    final bottomSlotXRatios = useWebView
+        ? <double>[
+            ((12.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 48.0 + 8.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
+          ]
+        : <double>[
+            ((12.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 48.0 + 8.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 48.0 * 2 + 16.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 48.0 * 3 + 24.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
+          ];
     final nativeContent = MediaQuery(
       key: ValueKey('reader-content-${_document.id}'),
       data: mediaQuery.copyWith(textScaler: TextScaler.linear(_textScale)),
@@ -422,6 +437,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               bottomInset: readerBottomInset,
               textScale: _textScale,
               fallbackSurfaceColor: readerSurface,
+              topLeadingXRatio: topLeadingXRatio,
+              topActionXRatio: topActionXRatio,
+              bottomSlotXRatios: bottomSlotXRatios,
               onOverlayBrightnessChanged: _updateOverlayTone,
               initialProgress: _progressFuture,
               progressLayout: _layout,
@@ -489,6 +507,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                         topSampleY: readerTopInset - 43,
                         bottomSampleY:
                             mediaQuery.size.height - readerBottomInset + 48,
+                        topLeadingXRatio: topLeadingXRatio,
+                        topActionXRatio: topActionXRatio,
+                        bottomSlotXRatios: bottomSlotXRatios,
                         onChanged: _updateOverlayTone,
                         child: MoyuePaperSurface(
                           color: readerSurface,
@@ -600,18 +621,28 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                         padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                         child: ValueListenableBuilder<ReaderOverlayTone?>(
                           valueListenable: _overlayTone,
-                          builder: (context, tone, _) => FloatingDocumentHeader(
-                            title: _document.title,
-                            onBack: _leaveReader,
-                            actionIcon: Icons.edit_outlined,
-                            actionLabel: context.l10n.editMarkdown,
-                            onAction: _document.kind == DocumentKind.markdown
-                                ? _editDocument
-                                : null,
-                            foregroundColor: _overlayForeground(
-                              tone?.top ?? fallbackBrightness,
-                            ),
-                          ),
+                          builder: (context, tone, _) {
+                            final titleColor = _overlayForeground(
+                              tone?.topTitle ?? fallbackBrightness,
+                            );
+                            return FloatingDocumentHeader(
+                              title: _document.title,
+                              onBack: _leaveReader,
+                              actionIcon: Icons.edit_outlined,
+                              actionLabel: context.l10n.editMarkdown,
+                              onAction: _document.kind == DocumentKind.markdown
+                                  ? _editDocument
+                                  : null,
+                              foregroundColor: titleColor,
+                              leadingForegroundColor: _overlayForeground(
+                                tone?.topLeading ?? fallbackBrightness,
+                              ),
+                              titleForegroundColor: titleColor,
+                              actionForegroundColor: _overlayForeground(
+                                tone?.topAction ?? fallbackBrightness,
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -652,21 +683,33 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                     },
                     child: ValueListenableBuilder<ReaderOverlayTone?>(
                       valueListenable: _overlayTone,
-                      builder: (context, tone, _) => _ReaderToolbar(
-                        showTextControls: !useWebView,
-                        textControlsEnabled: true,
-                        onTableOfContents: _showTableOfContents,
-                        onDecreaseText: () => setState(
-                          () => _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
-                        ),
-                        onIncreaseText: () => setState(
-                          () => _textScale = (_textScale + 0.1).clamp(0.8, 1.4),
-                        ),
-                        onShare: _shareDocument,
-                        foregroundColor: _overlayForeground(
-                          tone?.bottom ?? fallbackBrightness,
-                        ),
-                      ),
+                      builder: (context, tone, _) {
+                        final shareSlot = useWebView ? 1 : 3;
+                        return _ReaderToolbar(
+                          showTextControls: !useWebView,
+                          textControlsEnabled: true,
+                          onTableOfContents: _showTableOfContents,
+                          onDecreaseText: () => setState(
+                            () => _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
+                          ),
+                          onIncreaseText: () => setState(
+                            () => _textScale = (_textScale + 0.1).clamp(0.8, 1.4),
+                          ),
+                          onShare: _shareDocument,
+                          tocForegroundColor: _overlayForeground(
+                            tone?.bottomAt(0) ?? fallbackBrightness,
+                          ),
+                          decreaseForegroundColor: _overlayForeground(
+                            tone?.bottomAt(1) ?? fallbackBrightness,
+                          ),
+                          increaseForegroundColor: _overlayForeground(
+                            tone?.bottomAt(2) ?? fallbackBrightness,
+                          ),
+                          shareForegroundColor: _overlayForeground(
+                            tone?.bottomAt(shareSlot) ?? fallbackBrightness,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -1490,7 +1533,10 @@ class _ReaderToolbar extends StatelessWidget {
     required this.onDecreaseText,
     required this.onIncreaseText,
     required this.onShare,
-    required this.foregroundColor,
+    required this.tocForegroundColor,
+    required this.decreaseForegroundColor,
+    required this.increaseForegroundColor,
+    required this.shareForegroundColor,
   });
 
   final bool showTextControls;
@@ -1499,7 +1545,10 @@ class _ReaderToolbar extends StatelessWidget {
   final VoidCallback onDecreaseText;
   final VoidCallback onIncreaseText;
   final VoidCallback onShare;
-  final Color foregroundColor;
+  final Color tocForegroundColor;
+  final Color decreaseForegroundColor;
+  final Color increaseForegroundColor;
+  final Color shareForegroundColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1514,7 +1563,7 @@ class _ReaderToolbar extends StatelessWidget {
             icon: Icons.format_list_bulleted_rounded,
             label: l10n.tableOfContents,
             onPressed: onTableOfContents,
-            foregroundColor: foregroundColor,
+            foregroundColor: tocForegroundColor,
           ),
           if (showTextControls) ...[
             const SizedBox(width: 8),
@@ -1523,7 +1572,7 @@ class _ReaderToolbar extends StatelessWidget {
               icon: Icons.text_decrease_rounded,
               label: l10n.decreaseFontSize,
               onPressed: textControlsEnabled ? onDecreaseText : null,
-              foregroundColor: foregroundColor,
+              foregroundColor: decreaseForegroundColor,
             ),
             const SizedBox(width: 8),
             _button(
@@ -1531,7 +1580,7 @@ class _ReaderToolbar extends StatelessWidget {
               icon: Icons.text_increase_rounded,
               label: l10n.increaseFontSize,
               onPressed: textControlsEnabled ? onIncreaseText : null,
-              foregroundColor: foregroundColor,
+              foregroundColor: increaseForegroundColor,
             ),
           ],
           const SizedBox(width: 8),
@@ -1540,7 +1589,7 @@ class _ReaderToolbar extends StatelessWidget {
             icon: Icons.ios_share_rounded,
             label: l10n.shareDocument,
             onPressed: onShare,
-            foregroundColor: foregroundColor,
+            foregroundColor: shareForegroundColor,
           ),
         ],
       ),
