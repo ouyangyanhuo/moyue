@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
-import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 
@@ -10,26 +12,58 @@ class ExpandableGlassSearch extends StatefulWidget {
   const ExpandableGlassSearch({
     required this.hintText,
     required this.onChanged,
+    this.onProgressChanged,
     super.key,
   });
 
   final String hintText;
   final ValueChanged<String> onChanged;
+  final ValueChanged<double>? onProgressChanged;
 
   @override
   State<ExpandableGlassSearch> createState() => ExpandableGlassSearchState();
 }
 
-class ExpandableGlassSearchState extends State<ExpandableGlassSearch> {
+class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
+    with SingleTickerProviderStateMixin {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
+  final _triggerFocusNode = FocusNode();
+  late final AnimationController _expandController = AnimationController(
+    vsync: this,
+  );
   bool _expanded = false;
 
   @override
+  void initState() {
+    super.initState();
+    _expandController.addListener(_notifyProgress);
+  }
+
+  void _notifyProgress() {
+    widget.onProgressChanged?.call(_expandController.value);
+  }
+
+  @override
   void dispose() {
+    _expandController.removeListener(_notifyProgress);
+    _expandController.dispose();
     _controller.dispose();
     _focusNode.dispose();
+    _triggerFocusNode.dispose();
     super.dispose();
+  }
+
+  Duration _openDuration(BuildContext context) {
+    if (MoyueMotion.isInkModeOf(context)) return Duration.zero;
+    if (moyueReduceMotionOf(context)) return MoyueMotion.reducedFade;
+    return MoyueMotion.duration(context, const Duration(milliseconds: 380));
+  }
+
+  Duration _closeDuration(BuildContext context) {
+    if (MoyueMotion.isInkModeOf(context)) return Duration.zero;
+    if (moyueReduceMotionOf(context)) return MoyueMotion.reducedFade;
+    return MoyueMotion.duration(context, const Duration(milliseconds: 300));
   }
 
   void open() {
@@ -38,6 +72,13 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch> {
       return;
     }
     setState(() => _expanded = true);
+    final duration = _openDuration(context);
+    if (duration == Duration.zero) {
+      _expandController.value = 1;
+    } else {
+      _expandController.duration = duration;
+      _expandController.forward();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _expanded) _focusNode.requestFocus();
     });
@@ -48,6 +89,16 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch> {
     widget.onChanged('');
     _focusNode.unfocus();
     setState(() => _expanded = false);
+    final duration = _closeDuration(context);
+    if (duration == Duration.zero) {
+      _expandController.value = 0;
+    } else {
+      _expandController.reverseDuration = duration;
+      _expandController.reverse();
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_expanded) _triggerFocusNode.requestFocus();
+    });
   }
 
   @override
@@ -55,86 +106,22 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
-    return AnimatedSize(
-      duration: moyueMotionDuration(context, const Duration(milliseconds: 280)),
-      curve: Curves.easeOutCubic,
-      alignment: Alignment.centerRight,
-      child: _expanded
-          ? SizedBox(
-              key: const ValueKey('expanded-search'),
-              width: MediaQuery.sizeOf(context).width.clamp(0, 268),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: inkMode
-                        ? SizedBox(
-                            height: 44,
-                            child: TextField(
-                              controller: _controller,
-                              focusNode: _focusNode,
-                              onChanged: _handleChanged,
-                              style: theme.textTheme.bodyMedium,
-                              decoration: InputDecoration(
-                                hintText: widget.hintText,
-                                isDense: true,
-                                filled: true,
-                                fillColor: colors.surface,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 10,
-                                ),
-                                prefixIcon: Icon(
-                                  Icons.search_rounded,
-                                  size: 19,
-                                  color: colors.onSurfaceVariant,
-                                ),
-                                suffixIcon: _controller.text.isEmpty
-                                    ? null
-                                    : IconButton(
-                                        icon: const Icon(
-                                          Icons.cancel_rounded,
-                                          size: 18,
-                                        ),
-                                        onPressed: _clear,
-                                      ),
-                              ),
-                            ),
-                          )
-                        : GlassTextField.search(
-                            controller: _controller,
-                            focusNode: _focusNode,
-                            placeholder: widget.hintText,
-                            prefixIcon: const Icon(
-                              Icons.search_rounded,
-                              size: 19,
-                            ),
-                            onChanged: _handleChanged,
-                            suffixIcon: _controller.text.isEmpty
-                                ? null
-                                : const Icon(Icons.cancel_rounded, size: 18),
-                            onSuffixTap: _controller.text.isEmpty
-                                ? null
-                                : _clear,
-                            useOwnLayer: true,
-                            quality: GlassQuality.standard,
-                            settings: moyueGlassSettings(context),
-                            interactionBehavior:
-                                GlassInteractionBehavior.scaleOnly,
-                            height: 46,
-                          ),
-                  ),
-                  const SizedBox(width: 8),
-                  MoyueGlassIconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    onPressed: _close,
-                    semanticLabel: context.l10n.closeSearch,
-                    size: 44,
-                    settings: moyueGlassSettings(context),
-                  ),
-                ],
-              ),
-            )
-          : MoyueGlassIconButton(
+    final reduced = moyueReduceMotionOf(context);
+    final expandedWidth =
+        (MediaQuery.sizeOf(context).width - 36).clamp(160.0, 268.0);
+
+    return AnimatedBuilder(
+      animation: _expandController,
+      builder: (context, _) {
+        final raw = _expandController.value;
+        final t = reduced || inkMode
+            ? raw
+            : MoyueMotion.continuityCurve.transform(raw);
+
+        if (raw == 0 && !_expanded) {
+          return Focus(
+            focusNode: _triggerFocusNode,
+            child: MoyueGlassIconButton(
               key: const ValueKey('round-search-button'),
               icon: const Icon(Icons.search_rounded),
               onPressed: open,
@@ -143,6 +130,138 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch> {
               useOwnLayer: true,
               settings: moyueGlassSettings(context),
             ),
+          );
+        }
+
+        final fieldOpacity = reduced || inkMode
+            ? t.clamp(0.0, 1.0)
+            : ((t - 0.12) / 0.88).clamp(0.0, 1.0);
+        final closeOpacity = reduced || inkMode
+            ? t.clamp(0.0, 1.0)
+            : ((t - 0.45) / 0.55).clamp(0.0, 1.0);
+        final fieldDx = reduced || inkMode ? 0.0 : (1.0 - t) * 32.0;
+        final fieldScale = reduced || inkMode ? 1.0 : 0.90 + 0.10 * t;
+        final closeDx = reduced || inkMode ? 0.0 : (1.0 - closeOpacity) * 18.0;
+        final triggerOpacity = (1.0 - t / 0.30).clamp(0.0, 1.0);
+
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): _close,
+          },
+          child: SizedBox(
+            key: const ValueKey('expanded-search'),
+            width: expandedWidth,
+            height: 46,
+            child: Stack(
+              alignment: Alignment.centerRight,
+              clipBehavior: Clip.none,
+              children: [
+                if (triggerOpacity > 0.01 && !inkMode)
+                  IgnorePointer(
+                    child: Opacity(
+                      opacity: triggerOpacity,
+                      child: MoyueGlassIconButton(
+                        icon: const Icon(Icons.search_rounded),
+                        onPressed: null,
+                        semanticLabel: context.l10n.search,
+                        size: 44,
+                        useOwnLayer: true,
+                        settings: moyueGlassSettings(context),
+                      ),
+                    ),
+                  ),
+                IgnorePointer(
+                  ignoring: !_expanded,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Opacity(
+                          opacity: fieldOpacity,
+                          alwaysIncludeSemantics: _expanded,
+                          child: Transform.translate(
+                            offset: Offset(fieldDx, 0),
+                            child: Transform.scale(
+                              scale: fieldScale,
+                              alignment: Alignment.centerRight,
+                              child: _buildField(theme, colors, inkMode),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Opacity(
+                        opacity: closeOpacity,
+                        alwaysIncludeSemantics: _expanded,
+                        child: Transform.translate(
+                          offset: Offset(closeDx, 0),
+                          child: MoyueGlassIconButton(
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            onPressed: _close,
+                            semanticLabel: context.l10n.closeSearch,
+                            size: 44,
+                            settings: moyueGlassSettings(context),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildField(ThemeData theme, ColorScheme colors, bool inkMode) {
+    if (inkMode) {
+      return SizedBox(
+        height: 44,
+        child: TextField(
+          controller: _controller,
+          focusNode: _focusNode,
+          onChanged: _handleChanged,
+          style: theme.textTheme.bodyMedium,
+          decoration: InputDecoration(
+            hintText: widget.hintText,
+            isDense: true,
+            filled: true,
+            fillColor: colors.surface,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 10,
+            ),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 19,
+              color: colors.onSurfaceVariant,
+            ),
+            suffixIcon: _controller.text.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.cancel_rounded, size: 18),
+                    onPressed: _clear,
+                  ),
+          ),
+        ),
+      );
+    }
+    return GlassTextField.search(
+      controller: _controller,
+      focusNode: _focusNode,
+      placeholder: widget.hintText,
+      prefixIcon: const Icon(Icons.search_rounded, size: 19),
+      onChanged: _handleChanged,
+      suffixIcon: _controller.text.isEmpty
+          ? null
+          : const Icon(Icons.cancel_rounded, size: 18),
+      onSuffixTap: _controller.text.isEmpty ? null : _clear,
+      useOwnLayer: true,
+      quality: GlassQuality.standard,
+      settings: moyueGlassSettings(context),
+      interactionBehavior: GlassInteractionBehavior.scaleOnly,
+      height: 46,
     );
   }
 

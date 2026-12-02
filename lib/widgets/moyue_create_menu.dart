@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
@@ -60,30 +61,159 @@ class MoyueMaterialSheet extends StatelessWidget {
 /// 首页与文件夹页共用的 Material 新增面板。
 Future<MoyueCreateAction?> showMoyueCreateMenu({
   required BuildContext context,
-}) => showModalBottomSheet<MoyueCreateAction>(
-  context: context,
-  backgroundColor: Colors.transparent,
-  useSafeArea: false,
-  enableDrag: false,
-  isDismissible: true,
-  sheetAnimationStyle: moyueSheetAnimationStyle(context),
-  builder: (sheetContext) => MoyueMaterialSheet(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ListTile(
+  Rect? anchorRect,
+}) {
+  if (anchorRect != null && MoyueMotion.isDesktopLayout(context)) {
+    return showMoyueAnchoredMenu<MoyueCreateAction>(
+      context: context,
+      anchorRect: anchorRect,
+      builder: (sheetContext) => _CreateMenuItems(sheetContext: sheetContext),
+    );
+  }
+  return showModalBottomSheet<MoyueCreateAction>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    useSafeArea: false,
+    enableDrag: false,
+    isDismissible: true,
+    sheetAnimationStyle: moyueSheetAnimationStyle(context),
+    builder: (sheetContext) => MoyueMaterialSheet(
+      child: _CreateMenuItems(sheetContext: sheetContext),
+    ),
+  );
+}
+
+/// 桌面端自触发控件边角展开的不透明浮层面板，关闭后焦点自动回退。
+Future<T?> showMoyueAnchoredMenu<T>({
+  required BuildContext context,
+  required Rect anchorRect,
+  required WidgetBuilder builder,
+  double width = 280,
+}) {
+  final inkMode = MoyueMotion.isInkModeOf(context);
+  final reduced = moyueReduceMotionOf(context);
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.black.withValues(alpha: 0.14),
+    transitionDuration: inkMode
+        ? Duration.zero
+        : reduced
+        ? MoyueMotion.reducedFade
+        : MoyueMotion.duration(context, const Duration(milliseconds: 360)),
+    pageBuilder: (dialogContext, _, _) {
+      final screen = MediaQuery.sizeOf(dialogContext);
+      final padding = MediaQuery.paddingOf(dialogContext);
+      final openLeft = anchorRect.center.dx > screen.width / 2;
+      final openUp = anchorRect.center.dy > screen.height / 2;
+      final left = openLeft
+          ? (anchorRect.right - width).clamp(12.0, screen.width - width - 12.0)
+          : anchorRect.left.clamp(12.0, screen.width - width - 12.0);
+      final top = openUp
+          ? null
+          : (anchorRect.bottom + 8).clamp(
+              padding.top + 12.0,
+              screen.height - 160.0,
+            );
+      final bottom = openUp
+          ? (screen.height - anchorRect.top + 8).clamp(
+              padding.bottom + 12.0,
+              screen.height - 160.0,
+            )
+          : null;
+      final theme = Theme.of(dialogContext);
+      final colors = theme.colorScheme;
+      final surfaceColor = inkMode
+          ? colors.surface
+          : colors.surfaceContainerLow;
+      return Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: top,
+            bottom: bottom,
+            width: width,
+            child: Material(
+              color: surfaceColor,
+              elevation: inkMode ? 0 : 8,
+              shadowColor: Colors.black.withValues(alpha: 0.16),
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(inkMode ? 4 : 20),
+                side: BorderSide(
+                  color: inkMode
+                      ? colors.onSurface
+                      : colors.outlineVariant.withValues(alpha: 0.65),
+                  width: inkMode ? 1.1 : 0.8,
+                ),
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: screen.height * 0.65),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: builder(dialogContext),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+    transitionBuilder: (dialogContext, animation, _, child) {
+      if (inkMode) return child;
+      if (reduced) return FadeTransition(opacity: animation, child: child);
+      final screen = MediaQuery.sizeOf(dialogContext);
+      final openLeft = anchorRect.center.dx > screen.width / 2;
+      final openUp = anchorRect.center.dy > screen.height / 2;
+      final alignment = Alignment(openLeft ? 1 : -1, openUp ? 1 : -1);
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: MoyueMotion.continuityCurve,
+        reverseCurve: MoyueMotion.continuityCurve.flipped,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          alignment: alignment,
+          scale: Tween<double>(begin: 0.84, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+class _CreateMenuItems extends StatelessWidget {
+  const _CreateMenuItems({required this.sheetContext});
+
+  final BuildContext sheetContext;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      MoyueStaggeredFadeItem(
+        index: 0,
+        child: ListTile(
           leading: const Icon(Icons.note_add_outlined),
           title: Text(context.l10n.newMarkdown),
           onTap: () =>
               moyuePopCurrentRoute(sheetContext, MoyueCreateAction.markdown),
         ),
-        ListTile(
+      ),
+      MoyueStaggeredFadeItem(
+        index: 1,
+        child: ListTile(
           leading: const Icon(Icons.create_new_folder_outlined),
           title: Text(context.l10n.newFolder),
           onTap: () =>
               moyuePopCurrentRoute(sheetContext, MoyueCreateAction.folder),
         ),
-        ListTile(
+      ),
+      MoyueStaggeredFadeItem(
+        index: 2,
+        child: ListTile(
           leading: const Icon(Icons.file_open_outlined),
           title: Text(context.l10n.importFileOrPackage),
           trailing: IconButton(
@@ -94,11 +224,11 @@ Future<MoyueCreateAction?> showMoyueCreateMenu({
           onTap: () =>
               moyuePopCurrentRoute(sheetContext, MoyueCreateAction.import),
         ),
-        const SizedBox(height: 8),
-      ],
-    ),
-  ),
-);
+      ),
+      const SizedBox(height: 8),
+    ],
+  );
+}
 
 Future<void> _showImportHelp(BuildContext context) => showDialog<void>(
   context: context,

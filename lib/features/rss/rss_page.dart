@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -48,6 +50,10 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   int _revision = 0;
   late final Future<void> _initialLoad;
   Future<void> _sourceWrites = Future.value();
+  final MoyueListReorderTracker _sourceReorderTracker =
+      MoyueListReorderTracker();
+  final MoyueListReorderTracker _articleReorderTracker =
+      MoyueListReorderTracker();
   MoyueStorageService get _storage =>
       widget.storage ?? MoyueStorageService.instance;
   Future<void> _saveSources() {
@@ -106,12 +112,20 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         })
         .toList(growable: false);
 
+    _sourceReorderTracker.syncOrder([
+      for (final source in sources) 'src:${source.id}',
+    ]);
+    _articleReorderTracker.syncOrder([
+      for (final article in articles) 'art:${article.id}',
+    ]);
+
     final selectingTitle = l10n.selectedItems(_selectedSourceIds.length);
     final selectingSubtitle = l10n.tapToContinueSelection;
 
     // 标题随列表滚动正常收起；玻璃按钮固定在视口之外的浮层里
     // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
     return FloatingPageShell(
+      title: _selecting ? selectingTitle : l10n.subscriptionsTitle,
       searchHint: l10n.searchSubscriptions,
       onSearch: (value) => setState(() => _query = value),
       showSearch: !_selecting,
@@ -192,16 +206,23 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                         itemBuilder: (context, index) {
                           final source = sources[index];
                           final isLoading = _loadingSourceId == source.id;
-                          return _FeedSourceTile(
-                            source: source,
-                            loading: isLoading,
-                            refreshProgress: isLoading ? _loadingProgress : null,
-                            selected: _selectedSourceIds.contains(source.id),
-                            selecting: _selecting,
-                            onLongPress: () => _toggleSourceSelection(source),
-                            onTap: () => _selecting
-                                ? _toggleSourceSelection(source)
-                                : _refreshSource(source),
+                          return MoyueAnimatedListItem(
+                            key: ValueKey('rss-source-row-${source.id}'),
+                            itemId: 'src:${source.id}',
+                            tracker: _sourceReorderTracker,
+                            child: _FeedSourceTile(
+                              source: source,
+                              loading: isLoading,
+                              refreshProgress: isLoading
+                                  ? _loadingProgress
+                                  : null,
+                              selected: _selectedSourceIds.contains(source.id),
+                              selecting: _selecting,
+                              onLongPress: () => _toggleSourceSelection(source),
+                              onTap: () => _selecting
+                                  ? _toggleSourceSelection(source)
+                                  : _refreshSource(source),
+                            ),
                           );
                         },
                       ),
@@ -235,10 +256,20 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                         context,
                       ).colorScheme.outlineVariant.withValues(alpha: 0.55),
                     ),
-                    itemBuilder: (context, index) => _ArticleCard(
-                      article: articles[index],
-                      onTap: () => _openArticle(articles[index]),
-                    ),
+                    itemBuilder: (context, index) {
+                      final article = articles[index];
+                      final heroTag = 'rss-title:${article.id}';
+                      return MoyueAnimatedListItem(
+                        key: ValueKey('rss-article-row-${article.id}'),
+                        itemId: 'art:${article.id}',
+                        tracker: _articleReorderTracker,
+                        child: _ArticleCard(
+                          article: article,
+                          titleHeroTag: heroTag,
+                          onTap: () => _openArticle(article, heroTag: heroTag),
+                        ),
+                      );
+                    },
                   ),
                 ),
             ],
@@ -351,7 +382,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     }
   }
 
-  Future<void> _openArticle(FeedArticle article) async {
+  Future<void> _openArticle(FeedArticle article, {Object? heroTag}) async {
     final hasEmbeddedContent =
         (article.contentHtml?.trim().isNotEmpty ?? false) ||
         article.summary.trim().isNotEmpty;
@@ -366,6 +397,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         article,
         extractor: widget.articleExtractor,
         storage: _storage,
+        titleHeroTag: heroTag,
       ),
     );
   }
@@ -790,9 +822,14 @@ class _EmptySources extends StatelessWidget {
 }
 
 class _ArticleCard extends StatelessWidget {
-  const _ArticleCard({required this.article, required this.onTap});
+  const _ArticleCard({
+    required this.article,
+    required this.onTap,
+    this.titleHeroTag,
+  });
   final FeedArticle article;
   final VoidCallback onTap;
+  final Object? titleHeroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -820,11 +857,18 @@ class _ArticleCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(
-                article.title.trim().isEmpty
+              MoyueTitleHero(
+                tag: titleHeroTag,
+                title: article.title.trim().isEmpty
                     ? context.l10n.untitledArticle
                     : article.title,
                 style: theme.textTheme.titleMedium?.copyWith(height: 1.38),
+                child: Text(
+                  article.title.trim().isEmpty
+                      ? context.l10n.untitledArticle
+                      : article.title,
+                  style: theme.textTheme.titleMedium?.copyWith(height: 1.38),
+                ),
               ),
               if (article.summary.isNotEmpty) ...[
                 const SizedBox(height: 6),

@@ -36,6 +36,7 @@ Route<void> rssArticleReaderRoute(
   MoyueStorageService? storage,
   http.Client? imageClient,
   Future<RssWebViewExtractResult?> Function(Uri url)? webViewExtractorOverride,
+  Object? titleHeroTag,
 }) => moyuePageRoute<void>(
   context: context,
   allowSnapshotting: false,
@@ -46,6 +47,7 @@ Route<void> rssArticleReaderRoute(
     storage: storage,
     imageClient: imageClient,
     webViewExtractorOverride: webViewExtractorOverride,
+    titleHeroTag: titleHeroTag,
   ),
 );
 
@@ -81,6 +83,7 @@ class RssArticleReaderPage extends StatefulWidget {
     this.storage,
     this.imageClient,
     this.webViewExtractorOverride,
+    this.titleHeroTag,
     super.key,
   });
 
@@ -91,6 +94,7 @@ class RssArticleReaderPage extends StatefulWidget {
   final http.Client? imageClient;
   final Future<RssWebViewExtractResult?> Function(Uri url)?
   webViewExtractorOverride;
+  final Object? titleHeroTag;
 
   @override
   State<RssArticleReaderPage> createState() => _RssArticleReaderPageState();
@@ -939,10 +943,17 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                                           imageLoader: _loadRemoteImage,
                                           onInteractiveDown: () =>
                                               _pointerHitInteractive = true,
-                                          onImageTap: (bytes) => unawaited(
+                                          onImageTap: (payload) => unawaited(
                                             ImageLightbox.show(
                                               context,
-                                              bytes,
+                                              payload.bytes,
+                                              sourceRect: payload.sourceRect,
+                                              intrinsicSize:
+                                                  payload.intrinsicSize,
+                                              sourceBorderRadius:
+                                                  BorderRadius.circular(
+                                                    inkMode ? 2 : 8,
+                                                  ),
                                             ),
                                           ),
                                         ),
@@ -1115,6 +1126,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                           );
                           return FloatingDocumentHeader(
                             title: headerTitle,
+                            titleHeroTag: widget.titleHeroTag,
                             onBack: () => Navigator.of(context).maybePop(),
                             actionIcon: Icons.more_horiz_rounded,
                             actionLabel: l10n.rssReaderTitle,
@@ -1361,7 +1373,7 @@ class _RssBlockWidget extends StatelessWidget {
   final ReaderImageSessionCache imageCache;
   final Future<Uint8List?> Function(String url) imageLoader;
   final VoidCallback onInteractiveDown;
-  final ValueChanged<Uint8List> onImageTap;
+  final ValueChanged<ReaderImageTapPayload> onImageTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1515,7 +1527,7 @@ class _RssBlockWidget extends StatelessWidget {
                     cacheKey: url,
                     sessionCache: imageCache,
                     semanticLabel: block.text.isEmpty ? null : block.text,
-                    onTap: onImageTap,
+                    onTapImage: onImageTap,
                     errorBuilder: (context) => Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(

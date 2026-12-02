@@ -75,6 +75,19 @@ class ReaderImageSessionCache {
   }
 }
 
+/// Geometry + bytes reported when a user taps a [StableReaderImage].
+class ReaderImageTapPayload {
+  const ReaderImageTapPayload({
+    required this.bytes,
+    required this.sourceRect,
+    required this.intrinsicSize,
+  });
+
+  final Uint8List bytes;
+  final Rect? sourceRect;
+  final Size intrinsicSize;
+}
+
 /// Loads a reader image without letting its first decoded frame change layout.
 ///
 /// The encoded dimensions are read first. Moyue then paints a placeholder with
@@ -92,6 +105,7 @@ class StableReaderImage extends StatefulWidget {
     this.placeholderAspectRatio = 16 / 9,
     this.semanticLabel,
     this.onTap,
+    this.onTapImage,
     this.errorBuilder,
     super.key,
   });
@@ -106,6 +120,7 @@ class StableReaderImage extends StatefulWidget {
   final double placeholderAspectRatio;
   final String? semanticLabel;
   final ValueChanged<Uint8List>? onTap;
+  final ValueChanged<ReaderImageTapPayload>? onTapImage;
   final WidgetBuilder? errorBuilder;
 
   @override
@@ -114,6 +129,7 @@ class StableReaderImage extends StatefulWidget {
 
 class _StableReaderImageState extends State<StableReaderImage>
     with AutomaticKeepAliveClientMixin {
+  final GlobalKey _imageBoxKey = GlobalKey();
   Future<_ReaderImageData?>? _future;
   _ReaderImageData? _resolvedData;
   ScrollPosition? _scrollPosition;
@@ -339,18 +355,38 @@ class _StableReaderImageState extends State<StableReaderImage>
                       },
                 );
           final result = SizedBox(
+            key: _imageBoxKey,
             width: size.width,
             height: size.height,
             child: image,
           );
-          if (widget.onTap == null) return result;
+          if (widget.onTap == null && widget.onTapImage == null) return result;
           return Semantics(
             button: true,
             image: true,
             label: widget.semanticLabel,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => widget.onTap!(data.bytes),
+              onTap: () {
+                Rect? sourceRect;
+                final renderBox = _imageBoxKey.currentContext
+                    ?.findRenderObject();
+                if (renderBox is RenderBox && renderBox.hasSize) {
+                  sourceRect =
+                      renderBox.localToGlobal(Offset.zero) & renderBox.size;
+                }
+                widget.onTapImage?.call(
+                  ReaderImageTapPayload(
+                    bytes: data.bytes,
+                    sourceRect: sourceRect,
+                    intrinsicSize: Size(
+                      data.pixelWidth.toDouble(),
+                      data.pixelHeight.toDouble(),
+                    ),
+                  ),
+                );
+                widget.onTap?.call(data.bytes);
+              },
               child: result,
             ),
           );

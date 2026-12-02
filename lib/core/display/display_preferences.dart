@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:moyue_application/core/display/moyue_code_theme_registry.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
@@ -440,13 +441,28 @@ Duration moyueMotionDuration(BuildContext context, Duration normal) =>
         _ => normal,
       };
 
-AnimationStyle moyueSheetAnimationStyle(BuildContext context) => AnimationStyle(
-  duration: moyueMotionDuration(context, const Duration(milliseconds: 300)),
-  reverseDuration: moyueMotionDuration(
-    context,
-    const Duration(milliseconds: 250),
-  ),
-);
+AnimationStyle moyueSheetAnimationStyle(BuildContext context) {
+  final isDesktop = switch (defaultTargetPlatform) {
+    TargetPlatform.macOS ||
+    TargetPlatform.windows ||
+    TargetPlatform.linux => true,
+    TargetPlatform.android ||
+    TargetPlatform.iOS ||
+    TargetPlatform.fuchsia => false,
+  };
+  final openDuration = isDesktop
+      ? const Duration(milliseconds: 260)
+      : const Duration(milliseconds: 400);
+  final closeDuration = isDesktop
+      ? const Duration(milliseconds: 220)
+      : const Duration(milliseconds: 340);
+  return AnimationStyle(
+    duration: moyueMotionDuration(context, openDuration),
+    reverseDuration: moyueMotionDuration(context, closeDuration),
+    curve: const Cubic(0.32, 0.72, 0, 1),
+    reverseCurve: const Cubic(0.32, 0.72, 0, 1),
+  );
+}
 
 class DisplayPreferencesScope extends InheritedNotifier<DisplayModeController> {
   const DisplayPreferencesScope({

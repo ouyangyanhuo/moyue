@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/moyue_code_theme_registry.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/app_restart_service.dart';
 import 'package:moyue_application/services/app_storage_maintenance_service.dart';
@@ -633,6 +634,7 @@ class SettingsPageState extends State<SettingsPage> {
     return ListenableBuilder(
       listenable: debug,
       builder: (context, _) => FloatingPageShell(
+        title: l10n.settingsTitle,
         showSearch: false,
         child: CustomScrollView(
           key: const PageStorageKey('settings-scroll'),
@@ -1109,26 +1111,54 @@ class _WheelPickerSheetState<T> extends State<_WheelPickerSheet<T>> {
                 builder: (context, index) {
                   final option = widget.options[index];
                   final isSelected = index == _selectedIndex;
+                  final reduced =
+                      moyueReduceMotionOf(context) ||
+                      MoyueMotion.isInkModeOf(context);
                   return Center(
                     child: Semantics(
                       selected: isSelected,
                       label: option.title,
-                      child: Material(
-                        key: isSelected
-                            ? ValueKey('${widget.wheelKey}-selected')
-                            : ValueKey('${widget.wheelKey}-option-$index'),
-                        color: isSelected
-                            ? colors.secondaryContainer
-                            : Colors.transparent,
-                        surfaceTintColor: Colors.transparent,
-                        borderRadius: BorderRadius.circular(18),
-                        child: AnimatedContainer(
-                          duration: moyueMotionDuration(
-                            context,
-                            const Duration(milliseconds: 160),
-                          ),
-                          width: isSelected ? 216 : 168,
-                          height: 46,
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween<double>(end: isSelected ? 1.0 : 0.0),
+                        duration: reduced
+                            ? Duration.zero
+                            : MoyueMotion.duration(
+                                context,
+                                const Duration(milliseconds: 200),
+                              ),
+                        curve: MoyueMotion.inPlaceCurve,
+                        builder: (context, t, child) {
+                          final scaleX = reduced ? 1.0 : 0.78 + 0.22 * t;
+                          final scaleY = reduced ? 1.0 : 0.94 + 0.06 * t;
+                          return Transform(
+                            alignment: Alignment.center,
+                            transform: Matrix4.diagonal3Values(
+                              scaleX,
+                              scaleY,
+                              1,
+                            ),
+                            child: Material(
+                              key: isSelected
+                                  ? ValueKey('${widget.wheelKey}-selected')
+                                  : ValueKey(
+                                      '${widget.wheelKey}-option-$index',
+                                    ),
+                              color: Color.lerp(
+                                Colors.transparent,
+                                colors.secondaryContainer,
+                                t,
+                              ),
+                              surfaceTintColor: Colors.transparent,
+                              borderRadius: BorderRadius.circular(18),
+                              child: SizedBox(
+                                width: 216,
+                                height: 46,
+                                child: child,
+                              ),
+                            ),
+                          );
+                        },
+                        child: Container(
                           alignment: Alignment.center,
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                           child: Row(
@@ -1218,27 +1248,42 @@ class _OptionPickerSheet<T> extends StatelessWidget {
                 itemCount: options.length,
                 itemBuilder: (context, index) {
                   final option = options[index];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Material(
-                      color: option.value == selected
-                          ? colors.secondaryContainer
-                          : colors.surfaceContainer,
-                      borderRadius: BorderRadius.circular(18),
-                      child: ListTile(
-                        shape: RoundedRectangleBorder(
+                  final isSelected = option.value == selected;
+                  return MoyueStaggeredFadeItem(
+                    index: index,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: AnimatedContainer(
+                        duration: moyueMotionDuration(
+                          context,
+                          const Duration(milliseconds: 180),
+                        ),
+                        curve: MoyueMotion.inPlaceCurve,
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? colors.secondaryContainer
+                              : colors.surfaceContainer,
                           borderRadius: BorderRadius.circular(18),
                         ),
-                        leading: Icon(option.icon),
-                        title: Text(option.title),
-                        subtitle: Text(option.subtitle),
-                        trailing: option.value == selected
-                            ? Icon(
-                                Icons.check_circle_rounded,
-                                color: colors.primary,
-                              )
-                            : null,
-                        onTap: () => Navigator.pop(context, option.value),
+                        child: Material(
+                          type: MaterialType.transparency,
+                          borderRadius: BorderRadius.circular(18),
+                          child: ListTile(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            leading: Icon(option.icon),
+                            title: Text(option.title),
+                            subtitle: Text(option.subtitle),
+                            trailing: isSelected
+                                ? Icon(
+                                    Icons.check_circle_rounded,
+                                    color: colors.primary,
+                                  )
+                                : null,
+                            onTap: () => Navigator.pop(context, option.value),
+                          ),
+                        ),
                       ),
                     ),
                   );

@@ -10,10 +10,12 @@ class DocumentContentLoader extends StatefulWidget {
   const DocumentContentLoader({
     required this.document,
     required this.builder,
+    this.titleHeroTag,
     super.key,
   });
   final ReadingDocument document;
   final Widget Function(ReadingDocument document) builder;
+  final Object? titleHeroTag;
 
   @override
   State<DocumentContentLoader> createState() => _DocumentContentLoaderState();
@@ -53,6 +55,7 @@ class _DocumentContentLoaderState extends State<DocumentContentLoader> {
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                 child: FloatingDocumentHeader(
                   title: widget.document.title,
+                  titleHeroTag: widget.titleHeroTag,
                   onBack: () => moyuePopCurrentRoute(context),
                   actionIcon: Icons.refresh_rounded,
                   actionLabel: MaterialLocalizations.of(context)

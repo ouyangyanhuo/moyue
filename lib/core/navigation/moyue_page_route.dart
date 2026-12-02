@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 /// A route remains mounted throughout its reverse animation. An old callback
 /// must never pop the newly revealed route, or race a system back gesture.
@@ -33,14 +34,18 @@ class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
       ? Duration.zero
       : inkMode
       ? super.transitionDuration + const Duration(milliseconds: 75)
-      : super.transitionDuration;
+      : MoyueMotion.isDesktopPlatform
+      ? const Duration(milliseconds: 320)
+      : const Duration(milliseconds: 480);
 
   @override
   Duration get reverseTransitionDuration => reduceMotion
       ? Duration.zero
       : inkMode
       ? super.reverseTransitionDuration + const Duration(milliseconds: 75)
-      : super.reverseTransitionDuration;
+      : MoyueMotion.isDesktopPlatform
+      ? const Duration(milliseconds: 280)
+      : const Duration(milliseconds: 420);
 
   @override
   bool get popGestureEnabled =>

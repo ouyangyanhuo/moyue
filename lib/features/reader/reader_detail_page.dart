@@ -39,8 +39,13 @@ import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class ReaderDetailPage extends StatefulWidget {
-  const ReaderDetailPage({required this.document, super.key});
+  const ReaderDetailPage({
+    required this.document,
+    this.titleHeroTag,
+    super.key,
+  });
   final ReadingDocument document;
+  final Object? titleHeroTag;
 
   @override
   State<ReaderDetailPage> createState() => _ReaderDetailPageState();
@@ -48,17 +53,24 @@ class ReaderDetailPage extends StatefulWidget {
 
 /// 禁用路由快照，让 Android 预见性返回始终移动包含 premium 玻璃层的
 /// 实时阅读器子树，避免独立折射层与旧页面快照叠帧。
-Route<void> readerDetailRoute(BuildContext context, ReadingDocument document) =>
-    moyuePageRoute<void>(
-      context: context,
-      allowSnapshotting: false,
-      builder: (_) => document.contentLoaded
-          ? ReaderDetailPage(document: document)
-          : DocumentContentLoader(
-              document: document,
-              builder: (loaded) => ReaderDetailPage(document: loaded),
-            ),
-    );
+Route<void> readerDetailRoute(
+  BuildContext context,
+  ReadingDocument document, {
+  Object? titleHeroTag,
+}) => moyuePageRoute<void>(
+  context: context,
+  allowSnapshotting: false,
+  builder: (_) => document.contentLoaded
+      ? ReaderDetailPage(document: document, titleHeroTag: titleHeroTag)
+      : DocumentContentLoader(
+          document: document,
+          titleHeroTag: titleHeroTag,
+          builder: (loaded) => ReaderDetailPage(
+            document: loaded,
+            titleHeroTag: titleHeroTag,
+          ),
+        ),
+);
 
 class _ReaderDetailPageState extends State<ReaderDetailPage>
     with WidgetsBindingObserver {
@@ -668,6 +680,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                             );
                             return FloatingDocumentHeader(
                               title: _document.title,
+                              titleHeroTag: widget.titleHeroTag,
                               onBack: _leaveReader,
                               actionIcon: Icons.edit_outlined,
                               actionLabel: context.l10n.editMarkdown,
@@ -1726,9 +1739,17 @@ class _MarkdownDocument extends StatelessWidget {
         ),
         fit: BoxFit.contain,
         semanticLabel: alt,
-        onTap: (bytes) {
+        onTapImage: (payload) {
           onInteractiveTap?.call();
-          unawaited(ImageLightbox.show(context, bytes));
+          unawaited(
+            ImageLightbox.show(
+              context,
+              payload.bytes,
+              sourceRect: payload.sourceRect,
+              intrinsicSize: payload.intrinsicSize,
+              sourceBorderRadius: BorderRadius.circular(12),
+            ),
+          );
         },
       ),
     );

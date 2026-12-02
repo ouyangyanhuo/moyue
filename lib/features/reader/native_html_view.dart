@@ -671,7 +671,17 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
       height: avatar ? 84 : declaredHeight,
       fit: avatar ? BoxFit.cover : BoxFit.contain,
       semanticLabel: element.attributes['alt'],
-      onTap: (bytes) => unawaited(ImageLightbox.show(context, bytes)),
+      onTapImage: (payload) => unawaited(
+        ImageLightbox.show(
+          context,
+          payload.bytes,
+          sourceRect: payload.sourceRect,
+          intrinsicSize: payload.intrinsicSize,
+          sourceBorderRadius: avatar
+              ? BorderRadius.circular(42)
+              : BorderRadius.circular(8),
+        ),
+      ),
     );
     if (avatar) {
       return ClipOval(child: SizedBox.square(dimension: 84, child: image));

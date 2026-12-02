@@ -8,6 +8,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
@@ -269,27 +270,68 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                         ),
                       ),
                       Expanded(
-                        child: AnimatedSwitcher(
-                          duration: moyueMotionDuration(
-                            context,
-                            const Duration(milliseconds: 220),
-                          ),
-                          child: _mode.value == 0
-                              ? _EditorCanvas(
-                                  title: _title.value,
-                                  body: _body.value,
-                                  titleFocus: _titleFocus,
-                                  bodyFocus: _bodyFocus,
-                                  titleUndo: _titleUndo,
-                                  bodyUndo: _bodyUndo,
-                                  bodyScrollController: _bodyScrollController,
-                                  keyboardInset: _settledKeyboardInset,
-                                )
-                              : _PreviewCanvas(
-                                  body: _body.value.text,
-                                  document: _currentDocument,
-                                  imageCache: _previewImageCache,
-                                ),
+                        child: Builder(
+                          builder: (context) {
+                            final inkMode = MoyueMotion.isInkModeOf(context);
+                            final reduced = moyueReduceMotionOf(context);
+                            final toPreview = _mode.value == 1;
+                            return AnimatedSwitcher(
+                              duration: inkMode
+                                  ? Duration.zero
+                                  : reduced
+                                  ? MoyueMotion.reducedFade
+                                  : MoyueMotion.duration(
+                                      context,
+                                      const Duration(milliseconds: 360),
+                                    ),
+                              switchInCurve: MoyueMotion.continuityCurve,
+                              switchOutCurve: Curves.easeOut,
+                              transitionBuilder: (child, animation) {
+                                if (inkMode || reduced) {
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: child,
+                                  );
+                                }
+                                final isIncoming =
+                                    child.key ==
+                                    ValueKey(toPreview ? 'preview' : 'edit');
+                                final direction = toPreview ? 1.0 : -1.0;
+                                final beginOffset = isIncoming
+                                    ? Offset(0.05 * direction, 0)
+                                    : Offset(-0.04 * direction, 0);
+                                return FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: beginOffset,
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
+                                );
+                              },
+                              child: _mode.value == 0
+                                  ? _EditorCanvas(
+                                      key: const ValueKey('edit'),
+                                      title: _title.value,
+                                      body: _body.value,
+                                      titleFocus: _titleFocus,
+                                      bodyFocus: _bodyFocus,
+                                      titleUndo: _titleUndo,
+                                      bodyUndo: _bodyUndo,
+                                      bodyScrollController:
+                                          _bodyScrollController,
+                                      keyboardInset: _settledKeyboardInset,
+                                    )
+                                  : _PreviewCanvas(
+                                      key: const ValueKey('preview'),
+                                      body: _body.value.text,
+                                      document: _currentDocument,
+                                      imageCache: _previewImageCache,
+                                    ),
+                            );
+                          },
                         ),
                       ),
                     ],
@@ -376,11 +418,39 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                 ),
                                 const SizedBox(width: 4),
                                 MoyueGlassIconButton(
-                                  icon: Icon(
-                                    _mode.value == 0
-                                        ? Icons.visibility_outlined
-                                        : Icons.edit_outlined,
-                                    size: 20,
+                                  icon: AnimatedSwitcher(
+                                    duration: MoyueMotion.isInkModeOf(context)
+                                        ? Duration.zero
+                                        : moyueReduceMotionOf(context)
+                                        ? MoyueMotion.reducedFade
+                                        : MoyueMotion.duration(
+                                            context,
+                                            const Duration(milliseconds: 280),
+                                          ),
+                                    switchInCurve: MoyueMotion.continuityCurve,
+                                    transitionBuilder: (child, animation) =>
+                                        moyueReduceMotionOf(context)
+                                        ? FadeTransition(
+                                            opacity: animation,
+                                            child: child,
+                                          )
+                                        : FadeTransition(
+                                            opacity: animation,
+                                            child: ScaleTransition(
+                                              scale: Tween<double>(
+                                                begin: 0.72,
+                                                end: 1.0,
+                                              ).animate(animation),
+                                              child: child,
+                                            ),
+                                          ),
+                                    child: Icon(
+                                      _mode.value == 0
+                                          ? Icons.visibility_outlined
+                                          : Icons.edit_outlined,
+                                      key: ValueKey(_mode.value),
+                                      size: 20,
+                                    ),
                                   ),
                                   onPressed: () => setState(() {
                                     _mode.value = _mode.value == 0 ? 1 : 0;
@@ -774,6 +844,7 @@ class _EditorCanvas extends StatelessWidget {
     required this.bodyUndo,
     required this.bodyScrollController,
     required this.keyboardInset,
+    super.key,
   });
   final TextEditingController title;
   final TextEditingController body;
@@ -789,7 +860,6 @@ class _EditorCanvas extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     return Padding(
-      key: const ValueKey('edit'),
       padding: const EdgeInsets.only(bottom: 12),
       child: DecoratedBox(
         key: const ValueKey('editor-writing-surface'),
@@ -867,6 +937,7 @@ class _PreviewCanvas extends StatelessWidget {
     required this.body,
     required this.document,
     required this.imageCache,
+    super.key,
   });
   final String body;
   final ReadingDocument? document;
@@ -878,7 +949,6 @@ class _PreviewCanvas extends StatelessWidget {
     return MoyuePaperSurface(
       color: palette.surface,
       child: Markdown(
-        key: const ValueKey('preview'),
         data: body,
         selectable: true,
         padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
@@ -896,7 +966,15 @@ class _PreviewCanvas extends StatelessWidget {
                 uri.toString(),
               ),
               semanticLabel: alt,
-              onTap: (bytes) => unawaited(ImageLightbox.show(context, bytes)),
+              onTapImage: (payload) => unawaited(
+                ImageLightbox.show(
+                  context,
+                  payload.bytes,
+                  sourceRect: payload.sourceRect,
+                  intrinsicSize: payload.intrinsicSize,
+                  sourceBorderRadius: BorderRadius.circular(12),
+                ),
+              ),
             ),
           );
         },
@@ -1013,8 +1091,71 @@ class _SettledKeyboardDockState extends State<_SettledKeyboardDock> {
       bottom: keyboard.inset + 10,
       child: KeyedSubtree(
         key: const ValueKey('keyboard-format-dock'),
-        child: widget.child,
+        child: _FormatDockEntrance(child: widget.child),
       ),
+    );
+  }
+}
+
+class _FormatDockEntrance extends StatefulWidget {
+  const _FormatDockEntrance({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_FormatDockEntrance> createState() => _FormatDockEntranceState();
+}
+
+class _FormatDockEntranceState extends State<_FormatDockEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(vsync: this);
+  bool _started = false;
+  bool _reduced = false;
+  bool _inkMode = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _inkMode = MoyueMotion.isInkModeOf(context);
+    _reduced = moyueReduceMotionOf(context);
+    if (_started) return;
+    _started = true;
+    if (_inkMode) {
+      _controller.value = 1;
+    } else if (_reduced) {
+      _controller.duration = MoyueMotion.reducedFade;
+      _controller.forward();
+    } else {
+      _controller.duration = MoyueMotion.duration(
+        context,
+        const Duration(milliseconds: 240),
+      );
+      _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_inkMode) return widget.child;
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        final t = MoyueMotion.continuityCurve.transform(_controller.value);
+        final dy = _reduced ? 0.0 : (1.0 - t) * 14.0;
+        return Opacity(
+          opacity: t.clamp(0.0, 1.0),
+          child: dy == 0
+              ? child
+              : Transform.translate(offset: Offset(0, dy), child: child),
+        );
+      },
     );
   }
 }

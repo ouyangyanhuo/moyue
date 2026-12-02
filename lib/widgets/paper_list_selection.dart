@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Paper-native selectable list row.
@@ -81,6 +82,10 @@ class PaperSelectableRow extends StatelessWidget {
           ? EdgeInsets.zero
           : const EdgeInsets.symmetric(vertical: 3),
       child: Material(
+        animationDuration: moyueMotionDuration(
+          context,
+          const Duration(milliseconds: 180),
+        ),
         color: fillColor,
         elevation: elevated && !inkMode ? 5 : 0,
         shadowColor: Colors.black.withValues(alpha: 0.14),
@@ -106,24 +111,46 @@ class PaperSelectionMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return AnimatedContainer(
-      duration: moyueMotionDuration(context, const Duration(milliseconds: 140)),
-      width: 19,
-      height: 19,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: selected ? colors.onSurface : Colors.transparent,
-        border: Border.all(
-          color: selected
-              ? colors.onSurface
-              : colors.outlineVariant.withValues(alpha: 0.9),
-          width: 1.2,
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    final duration = inkMode
+        ? Duration.zero
+        : reduced
+        ? MoyueMotion.reducedFade
+        : MoyueMotion.duration(context, const Duration(milliseconds: 180));
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: inkMode || reduced ? 1.0 : 0.78, end: 1.0),
+      duration: duration,
+      curve: MoyueMotion.continuityCurve,
+      builder: (context, enterScale, child) => Transform.scale(
+        scale: enterScale,
+        child: child,
+      ),
+      child: AnimatedContainer(
+        duration: duration,
+        curve: MoyueMotion.inPlaceCurve,
+        width: 19,
+        height: 19,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: selected ? colors.onSurface : Colors.transparent,
+          border: Border.all(
+            color: selected
+                ? colors.onSurface
+                : colors.outlineVariant.withValues(alpha: 0.9),
+            width: 1.2,
+          ),
+        ),
+        child: AnimatedScale(
+          scale: selected ? 1.0 : 0.0,
+          duration: inkMode || reduced ? Duration.zero : duration,
+          curve: MoyueMotion.continuityCurve,
+          child: selected
+              ? Icon(Icons.check_rounded, size: 12.5, color: colors.surface)
+              : const SizedBox.shrink(),
         ),
       ),
-      child: selected
-          ? Icon(Icons.check_rounded, size: 12.5, color: colors.surface)
-          : null,
     );
   }
 }

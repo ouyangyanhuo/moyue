@@ -7,10 +7,12 @@ import 'package:intl/intl.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
@@ -68,6 +70,7 @@ class LibraryPageState extends State<LibraryPage> {
   final Set<String> _selectedFolderIds = {};
   Map<String, ReadingProgress> _progress = const {};
   bool _creatingSample = false;
+  final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
 
   bool get _selecting =>
       _selectedIds.isNotEmpty || _selectedFolderIds.isNotEmpty;
@@ -135,12 +138,18 @@ class LibraryPageState extends State<LibraryPage> {
         })
         .toList(growable: false);
 
+    _reorderTracker.syncOrder([
+      for (final folder in filteredFolders) 'folder:${folder.id}',
+      for (final document in filtered) 'doc:${document.id}',
+    ]);
+
     final selectingTitle = l10n.selectedItems(_selectionCount);
     final selectingSubtitle = l10n.tapToContinueSelection;
 
     // 标题随页面滚动正常收起；玻璃按钮固定在视口之外的浮层里
     // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
     return FloatingPageShell(
+      title: _selecting ? selectingTitle : l10n.libraryTitle,
       searchHint: l10n.searchDocuments,
       onSearch: (value) => setState(() => _query = value),
       showSearch: !_selecting,
@@ -234,42 +243,51 @@ class LibraryPageState extends State<LibraryPage> {
                     final dragFolders = selected
                         ? selectedFolders
                         : [...selectedFolders, folder];
-                    return DragTarget<_LibraryMovePayload>(
-                      onWillAcceptWithDetails: (details) =>
-                          !details.data.folders.any(
-                            (item) => item.id == folder.id,
-                          ) &&
-                          (details.data.documents.any(
-                                (document) => document.folderId != folder.id,
-                              ) ||
-                              details.data.folders.isNotEmpty),
-                      onAcceptWithDetails: (details) =>
-                          _moveLibraryItems(details.data, folder),
-                      builder: (context, candidates, _) => _DraggableFolderTile(
-                        folder: folder,
-                        dragData: _LibraryMovePayload(
-                          documents: selectedDocuments,
-                          folders: dragFolders,
-                        ),
-                        selected: selected,
-                        selecting: _selecting,
-                        dropTarget: candidates.isNotEmpty,
-                        onDragStarted: () => _selectFolderForDrag(folder),
-                        onTap: () {
-                          if (_selecting) {
-                            _toggleFolderSelection(folder);
-                          } else {
-                            Navigator.of(context).push(
-                              moyuePageRoute<void>(
-                                context: context,
-                                builder: (_) => _FolderPage(
-                                  folder: folder,
-                                  initialDestinations: widget.folders,
-                                ),
+                    final folderHeroTag = 'folder-title:root:${folder.id}';
+                    return MoyueAnimatedListItem(
+                      key: ValueKey('lib-folder-row-${folder.id}'),
+                      itemId: 'folder:${folder.id}',
+                      tracker: _reorderTracker,
+                      child: DragTarget<_LibraryMovePayload>(
+                        onWillAcceptWithDetails: (details) =>
+                            !details.data.folders.any(
+                              (item) => item.id == folder.id,
+                            ) &&
+                            (details.data.documents.any(
+                                  (document) => document.folderId != folder.id,
+                                ) ||
+                                details.data.folders.isNotEmpty),
+                        onAcceptWithDetails: (details) =>
+                            _moveLibraryItems(details.data, folder),
+                        builder: (context, candidates, _) =>
+                            _DraggableFolderTile(
+                              folder: folder,
+                              titleHeroTag: folderHeroTag,
+                              dragData: _LibraryMovePayload(
+                                documents: selectedDocuments,
+                                folders: dragFolders,
                               ),
-                            );
-                          }
-                        },
+                              selected: selected,
+                              selecting: _selecting,
+                              dropTarget: candidates.isNotEmpty,
+                              onDragStarted: () => _selectFolderForDrag(folder),
+                              onTap: () {
+                                if (_selecting) {
+                                  _toggleFolderSelection(folder);
+                                } else {
+                                  Navigator.of(context).push(
+                                    moyuePageRoute<void>(
+                                      context: context,
+                                      builder: (_) => _FolderPage(
+                                        folder: folder,
+                                        initialDestinations: widget.folders,
+                                        titleHeroTag: folderHeroTag,
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
                       ),
                     );
                   }
@@ -286,24 +304,36 @@ class LibraryPageState extends State<LibraryPage> {
                       : selected
                       ? selectedDocuments
                       : [...selectedDocuments, document];
-                  return _DraggableDocumentTile(
-                    document: document,
-                    progress: _progress[document.id],
-                    dragData: _LibraryMovePayload(
-                      documents: dragDocuments,
-                      folders: selectedFolders,
+                  final docHeroTag = 'doc-title:root:${document.id}';
+                  return MoyueAnimatedListItem(
+                    key: ValueKey('lib-doc-row-${document.id}'),
+                    itemId: 'doc:${document.id}',
+                    tracker: _reorderTracker,
+                    child: _DraggableDocumentTile(
+                      document: document,
+                      titleHeroTag: docHeroTag,
+                      progress: _progress[document.id],
+                      dragData: _LibraryMovePayload(
+                        documents: dragDocuments,
+                        folders: selectedFolders,
+                      ),
+                      selected: selected,
+                      selecting: _selecting,
+                      onDragStarted: () => _selectForDrag(document),
+                      onTap: () {
+                        if (_selecting) {
+                          _toggleSelection(document);
+                        } else {
+                          Navigator.of(context).push(
+                            readerDetailRoute(
+                              context,
+                              document,
+                              titleHeroTag: docHeroTag,
+                            ),
+                          );
+                        }
+                      },
                     ),
-                    selected: selected,
-                    selecting: _selecting,
-                    onDragStarted: () => _selectForDrag(document),
-                    onTap: () {
-                      if (_selecting) {
-                        _toggleSelection(document);
-                      } else {
-                        Navigator.of(context)
-                            .push(readerDetailRoute(context, document));
-                      }
-                    },
                   );
                 },
               ),
@@ -546,6 +576,7 @@ class _LibraryFolderRow extends StatelessWidget {
     this.selecting = false,
     this.dropTarget = false,
     this.elevated = false,
+    this.titleHeroTag,
   });
 
   final Widget icon;
@@ -555,6 +586,7 @@ class _LibraryFolderRow extends StatelessWidget {
   final bool selecting;
   final bool dropTarget;
   final bool elevated;
+  final Object? titleHeroTag;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
@@ -581,7 +613,15 @@ class _LibraryFolderRow extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ScrollingTitle(title, style: theme.textTheme.titleMedium),
+                  MoyueTitleHero(
+                    tag: elevated ? null : titleHeroTag,
+                    title: title,
+                    style: theme.textTheme.titleMedium,
+                    child: ScrollingTitle(
+                      title,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
                   const SizedBox(height: 5),
                   Text(
                     subtitle,
@@ -621,6 +661,7 @@ class _FolderTile extends StatelessWidget {
     this.selecting = false,
     this.dropTarget = false,
     this.elevated = false,
+    this.titleHeroTag,
   });
 
   final LibraryFolder folder;
@@ -630,6 +671,7 @@ class _FolderTile extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool dropTarget;
   final bool elevated;
+  final Object? titleHeroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -645,6 +687,7 @@ class _FolderTile extends StatelessWidget {
       selecting: selecting,
       dropTarget: dropTarget,
       elevated: elevated,
+      titleHeroTag: titleHeroTag,
       onTap: onTap,
       onLongPress: onLongPress,
       title: folder.name,
@@ -667,6 +710,7 @@ class _DraggableFolderTile extends StatelessWidget {
     required this.dropTarget,
     required this.onTap,
     required this.onDragStarted,
+    this.titleHeroTag,
   });
 
   final LibraryFolder folder;
@@ -676,6 +720,7 @@ class _DraggableFolderTile extends StatelessWidget {
   final bool dropTarget;
   final VoidCallback onTap;
   final VoidCallback onDragStarted;
+  final Object? titleHeroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -685,6 +730,7 @@ class _DraggableFolderTile extends StatelessWidget {
       selected: selected,
       selecting: selecting,
       dropTarget: dropTarget,
+      titleHeroTag: titleHeroTag,
       onTap: onTap,
       onLongPress: null,
     );
@@ -692,15 +738,17 @@ class _DraggableFolderTile extends StatelessWidget {
       data: dragData,
       hapticFeedbackOnStart: true,
       onDragStarted: onDragStarted,
-      feedback: SizedBox(
-        width: width,
-        child: _FolderTile(
-          folder: folder,
-          selected: true,
-          selecting: true,
-          elevated: true,
-          onTap: () {},
-          onLongPress: null,
+      feedback: _DragFeedbackScale(
+        child: SizedBox(
+          width: width,
+          child: _FolderTile(
+            folder: folder,
+            selected: true,
+            selecting: true,
+            elevated: true,
+            onTap: () {},
+            onLongPress: null,
+          ),
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
@@ -714,12 +762,14 @@ class _FolderPage extends StatefulWidget {
     required this.folder,
     this.subPath = '',
     this.initialDestinations = const [],
+    this.titleHeroTag,
   });
   final LibraryFolder folder;
 
   /// 包内相对子路径（如 `二级文件夹` 或 `a/b`）；空串表示包根目录。
   final String subPath;
   final List<LibraryFolder> initialDestinations;
+  final Object? titleHeroTag;
 
   @override
   State<_FolderPage> createState() => _FolderPageState();
@@ -739,6 +789,8 @@ class _FolderPageState extends State<_FolderPage> {
   _FolderMovePayload? _expandedDropSelection;
   Timer? _collapseExpandedTimer;
   Offset? _lastDragGlobalPosition;
+  final ValueNotifier<double> _expandSheetProgress = ValueNotifier<double>(0);
+  final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
 
   bool get _selecting =>
       _selectedIds.isNotEmpty || _selectedDirectories.isNotEmpty;
@@ -758,6 +810,7 @@ class _FolderPageState extends State<_FolderPage> {
   @override
   void dispose() {
     _collapseExpandedTimer?.cancel();
+    _expandSheetProgress.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
     super.dispose();
   }
@@ -765,156 +818,225 @@ class _FolderPageState extends State<_FolderPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
     // 与阅读页一致：列表视口铺满全屏，顶部留白放进滚动 padding，
     // 让文档横条从浮动头部的玻璃后方穿过（沉浸式）。
     final topInset = MediaQuery.paddingOf(context).top + 72;
     final children = _childrenOf(_folder.documents);
+    _reorderTracker.syncOrder([
+      for (final name in children.dirs) 'dir:$name',
+      for (final doc in children.docs) 'doc:${doc.id}',
+    ]);
     final itemCount = children.dirs.length + children.docs.length;
     final currentName = widget.subPath.isEmpty
         ? _folder.name
         : widget.subPath.split('/').last;
+    final listContent = itemCount == 0
+        ? Padding(
+            padding: EdgeInsets.only(top: topInset),
+            child: Center(child: Text(l10n.emptyDirectory)),
+          )
+        : ListView.separated(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              topInset,
+              16,
+              MediaQuery.paddingOf(context).bottom + 24,
+            ),
+            itemCount: itemCount,
+            separatorBuilder: (context, index) {
+              bool isSelectedAt(int i) {
+                if (i < children.dirs.length) {
+                  final name = children.dirs[i];
+                  final childPath = widget.subPath.isEmpty
+                      ? name
+                      : '${widget.subPath}/$name';
+                  return _selectedDirectories.contains(childPath);
+                }
+                return _selectedIds.contains(
+                  children.docs[i - children.dirs.length].id,
+                );
+              }
+
+              if (isSelectedAt(index) || isSelectedAt(index + 1)) {
+                return const SizedBox(height: 2);
+              }
+              return Divider(
+                height: 1,
+                thickness: 0.6,
+                indent: 8,
+                endIndent: 8,
+                color: Theme.of(
+                  context,
+                ).colorScheme.outlineVariant.withValues(alpha: 0.55),
+              );
+            },
+            itemBuilder: (context, index) {
+              if (index < children.dirs.length) {
+                final name = children.dirs[index];
+                final childPath = widget.subPath.isEmpty
+                    ? name
+                    : '${widget.subPath}/$name';
+                final selected = _selectedDirectories.contains(childPath);
+                final selectedDirectories = _selectedDirectories.toList(
+                  growable: false,
+                );
+                final selectedDocuments = _folder.documents
+                    .where((item) => _selectedIds.contains(item.id))
+                    .toList(growable: false);
+                final subDirHeroTag = 'folder-title:${_folder.id}:$childPath';
+                return MoyueAnimatedListItem(
+                  key: ValueKey('sub-dir-row-$childPath'),
+                  itemId: 'dir:$name',
+                  tracker: _reorderTracker,
+                  child: _DraggableSubDirTile(
+                    name: name,
+                    titleHeroTag: subDirHeroTag,
+                    docCount: children.dirDocCounts[name] ?? 0,
+                    latestUpdatedAt: children.dirLatestUpdated[name],
+                    selected: selected,
+                    selecting: _selecting,
+                    dragData: _FolderMovePayload(
+                      sourceRoot: _folder,
+                      documents: selectedDocuments,
+                      directories: selected
+                          ? selectedDirectories
+                          : [...selectedDirectories, childPath],
+                    ),
+                    onDragStarted: () => _selectDirectoryForDrag(childPath),
+                    onDragUpdate: _handleFolderDragUpdate,
+                    onDragEnd: _finishDrag,
+                    onTap: () {
+                      if (_selecting) {
+                        _toggleDirectorySelection(childPath);
+                      } else {
+                        Navigator.of(context).push(
+                          moyuePageRoute<void>(
+                            context: context,
+                            builder: (_) => _FolderPage(
+                              folder: _folder,
+                              subPath: childPath,
+                              initialDestinations: widget.initialDestinations,
+                              titleHeroTag: subDirHeroTag,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                );
+              }
+              final document = children.docs[index - children.dirs.length];
+              final selected = _selectedIds.contains(document.id);
+              final selectedDocuments = _folder.documents
+                  .where((item) => _selectedIds.contains(item.id))
+                  .toList(growable: false);
+              final docHeroTag =
+                  'doc-title:${_folder.id}:${widget.subPath}:${document.id}';
+              return MoyueAnimatedListItem(
+                key: ValueKey('folder-doc-row-${document.id}'),
+                itemId: 'doc:${document.id}',
+                tracker: _reorderTracker,
+                child: _DraggableDocumentTile(
+                  document: document,
+                  titleHeroTag: docHeroTag,
+                  dragData: _FolderMovePayload(
+                    sourceRoot: _folder,
+                    documents: selectedDocuments.isEmpty
+                        ? [document]
+                        : selected
+                        ? selectedDocuments
+                        : [...selectedDocuments, document],
+                    directories: _selectedDirectories.toList(growable: false),
+                  ),
+                  selected: selected,
+                  selecting: _selecting,
+                  onDragStarted: () => _selectForDrag(document),
+                  onDragUpdate: _handleFolderDragUpdate,
+                  onDragEnd: _finishDrag,
+                  onTap: () {
+                    if (_selecting) {
+                      _toggleSelection(document);
+                    } else {
+                      Navigator.of(context).push(
+                        readerDetailRoute(
+                          context,
+                          document,
+                          titleHeroTag: docHeroTag,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              );
+            },
+          );
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
           const Positioned.fill(child: MoyueBackdrop()),
           Positioned.fill(
-            child: itemCount == 0
-                ? Padding(
-                    padding: EdgeInsets.only(top: topInset),
-                    child: Center(child: Text(l10n.emptyDirectory)),
-                  )
-                : ListView.separated(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      topInset,
-                      16,
-                      MediaQuery.paddingOf(context).bottom + 24,
-                    ),
-                    itemCount: itemCount,
-                    separatorBuilder: (context, index) {
-                      bool isSelectedAt(int i) {
-                        if (i < children.dirs.length) {
-                          final name = children.dirs[i];
-                          final childPath = widget.subPath.isEmpty
-                              ? name
-                              : '${widget.subPath}/$name';
-                          return _selectedDirectories.contains(childPath);
-                        }
-                        return _selectedIds.contains(
-                          children.docs[i - children.dirs.length].id,
-                        );
-                      }
-
-                      if (isSelectedAt(index) || isSelectedAt(index + 1)) {
-                        return const SizedBox(height: 2);
-                      }
-                      return Divider(
-                        height: 1,
-                        thickness: 0.6,
-                        indent: 8,
-                        endIndent: 8,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.outlineVariant.withValues(alpha: 0.55),
-                      );
-                    },
-                    itemBuilder: (context, index) {
-                      if (index < children.dirs.length) {
-                        final name = children.dirs[index];
-                        final childPath = widget.subPath.isEmpty
-                            ? name
-                            : '${widget.subPath}/$name';
-                        final selected = _selectedDirectories.contains(
-                          childPath,
-                        );
-                        final selectedDirectories = _selectedDirectories.toList(
-                          growable: false,
-                        );
-                        final selectedDocuments = _folder.documents
-                            .where((item) => _selectedIds.contains(item.id))
-                            .toList(growable: false);
-                        return _DraggableSubDirTile(
-                          name: name,
-                          docCount: children.dirDocCounts[name] ?? 0,
-                          latestUpdatedAt: children.dirLatestUpdated[name],
-                          selected: selected,
-                          selecting: _selecting,
-                          dragData: _FolderMovePayload(
-                            sourceRoot: _folder,
-                            documents: selectedDocuments,
-                            directories: selected
-                                ? selectedDirectories
-                                : [...selectedDirectories, childPath],
-                          ),
-                          onDragStarted: () =>
-                              _selectDirectoryForDrag(childPath),
-                          onDragUpdate: _handleFolderDragUpdate,
-                          onDragEnd: _finishDrag,
-                          onTap: () {
-                            if (_selecting) {
-                              _toggleDirectorySelection(childPath);
-                            } else {
-                              Navigator.of(context).push(
-                                moyuePageRoute<void>(
-                                  context: context,
-                                  builder: (_) => _FolderPage(
-                                    folder: _folder,
-                                    subPath: childPath,
-                                    initialDestinations:
-                                        widget.initialDestinations,
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                        );
-                      }
-                      final document =
-                          children.docs[index - children.dirs.length];
-                      final selected = _selectedIds.contains(document.id);
-                      final selectedDocuments = _folder.documents
-                          .where((item) => _selectedIds.contains(item.id))
-                          .toList(growable: false);
-                      return _DraggableDocumentTile(
-                        document: document,
-                        dragData: _FolderMovePayload(
-                          sourceRoot: _folder,
-                          documents: selectedDocuments.isEmpty
-                              ? [document]
-                              : selected
-                              ? selectedDocuments
-                              : [...selectedDocuments, document],
-                          directories: _selectedDirectories.toList(
-                            growable: false,
-                          ),
+            child: ValueListenableBuilder<double>(
+              valueListenable: _expandSheetProgress,
+              child: listContent,
+              builder: (context, progress, child) {
+                final scale = inkMode || reduced
+                    ? 1.0
+                    : 1.0 - 0.06 * progress;
+                final dimAlpha = inkMode ? 0.0 : 0.30 * progress;
+                Widget body = scale == 1.0
+                    ? child!
+                    : Transform.scale(scale: scale, child: child);
+                if (dimAlpha > 0.004) {
+                  body = Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      body,
+                      IgnorePointer(
+                        child: ColoredBox(
+                          color: Colors.black.withValues(alpha: dimAlpha),
                         ),
-                        selected: selected,
-                        selecting: _selecting,
-                        onDragStarted: () => _selectForDrag(document),
-                        onDragUpdate: _handleFolderDragUpdate,
-                        onDragEnd: _finishDrag,
-                        onTap: () {
-                          if (_selecting) {
-                            _toggleSelection(document);
-                          } else {
-                            Navigator.of(context)
-                                .push(readerDetailRoute(context, document));
-                          }
-                        },
-                      );
-                    },
-                  ),
+                      ),
+                    ],
+                  );
+                }
+                return body;
+              },
+            ),
           ),
           if (_dragging)
             Positioned(
               left: 12,
               right: 12,
               bottom: MediaQuery.paddingOf(context).bottom + 12,
-              child: _FolderDropTray(
-                targets: _dropTargets,
-                onMove: _moveItems,
-                onExpand: _showExpandedDropTargets,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0, end: 1),
+                duration: inkMode
+                    ? Duration.zero
+                    : reduced
+                    ? MoyueMotion.reducedFade
+                    : MoyueMotion.duration(
+                        context,
+                        const Duration(milliseconds: 240),
+                      ),
+                curve: MoyueMotion.continuityCurve,
+                builder: (context, t, child) => Opacity(
+                  opacity: t.clamp(0.0, 1.0),
+                  alwaysIncludeSemantics: true,
+                  child: inkMode || reduced
+                      ? child
+                      : Transform.translate(
+                          offset: Offset(0, (1.0 - t) * 16.0),
+                          child: child,
+                        ),
+                ),
+                child: _FolderDropTray(
+                  targets: _dropTargets,
+                  onMove: _moveItems,
+                  onExpand: _showExpandedDropTargets,
+                ),
               ),
             ),
           Positioned(
@@ -929,6 +1051,7 @@ class _FolderPageState extends State<_FolderPage> {
                   title: _selecting
                       ? l10n.selectedItems(_selectionCount)
                       : currentName,
+                  titleHeroTag: _selecting ? null : widget.titleHeroTag,
                   onBack: () => moyuePopCurrentRoute(context),
                   actionIcon: _selecting
                       ? Icons.more_horiz_rounded
@@ -956,6 +1079,7 @@ class _FolderPageState extends State<_FolderPage> {
                 ignoring: _expandedDropSelection == null,
                 child: MoyueBottomReveal(
                   visible: _expandedDropSelection != null,
+                  progressNotifier: _expandSheetProgress,
                   child: BottomSheet(
                     key: const ValueKey('expanded-folder-drop-sheet'),
                     enableDrag: false,
@@ -1575,6 +1699,7 @@ class _SubDirTile extends StatelessWidget {
     required this.onTap,
     this.selecting = false,
     this.elevated = false,
+    this.titleHeroTag,
   });
 
   final String name;
@@ -1584,6 +1709,7 @@ class _SubDirTile extends StatelessWidget {
   final bool selecting;
   final VoidCallback onTap;
   final bool elevated;
+  final Object? titleHeroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -1597,6 +1723,7 @@ class _SubDirTile extends StatelessWidget {
       selected: selected,
       selecting: selecting,
       elevated: elevated,
+      titleHeroTag: titleHeroTag,
       onTap: onTap,
       title: name,
       subtitle: subtitle,
@@ -1621,6 +1748,7 @@ class _DraggableSubDirTile extends StatelessWidget {
     required this.onDragStarted,
     required this.onDragUpdate,
     required this.onDragEnd,
+    this.titleHeroTag,
   });
 
   final String name;
@@ -1633,6 +1761,7 @@ class _DraggableSubDirTile extends StatelessWidget {
   final VoidCallback onDragStarted;
   final ValueChanged<DragUpdateDetails> onDragUpdate;
   final VoidCallback onDragEnd;
+  final Object? titleHeroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -1643,6 +1772,7 @@ class _DraggableSubDirTile extends StatelessWidget {
       latestUpdatedAt: latestUpdatedAt,
       selected: selected,
       selecting: selecting,
+      titleHeroTag: titleHeroTag,
       onTap: onTap,
     );
     return LongPressDraggable<_FolderMovePayload>(
@@ -1651,16 +1781,18 @@ class _DraggableSubDirTile extends StatelessWidget {
       onDragStarted: onDragStarted,
       onDragUpdate: onDragUpdate,
       onDragEnd: (_) => onDragEnd(),
-      feedback: SizedBox(
-        width: width,
-        child: _SubDirTile(
-          name: name,
-          docCount: docCount,
-          latestUpdatedAt: latestUpdatedAt,
-          selected: true,
-          selecting: true,
-          elevated: true,
-          onTap: () {},
+      feedback: _DragFeedbackScale(
+        child: SizedBox(
+          width: width,
+          child: _SubDirTile(
+            name: name,
+            docCount: docCount,
+            latestUpdatedAt: latestUpdatedAt,
+            selected: true,
+            selecting: true,
+            elevated: true,
+            onTap: () {},
+          ),
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
@@ -1758,6 +1890,7 @@ class _DocumentTile extends StatelessWidget {
     this.selecting = false,
     this.progress,
     this.elevated = false,
+    this.titleHeroTag,
   });
   final ReadingDocument document;
   final VoidCallback onTap;
@@ -1766,6 +1899,7 @@ class _DocumentTile extends StatelessWidget {
   final bool selecting;
   final ReadingProgress? progress;
   final bool elevated;
+  final Object? titleHeroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -1802,9 +1936,14 @@ class _DocumentTile extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ScrollingTitle(
-                    document.title,
+                  MoyueTitleHero(
+                    tag: elevated ? null : titleHeroTag,
+                    title: document.title,
                     style: theme.textTheme.titleMedium,
+                    child: ScrollingTitle(
+                      document.title,
+                      style: theme.textTheme.titleMedium,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Row(
@@ -1868,6 +2007,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
     this.progress,
     this.onDragUpdate,
     this.onDragEnd,
+    this.titleHeroTag,
   });
 
   final ReadingDocument document;
@@ -1879,6 +2019,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
   final bool selected;
   final bool selecting;
   final ReadingProgress? progress;
+  final Object? titleHeroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -1886,6 +2027,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
     final tile = _DocumentTile(
       document: document,
       progress: progress,
+      titleHeroTag: titleHeroTag,
       onTap: onTap,
       // 交由 LongPressDraggable 独占长按手势，避免内层 InkWell 抢占
       // gesture arena 导致“能选择但拖不起来”。
@@ -1899,20 +2041,48 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
       onDragStarted: onDragStarted,
       onDragUpdate: onDragUpdate,
       onDragEnd: (_) => onDragEnd?.call(),
-      feedback: SizedBox(
-        width: width,
-        child: _DocumentTile(
-          document: document,
-          progress: progress,
-          onTap: () {},
-          onLongPress: null,
-          selected: true,
-          selecting: true,
-          elevated: true,
+      feedback: _DragFeedbackScale(
+        child: SizedBox(
+          width: width,
+          child: _DocumentTile(
+            document: document,
+            progress: progress,
+            onTap: () {},
+            onLongPress: null,
+            selected: true,
+            selecting: true,
+            elevated: true,
+          ),
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
       child: tile,
+    );
+  }
+}
+
+/// Smoothly shrinks a lifted drag feedback card to 0.82 so drop targets stay
+/// legible while maintaining 1:1 pointer tracking.
+class _DragFeedbackScale extends StatelessWidget {
+  const _DragFeedbackScale({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled =
+        moyueReduceMotionOf(context) || MoyueMotion.isInkModeOf(context);
+    if (disabled) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 1.0, end: 0.82),
+      duration: MoyueMotion.duration(
+        context,
+        const Duration(milliseconds: 220),
+      ),
+      curve: MoyueMotion.continuityCurve,
+      builder: (context, scale, builtChild) =>
+          Transform.scale(scale: scale, child: builtChild),
+      child: child,
     );
   }
 }

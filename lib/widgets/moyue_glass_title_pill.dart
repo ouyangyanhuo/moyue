@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 
@@ -18,6 +19,7 @@ class MoyueGlassTitlePill extends StatelessWidget {
     this.semanticLabel,
     this.useOwnLayer = true,
     this.foregroundColor,
+    this.heroTag,
     super.key,
   });
 
@@ -31,6 +33,7 @@ class MoyueGlassTitlePill extends StatelessWidget {
   final String? semanticLabel;
   final bool useOwnLayer;
   final Color? foregroundColor;
+  final Object? heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +85,10 @@ class MoyueGlassTitlePill extends StatelessWidget {
               blurRadius: 4,
             ),
           ];
+    final titleStyle = Theme.of(context).textTheme.labelLarge?.copyWith(
+      color: foregroundColor,
+      shadows: textShadows,
+    );
     final pill = GlassContainer(
       width: width,
       height: 42,
@@ -92,14 +99,17 @@ class MoyueGlassTitlePill extends StatelessWidget {
       shape: const LiquidRoundedSuperellipse(borderRadius: 12),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       alignment: Alignment.center,
-      child: ScrollingTitle(
-        title,
-        autoScroll: true,
-        textAlign: TextAlign.center,
-        edgeFadeWidth: 20,
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-          color: foregroundColor,
-          shadows: textShadows,
+      child: MoyueTitleHero(
+        tag: heroTag,
+        title: title,
+        style: titleStyle,
+        alignment: Alignment.center,
+        child: ScrollingTitle(
+          title,
+          autoScroll: true,
+          textAlign: TextAlign.center,
+          edgeFadeWidth: 20,
+          style: titleStyle,
         ),
       ),
     );

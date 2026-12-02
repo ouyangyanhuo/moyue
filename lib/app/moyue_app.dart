@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/debug/debug_fps_overlay.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
@@ -401,15 +402,9 @@ class _MoyueShellState extends State<MoyueShell> {
     final pageBody = SafeArea(
       top: false,
       bottom: false,
-      child: IndexedStack(
+      child: _DirectionalTabStack(
         index: _selectedIndex,
-        children: [
-          for (var i = 0; i < pages.length; i++)
-            TickerMode(
-              enabled: i == _selectedIndex,
-              child: RepaintBoundary(child: pages[i]),
-            ),
-        ],
+        children: pages,
       ),
     );
 
@@ -488,8 +483,8 @@ class _MoyueShellState extends State<MoyueShell> {
                     ? Duration.zero
                     : const Duration(milliseconds: 300),
                 extraButton: GlassTabBarExtraButton(
-                  icon: Icon(
-                    _selectedIndex == 2
+                  icon: _MorphingActionIcon(
+                    icon: _selectedIndex == 2
                         ? Icons.info_outline_rounded
                         : Icons.add_rounded,
                   ),
@@ -733,6 +728,170 @@ class _InkBottomNavigationBar extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DirectionalTabStack extends StatefulWidget {
+  const _DirectionalTabStack({required this.index, required this.children});
+
+  final int index;
+  final List<Widget> children;
+
+  @override
+  State<_DirectionalTabStack> createState() => _DirectionalTabStackState();
+}
+
+class _DirectionalTabStackState extends State<_DirectionalTabStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: 1,
+  );
+  int? _previousIndex;
+  int _direction = 1;
+
+  @override
+  void didUpdateWidget(covariant _DirectionalTabStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index == widget.index) return;
+    _previousIndex = oldWidget.index;
+    _direction = widget.index > oldWidget.index ? 1 : -1;
+
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    if (inkMode) {
+      _previousIndex = null;
+      _controller.value = 1;
+      return;
+    }
+    _controller.duration = reduced
+        ? MoyueMotion.reducedFade
+        : MoyueMotion.duration(context, const Duration(milliseconds: 420));
+    _controller.forward(from: 0).whenCompleteOrCancel(() {
+      if (mounted && _controller.status == AnimationStatus.completed) {
+        setState(() => _previousIndex = null);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = moyueReduceMotionOf(context);
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final travel = (constraints.maxWidth * 0.065).clamp(16.0, 44.0);
+        return AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            final transitioning =
+                !inkMode &&
+                _previousIndex != null &&
+                _controller.value < 1.0;
+            final t = MoyueMotion.continuityCurve.transform(_controller.value);
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                for (var i = 0; i < widget.children.length; i++)
+                  _buildTabChild(
+                    index: i,
+                    child: widget.children[i],
+                    transitioning: transitioning,
+                    t: t,
+                    travel: travel,
+                    reduced: reduced,
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildTabChild({
+    required int index,
+    required Widget child,
+    required bool transitioning,
+    required double t,
+    required double travel,
+    required bool reduced,
+  }) {
+    final isCurrent = index == widget.index;
+    final isPrevious = transitioning && index == _previousIndex;
+    final visible = isCurrent || isPrevious;
+
+    Widget content = TickerMode(
+      enabled: isCurrent,
+      child: RepaintBoundary(child: child),
+    );
+
+    if (transitioning && isPrevious) {
+      final outOpacity = reduced
+          ? (1.0 - t).clamp(0.0, 1.0)
+          : (1.0 - (t / 0.35)).clamp(0.0, 1.0);
+      final outDx = reduced ? 0.0 : -_direction * travel * 0.45 * t;
+      content = IgnorePointer(
+        child: Opacity(
+          opacity: outOpacity,
+          child: outDx == 0
+              ? content
+              : Transform.translate(offset: Offset(outDx, 0), child: content),
+        ),
+      );
+    } else if (transitioning && isCurrent) {
+      final inOpacity = reduced
+          ? t.clamp(0.0, 1.0)
+          : ((t - 0.12) / 0.88).clamp(0.0, 1.0);
+      final inDx = reduced ? 0.0 : _direction * travel * (1.0 - t);
+      content = Opacity(
+        opacity: inOpacity,
+        child: inDx == 0
+            ? content
+            : Transform.translate(offset: Offset(inDx, 0), child: content),
+      );
+    }
+
+    return Offstage(offstage: !visible, child: content);
+  }
+}
+
+class _MorphingActionIcon extends StatelessWidget {
+  const _MorphingActionIcon({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    if (inkMode) return Icon(icon);
+    return AnimatedSwitcher(
+      duration: reduced
+          ? MoyueMotion.reducedFade
+          : MoyueMotion.duration(context, const Duration(milliseconds: 340)),
+      switchInCurve: MoyueMotion.continuityCurve,
+      switchOutCurve: Curves.easeOut,
+      transitionBuilder: (child, animation) {
+        if (reduced) {
+          return FadeTransition(opacity: animation, child: child);
+        }
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.72, end: 1.0).animate(animation),
+            child: child,
+          ),
+        );
+      },
+      child: Icon(icon, key: ValueKey(icon.codePoint)),
     );
   }
 }

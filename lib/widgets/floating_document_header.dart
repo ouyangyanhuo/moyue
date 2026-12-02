@@ -18,6 +18,7 @@ class FloatingDocumentHeader extends StatelessWidget {
     this.leadingForegroundColor,
     this.titleForegroundColor,
     this.actionForegroundColor,
+    this.titleHeroTag,
     super.key,
   });
 
@@ -33,6 +34,7 @@ class FloatingDocumentHeader extends StatelessWidget {
   final Color? leadingForegroundColor;
   final Color? titleForegroundColor;
   final Color? actionForegroundColor;
+  final Object? titleHeroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +60,7 @@ class FloatingDocumentHeader extends StatelessWidget {
             semanticLabel: context.l10n.renameFolder,
             useOwnLayer: useOwnLayer,
             foregroundColor: titleColor,
+            heroTag: titleHeroTag,
           ),
         ),
         const SizedBox(width: 8),
