@@ -828,38 +828,41 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     final isPrevious = transitioning && index == _previousIndex;
     final visible = isCurrent || isPrevious;
 
-    Widget content = TickerMode(
-      enabled: isCurrent,
-      child: RepaintBoundary(child: child),
-    );
-
+    final double opacity;
+    final double dx;
     if (transitioning && isPrevious) {
-      final outOpacity = reduced
+      opacity = reduced
           ? (1.0 - t).clamp(0.0, 1.0)
           : (1.0 - (t / 0.35)).clamp(0.0, 1.0);
-      final outDx = reduced ? 0.0 : -_direction * travel * 0.45 * t;
-      content = IgnorePointer(
-        child: Opacity(
-          opacity: outOpacity,
-          child: outDx == 0
-              ? content
-              : Transform.translate(offset: Offset(outDx, 0), child: content),
-        ),
-      );
+      dx = reduced ? 0.0 : -_direction * travel * 0.45 * t;
     } else if (transitioning && isCurrent) {
-      final inOpacity = reduced
+      opacity = reduced
           ? t.clamp(0.0, 1.0)
           : ((t - 0.12) / 0.88).clamp(0.0, 1.0);
-      final inDx = reduced ? 0.0 : _direction * travel * (1.0 - t);
-      content = Opacity(
-        opacity: inOpacity,
-        child: inDx == 0
-            ? content
-            : Transform.translate(offset: Offset(inDx, 0), child: content),
-      );
+      dx = reduced ? 0.0 : _direction * travel * (1.0 - t);
+    } else {
+      opacity = 1.0;
+      dx = 0.0;
     }
 
-    return Offstage(offstage: !visible, child: content);
+    // Keep the wrapper hierarchy constant across idle/transitioning states so
+    // tab pages (and their TickerMode ancestors) are never reparented.
+    return Offstage(
+      offstage: !visible,
+      child: IgnorePointer(
+        ignoring: !isCurrent,
+        child: Opacity(
+          opacity: opacity,
+          child: Transform.translate(
+            offset: Offset(dx, 0),
+            child: TickerMode(
+              enabled: isCurrent,
+              child: RepaintBoundary(child: child),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

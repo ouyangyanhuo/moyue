@@ -125,7 +125,6 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     // 标题随列表滚动正常收起；玻璃按钮固定在视口之外的浮层里
     // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
     return FloatingPageShell(
-      title: _selecting ? selectingTitle : l10n.subscriptionsTitle,
       searchHint: l10n.searchSubscriptions,
       onSearch: (value) => setState(() => _query = value),
       showSearch: !_selecting,
@@ -340,7 +339,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       if (mounted && _canRefresh(source.id)) {
         final hold = moyueMotionDuration(
           context,
-          const Duration(milliseconds: 280),
+          const Duration(milliseconds: 460),
         );
         if (hold > Duration.zero) {
           holdCompletion = true;
@@ -706,43 +705,62 @@ class _FeedSourceTile extends StatelessWidget {
                   style: theme.textTheme.titleMedium,
                 ),
                 const SizedBox(height: 3),
-                if (loading)
-                  Container(
-                    key: const ValueKey('rss-progress-pill'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: inkMode
-                          ? Colors.transparent
-                          : colors.surfaceContainerHighest.withValues(
-                              alpha: 0.72,
-                            ),
-                      borderRadius: BorderRadius.circular(inkMode ? 4 : 999),
-                      border: inkMode
-                          ? Border.all(color: colors.outline, width: 0.8)
-                          : null,
-                    ),
-                    child: Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  )
-                else
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+                AnimatedSwitcher(
+                  duration: inkMode
+                      ? Duration.zero
+                      : moyueMotionDuration(
+                          context,
+                          const Duration(milliseconds: 180),
+                        ),
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [
+                      ...previousChildren,
+                      ?currentChild,
+                    ],
                   ),
+                  child: loading
+                      ? Container(
+                          key: const ValueKey('rss-progress-pill'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: inkMode
+                                ? Colors.transparent
+                                : colors.surfaceContainerHighest.withValues(
+                                    alpha: 0.78,
+                                  ),
+                            borderRadius: BorderRadius.circular(
+                              inkMode ? 4 : 999,
+                            ),
+                            border: inkMode
+                                ? Border.all(color: colors.outline, width: 0.8)
+                                : null,
+                          ),
+                          child: Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        )
+                      : Text(
+                          subtitle,
+                          key: const ValueKey('rss-host-subtitle'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                ),
               ],
             ),
           ),

@@ -16,6 +16,7 @@ import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_bottom_reveal.dart';
+import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -72,7 +73,6 @@ void main() {
     await tester.pumpWidget(
       _wrapApp(
         FloatingPageShell(
-          title: '阅读',
           searchHint: '搜索文档',
           onSearch: (value) => latestQuery = value,
           child: CustomScrollView(
@@ -118,14 +118,13 @@ void main() {
     expect(progress, 0.0);
   });
 
-  testWidgets('首页大标题随滚动收纳入顶栏居中胶囊，回顶后恢复', (tester) async {
+  testWidgets('首页、订阅与设置不接入顶栏收起胶囊，滚动时标题自然随列表滚动', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
 
     await tester.pumpWidget(
       _wrapApp(
         FloatingPageShell(
-          title: '阅读',
           showSearch: false,
           child: CustomScrollView(
             slivers: [
@@ -147,19 +146,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey('shell-collapsed-title-pill')),
-      findsNothing,
-    );
-
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -180));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('shell-collapsed-title-pill')),
-      findsOneWidget,
-    );
-
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('shell-collapsed-title-pill')),
@@ -421,5 +408,94 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Hero), findsNothing);
     expect(find.text('标题'), findsOneWidget);
+  });
+
+  testWidgets('共享标题返回列表页时对齐向左侧平滑归位而非停在中间闪跳', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final doc = ReadingDocument(
+      id: 'hero-pop-align',
+      title: '短标题',
+      content: '# 标题\n\n正文。',
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+
+    await tester.pumpWidget(
+      _wrapApp(
+        LibraryPage(documents: [doc], folders: const [], loading: false),
+        display: display,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('短标题'));
+    await tester.pumpAndSettle();
+
+    Navigator.of(tester.element(find.text('短标题').last)).pop();
+    await tester.pump();
+    // Advance close to the end of the 460ms pop flight.
+    await tester.pump(const Duration(milliseconds: 380));
+    final flyingAligns = tester.widgetList<Align>(
+      find.ancestor(
+        of: find.text('短标题'),
+        matching: find.byType(Align),
+      ),
+    );
+    final hasLeftSettlingAlign = flyingAligns.any(
+      (a) => a.alignment is Alignment && (a.alignment as Alignment).x < -0.5,
+    );
+    expect(hasLeftSettlingAlign, isTrue);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PlayDownloadProgressIcon 响应 TickerMode 恢复并平滑推进进度环', (
+    tester,
+  ) async {
+    final tickerEnabled = ValueNotifier<bool>(false);
+    final active = ValueNotifier<bool>(false);
+    final progress = ValueNotifier<double?>(null);
+    addTearDown(tickerEnabled.dispose);
+    addTearDown(active.dispose);
+    addTearDown(progress.dispose);
+
+    await tester.pumpWidget(
+      _wrapApp(
+        Center(
+          child: ListenableBuilder(
+            listenable: Listenable.merge([tickerEnabled, active, progress]),
+            builder: (context, _) => TickerMode(
+              enabled: tickerEnabled.value,
+              child: PlayDownloadProgressIcon(
+                active: active.value,
+                progress: progress.value,
+                child: const Text('墨'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Simulate switching to the RSS tab (TickerMode false -> true) and refreshing.
+    tickerEnabled.value = true;
+    active.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.byKey(const ValueKey('play-progress-ring')), findsOneWidget);
+
+    // Transition from connecting (null) -> downloading (0.91) smoothly sweeps.
+    progress.value = 0.91;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.byKey(const ValueKey('play-progress-ring')), findsOneWidget);
+
+    progress.value = 1.0;
+    await tester.pumpAndSettle();
+    active.value = false;
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

@@ -973,6 +973,7 @@ class _PreviewCanvas extends StatelessWidget {
                   sourceRect: payload.sourceRect,
                   intrinsicSize: payload.intrinsicSize,
                   sourceBorderRadius: BorderRadius.circular(12),
+                  previewCacheWidth: payload.previewCacheWidth,
                 ),
               ),
             ),

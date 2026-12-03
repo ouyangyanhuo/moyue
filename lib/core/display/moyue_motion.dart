@@ -212,59 +212,98 @@ class MoyueTitleHero extends StatelessWidget {
     final fromCarrier = _carrierOf(fromHeroContext);
     final toCarrier = _carrierOf(toHeroContext);
     final baseText = toCarrier?.title ?? fromCarrier?.title ?? '';
-    final fromStyle = fromCarrier?.style ?? DefaultTextStyle.of(fromHeroContext).style;
-    final toStyle = toCarrier?.style ?? DefaultTextStyle.of(toHeroContext).style;
+    final fromStyle =
+        fromCarrier?.style ?? DefaultTextStyle.of(fromHeroContext).style;
+    final toStyle =
+        toCarrier?.style ?? DefaultTextStyle.of(toHeroContext).style;
     final fromSize = fromStyle.fontSize ?? 16.0;
     final toSize = toStyle.fontSize ?? 14.0;
-    final fromAlignment = fromCarrier?.alignment ?? Alignment.centerLeft;
-    final toAlignment = toCarrier?.alignment ?? Alignment.center;
+    final referenceSize = math.max(fromSize, toSize);
     final textDirection = Directionality.of(flightContext);
+    final textScaler = MediaQuery.textScalerOf(flightContext);
 
-    final curved = CurvedAnimation(
-      parent: animation,
-      curve: MoyueMotion.continuityCurve,
-      reverseCurve: MoyueMotion.continuityCurve.flipped,
+    Alignment resolveEffectiveAlignment(
+      BuildContext heroContext,
+      AlignmentGeometry fallback,
+      TextStyle style,
+    ) {
+      final resolved = fallback.resolve(textDirection);
+      if (resolved.x == -1.0 || resolved.x == 1.0) return resolved;
+      // Match ScrollingTitle: centered titles align to start when overflowing.
+      final renderObject = heroContext.findRenderObject();
+      if (renderObject is RenderBox && renderObject.hasSize) {
+        final painter = TextPainter(
+          text: TextSpan(text: baseText, style: style),
+          maxLines: 1,
+          textDirection: textDirection,
+          textScaler: textScaler,
+        )..layout();
+        final overflows = painter.width > renderObject.size.width + 0.5;
+        painter.dispose();
+        if (overflows) {
+          return AlignmentDirectional.centerStart.resolve(textDirection);
+        }
+      }
+      return resolved;
+    }
+
+    final fromAlignment = resolveEffectiveAlignment(
+      fromHeroContext,
+      fromCarrier?.alignment ?? Alignment.centerLeft,
+      fromStyle,
+    );
+    final toAlignment = resolveEffectiveAlignment(
+      toHeroContext,
+      toCarrier?.alignment ?? Alignment.center,
+      toStyle,
+    );
+    final isPop = flightDirection == HeroFlightDirection.pop;
+    final baseFontWeight = fromStyle.fontWeight ?? toStyle.fontWeight;
+    final sharedBaseStyle = fromStyle.copyWith(
+      fontSize: referenceSize,
+      fontWeight: baseFontWeight,
+      decoration: TextDecoration.none,
     );
 
-    return AnimatedBuilder(
-      animation: curved,
-      builder: (context, _) {
-        final t = curved.value;
-        final currentSize = fromSize + (toSize - fromSize) * t;
-        final referenceSize = math.max(fromSize, toSize);
-        final scale = referenceSize <= 0 ? 1.0 : currentSize / referenceSize;
-        final aligned = AlignmentGeometry.lerp(
-          fromAlignment,
-          toAlignment,
-          t,
-        )!.resolve(textDirection);
-        final color = Color.lerp(fromStyle.color, toStyle.color, t);
-        final referenceStyle = (t < 0.5 ? fromStyle : toStyle).copyWith(
-          fontSize: referenceSize,
-          color: color,
-          decoration: TextDecoration.none,
-        );
-        return Material(
-          type: MaterialType.transparency,
-          child: Align(
-            alignment: aligned,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: aligned,
-              child: Transform.scale(
-                scale: scale,
+    return RepaintBoundary(
+      child: DefaultTextStyle(
+        style: sharedBaseStyle,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.clip,
+        child: AnimatedBuilder(
+          animation: animation,
+          builder: (context, _) {
+            // Flutter drives push animation 0->1 and pop animation 1->0 while
+            // swapping fromHero/toHero on pop. Normalize p so 0 is ALWAYS
+            // fromHero and 1 is ALWAYS toHero.
+            final raw = animation.value.clamp(0.0, 1.0);
+            final p = isPop ? 1.0 - raw : raw;
+            final currentSize = fromSize + (toSize - fromSize) * p;
+            final scale = referenceSize <= 0
+                ? 1.0
+                : currentSize / referenceSize;
+            final aligned = Alignment.lerp(fromAlignment, toAlignment, p)!;
+            final color = Color.lerp(fromStyle.color, toStyle.color, p);
+            return ClipRect(
+              child: Align(
                 alignment: aligned,
-                child: Text(
-                  baseText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: referenceStyle,
+                child: Transform.scale(
+                  scale: scale,
+                  alignment: aligned,
+                  child: Text(
+                    baseText,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    style: sharedBaseStyle.copyWith(color: color),
+                  ),
                 ),
               ),
-            ),
-          ),
-        );
-      },
+            );
+          },
+        ),
+      ),
     );
   }
 

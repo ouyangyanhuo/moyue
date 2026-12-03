@@ -35,8 +35,8 @@ class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
       : inkMode
       ? super.transitionDuration + const Duration(milliseconds: 75)
       : MoyueMotion.isDesktopPlatform
-      ? const Duration(milliseconds: 320)
-      : const Duration(milliseconds: 480);
+      ? const Duration(milliseconds: 340)
+      : const Duration(milliseconds: 520);
 
   @override
   Duration get reverseTransitionDuration => reduceMotion
@@ -44,8 +44,8 @@ class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
       : inkMode
       ? super.reverseTransitionDuration + const Duration(milliseconds: 75)
       : MoyueMotion.isDesktopPlatform
-      ? const Duration(milliseconds: 280)
-      : const Duration(milliseconds: 420);
+      ? const Duration(milliseconds: 300)
+      : const Duration(milliseconds: 460);
 
   @override
   bool get popGestureEnabled =>

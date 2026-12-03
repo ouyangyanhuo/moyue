@@ -634,7 +634,6 @@ class SettingsPageState extends State<SettingsPage> {
     return ListenableBuilder(
       listenable: debug,
       builder: (context, _) => FloatingPageShell(
-        title: l10n.settingsTitle,
         showSearch: false,
         child: CustomScrollView(
           key: const PageStorageKey('settings-scroll'),

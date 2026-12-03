@@ -149,7 +149,6 @@ class LibraryPageState extends State<LibraryPage> {
     // 标题随页面滚动正常收起；玻璃按钮固定在视口之外的浮层里
     // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
     return FloatingPageShell(
-      title: _selecting ? selectingTitle : l10n.libraryTitle,
       searchHint: l10n.searchDocuments,
       onSearch: (value) => setState(() => _query = value),
       showSearch: !_selecting,

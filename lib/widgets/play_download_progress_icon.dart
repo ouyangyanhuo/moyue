@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Material 3 Expressive / Google Play Store wavy circular progress indicator.
@@ -21,8 +22,8 @@ class PlayDownloadProgressIcon extends StatefulWidget {
     required this.child,
     required this.active,
     this.progress,
-    this.outerSize = 44,
-    this.innerSize = 34,
+    this.outerSize = 52,
+    this.innerSize = 38,
     super.key,
   });
 
@@ -40,30 +41,104 @@ class PlayDownloadProgressIcon extends StatefulWidget {
 }
 
 class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _waveController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2400),
+    duration: const Duration(milliseconds: 2200),
   );
+  late final AnimationController _progressController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  );
+
   bool _reduceMotion = false;
+  bool _tickersEnabled = true;
+  double _fromProgress = 0.0;
+  double _targetProgress = 0.0;
+  bool _hasDeterminate = false;
 
   bool get _shouldAnimateWave =>
       widget.active &&
+      _tickersEnabled &&
       !_reduceMotion &&
-      (widget.progress == null || widget.progress! < 0.999);
+      (!_hasDeterminate || _currentProgress < 0.999);
+
+  double get _currentProgress {
+    if (!_hasDeterminate) return 0.0;
+    final t = MoyueMotion.continuityCurve.transform(_progressController.value);
+    return (_fromProgress + (_targetProgress - _fromProgress) * t).clamp(
+      0.0,
+      1.0,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTargetProgress(initial: true);
+    _progressController.addStatusListener(_handleProgressStatus);
+  }
+
+  void _handleProgressStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _syncWaveTicker();
+    }
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final inkMode = Theme.of(context).extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode =
+        Theme.of(context).extension<MoyueInkTheme>()?.enabled ?? false;
     _reduceMotion = inkMode || moyueReduceMotionOf(context);
+    _tickersEnabled = TickerMode.valuesOf(context).enabled;
     _syncWaveTicker();
   }
 
   @override
   void didUpdateWidget(covariant PlayDownloadProgressIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active ||
+        oldWidget.progress != widget.progress) {
+      _syncTargetProgress(initial: false);
+    }
     _syncWaveTicker();
+  }
+
+  void _syncTargetProgress({required bool initial}) {
+    if (!widget.active) {
+      _hasDeterminate = false;
+      _fromProgress = 0.0;
+      _targetProgress = 0.0;
+      _progressController.stop();
+      _progressController.value = 0.0;
+      return;
+    }
+
+    final incoming = widget.progress?.clamp(0.0, 1.0);
+    if (incoming == null) {
+      _hasDeterminate = false;
+      _fromProgress = 0.0;
+      _targetProgress = 0.0;
+      _progressController.stop();
+      _progressController.value = 0.0;
+      return;
+    }
+
+    final start = _hasDeterminate ? _currentProgress : 0.06;
+    _hasDeterminate = true;
+    _fromProgress = start;
+    _targetProgress = incoming;
+
+    if (initial || _reduceMotion || !_tickersEnabled) {
+      _fromProgress = incoming;
+      _progressController.value = 1.0;
+    } else {
+      final delta = (incoming - start).abs();
+      final ms = (180 + delta * 240).round().clamp(180, 420);
+      _progressController.duration = Duration(milliseconds: ms);
+      _progressController.forward(from: 0.0);
+    }
   }
 
   void _syncWaveTicker() {
@@ -78,6 +153,8 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
 
   @override
   void dispose() {
+    _progressController.removeStatusListener(_handleProgressStatus);
+    _progressController.dispose();
     _waveController.dispose();
     super.dispose();
   }
@@ -92,15 +169,17 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
     final scaleDuration = staticMode
         ? Duration.zero
         : widget.active
-        ? const Duration(milliseconds: 220)
-        : const Duration(milliseconds: 300);
-    final scaleCurve = widget.active ? Curves.easeOutCubic : Curves.easeOutBack;
+        ? const Duration(milliseconds: 240)
+        : const Duration(milliseconds: 340);
+    final scaleCurve = widget.active
+        ? MoyueMotion.continuityCurve
+        : Curves.easeOutBack;
     final activeColor = inkMode ? colors.onSurface : colors.primary;
     final trackColor = inkMode
         ? colors.outlineVariant
-        : colors.primary.withValues(alpha: 0.22);
-    final strokeWidth = inkMode ? 1.8 : 2.6;
-    final maxAmplitude = inkMode ? 1.2 : 1.65;
+        : colors.primary.withValues(alpha: 0.20);
+    final strokeWidth = inkMode ? 1.8 : 3.0;
+    final maxAmplitude = inkMode ? 1.2 : 2.2;
 
     return SizedBox.square(
       dimension: widget.outerSize,
@@ -111,56 +190,32 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
             opacity: widget.active ? 1 : 0,
             duration: staticMode
                 ? Duration.zero
-                : const Duration(milliseconds: 180),
+                : const Duration(milliseconds: 160),
             child: IgnorePointer(
               child: AnimatedBuilder(
-                animation: _waveController,
+                animation: Listenable.merge([
+                  _waveController,
+                  _progressController,
+                ]),
                 builder: (context, _) {
                   final phase = staticMode
                       ? 0.0
                       : _waveController.value * 2 * math.pi;
                   final spin = staticMode
                       ? 0.0
-                      : (_waveController.value * 2.0) % 1.0;
-
-                  if (widget.progress == null) {
-                    return CustomPaint(
-                      key: const ValueKey('play-progress-ring'),
-                      size: Size.square(widget.outerSize),
-                      painter: _WavyCircularProgressPainter(
-                        progress: null,
-                        wavePhase: phase,
-                        spin: spin,
-                        staticMode: staticMode,
-                        activeColor: activeColor,
-                        trackColor: trackColor,
-                        strokeWidth: strokeWidth,
-                        maxAmplitude: maxAmplitude,
-                      ),
-                    );
-                  }
-
-                  return TweenAnimationBuilder<double>(
-                    tween: Tween<double>(
-                      end: widget.progress!.clamp(0.0, 1.0),
-                    ),
-                    duration: staticMode
-                        ? Duration.zero
-                        : const Duration(milliseconds: 240),
-                    curve: Curves.easeOutCubic,
-                    builder: (context, animatedProgress, _) => CustomPaint(
-                      key: const ValueKey('play-progress-ring'),
-                      size: Size.square(widget.outerSize),
-                      painter: _WavyCircularProgressPainter(
-                        progress: animatedProgress,
-                        wavePhase: phase,
-                        spin: 0,
-                        staticMode: staticMode,
-                        activeColor: activeColor,
-                        trackColor: trackColor,
-                        strokeWidth: strokeWidth,
-                        maxAmplitude: maxAmplitude,
-                      ),
+                      : (_waveController.value * 1.8) % 1.0;
+                  return CustomPaint(
+                    key: const ValueKey('play-progress-ring'),
+                    size: Size.square(widget.outerSize),
+                    painter: _WavyCircularProgressPainter(
+                      progress: _hasDeterminate ? _currentProgress : null,
+                      wavePhase: phase,
+                      spin: _hasDeterminate ? 0 : spin,
+                      staticMode: staticMode,
+                      activeColor: activeColor,
+                      trackColor: trackColor,
+                      strokeWidth: strokeWidth,
+                      maxAmplitude: maxAmplitude,
                     ),
                   );
                 },
@@ -175,16 +230,17 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
             child: AnimatedContainer(
               duration: staticMode
                   ? Duration.zero
-                  : const Duration(milliseconds: 200),
+                  : const Duration(milliseconds: 220),
+              curve: MoyueMotion.continuityCurve,
               width: widget.innerSize,
               height: widget.innerSize,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: inkMode
                     ? colors.surface
-                    : colors.surfaceContainerHighest.withValues(alpha: 0.72),
+                    : colors.surfaceContainerHighest.withValues(alpha: 0.78),
                 borderRadius: BorderRadius.circular(
-                  inkMode ? 4 : (widget.active ? 11 : 9),
+                  inkMode ? 4 : (widget.active ? 12 : 10),
                 ),
                 border: Border.all(
                   color: inkMode
@@ -244,11 +300,11 @@ class _WavyCircularProgressPainter extends CustomPainter {
       ..color = trackColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.butt
+      ..strokeCap = StrokeCap.round
       ..isAntiAlias = true;
 
     // Gap between active wavy arc's rounded cap and the smooth inactive track.
-    final gapAngle = (strokeWidth * 0.5 + 2.6) / baseRadius;
+    final gapAngle = (strokeWidth * 0.7 + 3.4) / baseRadius;
 
     final double startAngle;
     final double activeSweep;
@@ -258,12 +314,12 @@ class _WavyCircularProgressPainter extends CustomPainter {
       if (staticMode) {
         startAngle = -math.pi / 2;
         activeSweep = math.pi * 0.65;
-        amplitude = maxAmplitude * 0.85;
+        amplitude = maxAmplitude * 0.88;
       } else {
         startAngle = -math.pi / 2 + spin * 2 * math.pi;
         activeSweep =
-            math.pi * (0.58 + 0.28 * math.sin(spin * 2 * math.pi).abs());
-        amplitude = maxAmplitude * 0.9;
+            math.pi * (0.62 + 0.28 * math.sin(spin * 2 * math.pi).abs());
+        amplitude = maxAmplitude * 0.95;
       }
     } else {
       final p = progress!.clamp(0.0, 1.0);
@@ -272,7 +328,7 @@ class _WavyCircularProgressPainter extends CustomPainter {
         return;
       }
       startAngle = -math.pi / 2;
-      activeSweep = 2 * math.pi * math.max(p, 0.02);
+      activeSweep = 2 * math.pi * math.max(p, 0.04);
       // Full wavy amplitude across the download; gracefully flatten into a
       // smooth circle as it closes from 97% -> 100%.
       final rampIn = (p / 0.08).clamp(0.0, 1.0);
@@ -283,7 +339,7 @@ class _WavyCircularProgressPainter extends CustomPainter {
     // 1. Draw the smooth (non-wavy) inactive remainder track with crisp gaps.
     final remaining = 2 * math.pi - activeSweep;
     final inactiveSweep = remaining - 2 * gapAngle;
-    if (inactiveSweep > 0.05) {
+    if (inactiveSweep > 0.04) {
       final trackRect = Rect.fromCircle(center: center, radius: baseRadius);
       canvas.drawArc(
         trackRect,
@@ -305,12 +361,13 @@ class _WavyCircularProgressPainter extends CustomPainter {
       return;
     }
 
-    final steps = math.max(24, (activeSweep / (math.pi / 120)).ceil());
+    final steps = math.max(36, (activeSweep / (math.pi / 140)).ceil());
     final path = Path();
     for (var i = 0; i <= steps; i++) {
       final t = i / steps;
       final theta = startAngle + activeSweep * t;
-      final r = baseRadius + amplitude * math.sin(_waveCount * theta - wavePhase);
+      final r =
+          baseRadius + amplitude * math.sin(_waveCount * theta - wavePhase);
       final x = center.dx + r * math.cos(theta);
       final y = center.dy + r * math.sin(theta);
       if (i == 0) {

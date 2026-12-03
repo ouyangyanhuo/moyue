@@ -81,11 +81,13 @@ class ReaderImageTapPayload {
     required this.bytes,
     required this.sourceRect,
     required this.intrinsicSize,
+    this.previewCacheWidth,
   });
 
   final Uint8List bytes;
   final Rect? sourceRect;
   final Size intrinsicSize;
+  final int? previewCacheWidth;
 }
 
 /// Loads a reader image without letting its first decoded frame change layout.
@@ -325,19 +327,20 @@ class _StableReaderImageState extends State<StableReaderImage>
           final size = _displaySize(constraints, data);
           final display = DisplayPreferencesScope.maybeOf(context);
           final inkMode = display?.isInkMode ?? false;
+          final decodeWidth = readerImageDecodeWidth(
+            source: Size(
+              data.pixelWidth.toDouble(),
+              data.pixelHeight.toDouble(),
+            ),
+            display: size,
+            pixelRatio: MediaQuery.devicePixelRatioOf(context),
+            fit: widget.fit,
+          );
           final image = inkMode
               ? _buildInkImage(context, data, size)
               : Image.memory(
                   data.bytes,
-                  cacheWidth: readerImageDecodeWidth(
-                    source: Size(
-                      data.pixelWidth.toDouble(),
-                      data.pixelHeight.toDouble(),
-                    ),
-                    display: size,
-                    pixelRatio: MediaQuery.devicePixelRatioOf(context),
-                    fit: widget.fit,
-                  ),
+                  cacheWidth: decodeWidth,
                   width: size.width,
                   height: size.height,
                   fit: widget.fit,
@@ -383,6 +386,7 @@ class _StableReaderImageState extends State<StableReaderImage>
                       data.pixelWidth.toDouble(),
                       data.pixelHeight.toDouble(),
                     ),
+                    previewCacheWidth: decodeWidth,
                   ),
                 );
                 widget.onTap?.call(data.bytes);

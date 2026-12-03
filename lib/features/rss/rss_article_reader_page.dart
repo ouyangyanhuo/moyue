@@ -950,6 +950,8 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                                               sourceRect: payload.sourceRect,
                                               intrinsicSize:
                                                   payload.intrinsicSize,
+                                              previewCacheWidth:
+                                                  payload.previewCacheWidth,
                                               sourceBorderRadius:
                                                   BorderRadius.circular(
                                                     inkMode ? 2 : 8,

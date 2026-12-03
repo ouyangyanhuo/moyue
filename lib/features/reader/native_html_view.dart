@@ -677,6 +677,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
           payload.bytes,
           sourceRect: payload.sourceRect,
           intrinsicSize: payload.intrinsicSize,
+          previewCacheWidth: payload.previewCacheWidth,
           sourceBorderRadius: avatar
               ? BorderRadius.circular(42)
               : BorderRadius.circular(8),

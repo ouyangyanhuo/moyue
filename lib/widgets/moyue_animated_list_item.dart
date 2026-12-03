@@ -68,7 +68,10 @@ class MoyueAnimatedListItem extends StatefulWidget {
 
 class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(vsync: this);
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: 1,
+  );
   double _startOffsetY = 0;
   bool _fadeIn = false;
   int _seenGeneration = 0;
@@ -79,6 +82,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     super.initState();
     _seenGeneration = widget.tracker.generation;
     _fadeIn = widget.tracker.isNewlyInserted(widget.itemId, _seenGeneration);
+    if (_fadeIn) _controller.value = 0;
     _scheduleMeasure(allowAnimate: _fadeIn);
   }
 
@@ -97,8 +101,6 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     if (nextGen != _seenGeneration) {
       _seenGeneration = nextGen;
       _scheduleMeasure(allowAnimate: true);
-    } else {
-      _scheduleMeasure(allowAnimate: false);
     }
   }
 
