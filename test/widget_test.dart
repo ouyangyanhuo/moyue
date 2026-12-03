@@ -1886,13 +1886,17 @@ void main() {
     await tester.tapAt(tester.getCenter(find.byIcon(Icons.tune_outlined).last));
     await tester.pump(const Duration(milliseconds: 500));
 
-    // 主页上不直接平铺滑杆，点击「玻璃透度」后在弹层内调节。
+    // 主页显示固定简介、不展示变化数值，点击后在弹层内调节。
     expect(find.byKey(const ValueKey('glass-opacity-slider')), findsNothing);
+    expect(find.text('Adjust bar and button translucency'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.opacity_rounded));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('glass-opacity-sheet')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-opacity-preview')), findsOneWidget);
+    final preview = tester.widget<ClipRSuperellipse>(
+      find.byKey(const ValueKey('glass-opacity-preview')),
+    );
+    expect(preview.borderRadius, BorderRadius.circular(28));
     expect(
       find.byKey(const ValueKey('glass-opacity-preview-image')),
       findsOneWidget,
@@ -1905,22 +1909,52 @@ void main() {
     expect(find.byKey(const ValueKey('glass-preset-soft')), findsOneWidget);
     expect(find.byKey(const ValueKey('glass-preset-frosted')), findsOneWidget);
 
-    // 点按「柔和」预设立即更新并同步 Dock 与主题。
+    // 点按「雾面」预设（UI 100%）对应实际最大透度 65%（0.65）。
+    await tester.tap(find.byKey(const ValueKey('glass-preset-frosted')));
+    await tester.pumpAndSettle();
+    expect(display.glassOpacity, closeTo(0.65, 0.001));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('glass-opacity-sheet')),
+        matching: find.text('100%'),
+      ),
+      findsOneWidget,
+    );
+
+    // 点按「柔和」预设（UI 50%）对应实际 0.325。
     await tester.tap(find.byKey(const ValueKey('glass-preset-soft')));
     await tester.pumpAndSettle();
-    expect(display.glassOpacity, closeTo(0.30, 0.001));
+    expect(display.glassOpacity, closeTo(0.325, 0.001));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('glass-opacity-sheet')),
+        matching: find.text('50%'),
+      ),
+      findsOneWidget,
+    );
 
-    // 在弹层中拖动 GlassSlider 精细调节。
+    // 临近区间高亮：拖动到约 80% 时仍在最大上限 0.65 以内且「雾面」被选中。
     final slider = find.byKey(const ValueKey('glass-opacity-slider'));
     expect(tester.widget(slider), isA<GlassSlider>());
     final rect = tester.getRect(slider);
     await tester.dragFrom(
-      Offset(rect.left + rect.width * 0.30, rect.center.dy),
-      Offset(rect.width * 0.25, 0),
+      Offset(rect.left + rect.width * 0.5, rect.center.dy),
+      Offset(rect.width * 0.32, 0),
     );
     await tester.pumpAndSettle();
 
-    expect(display.glassOpacity, greaterThan(0.45));
+    expect(display.glassOpacity, greaterThan(0.48));
+    expect(display.glassOpacity, lessThanOrEqualTo(0.65));
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('glass-preset-frosted'))),
+      matchesSemantics(
+        isButton: true,
+        hasTapAction: true,
+        hasSelectedState: true,
+        isSelected: true,
+        label: 'Frosted',
+      ),
+    );
     final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
     final theme = tester.widget<GlassTheme>(find.byType(GlassTheme)).data;
     expect(dock.settings?.glassColor.a, display.glassOpacity);

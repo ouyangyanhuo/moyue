@@ -67,6 +67,9 @@ abstract interface class DisplayModeController implements Listenable {
 
 class MoyueDisplayPreferences extends ChangeNotifier
     implements DisplayModeController {
+  /// Maximum actual tint opacity for Liquid Glass surfaces (maps to 100% UI).
+  static const double maxGlassOpacity = 0.65;
+
   ReadingDisplayMode _mode = ReadingDisplayMode.paper;
   bool _reduceMotion = false;
   bool _htmlWebViewEnabled = false;
@@ -209,7 +212,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       final nextOpacity = _glassOpacityEdited
           ? _glassOpacity
           : storedOpacity.isFinite
-          ? storedOpacity.clamp(0.0, 1.0)
+          ? storedOpacity.clamp(0.0, maxGlassOpacity)
           : 0.0;
       final changed =
           _mode != modeValue ||
@@ -297,7 +300,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   @override
   void setGlassOpacity(double value) {
     if (!value.isFinite) return;
-    final next = value.clamp(0.0, 1.0);
+    final next = value.clamp(0.0, maxGlassOpacity);
     if (_glassOpacity == next) return;
     _glassOpacityEdited = true;
     _glassOpacity = next;

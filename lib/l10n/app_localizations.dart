@@ -437,7 +437,7 @@ abstract class AppLocalizations {
   /// No description provided for @glassOpacityDescription.
   ///
   /// In en, this message translates to:
-  /// **'Higher values let less of the background show through'**
+  /// **'Adjust bar and button translucency'**
   String get glassOpacityDescription;
 
   /// No description provided for @glassPresetClear.
@@ -457,24 +457,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Frosted'**
   String get glassPresetFrosted;
-
-  /// No description provided for @glassPreviewCaption.
-  ///
-  /// In en, this message translates to:
-  /// **'Glass'**
-  String get glassPreviewCaption;
-
-  /// No description provided for @glassSliderMinLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Clear'**
-  String get glassSliderMinLabel;
-
-  /// No description provided for @glassSliderMaxLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Frosted'**
-  String get glassSliderMaxLabel;
 
   /// No description provided for @monetColors.
   ///

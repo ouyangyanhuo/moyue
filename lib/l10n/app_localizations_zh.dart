@@ -184,7 +184,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get glassOpacity => '玻璃透度';
 
   @override
-  String get glassOpacityDescription => '数值越高，透出的背景越少';
+  String get glassOpacityDescription => '调节导航栏与按钮透度';
 
   @override
   String get glassPresetClear => '清透';
@@ -194,15 +194,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get glassPresetFrosted => '雾面';
-
-  @override
-  String get glassPreviewCaption => '玻璃透度';
-
-  @override
-  String get glassSliderMinLabel => '完全通透';
-
-  @override
-  String get glassSliderMaxLabel => '浓密雾面';
 
   @override
   String get monetColors => '莫奈取色';

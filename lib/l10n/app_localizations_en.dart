@@ -204,8 +204,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get glassOpacity => 'Glass translucency';
 
   @override
-  String get glassOpacityDescription =>
-      'Higher values let less of the background show through';
+  String get glassOpacityDescription => 'Adjust bar and button translucency';
 
   @override
   String get glassPresetClear => 'Clear';
@@ -215,15 +214,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get glassPresetFrosted => 'Frosted';
-
-  @override
-  String get glassPreviewCaption => 'Glass';
-
-  @override
-  String get glassSliderMinLabel => 'Clear';
-
-  @override
-  String get glassSliderMaxLabel => 'Frosted';
 
   @override
   String get monetColors => 'Monet colors';

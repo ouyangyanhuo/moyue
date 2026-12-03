@@ -133,10 +133,10 @@ void main() {
     expect(restored.appFontScale, 1.2);
     expect(restored.glassOpacity, 0.65);
     restored.setGlassOpacity(2);
-    expect(restored.glassOpacity, 1);
+    expect(restored.glassOpacity, MoyueDisplayPreferences.maxGlassOpacity);
     restored.setGlassOpacity(double.nan);
     await restored.load();
-    expect(restored.glassOpacity, 1);
+    expect(restored.glassOpacity, MoyueDisplayPreferences.maxGlassOpacity);
     first.dispose();
     restored.dispose();
   });
