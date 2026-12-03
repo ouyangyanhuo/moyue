@@ -230,6 +230,18 @@ abstract class AppLocalizations {
   /// **'Accent color'**
   String get appColors;
 
+  /// No description provided for @glassOpacity.
+  ///
+  /// In en, this message translates to:
+  /// **'Liquid Glass opacity'**
+  String get glassOpacity;
+
+  /// No description provided for @glassOpacityDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Higher values let less of the background show through'**
+  String get glassOpacityDescription;
+
   /// No description provided for @monetColors.
   ///
   /// In en, this message translates to:
@@ -517,24 +529,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Off'**
   String get disabled;
-
-  /// No description provided for @predictiveBack.
-  ///
-  /// In en, this message translates to:
-  /// **'Predictive back'**
-  String get predictiveBack;
-
-  /// No description provided for @standardBack.
-  ///
-  /// In en, this message translates to:
-  /// **'Standard back'**
-  String get standardBack;
-
-  /// No description provided for @predictiveBackDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Preview the destination while swiping back on supported Android devices. Turn this off to use standard back behavior if compatibility issues occur.'**
-  String get predictiveBackDescription;
 
   /// No description provided for @webReader.
   ///
@@ -1795,12 +1789,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Minimize transitions and decorative motion'**
   String get reduceMotionShort;
-
-  /// No description provided for @predictiveBackShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Preview previous page on back swipe'**
-  String get predictiveBackShort;
 
   /// No description provided for @fpsDisplayShort.
   ///

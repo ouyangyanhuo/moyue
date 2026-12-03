@@ -187,8 +187,9 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                           light: GlassThemeVariant.light.copyWith(
                             settings: GlassThemeVariant.light.settings
                                 ?.copyWith(
-                                  glassColor: Colors.white.withValues(
-                                    alpha: _display.glassOpacity,
+                                  glassColor: moyueGlassTint(
+                                    Brightness.light,
+                                    _display.glassOpacity,
                                   ),
                                   lightIntensity: _display.isInkMode
                                       ? 0.22
@@ -206,8 +207,9 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                           ),
                           dark: GlassThemeVariant.dark.copyWith(
                             settings: GlassThemeVariant.dark.settings?.copyWith(
-                              glassColor: Colors.white.withValues(
-                                alpha: _display.glassOpacity,
+                              glassColor: moyueGlassTint(
+                                Brightness.dark,
+                                _display.glassOpacity,
                               ),
                               lightIntensity: _display.isInkMode ? 0.18 : 0.22,
                               ambientStrength: 0,
@@ -390,7 +392,7 @@ class _MoyueShellState extends State<MoyueShell> {
       shadowElevation: 0,
       edgeAbsorption: 0.06,
       shadow: moyueGlassShadow(display.glassOpacity),
-      glassColor: Colors.white.withValues(alpha: display.glassOpacity),
+      glassColor: moyueGlassTint(theme.brightness, display.glassOpacity),
     );
     final pages = [
       _libraryPage ??= LibraryPage(

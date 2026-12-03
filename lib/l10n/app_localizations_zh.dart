@@ -80,6 +80,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appColors => '主题颜色';
 
   @override
+  String get glassOpacity => 'Liquid Glass 透明度';
+
+  @override
+  String get glassOpacityDescription => '数值越高，透出的背景越少';
+
+  @override
   String get monetColors => '莫奈取色';
 
   @override
@@ -230,16 +236,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get disabled => '已关闭';
-
-  @override
-  String get predictiveBack => '预见性返回';
-
-  @override
-  String get standardBack => '普通返回';
-
-  @override
-  String get predictiveBackDescription =>
-      '在支持的 Android 设备上，返回手势过程中会预览即将返回的页面。若遇到兼容问题，可关闭并使用普通返回行为。';
 
   @override
   String get webReader => 'HTML 网页引擎';
@@ -930,9 +926,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reduceMotionShort => '关闭页面转场与装饰动效';
-
-  @override
-  String get predictiveBackShort => '手势返回时预览上一页';
 
   @override
   String get fpsDisplayShort => '在右上角显示实时帧率';

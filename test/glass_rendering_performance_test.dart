@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -22,35 +22,10 @@ MoyueMaterialPageRoute<void> _route(
   bool reduceMotion = false,
 }) => MoyueMaterialPageRoute<void>(
   builder: (_) => child,
-  predictiveBackEnabled: true,
   reduceMotion: reduceMotion,
   inkMode: false,
   allowSnapshotting: false,
 );
-
-Future<void> _gesture(
-  WidgetTester tester,
-  String method, [
-  double? progress,
-]) async {
-  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-    'flutter/backgesture',
-    const StandardMethodCodec().encodeMethodCall(
-      MethodCall(
-        method,
-        progress == null
-            ? null
-            : <String, dynamic>{
-                'touchOffset': <double>[5 + progress * 300, 300],
-                'progress': progress,
-                'swipeEdge': 0,
-              },
-      ),
-    ),
-    (_) {},
-  );
-  await tester.pump();
-}
 
 void main() {
   setUp(() {
@@ -86,14 +61,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('预测性返回可取消、可提交，底层页面始终静止', (tester) async {
+  testWidgets('Android 普通系统返回只退出当前页面', (tester) async {
     final navigator = GlobalKey<NavigatorState>();
     final observer = _Pops();
+    final theme = buildMoyueTheme(
+      inkMode: false,
+      brightness: Brightness.light,
+      seedColor: Colors.green,
+      fontFamily: MoyueFontFamily.system,
+    ).copyWith(platform: TargetPlatform.android);
+    expect(
+      theme.pageTransitionsTheme.builders[TargetPlatform.android],
+      isA<FadeForwardsPageTransitionsBuilder>(),
+    );
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: navigator,
         navigatorObservers: [observer],
-        theme: ThemeData(platform: TargetPlatform.android),
+        theme: theme,
         home: const Scaffold(body: Text('home')),
       ),
     );
@@ -103,19 +88,10 @@ void main() {
     final upper = _route(const Scaffold(body: Text('upper')));
     navigator.currentState!.push(upper);
     await tester.pumpAndSettle();
-    for (final commit in [false, true]) {
-      await _gesture(tester, 'startBackGesture', 0);
-      expect(upper.popGestureInProgress, isTrue);
-      await _gesture(tester, 'updateBackGestureProgress', 0.4);
-      expect(lower.secondaryAnimation!.value, 0);
-      await _gesture(
-        tester,
-        commit ? 'commitBackGesture' : 'cancelBackGesture',
-      );
-      await tester.pumpAndSettle();
-      expect(observer.popped.length, commit ? 1 : 0);
-      expect(commit ? lower.isCurrent : upper.isCurrent, isTrue);
-    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(observer.popped, [upper]);
+    expect(lower.isCurrent, isTrue);
     expect(tester.takeException(), isNull);
   });
 

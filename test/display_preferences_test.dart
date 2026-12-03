@@ -116,19 +116,27 @@ void main() {
     restored.dispose();
   });
 
-  test('字体大小与预见性返回开关会持久化', () async {
+  test('字体大小与玻璃透明度会持久化', () async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     final first = MoyueDisplayPreferences();
     await first.setAppFontScale(1.2);
-    first.setPredictiveBackEnabled(false);
-    await Future<void>.delayed(Duration.zero);
+    expect(first.glassOpacity, 0);
+    first.setGlassOpacity(0.15);
+    final earlyWrite = first.saveGlassOpacity();
+    first.setGlassOpacity(0.65);
+    await Future.wait([earlyWrite, first.saveGlassOpacity()]);
 
     final restored = MoyueDisplayPreferences();
     await restored.load();
 
     expect(restored.appFontScale, 1.2);
-    expect(restored.predictiveBackEnabled, isFalse);
+    expect(restored.glassOpacity, 0.65);
+    restored.setGlassOpacity(2);
+    expect(restored.glassOpacity, 1);
+    restored.setGlassOpacity(double.nan);
+    await restored.load();
+    expect(restored.glassOpacity, 1);
     first.dispose();
     restored.dispose();
   });
@@ -143,7 +151,6 @@ void main() {
     await restored.load();
     final route = MoyueMaterialPageRoute<void>(
       builder: (_) => const SizedBox.shrink(),
-      predictiveBackEnabled: true,
       reduceMotion: restored.reduceMotion,
       inkMode: false,
     );

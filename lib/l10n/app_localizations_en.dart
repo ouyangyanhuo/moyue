@@ -81,6 +81,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appColors => 'Accent color';
 
   @override
+  String get glassOpacity => 'Liquid Glass opacity';
+
+  @override
+  String get glassOpacityDescription =>
+      'Higher values let less of the background show through';
+
+  @override
   String get monetColors => 'Monet colors';
 
   @override
@@ -240,16 +247,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get disabled => 'Off';
-
-  @override
-  String get predictiveBack => 'Predictive back';
-
-  @override
-  String get standardBack => 'Standard back';
-
-  @override
-  String get predictiveBackDescription =>
-      'Preview the destination while swiping back on supported Android devices. Turn this off to use standard back behavior if compatibility issues occur.';
 
   @override
   String get webReader => 'HTML web engine';
@@ -993,9 +990,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reduceMotionShort => 'Minimize transitions and decorative motion';
-
-  @override
-  String get predictiveBackShort => 'Preview previous page on back swipe';
 
   @override
   String get fpsDisplayShort => 'Show live FPS badge at top-right';

@@ -2,6 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 
+Color moyueGlassTint(Brightness brightness, double opacity) =>
+    (brightness == Brightness.dark ? const Color(0xFF202020) : Colors.white)
+        .withValues(alpha: opacity);
+
+Color moyueGlassForeground(BuildContext context, Brightness backdrop) {
+  final opacity = DisplayPreferencesScope.maybeOf(context)?.glassOpacity ?? 0;
+  // Once the tint dominates the glass, use its tone for label contrast.
+  final surface = opacity >= 0.65 ? Theme.of(context).brightness : backdrop;
+  return surface == Brightness.dark ? Colors.white : Colors.black;
+}
+
 /// Shared surface recipe for standalone Moyue glass controls.
 ///
 /// A broad, low-opacity shadow keeps the glass lifted without creating a
@@ -45,7 +56,7 @@ LiquidGlassSettings moyueGlassSettings(BuildContext context) {
     shadowElevation: 0,
     edgeAbsorption: 0.06,
     shadow: moyueGlassShadow(opacity),
-    glassColor: Colors.white.withValues(alpha: opacity),
+    glassColor: moyueGlassTint(Theme.of(context).brightness, opacity),
     // Premium captures can briefly contain transparent pixels while an
     // external texture is attaching. Use the page surface for only those
     // missing samples instead of letting the refraction shader expose black.

@@ -51,8 +51,7 @@ class ReaderDetailPage extends StatefulWidget {
   State<ReaderDetailPage> createState() => _ReaderDetailPageState();
 }
 
-/// 禁用路由快照，让 Android 预见性返回始终移动包含 premium 玻璃层的
-/// 实时阅读器子树，避免独立折射层与旧页面快照叠帧。
+/// 禁用路由快照，让阅读器和实时玻璃层一起转场。
 Route<void> readerDetailRoute(
   BuildContext context,
   ReadingDocument document, {
@@ -793,7 +792,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           ? ink!.grayRamp[14]
           : ink!.grayRamp[0];
     }
-    return background == Brightness.dark ? Colors.white : Colors.black;
+    return moyueGlassForeground(context, background);
   }
 
   void _suppressChromeToggle() {

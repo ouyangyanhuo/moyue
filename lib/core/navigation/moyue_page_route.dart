@@ -11,12 +11,9 @@ void moyuePopCurrentRoute<T>(BuildContext context, [T? result]) {
   Navigator.of(context).pop<T>(result);
 }
 
-/// 保留普通返回按钮/返回键，只按用户设置决定是否允许 Android 预见性
-/// 返回手势启动。这样关闭动画不会改变业务页面的退出逻辑。
 class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
   MoyueMaterialPageRoute({
     required super.builder,
-    required this.predictiveBackEnabled,
     required this.reduceMotion,
     required this.inkMode,
     super.settings,
@@ -25,7 +22,6 @@ class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
     super.fullscreenDialog,
   });
 
-  final bool predictiveBackEnabled;
   final bool reduceMotion;
   final bool inkMode;
 
@@ -46,10 +42,6 @@ class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
       : MoyueMotion.isDesktopPlatform
       ? const Duration(milliseconds: 300)
       : const Duration(milliseconds: 460);
-
-  @override
-  bool get popGestureEnabled =>
-      predictiveBackEnabled && super.popGestureEnabled;
 
   // One visible page transition at a time. Flutter otherwise drives a second
   // slide/fade on the revealed page via secondaryAnimation. Besides moving
@@ -80,10 +72,6 @@ MoyueMaterialPageRoute<T> moyuePageRoute<T>({
 }) => MoyueMaterialPageRoute<T>(
   builder: builder,
   allowSnapshotting: allowSnapshotting,
-  predictiveBackEnabled:
-      DisplayPreferencesScope.maybeOf(context)
-          ?.effectivePredictiveBackEnabled ??
-      true,
   reduceMotion: moyueReduceMotionOf(context),
   inkMode: DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false,
 );

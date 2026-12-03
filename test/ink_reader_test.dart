@@ -77,22 +77,18 @@ void main() {
     expect(find.text('第5节'), findsOneWidget);
   });
 
-  test('墨模式接管减少动态效果与预见性返回', () async {
+  test('墨模式接管减少动态效果', () async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     expect(display.effectiveReduceMotion, isFalse);
-    expect(display.effectivePredictiveBackEnabled, isTrue);
 
     await display.setMode(ReadingDisplayMode.ink);
     expect(display.isInkMode, isTrue);
-    // 接管：减少动态效果强制开启，预见性返回强制关闭。
     expect(display.effectiveReduceMotion, isTrue);
-    expect(display.effectivePredictiveBackEnabled, isFalse);
 
     // 回到纸张模式后恢复用户各自的偏好值。
     await display.setMode(ReadingDisplayMode.paper);
     expect(display.effectiveReduceMotion, isFalse);
-    expect(display.effectivePredictiveBackEnabled, isTrue);
   });
 
   test('墨模式配色为中性暖灰纸墨，无绿色偏色', () {

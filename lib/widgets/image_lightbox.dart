@@ -40,7 +40,6 @@ class ImageLightbox extends StatefulWidget {
     final display = DisplayPreferencesScope.maybeOf(context);
     final inkMode = display?.isInkMode ?? false;
     final reduced = moyueReduceMotionOf(context);
-    final predictiveBack = display?.effectivePredictiveBackEnabled ?? true;
     return Navigator.of(context).push<void>(
       _ImageLightboxRoute(
         bytes: bytes,
@@ -50,7 +49,6 @@ class ImageLightbox extends StatefulWidget {
         previewCacheWidth: previewCacheWidth,
         inkMode: inkMode,
         reduceMotion: reduced,
-        predictiveBackEnabled: predictiveBack,
       ),
     );
   }
@@ -490,7 +488,6 @@ class _ImageLightboxRoute extends PageRoute<void> {
     required this.previewCacheWidth,
     required this.inkMode,
     required this.reduceMotion,
-    required this.predictiveBackEnabled,
   }) : super(allowSnapshotting: false);
 
   final Uint8List bytes;
@@ -500,7 +497,6 @@ class _ImageLightboxRoute extends PageRoute<void> {
   final int? previewCacheWidth;
   final bool inkMode;
   final bool reduceMotion;
-  final bool predictiveBackEnabled;
 
   @override
   bool get opaque => false;
@@ -516,10 +512,6 @@ class _ImageLightboxRoute extends PageRoute<void> {
 
   @override
   bool get maintainState => true;
-
-  @override
-  bool get popGestureEnabled =>
-      predictiveBackEnabled && super.popGestureEnabled;
 
   @override
   Duration get transitionDuration {

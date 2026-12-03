@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -676,6 +677,8 @@ class SettingsPageState extends State<SettingsPage> {
                     onTap: () => _chooseThemePreference(display),
                   ),
                   const Divider(indent: 56),
+                  _GlassOpacityTile(display: display),
+                  const Divider(indent: 56),
                   _SettingSwitchTile(
                     value: display.isInkMode,
                     onChanged: (value) => _requestInkModeChange(display, value),
@@ -835,27 +838,6 @@ class SettingsPageState extends State<SettingsPage> {
                       icon: Icons.motion_photos_off_outlined,
                       title: l10n.reduceMotion,
                       subtitle: l10n.reduceMotionShort,
-                    ),
-                  const Divider(indent: 56),
-                  // 墨模式接管：预见性返回强制关闭。
-                  if (display.isInkMode)
-                    _SettingSummaryTile(
-                      icon: Icons.swipe_left_alt_rounded,
-                      title: l10n.predictiveBack,
-                      status: l10n.managedByInkMode,
-                      managed: true,
-                      onTap: () => _showInkManagedDetail(
-                        icon: Icons.swipe_left_alt_rounded,
-                        title: l10n.predictiveBack,
-                      ),
-                    )
-                  else
-                    _SettingSwitchTile(
-                      value: display.predictiveBackEnabled,
-                      onChanged: display.setPredictiveBackEnabled,
-                      icon: Icons.swipe_left_alt_rounded,
-                      title: l10n.predictiveBack,
-                      subtitle: l10n.predictiveBackShort,
                     ),
                 ],
               ),
@@ -1551,6 +1533,44 @@ class _HsvColorWheelPainter extends CustomPainter {
   @override
   bool shouldRepaint(_HsvColorWheelPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+class _GlassOpacityTile extends StatelessWidget {
+  const _GlassOpacityTile({required this.display});
+
+  final DisplayModeController display;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final value = display.glassOpacity;
+    String percentage(double opacity) => '${(opacity * 100).round()}%';
+
+    return Column(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.opacity_rounded),
+          title: Text(l10n.glassOpacity),
+          subtitle: Text(l10n.glassOpacityDescription),
+          trailing: Text(percentage(value)),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 48, end: 8),
+          child: Semantics(
+            label: l10n.glassOpacity,
+            child: Slider(
+              key: const ValueKey('glass-opacity-slider'),
+              value: value,
+              divisions: 100,
+              semanticFormatterCallback: percentage,
+              onChanged: display.setGlassOpacity,
+              onChangeEnd: (_) => unawaited(display.saveGlassOpacity()),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _SettingSummaryTile extends StatelessWidget {

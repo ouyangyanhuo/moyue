@@ -238,6 +238,12 @@ ThemeData buildMoyueTheme({
       )
       .apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
   return ThemeData(
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        ...const PageTransitionsTheme().builders,
+        TargetPlatform.android: const FadeForwardsPageTransitionsBuilder(),
+      },
+    ),
     brightness: brightness,
     useMaterial3: true,
     fontFamily: selectedFontFamily,

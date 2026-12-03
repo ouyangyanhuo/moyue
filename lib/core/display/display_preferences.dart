@@ -25,10 +25,6 @@ abstract interface class DisplayModeController implements Listenable {
 
   /// 生效值：墨模式强制减少动态效果，接管用户偏好。
   bool get effectiveReduceMotion;
-  bool get predictiveBackEnabled;
-
-  /// 生效值：墨模式强制关闭预见性返回，接管用户偏好。
-  bool get effectivePredictiveBackEnabled;
   double get glassOpacity;
   bool get htmlWebViewEnabled;
   double get appFontScale;
@@ -57,7 +53,8 @@ abstract interface class DisplayModeController implements Listenable {
   void setReduceMotion(bool value);
   void setHtmlWebViewEnabled(bool value);
   Future<void> setAppFontScale(double value);
-  void setPredictiveBackEnabled(bool value);
+  void setGlassOpacity(double value);
+  Future<void> saveGlassOpacity();
   void setThemePreference(MoyueThemePreference value);
   void setLocalePreference(MoyueLocalePreference value);
   void setAppFontFamily(MoyueFontFamily value);
@@ -74,7 +71,9 @@ class MoyueDisplayPreferences extends ChangeNotifier
   bool _reduceMotion = false;
   bool _htmlWebViewEnabled = false;
   double _appFontScale = 1;
-  bool _predictiveBackEnabled = true;
+  double _glassOpacity = 0;
+  bool _glassOpacityEdited = false;
+  Future<void> _glassOpacityWrite = Future<void>.value();
   MoyueThemePreference _themePreference = MoyueThemePreference.system;
   MoyueLocalePreference _localePreference = MoyueLocalePreference.system;
   MoyueFontFamily _appFontFamily = MoyueFontFamily.system;
@@ -94,7 +93,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const _displayModeKey = 'display.reading_mode';
   static const _reduceMotionKey = 'display.reduce_motion';
   static const _appFontScaleKey = 'display.app_font_scale';
-  static const _predictiveBackKey = 'navigation.predictive_back_enabled';
+  static const _glassOpacityKey = 'display.glass_opacity';
   static const _themePreferenceKey = 'display.theme_preference';
   static const _localePreferenceKey = 'i18n.locale_preference';
   static const _fontFamilyKey = 'display.app_font_family';
@@ -113,12 +112,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   @override
   bool get effectiveReduceMotion => _reduceMotion || isInkMode;
   @override
-  bool get predictiveBackEnabled => _predictiveBackEnabled;
-  @override
-  bool get effectivePredictiveBackEnabled =>
-      _predictiveBackEnabled && !isInkMode;
-  @override
-  double get glassOpacity => 0;
+  double get glassOpacity => _glassOpacity;
   @override
   bool get htmlWebViewEnabled => _htmlWebViewEnabled;
   @override
@@ -173,8 +167,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       final reduceMotionValue =
           await preferences.getBool(_reduceMotionKey) ?? false;
       final fontValue = await preferences.getDouble(_appFontScaleKey) ?? 1.0;
-      final predictiveValue =
-          await preferences.getBool(_predictiveBackKey) ?? true;
+      final storedOpacity = await preferences.getDouble(_glassOpacityKey) ?? 0;
       final themeValue = _enumByName(
         MoyueThemePreference.values,
         await preferences.getString(_themePreferenceKey),
@@ -212,12 +205,18 @@ class MoyueDisplayPreferences extends ChangeNotifier
       }
       final appearance = await SystemAppearanceService.load();
       final nextFont = fontValue.clamp(0.8, 1.4);
+      // A foreground refresh may overlap with an active slider drag.
+      final nextOpacity = _glassOpacityEdited
+          ? _glassOpacity
+          : storedOpacity.isFinite
+          ? storedOpacity.clamp(0.0, 1.0)
+          : 0.0;
       final changed =
           _mode != modeValue ||
           _htmlWebViewEnabled != htmlValue ||
           _reduceMotion != reduceMotionValue ||
           _appFontScale != nextFont ||
-          _predictiveBackEnabled != predictiveValue ||
+          _glassOpacity != nextOpacity ||
           _themePreference != themeValue ||
           _localePreference != localeValue ||
           _appFontFamily != familyValue ||
@@ -232,7 +231,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _htmlWebViewEnabled = htmlValue;
       _reduceMotion = reduceMotionValue;
       _appFontScale = nextFont;
-      _predictiveBackEnabled = predictiveValue;
+      _glassOpacity = nextOpacity;
       _themePreference = themeValue;
       _localePreference = localeValue;
       _appFontFamily = familyValue;
@@ -296,11 +295,25 @@ class MoyueDisplayPreferences extends ChangeNotifier
   }
 
   @override
-  void setPredictiveBackEnabled(bool value) {
-    if (_predictiveBackEnabled == value) return;
-    _predictiveBackEnabled = value;
+  void setGlassOpacity(double value) {
+    if (!value.isFinite) return;
+    final next = value.clamp(0.0, 1.0);
+    if (_glassOpacity == next) return;
+    _glassOpacityEdited = true;
+    _glassOpacity = next;
     notifyListeners();
-    unawaited(_savePredictiveBackEnabled(value));
+  }
+
+  @override
+  Future<void> saveGlassOpacity() {
+    final value = _glassOpacity;
+    return _glassOpacityWrite = _glassOpacityWrite.then((_) async {
+      try {
+        await SharedPreferencesAsync().setDouble(_glassOpacityKey, value);
+      } on Object {
+        // Keep the live value if platform storage is temporarily unavailable.
+      }
+    });
   }
 
   @override
@@ -377,14 +390,6 @@ class MoyueDisplayPreferences extends ChangeNotifier
       await SharedPreferencesAsync().setBool(_htmlWebViewKey, value);
     } on Object {
       // 运行时状态仍然有效；平台持久化失败不应打断设置交互。
-    }
-  }
-
-  Future<void> _savePredictiveBackEnabled(bool value) async {
-    try {
-      await SharedPreferencesAsync().setBool(_predictiveBackKey, value);
-    } on Object {
-      // 运行时开关仍然有效。
     }
   }
 

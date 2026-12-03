@@ -17,7 +17,6 @@ import 'package:moyue_application/features/rss/rss_page.dart';
 import 'package:moyue_application/features/settings/settings_page.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
-import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -114,10 +113,11 @@ void main() {
     // 对比度滑杆已随无效功能移除；设置页卡片内回归克制的平面 Switch，不堆叠玻璃开关。
     expect(find.byType(GlassSlider), findsNothing);
     expect(find.byType(GlassSwitch), findsNothing);
-    expect(find.byType(Slider), findsNothing);
+    final opacitySlider = find.byKey(const ValueKey('glass-opacity-slider'));
+    expect(opacitySlider, findsOneWidget);
     expect(find.byType(Switch), findsWidgets);
 
-    expect(find.textContaining('Liquid 透明度'), findsNothing);
+    expect(find.text('Liquid Glass opacity'), findsOneWidget);
     final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
     expect(dock.quality, GlassQuality.premium);
     expect(dock.platformViewBackdrop, isFalse);
@@ -1293,10 +1293,7 @@ void main() {
     expect(find.byIcon(Icons.calendar_today_outlined), findsNothing);
     expect(find.textContaining('修改于'), findsNothing);
     expect(kind, findsOneWidget);
-    expect(
-      tester.getCenter(kind).dy,
-      greaterThan(tester.getCenter(title).dy),
-    );
+    expect(tester.getCenter(kind).dy, greaterThan(tester.getCenter(title).dy));
     expect(
       find.ancestor(
         of: title,
@@ -1477,7 +1474,7 @@ void main() {
         of: find.byType(Card).first,
         matching: find.byType(Divider),
       ),
-      findsNWidgets(2),
+      findsNWidgets(3),
     );
 
     final inkSwitch = tester.widget<Switch>(find.byType(Switch).first);
@@ -1879,35 +1876,35 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('预见性返回开关会写入新建路由', (tester) async {
-    final display = MoyueDisplayPreferences()..setPredictiveBackEnabled(false);
+  testWidgets('设置页拖动滑杆会同步更新 Dock 和玻璃主题', (tester) async {
+    final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
-    late Route<void> route;
-    final document = ReadingDocument(
-      id: 'route-document',
-      title: '返回测试',
-      content: '# 正文',
-      kind: DocumentKind.markdown,
-      updatedAt: DateTime(2026),
-    );
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: MaterialApp(
-          home: Builder(
-            builder: (context) {
-              route = readerDetailRoute(context, document);
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-      ),
-    );
+    await tester.pumpWidget(MoyueApp(display: display));
+    await _pumpIo(tester);
+    await tester.tapAt(tester.getCenter(find.byIcon(Icons.tune_outlined).last));
+    await tester.pump(const Duration(milliseconds: 500));
+    final slider = find.byKey(const ValueKey('glass-opacity-slider'));
+    await tester.ensureVisible(slider);
+    await tester.tapAt(tester.getCenter(slider));
+    await tester.pump();
 
-    expect(route, isA<MoyueMaterialPageRoute<void>>());
+    expect(display.glassOpacity, closeTo(0.5, 0.02));
+    final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    final theme = tester.widget<GlassTheme>(find.byType(GlassTheme)).data;
+    expect(dock.settings?.glassColor.a, display.glassOpacity);
+    expect(theme.light.settings?.glassColor?.a, display.glassOpacity);
+    expect(theme.dark.settings?.glassColor?.a, display.glassOpacity);
+    await tester.tapAt(
+      tester.getCenter(find.byIcon(Icons.menu_book_outlined).last),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    final buttons = tester.widgetList<MoyueGlassIconButton>(
+      find.byType(MoyueGlassIconButton),
+    );
+    expect(buttons, isNotEmpty);
     expect(
-      (route as MoyueMaterialPageRoute<void>).predictiveBackEnabled,
-      isFalse,
+      buttons.map((button) => button.settings?.glassColor.a),
+      everyElement(display.glassOpacity),
     );
   });
 }

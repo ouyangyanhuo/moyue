@@ -88,7 +88,6 @@ void main() {
     );
     var builds = 0;
     final route = MoyueMaterialPageRoute<void>(
-      predictiveBackEnabled: true,
       reduceMotion: false,
       inkMode: false,
       allowSnapshotting: false,
@@ -105,7 +104,6 @@ void main() {
     }
     expect(builds, firstBuilds);
     expect(route.allowSnapshotting, isFalse);
-    expect(route.predictiveBackEnabled, isTrue);
     expect(
       find.ancestor(
         of: find.text('Reader'),

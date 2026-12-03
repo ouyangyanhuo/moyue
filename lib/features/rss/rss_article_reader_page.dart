@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:http/http.dart' as http;
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
@@ -737,7 +738,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
           ? ink!.grayRamp[14]
           : ink!.grayRamp[0];
     }
-    return background == Brightness.dark ? Colors.white : Colors.black;
+    return moyueGlassForeground(context, background);
   }
 
   void _updateOverlayTone(ReaderOverlayTone tone) {
