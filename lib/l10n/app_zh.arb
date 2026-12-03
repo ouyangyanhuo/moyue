@@ -210,7 +210,7 @@
   "documentTextLimit": "文本文档不能超过 8 MB",
   "chooseSupportedDocument": "请选择 .zip、.moyue、.md、.html 或 .htm 文件",
   "unsupportedImportFileTitle": "不支持此文件",
-  "unsupportedImportFileDescription": "无法导入“{fileName}”。仅支持 .zip、.moyue、.md、.html 和 .htm 文件。",
+  "unsupportedImportFileDescription": "无法导入“{fileName}”。",
   "@unsupportedImportFileDescription": {"placeholders": {"fileName": {"type": "String"}}},
   "importFailed": "导入失败：{error}",
   "@importFailed": {"placeholders": {"error": {"type": "String"}}},

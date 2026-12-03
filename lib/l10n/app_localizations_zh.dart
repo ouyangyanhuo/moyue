@@ -617,7 +617,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String unsupportedImportFileDescription(String fileName) {
-    return '无法导入“$fileName”。仅支持 .zip、.moyue、.md、.html 和 .htm 文件。';
+    return '无法导入“$fileName”。';
   }
 
   @override

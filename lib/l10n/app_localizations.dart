@@ -1247,7 +1247,7 @@ abstract class AppLocalizations {
   /// No description provided for @unsupportedImportFileDescription.
   ///
   /// In en, this message translates to:
-  /// **'Cannot import \"{fileName}\". Only .zip, .moyue, .md, .html, and .htm files are supported.'**
+  /// **'Cannot import \"{fileName}\".'**
   String unsupportedImportFileDescription(String fileName);
 
   /// No description provided for @importFailed.

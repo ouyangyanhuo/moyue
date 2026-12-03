@@ -672,7 +672,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String unsupportedImportFileDescription(String fileName) {
-    return 'Cannot import \"$fileName\". Only .zip, .moyue, .md, .html, and .htm files are supported.';
+    return 'Cannot import \"$fileName\".';
   }
 
   @override
