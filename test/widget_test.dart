@@ -1894,6 +1894,10 @@ void main() {
     expect(find.byKey(const ValueKey('glass-opacity-sheet')), findsOneWidget);
     expect(find.byKey(const ValueKey('glass-opacity-preview')), findsOneWidget);
     expect(
+      find.byKey(const ValueKey('glass-opacity-preview-image')),
+      findsOneWidget,
+    );
+    expect(
       find.byKey(const ValueKey('glass-opacity-preview-glass')),
       findsOneWidget,
     );

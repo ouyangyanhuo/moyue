@@ -461,7 +461,7 @@ abstract class AppLocalizations {
   /// No description provided for @glassPreviewCaption.
   ///
   /// In en, this message translates to:
-  /// **'Moyue · Ink & Light'**
+  /// **'Glass'**
   String get glassPreviewCaption;
 
   /// No description provided for @glassSliderMinLabel.

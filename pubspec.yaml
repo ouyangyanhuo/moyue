@@ -89,6 +89,7 @@ flutter:
 
   assets:
     - assets/textures/ink_paper_fibers.png
+    - assets/textures/glass_preview_backdrop.jpg
     - assets/scripts/readability.js
 
 # Android/iOS 使用 sqflite 平台原生 SQLite，不依赖 package:sqlite3 FFI；

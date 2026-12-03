@@ -196,7 +196,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get glassPresetFrosted => '雾面';
 
   @override
-  String get glassPreviewCaption => '墨阅 · 纸墨与光影';
+  String get glassPreviewCaption => '玻璃透度';
 
   @override
   String get glassSliderMinLabel => '完全通透';

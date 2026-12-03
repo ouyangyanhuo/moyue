@@ -1689,9 +1689,18 @@ class _GlassOpacitySheet extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    CustomPaint(
-                      painter: _GlassPreviewArtworkPainter(dark: isDark),
+                    Image.asset(
+                      'assets/textures/glass_preview_backdrop.jpg',
+                      key: const ValueKey('glass-opacity-preview-image'),
+                      fit: BoxFit.cover,
+                      alignment: const Alignment(0, 0.28),
+                      filterQuality: FilterQuality.medium,
+                      gaplessPlayback: true,
                     ),
+                    if (isDark)
+                      ColoredBox(
+                        color: Colors.black.withValues(alpha: 0.36),
+                      ),
                     Positioned(
                       left: 16,
                       top: 14,
@@ -1992,103 +2001,6 @@ class _GlassOpacityPresetButton extends StatelessWidget {
       ),
     );
   }
-}
-
-class _GlassPreviewArtworkPainter extends CustomPainter {
-  const _GlassPreviewArtworkPainter({required this.dark});
-
-  final bool dark;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bounds = Offset.zero & size;
-    final skyPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: dark
-            ? const [Color(0xFF1F2B38), Color(0xFF2B4154), Color(0xFF3E5664)]
-            : const [Color(0xFFE9DACB), Color(0xFFCAD8E0), Color(0xFF8FA8B8)],
-      ).createShader(bounds);
-    canvas.drawRect(bounds, skyPaint);
-
-    // Warm sun disc gives high-contrast refraction behind the glass surface.
-    final sunCenter = Offset(size.width * 0.78, size.height * 0.30);
-    final sunRadius = size.height * 0.21;
-    final sunPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: dark
-            ? const [Color(0xFFE6A463), Color(0xFFC4644B)]
-            : const [Color(0xFFF6B26B), Color(0xFFE07A5F)],
-      ).createShader(Rect.fromCircle(center: sunCenter, radius: sunRadius));
-    canvas.drawCircle(sunCenter, sunRadius, sunPaint);
-
-    // Distant sage ink mountain ridge.
-    final farHill = Path()
-      ..moveTo(0, size.height * 0.68)
-      ..quadraticBezierTo(
-        size.width * 0.24,
-        size.height * 0.34,
-        size.width * 0.48,
-        size.height * 0.62,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.75,
-        size.height * 0.84,
-        size.width,
-        size.height * 0.48,
-      )
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(
-      farHill,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: dark
-              ? const [Color(0xFF3C5F58), Color(0xFF233A3B)]
-              : const [Color(0xFF6B8A7A), Color(0xFF3E6259)],
-        ).createShader(bounds),
-    );
-
-    // Foreground deep slate ridge behind the floating glass preview bar.
-    final nearHill = Path()
-      ..moveTo(0, size.height * 0.82)
-      ..quadraticBezierTo(
-        size.width * 0.34,
-        size.height * 0.44,
-        size.width * 0.66,
-        size.height * 0.74,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.86,
-        size.height * 0.86,
-        size.width,
-        size.height * 0.64,
-      )
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(
-      nearHill,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: dark
-              ? const [Color(0xFF1F3240), Color(0xFF121E28)]
-              : const [Color(0xFF3D5A6C), Color(0xFF243847)],
-        ).createShader(bounds),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _GlassPreviewArtworkPainter oldDelegate) =>
-      oldDelegate.dark != dark;
 }
 
 class _SettingSummaryTile extends StatelessWidget {

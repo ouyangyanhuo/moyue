@@ -217,7 +217,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get glassPresetFrosted => 'Frosted';
 
   @override
-  String get glassPreviewCaption => 'Moyue · Ink & Light';
+  String get glassPreviewCaption => 'Glass';
 
   @override
   String get glassSliderMinLabel => 'Clear';
