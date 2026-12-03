@@ -181,10 +181,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appColors => '主题颜色';
 
   @override
-  String get glassOpacity => 'Liquid Glass 透明度';
+  String get glassOpacity => '玻璃透度';
 
   @override
   String get glassOpacityDescription => '数值越高，透出的背景越少';
+
+  @override
+  String get glassPresetClear => '清透';
+
+  @override
+  String get glassPresetSoft => '柔和';
+
+  @override
+  String get glassPresetFrosted => '雾面';
+
+  @override
+  String get glassPreviewCaption => '墨阅 · 纸墨与光影';
+
+  @override
+  String get glassSliderMinLabel => '完全通透';
+
+  @override
+  String get glassSliderMaxLabel => '浓密雾面';
 
   @override
   String get monetColors => '莫奈取色';

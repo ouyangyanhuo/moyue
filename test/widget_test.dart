@@ -110,14 +110,12 @@ void main() {
       tester.widget<LibraryPage>(find.byType(LibraryPage, skipOffstage: false)),
       same(library),
     );
-    // 设置页透明度滑杆位于显示卡片内且使用 GlassSlider，开关使用 GlassSwitch。
-    final opacitySlider = find.byKey(const ValueKey('glass-opacity-slider'));
-    expect(opacitySlider, findsOneWidget);
-    expect(tester.widget(opacitySlider), isA<GlassSlider>());
+    // 设置页「玻璃透度」收起为摘要入口（滑杆在弹层内），开关使用 GlassSwitch。
+    expect(find.byType(GlassSlider), findsNothing);
     expect(find.byType(GlassSwitch), findsWidgets);
     expect(find.byType(Switch), findsNothing);
 
-    expect(find.text('Liquid Glass opacity'), findsOneWidget);
+    expect(find.text('Glass translucency'), findsOneWidget);
     final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
     expect(dock.quality, GlassQuality.premium);
     expect(dock.platformViewBackdrop, isFalse);
@@ -1880,28 +1878,56 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('设置页拖动滑杆会同步更新 Dock 和玻璃主题', (tester) async {
+  testWidgets('设置页点击玻璃透度打开带预览与预设的弹层并同步更新 Dock 和玻璃主题', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     await tester.pumpWidget(MoyueApp(display: display));
     await _pumpIo(tester);
     await tester.tapAt(tester.getCenter(find.byIcon(Icons.tune_outlined).last));
     await tester.pump(const Duration(milliseconds: 500));
+
+    // 主页上不直接平铺滑杆，点击「玻璃透度」后在弹层内调节。
+    expect(find.byKey(const ValueKey('glass-opacity-slider')), findsNothing);
+    await tester.tap(find.byIcon(Icons.opacity_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('glass-opacity-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('glass-opacity-preview')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('glass-opacity-preview-glass')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('glass-preset-clear')), findsOneWidget);
+    expect(find.byKey(const ValueKey('glass-preset-soft')), findsOneWidget);
+    expect(find.byKey(const ValueKey('glass-preset-frosted')), findsOneWidget);
+
+    // 点按「柔和」预设立即更新并同步 Dock 与主题。
+    await tester.tap(find.byKey(const ValueKey('glass-preset-soft')));
+    await tester.pumpAndSettle();
+    expect(display.glassOpacity, closeTo(0.30, 0.001));
+
+    // 在弹层中拖动 GlassSlider 精细调节。
     final slider = find.byKey(const ValueKey('glass-opacity-slider'));
-    await tester.ensureVisible(slider);
+    expect(tester.widget(slider), isA<GlassSlider>());
     final rect = tester.getRect(slider);
     await tester.dragFrom(
-      Offset(rect.left + 16, rect.center.dy),
-      Offset(rect.width * 0.5 - 16, 0),
+      Offset(rect.left + rect.width * 0.30, rect.center.dy),
+      Offset(rect.width * 0.25, 0),
     );
     await tester.pumpAndSettle();
 
-    expect(display.glassOpacity, closeTo(0.5, 0.05));
+    expect(display.glassOpacity, greaterThan(0.45));
     final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
     final theme = tester.widget<GlassTheme>(find.byType(GlassTheme)).data;
     expect(dock.settings?.glassColor.a, display.glassOpacity);
     expect(theme.light.settings?.glassColor?.a, display.glassOpacity);
     expect(theme.dark.settings?.glassColor?.a, display.glassOpacity);
+
+    Navigator.of(
+      tester.element(find.byKey(const ValueKey('glass-opacity-sheet'))),
+    ).pop();
+    await tester.pumpAndSettle();
+
     await tester.tapAt(
       tester.getCenter(find.byIcon(Icons.menu_book_outlined).last),
     );

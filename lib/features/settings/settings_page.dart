@@ -416,6 +416,32 @@ class SettingsPageState extends State<SettingsPage> {
     if (selected != null) display.setCodeThemeId(selected);
   }
 
+  static const _glassPresets = <double>[0.0, 0.30, 0.65];
+
+  String _glassOpacityLabel(BuildContext context, double opacity) {
+    final l10n = context.l10n;
+    final percent = '${(opacity * 100).round()}%';
+    if ((opacity - _glassPresets[0]).abs() <= 0.005) {
+      return '${l10n.glassPresetClear} · $percent';
+    }
+    if ((opacity - _glassPresets[1]).abs() <= 0.005) {
+      return '${l10n.glassPresetSoft} · $percent';
+    }
+    if ((opacity - _glassPresets[2]).abs() <= 0.005) {
+      return '${l10n.glassPresetFrosted} · $percent';
+    }
+    return percent;
+  }
+
+  Future<void> _showGlassOpacitySheet(DisplayModeController display) =>
+      _showSettingDetail(
+        listenable: display,
+        contentBuilder: (context) => _GlassOpacitySheet(
+          key: const ValueKey('glass-opacity-sheet'),
+          display: display,
+        ),
+      );
+
   Future<void> _showColorSettings(DisplayModeController display) =>
       _showSettingDetail(
         listenable: display,
@@ -696,19 +722,20 @@ class SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                   const Divider(indent: 56),
-                  if (display.isInkMode)
-                    _SettingSummaryTile(
-                      icon: Icons.opacity_rounded,
-                      title: l10n.glassOpacity,
-                      status: l10n.managedByInkMode,
-                      managed: true,
-                      onTap: () => _showInkManagedDetail(
-                        icon: Icons.opacity_rounded,
-                        title: l10n.glassOpacity,
-                      ),
-                    )
-                  else
-                    _GlassOpacityTile(display: display),
+                  _SettingSummaryTile(
+                    icon: Icons.opacity_rounded,
+                    title: l10n.glassOpacity,
+                    status: display.isInkMode
+                        ? l10n.managedByInkMode
+                        : _glassOpacityLabel(context, display.glassOpacity),
+                    managed: display.isInkMode,
+                    onTap: () => display.isInkMode
+                        ? _showInkManagedDetail(
+                            icon: Icons.opacity_rounded,
+                            title: l10n.glassOpacity,
+                          )
+                        : _showGlassOpacitySheet(display),
+                  ),
                 ],
               ),
             ),
@@ -1549,8 +1576,8 @@ class _HsvColorWheelPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-class _GlassOpacityTile extends StatelessWidget {
-  const _GlassOpacityTile({required this.display});
+class _GlassOpacitySheet extends StatelessWidget {
+  const _GlassOpacitySheet({required this.display, super.key});
 
   final DisplayModeController display;
 
@@ -1560,86 +1587,508 @@ class _GlassOpacityTile extends StatelessWidget {
     final colors = theme.colorScheme;
     final l10n = context.l10n;
     final value = display.glassOpacity;
+    final isDark = theme.brightness == Brightness.dark;
     String percentage(double opacity) => '${(opacity * 100).round()}%';
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.opacity_rounded,
-                size: 21,
-                color: colors.onSurfaceVariant,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final previewSettings = LiquidGlassSettings(
+      ambientRim: 1,
+      thickness: 30,
+      blur: 3,
+      chromaticAberration: 0.45,
+      lightIntensity: 0.4,
+      refractiveIndex: 1.59,
+      saturation: 0.7,
+      ambientStrength: 1,
+      fresnelStrength: 1,
+      lightAngle: 2.356,
+      glowIntensity: 0.75,
+      shadowElevation: 0,
+      edgeAbsorption: 0.06,
+      shadow: moyueGlassShadow(value),
+      glassColor: Colors.white.withValues(alpha: value),
+      platformViewFallbackColor: colors.surface,
+    );
+    final previewForeground = value >= 0.45
+        ? const Color(0xFF16202A)
+        : (isDark ? Colors.white : const Color(0xFF16202A));
+
+    final presets = <({Key key, String label, double value})>[
+      (
+        key: const ValueKey('glass-preset-clear'),
+        label: l10n.glassPresetClear,
+        value: 0.0,
+      ),
+      (
+        key: const ValueKey('glass-preset-soft'),
+        label: l10n.glassPresetSoft,
+        value: 0.30,
+      ),
+      (
+        key: const ValueKey('glass-preset-frosted'),
+        label: l10n.glassPresetFrosted,
+        value: 0.65,
+      ),
+    ];
+
+    return SingleChildScrollView(
+      physics: const ClampingScrollPhysics(),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.opacity_rounded,
+                  size: 22,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    l10n.glassOpacity,
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHighest.withValues(
+                      alpha: 0.78,
+                    ),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    percentage(value),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurface,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            ClipRRect(
+              key: const ValueKey('glass-opacity-preview'),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                height: 142,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: colors.outlineVariant.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    Text(
-                      l10n.glassOpacity,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                    CustomPaint(
+                      painter: _GlassPreviewArtworkPainter(dark: isDark),
+                    ),
+                    Positioned(
+                      left: 16,
+                      top: 14,
+                      right: 16,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.glassPreviewCaption,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.85)
+                                  : const Color(
+                                      0xFF22313B,
+                                    ).withValues(alpha: 0.82),
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            width: 132,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color:
+                                  (isDark
+                                          ? Colors.white
+                                          : const Color(0xFF22313B))
+                                      .withValues(alpha: 0.26),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Container(
+                            width: 92,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color:
+                                  (isDark
+                                          ? Colors.white
+                                          : const Color(0xFF22313B))
+                                      .withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      l10n.glassOpacityDescription,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                    Positioned(
+                      left: 14,
+                      right: 14,
+                      bottom: 14,
+                      child: IgnorePointer(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: GlassContainer(
+                                key: const ValueKey(
+                                  'glass-opacity-preview-glass',
+                                ),
+                                height: 48,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                shape: const LiquidRoundedSuperellipse(
+                                  borderRadius: 24,
+                                ),
+                                useOwnLayer: true,
+                                quality: GlassQuality.premium,
+                                settings: previewSettings,
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
+                                  children: [
+                                    _GlassPreviewTabItem(
+                                      icon: Icons.menu_book_rounded,
+                                      label: l10n.readingTab,
+                                      color: previewForeground,
+                                      selected: true,
+                                    ),
+                                    _GlassPreviewTabItem(
+                                      icon: Icons.rss_feed_rounded,
+                                      label: l10n.subscriptionsTab,
+                                      color: previewForeground.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                    ),
+                                    _GlassPreviewTabItem(
+                                      icon: Icons.tune_rounded,
+                                      label: l10n.settingsTab,
+                                      color: previewForeground.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            GlassContainer(
+                              width: 48,
+                              height: 48,
+                              shape: const LiquidOval(),
+                              useOwnLayer: true,
+                              quality: GlassQuality.premium,
+                              settings: previewSettings,
+                              alignment: Alignment.center,
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 22,
+                                color: previewForeground,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  percentage(value),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: colors.onSurface,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: GlassSlider(
-              key: const ValueKey('glass-opacity-slider'),
-              value: value,
-              divisions: 100,
-              label: l10n.glassOpacity,
-              semanticFormatterCallback: percentage,
-              activeColor: colors.primary,
-              inactiveColor: colors.outlineVariant.withValues(alpha: 0.45),
-              thumbColor: Colors.white,
-              trackHeight: 6,
-              thumbRadius: 14,
-              useOwnLayer: true,
-              settings: moyueGlassSettings(context),
-              onChanged: display.setGlassOpacity,
-              onChangeEnd: (_) => unawaited(display.saveGlassOpacity()),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            const Divider(height: 1),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                for (var i = 0; i < presets.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: _GlassOpacityPresetButton(
+                      key: presets[i].key,
+                      label: presets[i].label,
+                      percentText: percentage(presets[i].value),
+                      selected: (value - presets[i].value).abs() <= 0.02,
+                      onTap: () {
+                        display.setGlassOpacity(presets[i].value);
+                        unawaited(display.saveGlassOpacity());
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: GlassSlider(
+                key: const ValueKey('glass-opacity-slider'),
+                value: value,
+                divisions: 100,
+                label: l10n.glassOpacity,
+                semanticFormatterCallback: percentage,
+                activeColor: colors.primary,
+                inactiveColor: colors.outlineVariant.withValues(alpha: 0.45),
+                thumbColor: Colors.white,
+                trackHeight: 6,
+                thumbRadius: 14,
+                useOwnLayer: true,
+                settings: moyueGlassSettings(context),
+                onChanged: display.setGlassOpacity,
+                onChangeEnd: (_) => unawaited(display.saveGlassOpacity()),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    l10n.glassSliderMinLabel,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    l10n.glassSliderMaxLabel,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _GlassPreviewTabItem extends StatelessWidget {
+  const _GlassPreviewTabItem({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.selected = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 15, color: color),
+      const SizedBox(width: 4),
+      Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: color,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        ),
+      ),
+    ],
+  );
+}
+
+class _GlassOpacityPresetButton extends StatelessWidget {
+  const _GlassOpacityPresetButton({
+    required this.label,
+    required this.percentText,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final String percentText;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label $percentText',
+      child: Material(
+        color: selected ? colors.secondaryContainer : colors.surfaceContainer,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: moyueMotionDuration(
+              context,
+              const Duration(milliseconds: 160),
+            ),
+            curve: MoyueMotion.inPlaceCurve,
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: selected
+                    ? colors.primary
+                    : colors.outlineVariant.withValues(alpha: 0.55),
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: selected
+                        ? colors.onSecondaryContainer
+                        : colors.onSurface,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  percentText,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: selected
+                        ? colors.onSecondaryContainer.withValues(alpha: 0.82)
+                        : colors.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassPreviewArtworkPainter extends CustomPainter {
+  const _GlassPreviewArtworkPainter({required this.dark});
+
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    final skyPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: dark
+            ? const [Color(0xFF1F2B38), Color(0xFF2B4154), Color(0xFF3E5664)]
+            : const [Color(0xFFE9DACB), Color(0xFFCAD8E0), Color(0xFF8FA8B8)],
+      ).createShader(bounds);
+    canvas.drawRect(bounds, skyPaint);
+
+    // Warm sun disc gives high-contrast refraction behind the glass surface.
+    final sunCenter = Offset(size.width * 0.78, size.height * 0.30);
+    final sunRadius = size.height * 0.21;
+    final sunPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: dark
+            ? const [Color(0xFFE6A463), Color(0xFFC4644B)]
+            : const [Color(0xFFF6B26B), Color(0xFFE07A5F)],
+      ).createShader(Rect.fromCircle(center: sunCenter, radius: sunRadius));
+    canvas.drawCircle(sunCenter, sunRadius, sunPaint);
+
+    // Distant sage ink mountain ridge.
+    final farHill = Path()
+      ..moveTo(0, size.height * 0.68)
+      ..quadraticBezierTo(
+        size.width * 0.24,
+        size.height * 0.34,
+        size.width * 0.48,
+        size.height * 0.62,
+      )
+      ..quadraticBezierTo(
+        size.width * 0.75,
+        size.height * 0.84,
+        size.width,
+        size.height * 0.48,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(
+      farHill,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: dark
+              ? const [Color(0xFF3C5F58), Color(0xFF233A3B)]
+              : const [Color(0xFF6B8A7A), Color(0xFF3E6259)],
+        ).createShader(bounds),
+    );
+
+    // Foreground deep slate ridge behind the floating glass preview bar.
+    final nearHill = Path()
+      ..moveTo(0, size.height * 0.82)
+      ..quadraticBezierTo(
+        size.width * 0.34,
+        size.height * 0.44,
+        size.width * 0.66,
+        size.height * 0.74,
+      )
+      ..quadraticBezierTo(
+        size.width * 0.86,
+        size.height * 0.86,
+        size.width,
+        size.height * 0.64,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(
+      nearHill,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? const [Color(0xFF1F3240), Color(0xFF121E28)]
+              : const [Color(0xFF3D5A6C), Color(0xFF243847)],
+        ).createShader(bounds),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassPreviewArtworkPainter oldDelegate) =>
+      oldDelegate.dark != dark;
 }
 
 class _SettingSummaryTile extends StatelessWidget {

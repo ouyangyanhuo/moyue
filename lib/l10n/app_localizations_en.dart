@@ -201,11 +201,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appColors => 'Accent color';
 
   @override
-  String get glassOpacity => 'Liquid Glass opacity';
+  String get glassOpacity => 'Glass translucency';
 
   @override
   String get glassOpacityDescription =>
       'Higher values let less of the background show through';
+
+  @override
+  String get glassPresetClear => 'Clear';
+
+  @override
+  String get glassPresetSoft => 'Soft';
+
+  @override
+  String get glassPresetFrosted => 'Frosted';
+
+  @override
+  String get glassPreviewCaption => 'Moyue · Ink & Light';
+
+  @override
+  String get glassSliderMinLabel => 'Clear';
+
+  @override
+  String get glassSliderMaxLabel => 'Frosted';
 
   @override
   String get monetColors => 'Monet colors';

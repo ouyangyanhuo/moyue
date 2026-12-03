@@ -431,7 +431,7 @@ abstract class AppLocalizations {
   /// No description provided for @glassOpacity.
   ///
   /// In en, this message translates to:
-  /// **'Liquid Glass opacity'**
+  /// **'Glass translucency'**
   String get glassOpacity;
 
   /// No description provided for @glassOpacityDescription.
@@ -439,6 +439,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Higher values let less of the background show through'**
   String get glassOpacityDescription;
+
+  /// No description provided for @glassPresetClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get glassPresetClear;
+
+  /// No description provided for @glassPresetSoft.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft'**
+  String get glassPresetSoft;
+
+  /// No description provided for @glassPresetFrosted.
+  ///
+  /// In en, this message translates to:
+  /// **'Frosted'**
+  String get glassPresetFrosted;
+
+  /// No description provided for @glassPreviewCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Moyue · Ink & Light'**
+  String get glassPreviewCaption;
+
+  /// No description provided for @glassSliderMinLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get glassSliderMinLabel;
+
+  /// No description provided for @glassSliderMaxLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Frosted'**
+  String get glassSliderMaxLabel;
 
   /// No description provided for @monetColors.
   ///
