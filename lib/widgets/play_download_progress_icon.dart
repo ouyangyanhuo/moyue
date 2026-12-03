@@ -10,7 +10,7 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 /// While idle, renders [child] at full [innerSize]. When [active] becomes true,
 /// the inner icon smoothly shrinks into the center while an outer circular
 /// progress indicator appears:
-/// - **Active progress arc**: 12-peak sinusoidal wavy path with continuous
+/// - **Active progress arc**: 8-peak sinusoidal wavy path with continuous
 ///   phase flow, flattening gracefully into a clean circle as progress reaches
 ///   100%.
 /// - **Inactive remainder track**: smooth (non-wavy) circular arc separated
@@ -179,80 +179,82 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
         ? colors.outlineVariant
         : colors.primary.withValues(alpha: 0.20);
     final strokeWidth = inkMode ? 1.8 : 3.0;
-    final maxAmplitude = inkMode ? 1.2 : 2.2;
+    final maxAmplitude = inkMode ? 1.0 : 1.75;
 
-    return SizedBox.square(
-      dimension: widget.outerSize,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          AnimatedOpacity(
-            opacity: widget.active ? 1 : 0,
-            duration: staticMode
-                ? Duration.zero
-                : const Duration(milliseconds: 160),
-            child: IgnorePointer(
-              child: AnimatedBuilder(
-                animation: Listenable.merge([
-                  _waveController,
-                  _progressController,
-                ]),
-                builder: (context, _) {
-                  final phase = staticMode
-                      ? 0.0
-                      : _waveController.value * 2 * math.pi;
-                  final spin = staticMode
-                      ? 0.0
-                      : (_waveController.value * 1.8) % 1.0;
-                  return CustomPaint(
-                    key: const ValueKey('play-progress-ring'),
-                    size: Size.square(widget.outerSize),
-                    painter: _WavyCircularProgressPainter(
-                      progress: _hasDeterminate ? _currentProgress : null,
-                      wavePhase: phase,
-                      spin: _hasDeterminate ? 0 : spin,
-                      staticMode: staticMode,
-                      activeColor: activeColor,
-                      trackColor: trackColor,
-                      strokeWidth: strokeWidth,
-                      maxAmplitude: maxAmplitude,
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-          AnimatedScale(
-            key: const ValueKey('play-progress-inner-scale'),
-            scale: widget.active ? 0.62 : 1.0,
-            duration: scaleDuration,
-            curve: scaleCurve,
-            child: AnimatedContainer(
+    return RepaintBoundary(
+      child: SizedBox.square(
+        dimension: widget.outerSize,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            AnimatedOpacity(
+              opacity: widget.active ? 1 : 0,
               duration: staticMode
                   ? Duration.zero
-                  : const Duration(milliseconds: 220),
-              curve: MoyueMotion.continuityCurve,
-              width: widget.innerSize,
-              height: widget.innerSize,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: inkMode
-                    ? colors.surface
-                    : colors.surfaceContainerHighest.withValues(alpha: 0.78),
-                borderRadius: BorderRadius.circular(
-                  inkMode ? 4 : (widget.active ? 12 : 10),
-                ),
-                border: Border.all(
-                  color: inkMode
-                      ? colors.outline
-                      : colors.outlineVariant.withValues(alpha: 0.6),
-                  width: inkMode ? 0.9 : 0.8,
+                  : const Duration(milliseconds: 160),
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([
+                    _waveController,
+                    _progressController,
+                  ]),
+                  builder: (context, _) {
+                    final phase = staticMode
+                        ? 0.0
+                        : _waveController.value * 2 * math.pi;
+                    final spin = staticMode
+                        ? 0.0
+                        : (_waveController.value * 1.6) % 1.0;
+                    return CustomPaint(
+                      key: const ValueKey('play-progress-ring'),
+                      size: Size.square(widget.outerSize),
+                      painter: _WavyCircularProgressPainter(
+                        progress: _hasDeterminate ? _currentProgress : null,
+                        wavePhase: phase,
+                        spin: _hasDeterminate ? 0 : spin,
+                        staticMode: staticMode,
+                        activeColor: activeColor,
+                        trackColor: trackColor,
+                        strokeWidth: strokeWidth,
+                        maxAmplitude: maxAmplitude,
+                      ),
+                    );
+                  },
                 ),
               ),
-              child: widget.child,
             ),
-          ),
-        ],
+            AnimatedScale(
+              key: const ValueKey('play-progress-inner-scale'),
+              scale: widget.active ? 0.62 : 1.0,
+              duration: scaleDuration,
+              curve: scaleCurve,
+              child: AnimatedContainer(
+                duration: staticMode
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                curve: MoyueMotion.continuityCurve,
+                width: widget.innerSize,
+                height: widget.innerSize,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: inkMode
+                      ? colors.surface
+                      : colors.surfaceContainerHighest.withValues(alpha: 0.78),
+                  borderRadius: BorderRadius.circular(
+                    inkMode ? 4 : (widget.active ? 12 : 10),
+                  ),
+                  border: Border.all(
+                    color: inkMode
+                        ? colors.outline
+                        : colors.outlineVariant.withValues(alpha: 0.6),
+                    width: inkMode ? 0.9 : 0.8,
+                  ),
+                ),
+                child: widget.child,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -270,7 +272,7 @@ class _WavyCircularProgressPainter extends CustomPainter {
     required this.maxAmplitude,
   });
 
-  static const int _waveCount = 12;
+  static const int _waveCount = 8;
 
   final double? progress;
   final double wavePhase;
@@ -361,7 +363,7 @@ class _WavyCircularProgressPainter extends CustomPainter {
       return;
     }
 
-    final steps = math.max(36, (activeSweep / (math.pi / 140)).ceil());
+    final steps = math.max(24, (activeSweep / (math.pi / 48)).ceil());
     final path = Path();
     for (var i = 0; i <= steps; i++) {
       final t = i / steps;

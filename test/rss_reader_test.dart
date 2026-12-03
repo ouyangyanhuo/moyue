@@ -634,6 +634,16 @@ void main() {
       AnimatedScale innerScale() => tester.widget<AnimatedScale>(
         find.byKey(const ValueKey('play-progress-inner-scale')),
       );
+      final initialProgressState = tester.state(
+        find.byType(PlayDownloadProgressIcon),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(PlayDownloadProgressIcon),
+          matching: find.byType(RepaintBoundary),
+        ),
+        findsAtLeastNWidgets(1),
+      );
       expect(innerScale().scale, 1.0);
       expect(find.text('墨'), findsOneWidget);
       expect(find.text('weekly.example.com'), findsOneWidget);
@@ -642,6 +652,13 @@ void main() {
       await tester.tap(find.text('墨阅周刊'));
       await tester.pump(const Duration(milliseconds: 50));
 
+      expect(
+        identical(
+          tester.state(find.byType(PlayDownloadProgressIcon)),
+          initialProgressState,
+        ),
+        isTrue,
+      );
       expect(innerScale().scale, closeTo(0.62, 0.01));
       expect(find.text('墨'), findsOneWidget);
       expect(find.text('正在连接…'), findsOneWidget);
@@ -682,6 +699,41 @@ void main() {
       expect(innerScale().scale, 1.0);
       expect(find.byKey(const ValueKey('rss-progress-pill')), findsNothing);
       expect(find.text('weekly.example.com'), findsOneWidget);
+      expect(
+        identical(
+          tester.state(find.byType(PlayDownloadProgressIcon)),
+          initialProgressState,
+        ),
+        isTrue,
+      );
+    });
+
+    test('RssService.parseAsync 在后台 Isolate 正常解析超过 32KB 的大订阅源', () async {
+      final service = RssService();
+      addTearDown(service.dispose);
+      final source = FeedSource(
+        id: 'large-feed',
+        title: '大型订阅源',
+        url: Uri.parse('https://large.example.com/rss.xml'),
+      );
+      final paragraph = '<p>${'长正文测试段落内容用于触发后台 Isolate 解析。' * 60}</p>';
+      final items = List.generate(
+        25,
+        (i) =>
+            '<item><title>文章 $i</title>'
+            '<link>https://large.example.com/$i</link>'
+            '<description><![CDATA[$paragraph]]></description></item>',
+      ).join();
+      final xml =
+          '<?xml version="1.0" encoding="UTF-8"?>'
+          '<rss version="2.0"><channel><title>大型周刊</title>$items</channel></rss>';
+      expect(xml.length, greaterThan(32 * 1024));
+
+      final parsed = await service.parseAsync(source, xml);
+      expect(parsed.errorMessage, isNull);
+      expect(parsed.title, '大型周刊');
+      expect(parsed.articles, hasLength(25));
+      expect(parsed.articles.first.title, '文章 0');
     });
 
     testWidgets('RSS 保存书库建立索引避免重复创建，编辑本地副本弹窗提醒并在保存修改后删除索引', (tester) async {

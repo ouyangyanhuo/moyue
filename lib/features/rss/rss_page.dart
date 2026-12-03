@@ -36,12 +36,16 @@ class RssPage extends StatefulWidget {
 }
 
 class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
+  static final ValueNotifier<FeedRefreshProgress?> _idleProgress =
+      ValueNotifier<FeedRefreshProgress?>(null);
+
   late final RssService _rssService;
   final List<FeedSource> _sources = [];
   List<FeedArticle> _articles = [];
   String _query = '';
   String? _loadingSourceId;
-  FeedRefreshProgress? _loadingProgress;
+  final ValueNotifier<FeedRefreshProgress?> _loadingProgress =
+      ValueNotifier<FeedRefreshProgress?>(null);
   Timer? _completionHoldTimer;
   final Set<String> _selectedSourceIds = {};
   final Set<String> _pendingDeletes = {};
@@ -87,6 +91,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   @override
   void dispose() {
     _completionHoldTimer?.cancel();
+    _loadingProgress.dispose();
     if (widget.rssService == null) _rssService.dispose();
     super.dispose();
   }
@@ -209,18 +214,27 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                             key: ValueKey('rss-source-row-${source.id}'),
                             itemId: 'src:${source.id}',
                             tracker: _sourceReorderTracker,
-                            child: _FeedSourceTile(
-                              source: source,
-                              loading: isLoading,
-                              refreshProgress: isLoading
+                            child: ValueListenableBuilder<FeedRefreshProgress?>(
+                              valueListenable: isLoading
                                   ? _loadingProgress
-                                  : null,
-                              selected: _selectedSourceIds.contains(source.id),
-                              selecting: _selecting,
-                              onLongPress: () => _toggleSourceSelection(source),
-                              onTap: () => _selecting
-                                  ? _toggleSourceSelection(source)
-                                  : _refreshSource(source),
+                                  : _idleProgress,
+                              builder: (context, progress, _) =>
+                                  _FeedSourceTile(
+                                    source: source,
+                                    loading: isLoading,
+                                    refreshProgress: isLoading
+                                        ? progress
+                                        : null,
+                                    selected: _selectedSourceIds.contains(
+                                      source.id,
+                                    ),
+                                    selecting: _selecting,
+                                    onLongPress: () =>
+                                        _toggleSourceSelection(source),
+                                    onTap: () => _selecting
+                                        ? _toggleSourceSelection(source)
+                                        : _refreshSource(source),
+                                  ),
                             ),
                           );
                         },
@@ -294,29 +308,34 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     _completionHoldTimer?.cancel();
     _completionHoldTimer = null;
     var holdCompletion = false;
-    setState(() {
-      _loadingSourceId = source.id;
-      _loadingProgress = const FeedRefreshProgress(
-        phase: FeedRefreshPhase.connecting,
-      );
-    });
+    _loadingProgress.value = const FeedRefreshProgress(
+      phase: FeedRefreshPhase.connecting,
+    );
+    setState(() => _loadingSourceId = source.id);
     try {
       final result = await _rssService.load(
         source,
         onProgress: (progress) {
-          if (!mounted || !_canRefresh(source.id) || _loadingSourceId != source.id) {
+          if (!mounted ||
+              !_canRefresh(source.id) ||
+              _loadingSourceId != source.id) {
             return;
           }
-          setState(() => _loadingProgress = progress);
+          _loadingProgress.value = progress;
         },
       );
       if (!mounted || !_canRefresh(source.id)) return;
       if (result.errorMessage case final message?) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
         return;
       }
-      final stored = await _storage.saveFeedXml(source, result.rawBody);
+      final updatedSource = source.copyWith(
+        title: result.title,
+        unreadCount: result.articles.length,
+      );
+      final stored = await _storage.saveFeedXml(updatedSource, result.rawBody);
       if (!_canRefresh(source.id)) return;
       final sourceIndex = _sources.indexWhere((item) => item.id == source.id);
       if (sourceIndex >= 0) {
@@ -325,17 +344,16 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           unreadCount: result.articles.length,
         );
       }
+      _loadingProgress.value = const FeedRefreshProgress(
+        phase: FeedRefreshPhase.completed,
+        fraction: 1.0,
+      );
       setState(() {
         _articles = [
           ...result.articles,
           ..._articles.where((article) => article.sourceId != source.id),
         ];
-        _loadingProgress = const FeedRefreshProgress(
-          phase: FeedRefreshPhase.completed,
-          fraction: 1.0,
-        );
       });
-      await _saveSources();
       if (mounted && _canRefresh(source.id)) {
         final hold = moyueMotionDuration(
           context,
@@ -347,10 +365,8 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           _completionHoldTimer = Timer(hold, () {
             _completionHoldTimer = null;
             if (!mounted || _loadingSourceId != completedId) return;
-            setState(() {
-              _loadingSourceId = null;
-              _loadingProgress = null;
-            });
+            _loadingProgress.value = null;
+            setState(() => _loadingSourceId = null);
           });
         }
       }
@@ -366,10 +382,8 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       }
     } finally {
       if (mounted && !holdCompletion) {
-        setState(() {
-          _loadingSourceId = null;
-          _loadingProgress = null;
-        });
+        _loadingProgress.value = null;
+        setState(() => _loadingSourceId = null);
       }
     }
   }
@@ -442,7 +456,9 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         if (!mounted || revision != _revision) return;
         if (xml == null || xml.isEmpty) continue;
         try {
-          articles.addAll(_rssService.parse(source, xml).articles);
+          final parsed = await _rssService.parseAsync(source, xml);
+          if (!mounted || revision != _revision) return;
+          articles.addAll(parsed.articles);
         } on Object {
           // Keep the subscription even if a previously saved feed is malformed.
         }

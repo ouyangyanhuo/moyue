@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:moyue_application/models/feed_models.dart';
@@ -46,6 +47,11 @@ class RssService {
   RssService({http.Client? client}) : _client = client ?? http.Client();
   final http.Client _client;
 
+  static const int _maxFeedBytes = 8 * 1024 * 1024;
+  static const int _isolateParseThresholdBytes = 32 * 1024;
+  static const Duration _progressMinInterval = Duration(milliseconds: 60);
+  static const Duration _maxDownloadDuration = Duration(seconds: 30);
+
   Future<FeedLoadResult> load(
     FeedSource source, {
     void Function(FeedRefreshProgress progress)? onProgress,
@@ -74,8 +80,20 @@ class RssService {
 
       final contentLength = response.contentLength;
       final hasExact = contentLength != null && contentLength > 0;
+      if (hasExact && contentLength > _maxFeedBytes) {
+        await response.stream.drain<void>();
+        return FeedLoadResult(
+          title: source.title,
+          articles: const [],
+          rawBody: '',
+          errorMessage: '订阅源体积超过 8 MB 上限',
+        );
+      }
       final builder = BytesBuilder(copy: false);
       var received = 0;
+      final totalWatch = Stopwatch()..start();
+      final progressWatch = Stopwatch()..start();
+      var lastReportedFraction = 0.08;
 
       onProgress?.call(
         FeedRefreshProgress(
@@ -89,8 +107,24 @@ class RssService {
 
       await for (final chunk
           in response.stream.timeout(const Duration(seconds: 12))) {
-        builder.add(chunk);
+        if (totalWatch.elapsed > _maxDownloadDuration) {
+          return FeedLoadResult(
+            title: source.title,
+            articles: const [],
+            rawBody: '',
+            errorMessage: '订阅源下载超时',
+          );
+        }
         received += chunk.length;
+        if (received > _maxFeedBytes) {
+          return FeedLoadResult(
+            title: source.title,
+            articles: const [],
+            rawBody: '',
+            errorMessage: '订阅源体积超过 8 MB 上限',
+          );
+        }
+        builder.add(chunk);
         final double fraction;
         if (hasExact) {
           final raw = (received / contentLength).clamp(0.0, 1.0);
@@ -99,15 +133,23 @@ class RssService {
           final estimated = 1.0 - math.exp(-received / 65536.0);
           fraction = 0.12 + estimated * 0.76;
         }
-        onProgress?.call(
-          FeedRefreshProgress(
-            phase: FeedRefreshPhase.downloading,
-            fraction: fraction.clamp(0.08, 0.90),
-            hasExactRatio: hasExact,
-            receivedBytes: received,
-            totalBytes: hasExact ? contentLength : null,
-          ),
-        );
+        final clamped = fraction.clamp(0.08, 0.90);
+        final shouldEmit =
+            progressWatch.elapsed >= _progressMinInterval ||
+            (clamped - lastReportedFraction).abs() >= 0.04;
+        if (shouldEmit) {
+          progressWatch.reset();
+          lastReportedFraction = clamped;
+          onProgress?.call(
+            FeedRefreshProgress(
+              phase: FeedRefreshPhase.downloading,
+              fraction: clamped,
+              hasExactRatio: hasExact,
+              receivedBytes: received,
+              totalBytes: hasExact ? contentLength : null,
+            ),
+          );
+        }
       }
 
       onProgress?.call(
@@ -119,7 +161,14 @@ class RssService {
           totalBytes: hasExact ? contentLength : null,
         ),
       );
-      return parse(source, decodeImportedText(builder.takeBytes()));
+      final bytes = builder.takeBytes();
+      if (bytes.length >= _isolateParseThresholdBytes) {
+        return await compute(_decodeAndParseFeedInIsolate, (
+          source: source,
+          bytes: bytes,
+        ));
+      }
+      return parse(source, decodeImportedText(bytes));
     } on Object catch (error) {
       return FeedLoadResult(
         title: source.title,
@@ -130,7 +179,17 @@ class RssService {
     }
   }
 
-  FeedLoadResult parse(FeedSource source, String body) {
+  Future<FeedLoadResult> parseAsync(FeedSource source, String body) {
+    if (body.length >= _isolateParseThresholdBytes) {
+      return compute(_parseFeedTextInIsolate, (source: source, body: body));
+    }
+    return Future<FeedLoadResult>.value(parse(source, body));
+  }
+
+  FeedLoadResult parse(FeedSource source, String body) =>
+      parseFeed(source, body);
+
+  static FeedLoadResult parseFeed(FeedSource source, String body) {
     if (_looksLikeAtom(body)) {
       final feed = AtomFeed.parse(body);
       final sourceTitle = _clean(feed.title) ?? source.title;
@@ -192,7 +251,7 @@ class RssService {
     );
   }
 
-  String? _pickAtomLink(List<AtomLink> links) {
+  static String? _pickAtomLink(List<AtomLink> links) {
     if (links.isEmpty) return null;
     for (final link in links) {
       final rel = link.rel?.toLowerCase();
@@ -204,22 +263,22 @@ class RssService {
     return _clean(links.first.href);
   }
 
-  bool _looksLikeAtom(String value) {
+  static bool _looksLikeAtom(String value) {
     final prefix = value.substring(0, value.length.clamp(0, 600)).toLowerCase();
     return prefix.contains('<feed') && prefix.contains('atom');
   }
 
-  String _plainText(String value) {
+  static String _plainText(String value) {
     final text = (html_parser.parseFragment(value).text ?? '').trim();
     return text.replaceAll(RegExp(r'\s+'), ' ');
   }
 
-  String? _clean(String? value) {
+  static String? _clean(String? value) {
     final clean = value?.trim();
     return clean == null || clean.isEmpty ? null : clean;
   }
 
-  DateTime? _parseRssDate(String? value) {
+  static DateTime? _parseRssDate(String? value) {
     final clean = _clean(value);
     if (clean == null) return null;
     final iso = DateTime.tryParse(clean);
@@ -264,6 +323,14 @@ class RssService {
 
   void dispose() => _client.close();
 }
+
+FeedLoadResult _decodeAndParseFeedInIsolate(
+  ({FeedSource source, Uint8List bytes}) input,
+) => RssService.parseFeed(input.source, decodeImportedText(input.bytes));
+
+FeedLoadResult _parseFeedTextInIsolate(
+  ({FeedSource source, String body}) input,
+) => RssService.parseFeed(input.source, input.body);
 
 class RssLoadException implements Exception {
   const RssLoadException(this.message);
