@@ -5,6 +5,8 @@ class FeedSource {
     required this.url,
     this.unreadCount = 0,
     this.rawFilePath,
+    this.siteUrl,
+    this.iconUrl,
   });
 
   final String id;
@@ -12,18 +14,24 @@ class FeedSource {
   final Uri url;
   final int unreadCount;
   final String? rawFilePath;
+  final Uri? siteUrl;
+  final Uri? iconUrl;
 
   FeedSource copyWith({
     String? title,
     Uri? url,
     int? unreadCount,
     String? rawFilePath,
+    Uri? siteUrl,
+    Uri? iconUrl,
   }) => FeedSource(
     id: id,
     title: title ?? this.title,
     url: url ?? this.url,
     unreadCount: unreadCount ?? this.unreadCount,
     rawFilePath: rawFilePath ?? this.rawFilePath,
+    siteUrl: siteUrl ?? this.siteUrl,
+    iconUrl: iconUrl ?? this.iconUrl,
   );
 }
 

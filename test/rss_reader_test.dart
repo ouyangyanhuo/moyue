@@ -18,6 +18,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/models/rss_reader_models.dart';
+import 'package:moyue_application/services/feed_icon_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
@@ -788,6 +789,196 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('moyue-floating-toast')), findsNothing);
+    });
+
+    test('RssService.parse 提取 RSS 与 Atom 的站点地址与图标地址', () {
+      final service = RssService();
+      addTearDown(service.dispose);
+
+      final rssSource = FeedSource(
+        id: 'rss-1',
+        title: '周刊',
+        url: Uri.parse('https://feeds.example.com/rss.xml'),
+      );
+      final rssParsed = service.parse(
+        rssSource,
+        '''
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>示例周刊</title>
+    <link>https://blog.example.com/</link>
+    <image>
+      <url>/assets/logo.png</url>
+      <title>示例周刊</title>
+      <link>https://blog.example.com/</link>
+    </image>
+  </channel>
+</rss>''',
+      );
+      expect(rssParsed.siteUrl, Uri.parse('https://blog.example.com/'));
+      expect(
+        rssParsed.iconUrl,
+        Uri.parse('https://blog.example.com/assets/logo.png'),
+      );
+
+      final atomSource = FeedSource(
+        id: 'atom-1',
+        title: 'Atom',
+        url: Uri.parse('https://news.example.org/atom.xml'),
+      );
+      final atomParsed = service.parse(
+        atomSource,
+        '''
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>新闻源</title>
+  <link rel="alternate" href="https://news.example.org/" />
+  <icon>/favicon.png</icon>
+</feed>''',
+      );
+      expect(atomParsed.siteUrl, Uri.parse('https://news.example.org/'));
+      expect(
+        atomParsed.iconUrl,
+        Uri.parse('https://news.example.org/favicon.png'),
+      );
+    });
+
+    test('FeedIconService 支持直链、ICO 内嵌 PNG 与首页 HTML link 发现，失败返回 null', () async {
+      // Build a minimal valid ICO wrapper containing _samplePng.
+      final icoBytes = BytesBuilder()
+        ..add([0x00, 0x00, 0x01, 0x00, 0x01, 0x00]) // header: 1 image
+        ..add([
+          0x20, 0x20, 0x00, 0x00, 0x01, 0x00, 0x20, 0x00, // 32x32 32bpp
+          _samplePng.length & 0xFF,
+          (_samplePng.length >> 8) & 0xFF,
+          (_samplePng.length >> 16) & 0xFF,
+          (_samplePng.length >> 24) & 0xFF,
+          22, 0, 0, 0, // data offset = 6 + 16
+        ])
+        ..add(_samplePng);
+
+      final client = MockClient((request) async {
+        final url = request.url.toString();
+        if (url == 'https://ico.example.com/favicon.ico') {
+          return http.Response.bytes(
+            icoBytes.takeBytes(),
+            200,
+            headers: {'content-type': 'image/x-icon'},
+          );
+        }
+        if (url == 'https://html.example.com') {
+          return http.Response(
+            '<html><head>'
+            '<link rel="icon" type="image/svg+xml" href="/logo.svg">'
+            '<link rel="apple-touch-icon" sizes="180x180" href="/icons/touch.png">'
+            '</head></html>',
+            200,
+            headers: {'content-type': 'text/html'},
+          );
+        }
+        if (url == 'https://html.example.com/icons/touch.png') {
+          return http.Response.bytes(
+            _samplePng,
+            200,
+            headers: {'content-type': 'image/png'},
+          );
+        }
+        return http.Response('not found', 404);
+      });
+      final iconService = FeedIconService(client: client);
+      addTearDown(iconService.dispose);
+
+      // 1. ICO with embedded PNG -> extracts valid PNG bytes cleanly.
+      final icoResolved = await iconService.resolveIcon(
+        FeedSource(
+          id: 'ico-src',
+          title: 'ICO 站',
+          url: Uri.parse('https://ico.example.com/feed.xml'),
+        ),
+      );
+      expect(icoResolved, equals(_samplePng));
+
+      // 2. HTML <link rel="apple-touch-icon"> discovery (skipping SVG).
+      final htmlResolved = await iconService.resolveIcon(
+        FeedSource(
+          id: 'html-src',
+          title: 'HTML 站',
+          url: Uri.parse('https://html.example.com/feed.xml'),
+        ),
+      );
+      expect(htmlResolved, equals(_samplePng));
+
+      // 3. Unreachable / 404 -> returns null for text monogram fallback.
+      final missing = await iconService.resolveIcon(
+        FeedSource(
+          id: 'missing-src',
+          title: '缺图站',
+          url: Uri.parse('https://missing.example.com/feed.xml'),
+        ),
+      );
+      expect(missing, isNull);
+    });
+
+    testWidgets('RssPage 获取到站点图标时展示图标，获取失败时回退为文字头像', (tester) async {
+      final hasIcon = FeedSource(
+        id: 'with-icon',
+        title: '有图标周刊',
+        url: Uri.parse('https://good.example.com/rss.xml'),
+        iconUrl: Uri.parse('https://good.example.com/logo.png'),
+      );
+      final noIcon = FeedSource(
+        id: 'without-icon',
+        title: '纯文字周刊',
+        url: Uri.parse('https://none.example.com/rss.xml'),
+      );
+
+      final iconClient = MockClient((request) async {
+        if (request.url.toString() == 'https://good.example.com/logo.png') {
+          return http.Response.bytes(
+            _samplePng,
+            200,
+            headers: {'content-type': 'image/png'},
+          );
+        }
+        return http.Response('not found', 404);
+      });
+      final iconService = FeedIconService(client: iconClient);
+      addTearDown(iconService.dispose);
+
+      final storage = _FakeStorage(sources: [hasIcon, noIcon]);
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: Material(
+              child: RssPage(
+                initialSources: [hasIcon, noIcon],
+                storage: storage,
+                iconService: iconService,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 有图标的站点显示图片头像，不显示文字首字母。
+      expect(
+        find.byKey(const ValueKey('rss-site-icon-with-icon')),
+        findsOneWidget,
+      );
+      expect(find.text('有'), findsNothing);
+
+      // 获取不到图标的站点自动回退为文字头像。
+      expect(
+        find.byKey(const ValueKey('rss-site-icon-without-icon')),
+        findsNothing,
+      );
+      expect(find.text('纯'), findsOneWidget);
     });
 
     testWidgets('RSS 保存书库建立索引避免重复创建，编辑本地副本弹窗提醒并在保存修改后删除索引', (tester) async {

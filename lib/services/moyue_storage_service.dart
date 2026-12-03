@@ -430,6 +430,12 @@ class MoyueStorageService extends ChangeNotifier {
     return _packages.saveFeed(source, xml);
   }
 
+  Future<Uint8List?> readFeedIcon(FeedSource source) =>
+      _packages.readFeedIcon(source);
+
+  Future<void> saveFeedIcon(FeedSource source, Uint8List bytes) =>
+      _packages.saveFeedIcon(source, bytes);
+
   Future<void> deleteFeed(FeedSource source) async {
     await _packages.deleteFeed(source);
     notifyListeners();

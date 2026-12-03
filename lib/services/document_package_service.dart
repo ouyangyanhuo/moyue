@@ -1884,6 +1884,20 @@ class DocumentPackageService {
     }
   }
 
+  Future<Uint8List?> readFeedIcon(FeedSource source) async {
+    try {
+      final bytes = await _files.readBytes('rss/${source.id}/icon.bin');
+      return bytes.isEmpty ? null : bytes;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> saveFeedIcon(FeedSource source, Uint8List bytes) async {
+    if (bytes.isEmpty) return;
+    await _files.writeFiles({'rss/${source.id}/icon.bin': bytes});
+  }
+
   Future<void> deleteFeed(FeedSource source) async {
     final folder = await (await index).folder(source.id);
     if (folder == null) return;

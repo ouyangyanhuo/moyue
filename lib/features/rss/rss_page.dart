@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -9,6 +10,7 @@ import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
+import 'package:moyue_application/services/feed_icon_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
@@ -24,6 +26,7 @@ class RssPage extends StatefulWidget {
     this.rssService,
     this.articleExtractor,
     this.storage,
+    this.iconService,
     super.key,
   });
 
@@ -31,6 +34,7 @@ class RssPage extends StatefulWidget {
   final RssService? rssService;
   final RssArticleExtractor? articleExtractor;
   final MoyueStorageService? storage;
+  final FeedIconService? iconService;
 
   @override
   State<RssPage> createState() => RssPageState();
@@ -41,7 +45,9 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       ValueNotifier<FeedRefreshProgress?>(null);
 
   late final RssService _rssService;
+  late final FeedIconService _iconService;
   final List<FeedSource> _sources = [];
+  final Map<String, Uint8List> _sourceIcons = {};
   List<FeedArticle> _articles = [];
   String _query = '';
   String? _loadingSourceId;
@@ -85,8 +91,55 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   void initState() {
     super.initState();
     _rssService = widget.rssService ?? RssService();
+    _iconService = widget.iconService ?? FeedIconService.instance;
     _sources.addAll(widget.initialSources);
+    for (final source in _sources) {
+      final cached = _iconService.peekCached(source.id);
+      if (cached != null) _sourceIcons[source.id] = cached;
+    }
+    if (_sources.isNotEmpty) {
+      unawaited(_prefetchIcons(_sources));
+    }
     _initialLoad = _loadStoredFeeds();
+  }
+
+  Future<Uint8List?> _readFeedIconSafe(FeedSource source) async {
+    try {
+      return await _storage.readFeedIcon(source);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _writeFeedIconSafe(FeedSource source, Uint8List bytes) async {
+    try {
+      await _storage.saveFeedIcon(source, bytes);
+    } on Object {
+      // Best-effort local icon cache.
+    }
+  }
+
+  Future<void> _prefetchIcons(Iterable<FeedSource> sources) async {
+    for (final source in List<FeedSource>.of(sources)) {
+      if (!mounted) return;
+      await _ensureSourceIcon(source);
+    }
+  }
+
+  Future<void> _ensureSourceIcon(
+    FeedSource source, {
+    bool forceRefresh = false,
+  }) async {
+    final bytes = await _iconService.resolveIcon(
+      source,
+      forceRefresh: forceRefresh,
+      readDiskCache: _readFeedIconSafe,
+      writeDiskCache: _writeFeedIconSafe,
+    );
+    if (!mounted || bytes == null) return;
+    if (!_sources.any((item) => item.id == source.id)) return;
+    if (identical(_sourceIcons[source.id], bytes)) return;
+    setState(() => _sourceIcons[source.id] = bytes);
   }
 
   @override
@@ -222,6 +275,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                               builder: (context, progress, _) =>
                                   _FeedSourceTile(
                                     source: source,
+                                    iconBytes: _sourceIcons[source.id],
                                     loading: isLoading,
                                     refreshProgress: isLoading
                                         ? progress
@@ -333,15 +387,20 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       final updatedSource = source.copyWith(
         title: result.title,
         unreadCount: result.articles.length,
+        siteUrl: result.siteUrl,
+        iconUrl: result.iconUrl,
       );
       final stored = await _storage.saveFeedXml(updatedSource, result.rawBody);
       if (!_canRefresh(source.id)) return;
+      final refreshedSource = stored.copyWith(
+        title: result.title,
+        unreadCount: result.articles.length,
+        siteUrl: result.siteUrl,
+        iconUrl: result.iconUrl,
+      );
       final sourceIndex = _sources.indexWhere((item) => item.id == source.id);
       if (sourceIndex >= 0) {
-        _sources[sourceIndex] = stored.copyWith(
-          title: result.title,
-          unreadCount: result.articles.length,
-        );
+        _sources[sourceIndex] = refreshedSource;
       }
       _loadingProgress.value = const FeedRefreshProgress(
         phase: FeedRefreshPhase.completed,
@@ -353,6 +412,14 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           ..._articles.where((article) => article.sourceId != source.id),
         ];
       });
+      unawaited(
+        _ensureSourceIcon(
+          refreshedSource,
+          forceRefresh:
+              !_sourceIcons.containsKey(source.id) ||
+              result.iconUrl != source.iconUrl,
+        ),
+      );
       if (mounted && _canRefresh(source.id)) {
         final hold = moyueMotionDuration(
           context,
@@ -446,26 +513,39 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     try {
       final sources = await _storage.loadFeedSources();
       if (!mounted || revision != _revision) return;
+      final hydratedSources = <FeedSource>[];
       final articles = <FeedArticle>[];
       for (final source in sources) {
         final xml = await _storage.readFeedXml(source);
         if (!mounted || revision != _revision) return;
-        if (xml == null || xml.isEmpty) continue;
+        if (xml == null || xml.isEmpty) {
+          hydratedSources.add(source);
+          continue;
+        }
         try {
           final parsed = await _rssService.parseAsync(source, xml);
           if (!mounted || revision != _revision) return;
+          hydratedSources.add(
+            source.copyWith(siteUrl: parsed.siteUrl, iconUrl: parsed.iconUrl),
+          );
           articles.addAll(parsed.articles);
         } on Object {
           // Keep the subscription even if a previously saved feed is malformed.
+          hydratedSources.add(source);
         }
       }
       if (mounted && revision == _revision) {
         setState(() {
           _sources
             ..clear()
-            ..addAll(sources);
+            ..addAll(hydratedSources);
+          for (final source in hydratedSources) {
+            final cached = _iconService.peekCached(source.id);
+            if (cached != null) _sourceIcons[source.id] = cached;
+          }
           _articles = articles;
         });
+        unawaited(_prefetchIcons(hydratedSources));
       }
     } on Object {
       // The empty-state remains usable if local index initialization fails.
@@ -517,6 +597,8 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       for (final source in selected) {
         await _storage.deleteFeed(source);
         _sources.removeWhere((item) => item.id == source.id);
+        _sourceIcons.remove(source.id);
+        _iconService.evict(source.id);
         _articles.removeWhere((item) => item.sourceId == source.id);
         _selectedSourceIds.remove(source.id);
         // Persist each successful deletion so a later failure cannot restore it.
@@ -622,10 +704,12 @@ class _FeedSourceTile extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     required this.selected,
+    this.iconBytes,
     this.refreshProgress,
     this.selecting = false,
   });
   final FeedSource source;
+  final Uint8List? iconBytes;
   final bool loading;
   final FeedRefreshProgress? refreshProgress;
   final VoidCallback onTap;
@@ -686,6 +770,19 @@ class _FeedSourceTile extends StatelessWidget {
         : source.title.trim().characters.first.toUpperCase();
     final showMark = selecting || selected;
     final subtitle = _subtitleText(context);
+    final monogramWidget = Text(
+      monogram,
+      style: theme.textTheme.labelLarge?.copyWith(color: colors.onSurface),
+    );
+    final avatarChild = iconBytes == null
+        ? monogramWidget
+        : _SiteIconAvatar(
+            key: ValueKey('rss-site-icon-${source.id}'),
+            bytes: iconBytes!,
+            borderRadius: inkMode ? 3 : (loading ? 11 : 9),
+            inkMode: inkMode,
+            fallback: monogramWidget,
+          );
     return PaperSelectableRow(
       selected: selected,
       onTap: onTap,
@@ -696,12 +793,7 @@ class _FeedSourceTile extends StatelessWidget {
           PlayDownloadProgressIcon(
             active: loading,
             progress: loading ? refreshProgress?.fraction : null,
-            child: Text(
-              monogram,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: colors.onSurface,
-              ),
-            ),
+            child: avatarChild,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -780,6 +872,47 @@ class _FeedSourceTile extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _SiteIconAvatar extends StatelessWidget {
+  const _SiteIconAvatar({
+    required this.bytes,
+    required this.borderRadius,
+    required this.inkMode,
+    required this.fallback,
+    super.key,
+  });
+
+  static const _inkGrayscale = ColorFilter.matrix(<double>[
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0, 0, 0, 1, 0,
+  ]);
+
+  final Uint8List bytes;
+  final double borderRadius;
+  final bool inkMode;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = Image.memory(
+      bytes,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      filterQuality: FilterQuality.medium,
+      gaplessPlayback: true,
+      errorBuilder: (context, error, stackTrace) => Center(child: fallback),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: inkMode
+          ? ColorFiltered(colorFilter: _inkGrayscale, child: image)
+          : image,
     );
   }
 }

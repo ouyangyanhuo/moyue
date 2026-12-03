@@ -35,11 +35,15 @@ class FeedLoadResult {
     required this.title,
     required this.articles,
     required this.rawBody,
+    this.siteUrl,
+    this.iconUrl,
     this.errorMessage,
   });
   final String title;
   final List<FeedArticle> articles;
   final String rawBody;
+  final Uri? siteUrl;
+  final Uri? iconUrl;
   final String? errorMessage;
 }
 
@@ -193,9 +197,19 @@ class RssService {
     if (_looksLikeAtom(body)) {
       final feed = AtomFeed.parse(body);
       final sourceTitle = _clean(feed.title) ?? source.title;
+      final siteUrl = _resolveHttpUri(
+        _pickAtomLink(feed.links),
+        base: source.url,
+      );
+      final iconUrl = _resolveHttpUri(
+        _clean(feed.icon) ?? _clean(feed.logo),
+        base: siteUrl ?? source.url,
+      );
       return FeedLoadResult(
         title: sourceTitle,
         rawBody: body,
+        siteUrl: siteUrl,
+        iconUrl: iconUrl,
         articles: feed.items
             .take(30)
             .map((item) {
@@ -225,9 +239,16 @@ class RssService {
 
     final feed = RssFeed.parse(body);
     final sourceTitle = _clean(feed.title) ?? source.title;
+    final siteUrl = _resolveHttpUri(_clean(feed.link), base: source.url);
+    final iconUrl = _resolveHttpUri(
+      _clean(feed.image?.url),
+      base: siteUrl ?? source.url,
+    );
     return FeedLoadResult(
       title: sourceTitle,
       rawBody: body,
+      siteUrl: siteUrl,
+      iconUrl: iconUrl,
       articles: feed.items
           .take(30)
           .map((item) {
@@ -249,6 +270,19 @@ class RssService {
           })
           .toList(growable: false),
     );
+  }
+
+  static Uri? _resolveHttpUri(String? raw, {required Uri base}) {
+    final cleaned = _clean(raw);
+    if (cleaned == null) return null;
+    final parsed = Uri.tryParse(cleaned);
+    if (parsed == null) return null;
+    final resolved = parsed.hasScheme ? parsed : base.resolveUri(parsed);
+    if ((resolved.scheme == 'http' || resolved.scheme == 'https') &&
+        resolved.host.isNotEmpty) {
+      return resolved;
+    }
+    return null;
   }
 
   static String? _pickAtomLink(List<AtomLink> links) {
