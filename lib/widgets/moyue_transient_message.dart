@@ -6,29 +6,38 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 OverlayEntry? _activeFloatingToastEntry;
 
-/// Shows a transient message safely in both Material [Scaffold] routes and
-/// non-Scaffold shells (such as `GlassScaffold` in `MoyueShell`).
-///
-/// When an ancestor [Scaffold] and [ScaffoldMessenger] exist, delegates to
-/// [ScaffoldMessenger.showSnackBar]; otherwise renders a non-blocking floating
-/// pill in the root [Overlay] so calling this never throws
+/// Shows a non-blocking floating overlay toast safely in both Material
+/// [Scaffold] routes and non-Scaffold shells (such as `GlassScaffold` in
+/// `MoyueShell`), never popping a modal dialog and never throwing
 /// `'_scaffolds.isNotEmpty'`.
 void showMoyueSnackBar(
   BuildContext context,
   String message, {
-  Duration duration = const Duration(seconds: 3),
+  String? title,
+  Duration? duration,
 }) {
   if (!context.mounted) return;
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  if (messenger != null && Scaffold.maybeOf(context) != null) {
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message), duration: duration));
+  final effectiveDuration =
+      duration ?? Duration(seconds: title == null ? 3 : 4);
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay != null) {
+    showMoyueOverlayMessage(
+      overlay,
+      message,
+      title: title,
+      duration: effectiveDuration,
+    );
     return;
   }
-  final overlay = Overlay.maybeOf(context, rootOverlay: true);
-  if (overlay == null) return;
-  showMoyueOverlayMessage(overlay, message, duration: duration);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger != null && Scaffold.maybeOf(context) != null) {
+    final text = title == null ? message : '$title：$message';
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(text), duration: effectiveDuration),
+      );
+  }
 }
 
 /// Inserts a floating pill toast directly into [overlay] without requiring an
@@ -36,6 +45,7 @@ void showMoyueSnackBar(
 void showMoyueOverlayMessage(
   OverlayState overlay,
   String message, {
+  String? title,
   Duration duration = const Duration(seconds: 3),
 }) {
   if (!overlay.mounted) return;
@@ -43,6 +53,7 @@ void showMoyueOverlayMessage(
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (context) => _FloatingToastPill(
+      title: title,
       message: message,
       duration: duration,
       onFinished: () {
@@ -72,8 +83,10 @@ class _FloatingToastPill extends StatefulWidget {
     required this.message,
     required this.duration,
     required this.onFinished,
+    this.title,
   });
 
+  final String? title;
   final String message;
   final Duration duration;
   final VoidCallback onFinished;
@@ -167,16 +180,44 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
                       horizontal: 16,
                       vertical: 10,
                     ),
-                    child: Text(
-                      widget.message,
-                      textAlign: TextAlign.center,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onInverseSurface,
-                        height: 1.35,
-                      ),
-                    ),
+                    child: widget.title == null
+                        ? Text(
+                            widget.message,
+                            textAlign: TextAlign.center,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onInverseSurface,
+                              height: 1.35,
+                            ),
+                          )
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                widget.title!,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: theme.colorScheme.onInverseSurface,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                widget.message,
+                                textAlign: TextAlign.center,
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onInverseSurface
+                                      .withValues(alpha: 0.9),
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
+                          ),
                   ),
                 ),
               ),

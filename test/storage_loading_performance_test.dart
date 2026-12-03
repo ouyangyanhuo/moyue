@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
+import 'package:moyue_application/features/reader/library_page.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/document_package_service.dart';
@@ -32,6 +33,7 @@ class _Packages extends DocumentPackageService {
   int cleanups = 0;
   final saved = <String>[];
   Completer<void>? saveGate;
+  bool failSave = false;
   ReadingDocument document = _document();
 
   @override
@@ -57,6 +59,7 @@ class _Packages extends DocumentPackageService {
     ReadingDocument? existing,
   }) async {
     saved.add(content);
+    if (failSave) throw StateError('private disk path');
     await saveGate?.future;
     document = document.copyWith(
       title: title,
@@ -103,6 +106,66 @@ class _DelayedPackages extends _Packages {
 }
 
 void main() {
+  testWidgets('书库读取失败保留旧列表并提供重试', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    var retried = false;
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Scaffold(
+            body: LibraryPage(
+              documents: [_document()],
+              loading: false,
+              loadFailed: true,
+              onRetry: () => retried = true,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('无法读取书库。'), findsOneWidget);
+    expect(find.text('标题'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    expect(retried, isTrue);
+  });
+  testWidgets('自动保存失败保留正文并可重试', (tester) async {
+    final packages = _Packages()..failSave = true;
+    final storage = MoyueStorageService.forTesting(
+      backend: _Backend(),
+      packages: packages,
+    );
+    final display = MoyueDisplayPreferences();
+    addTearDown(storage.dispose);
+    addTearDown(display.dispose);
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: MarkdownEditorPage(
+            document: packages.document,
+            storage: storage,
+          ),
+        ),
+      ),
+    );
+    final body = tester
+        .widget<TextField>(find.byType(TextField).last)
+        .controller!;
+    body.text = '未保存的正文';
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(body.text, '未保存的正文');
+    expect(find.text('保存失败，修改仍在编辑器中。'), findsOneWidget);
+    expect(find.textContaining('private disk path'), findsNothing);
+    packages.failSave = false;
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    expect(packages.document.content, body.text);
+    expect(find.text('已自动保存'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   test(
     'expired index read failures cannot evict a newer successful read',
     () async {

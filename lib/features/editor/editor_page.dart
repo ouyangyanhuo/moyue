@@ -10,6 +10,7 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -104,6 +105,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
   ReadingDocument? _currentDocument;
   bool _importingImage = false;
   String? _editorMessage;
+  bool _saveFailed = false;
   Timer? _editorMessageTimer;
   final ReaderImageSessionCache _previewImageCache = ReaderImageSessionCache();
 
@@ -247,17 +249,53 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                             const SizedBox(width: 7),
-                            Text(
-                              _saving
-                                  ? l10n.saving
-                                  : _dirty.value
-                                  ? l10n.draftQueued
-                                  : l10n.autoSaved,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      _saving
+                                          ? l10n.saving
+                                          : _saveFailed
+                                          ? l10n.editorSaveFailed
+                                          : _dirty.value
+                                          ? l10n.draftQueued
+                                          : l10n.autoSaved,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: _saveFailed
+                                                ? theme.colorScheme.error
+                                                : theme
+                                                      .colorScheme
+                                                      .onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ),
+                                  if (_saveFailed && !_saving) ...[
+                                    const SizedBox(width: 4),
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        minimumSize: Size.zero,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      onPressed: () => unawaited(
+                                        _persist(popAfter: false, force: true),
+                                      ),
+                                      child: Text(l10n.retryOperation),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                            const Spacer(),
+                            const SizedBox(width: 8),
                             Text(
                               l10n.characterCount(
                                 _body.value.text.characters.length,
@@ -585,7 +623,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       final bytes = await file.readAsBytes();
       if (!mounted) return;
       if (bytes.length > 8 * 1024 * 1024) {
-        _message(context.l10n.imageImportFailed);
+        _message(context.l10n.editorImageTooLarge);
         return;
       }
       final link = await _storage.saveDocumentImage(
@@ -622,7 +660,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       );
       _bodyFocus.requestFocus();
       _message(context.l10n.imageImportSucceeded);
-    } on Object {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Insert editor image', error, stack);
       if (mounted) _message(context.l10n.imageImportFailed);
     } finally {
       if (mounted) {
@@ -680,9 +719,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     final title = _title.value.text.trim();
     if (title.isEmpty) {
       if (popAfter && mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.enterDraftTitle)));
+        _message(context.l10n.enterDraftTitle);
       }
       return;
     }
@@ -705,18 +742,20 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         RssArticleCacheService.instance.unlinkByDocumentId(document.id),
       );
       if (mounted) {
+        _saveFailed = false;
+        if (_editorMessage == context.l10n.editorSaveFailed) {
+          _dismissMessage();
+        }
         // A save may finish after the user has typed more text. Never mark
         // those newer edits as saved or clear their scheduled autosave.
         _dirty.value =
             titleSnapshot != _title.value.text ||
             contentSnapshot != _body.value.text;
       }
-    } on Object catch (error) {
-      if (popAfter && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.saveFailed('$error'))),
-        );
-      }
+    } on Object catch (error, stack) {
+      logMoyueFailure('Save Markdown', error, stack);
+      _saveFailed = true;
+      if (popAfter && mounted) _message(context.l10n.editorSaveFailed);
     } finally {
       if (mounted) setState(() => _saving = false);
       completion.complete();

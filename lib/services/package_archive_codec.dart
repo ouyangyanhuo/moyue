@@ -1,6 +1,7 @@
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
 
@@ -31,12 +32,24 @@ class PackageArchiveCodec {
     PackageArchiveLimits limits = const PackageArchiveLimits(),
   }) async {
     if (bytes.length > limits.compressedBytes) {
-      throw const FormatException('压缩包超过大小限制');
+      throw const DocumentFailure(
+        DocumentFailureReason.packageTooLarge,
+        '压缩包超过大小限制',
+      );
     }
-    return compute(_decode, (
-      bytes,
-      limits,
-    ), debugLabel: 'moyue-package-decode');
+    try {
+      return await compute(_decode, (
+        bytes,
+        limits,
+      ), debugLabel: 'moyue-package-decode');
+    } on DocumentFailure {
+      rethrow;
+    } on Object catch (error, stack) {
+      Error.throwWithStackTrace(
+        DocumentFailure(DocumentFailureReason.invalidArchive, '$error'),
+        stack,
+      );
+    }
   }
 
   static Future<Uint8List> encode(
@@ -95,7 +108,10 @@ class PackageArchiveCodec {
     final (bytes, limits) = request;
     final directory = ZipDirectory()..read(InputMemoryStream(bytes));
     if (directory.fileHeaders.length > limits.entries) {
-      throw const FormatException('压缩包文件数量超过限制');
+      throw const DocumentFailure(
+        DocumentFailureReason.packageTooLarge,
+        '压缩包文件数量超过限制',
+      );
     }
     final names = <String>{};
     var declaredTotal = 0;
@@ -108,21 +124,37 @@ class PackageArchiveCodec {
         throw const FormatException('压缩包不允许符号链接');
       }
       if (file.filename.endsWith('/') || file.filename.endsWith('\\')) continue;
-      if (!allowedPath(path)) throw FormatException('压缩包包含不支持的文件类型：$path');
+      if (!allowedPath(path)) {
+        throw DocumentFailure(
+          DocumentFailureReason.unsupportedArchiveEntry,
+          '压缩包包含不支持的文件类型：$path',
+        );
+      }
       if (!names.add(path.toLowerCase())) {
         throw FormatException('压缩包包含重复路径：$path');
       }
-      if ((file.flags & 1) != 0) throw const FormatException('暂不支持加密压缩包');
+      if ((file.flags & 1) != 0) {
+        throw const DocumentFailure(
+          DocumentFailureReason.encryptedArchive,
+          '暂不支持加密压缩包',
+        );
+      }
       declaredTotal += header.uncompressedSize;
       if (header.uncompressedSize > limits.fileBytes ||
           file.uncompressedSize > limits.fileBytes ||
           declaredTotal > limits.totalBytes) {
-        throw const FormatException('压缩包解压后大小超过限制');
+        throw const DocumentFailure(
+          DocumentFailureReason.packageTooLarge,
+          '压缩包解压后大小超过限制',
+        );
       }
       pending.add((path, header));
     }
     if (pending.length < 2) {
-      throw const FormatException('ZIP 或 .moyue 中至少需要包含 2 个文件');
+      throw const DocumentFailure(
+        DocumentFailureReason.tooFewFiles,
+        'ZIP 或 .moyue 中至少需要包含 2 个文件',
+      );
     }
     final files = <String, Uint8List>{};
     final hashes = <String, String>{};
@@ -161,14 +193,20 @@ class PackageArchiveCodec {
   ) {
     final (files, limits) = request;
     if (files.length > limits.entries) {
-      throw const FormatException('文档包文件数量超过限制，请分批分享');
+      throw const DocumentFailure(
+        DocumentFailureReason.exportTooLarge,
+        '文档包文件数量超过限制，请分批分享',
+      );
     }
     var total = 0;
     final archive = Archive();
     for (final entry in files.entries) {
       total += entry.value.length;
       if (entry.value.length > limits.fileBytes || total > limits.totalBytes) {
-        throw const FormatException('文档包超过安全大小限制，请分批分享');
+        throw const DocumentFailure(
+          DocumentFailureReason.exportTooLarge,
+          '文档包超过安全大小限制，请分批分享',
+        );
       }
       archive.addFile(ArchiveFile.bytes(safePath(entry.key), entry.value));
     }
@@ -177,6 +215,7 @@ class PackageArchiveCodec {
       output: _LimitedOutput(
         limits.compressedBytes,
         message: '文档包压缩后超过大小限制，请分批分享',
+        reason: DocumentFailureReason.exportTooLarge,
       ),
     );
   }
@@ -184,11 +223,16 @@ class PackageArchiveCodec {
 
 /// Checks actual decompressor writes, not just attacker-controlled ZIP sizes.
 class _LimitedOutput extends OutputMemoryStream {
-  _LimitedOutput(this.limit, {this.message = '压缩包解压后大小超过限制'});
+  _LimitedOutput(
+    this.limit, {
+    this.message = '压缩包解压后大小超过限制',
+    this.reason = DocumentFailureReason.packageTooLarge,
+  });
   final int limit;
   final String message;
+  final DocumentFailureReason reason;
   void _check(int count) {
-    if (length + count > limit) throw FormatException(message);
+    if (length + count > limit) throw DocumentFailure(reason, message);
   }
 
   @override

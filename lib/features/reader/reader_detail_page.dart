@@ -14,6 +14,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
@@ -36,7 +37,6 @@ import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class ReaderDetailPage extends StatefulWidget {
   const ReaderDetailPage({
@@ -111,6 +111,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   bool _userNavigated = false;
   bool _restoring = false;
   bool _usesWebView = false;
+  bool _useNativeHtmlForDocument = false;
   bool _expandedMarkdownSelection = false;
   String _layout = '';
   late String _contentHash;
@@ -339,6 +340,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   void didUpdateWidget(covariant ReaderDetailPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.document.id != widget.document.id) {
+      _useNativeHtmlForDocument = false;
       _progressSession.dispose();
       _restoreTimer?.cancel();
       _document = widget.document;
@@ -383,6 +385,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final inkMode = display?.isInkMode ?? false;
     final useWebView =
         _document.kind == DocumentKind.html &&
+        !_useNativeHtmlForDocument &&
         (display?.htmlWebViewEnabled ?? false);
     final inkBookLayout = inkMode && !useWebView;
     final readerTopInset =
@@ -482,6 +485,15 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           : useWebView
           ? WebViewHtmlView(
               key: _webViewKey,
+              onOpenNativeReader: () {
+                setState(() {
+                  _useNativeHtmlForDocument = true;
+                  _overlayTone.value = null;
+                });
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _restoreNativePosition();
+                });
+              },
               data: _document.content,
               resourceLoader: (source) => MoyueStorageService.instance
                   .readLinkedResource(_document, source),
@@ -1092,6 +1104,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   Future<void> _shareDocument() async {
+    var capturingImage = false;
     try {
       if (_document.kind == DocumentKind.html) {
         await SystemShareService.shareDocument(context, _document);
@@ -1131,7 +1144,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           );
           return;
         case _MarkdownShareOption.image:
+          capturingImage = true;
           final bytes = await _captureEntireMarkdown();
+          capturingImage = false;
           if (!mounted) return;
           await SystemShareService.shareMarkdownImage(
             context,
@@ -1140,8 +1155,17 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           );
           return;
       }
-    } on Object catch (error) {
-      if (mounted) _message(context.l10n.shareDocumentFailed('$error'));
+    } on Object catch (error, stack) {
+      logMoyueFailure('Share document', error, stack);
+      if (!mounted) return;
+      final l10n = context.l10n;
+      _message(
+        switch (error) {
+          _ShareImageTooLarge() => l10n.shareImageTooLarge,
+          _ when capturingImage => l10n.shareImageRetryAsFile,
+          _ => l10n.shareDocumentFailed(documentFailureMessage(context, error)),
+        },
+      );
     }
   }
 
@@ -1233,7 +1257,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         deviceRatio,
         math.min(dimensionRatio, areaRatio),
       );
-      if (pixelRatio < 0.2) throw StateError(errorMessage);
+      if (pixelRatio < 0.2) throw const _ShareImageTooLarge();
       image = await boundary.toImage(pixelRatio: pixelRatio);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       if (data == null) throw StateError(errorMessage);
@@ -1756,9 +1780,7 @@ class _MarkdownDocument extends StatelessWidget {
     void onTapLink(String _, String? href, String _) {
       onInteractiveTap?.call();
       final uri = href == null ? null : Uri.tryParse(href);
-      if (uri != null) {
-        unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
-      }
+      unawaited(openMoyueExternalLink(context, uri));
     }
 
     final markdown = switch (renderingMode) {
@@ -1829,6 +1851,10 @@ class _MarkdownDocument extends StatelessWidget {
       child: markdown,
     );
   }
+}
+
+class _ShareImageTooLarge implements Exception {
+  const _ShareImageTooLarge();
 }
 
 TextSelectionToolbarAnchors _markdownSelectionMenuAnchors(

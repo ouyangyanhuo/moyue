@@ -6,6 +6,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/native_html_view.dart';
 import 'package:moyue_application/features/reader/webview_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
@@ -85,6 +86,12 @@ void main() {
 
     final webHeaderSignatures = _headerSignatures(tester);
     final webTitleSignature = _titleSignature(webTitle);
+
+    await tester.tap(find.text('用原生阅读器打开'));
+    await tester.pump();
+    expect(find.byType(WebViewHtmlView), findsNothing);
+    expect(find.byType(NativeHtmlView), findsOneWidget);
+    expect(display.htmlWebViewEnabled, isTrue);
 
     await tester.pumpWidget(
       MaterialApp(

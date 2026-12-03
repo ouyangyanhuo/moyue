@@ -9,8 +9,10 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
+import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
@@ -33,33 +35,28 @@ import 'package:moyue_application/widgets/scrolling_title.dart';
 Future<void> _showUnsupportedImportDialog(
   BuildContext context,
   String fileName,
-) => showDialog<void>(
-  context: context,
-  builder: (dialogContext) => AlertDialog(
-    icon: const Icon(Icons.error_outline_rounded),
-    title: Text(dialogContext.l10n.unsupportedImportFileTitle),
-    content: Text(
-      dialogContext.l10n.unsupportedImportFileDescription(fileName),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(dialogContext),
-        child: Text(dialogContext.l10n.gotIt),
-      ),
-    ],
-  ),
-);
+) async {
+  showMoyueSnackBar(
+    context,
+    context.l10n.unsupportedImportFileDescription(fileName),
+    title: context.l10n.unsupportedImportFileTitle,
+  );
+}
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({
     required this.documents,
     required this.loading,
     this.folders = const [],
+    this.loadFailed = false,
+    this.onRetry,
     super.key,
   });
   final List<ReadingDocument> documents;
   final List<LibraryFolder> folders;
   final bool loading;
+  final bool loadFailed;
+  final VoidCallback? onRetry;
 
   @override
   State<LibraryPage> createState() => LibraryPageState();
@@ -71,6 +68,7 @@ class LibraryPageState extends State<LibraryPage> {
   final Set<String> _selectedFolderIds = {};
   Map<String, ReadingProgress> _progress = const {};
   bool _creatingSample = false;
+  bool _deleting = false;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
 
   bool get _selecting =>
@@ -191,10 +189,25 @@ class LibraryPageState extends State<LibraryPage> {
                   : _librarySubtitle(context),
             ),
           ),
+          if (widget.loadFailed)
+            SliverToBoxAdapter(
+              child: ListTile(
+                leading: const Icon(Icons.error_outline_rounded),
+                title: Text(l10n.libraryLoadFailed),
+                trailing: TextButton(
+                  onPressed: widget.onRetry,
+                  child: Text(l10n.retryOperation),
+                ),
+              ),
+            ),
           if (widget.loading)
             const SliverFillRemaining(
               child: Center(child: CircularProgressIndicator()),
             )
+          else if (widget.loadFailed &&
+              filtered.isEmpty &&
+              filteredFolders.isEmpty)
+            const SliverToBoxAdapter(child: SizedBox.shrink())
           else if (filtered.isEmpty && filteredFolders.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -395,9 +408,14 @@ class LibraryPageState extends State<LibraryPage> {
           _selectedFolderIds.clear();
         });
       }
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(context, context.l10n.moveFailed, '$error');
+        await _showNotice(
+          context,
+          context.l10n.moveFailed,
+          documentFailureMessage(context, error),
+        );
       }
     }
   }
@@ -417,50 +435,60 @@ class LibraryPageState extends State<LibraryPage> {
         documents: documents,
         folders: exports,
       );
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(context, context.l10n.shareFailed, '$error');
+        await _showNotice(
+          context,
+          context.l10n.shareFailed,
+          documentFailureMessage(context, error),
+        );
       }
     }
   }
 
   Future<void> _deleteSelected() async {
-    final count = _selectionCount;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.deleteItemsQuestion(count)),
-        content: Text(context.l10n.deleteItemsWarning),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.cancel),
+    if (_deleting || !_selecting) return;
+    final storage = MoyueStorageService.instance;
+    final actions = <({Future<void> Function() delete, VoidCallback deselect})>[
+      for (final document in widget.documents)
+        if (_selectedIds.contains(document.id))
+          (
+            delete: () => storage.deleteDocument(document),
+            deselect: () => _selectedIds.remove(document.id),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.delete),
+      for (final folder in widget.folders)
+        if (_selectedFolderIds.contains(folder.id))
+          (
+            delete: () => storage.deleteFolder(folder),
+            deselect: () => _selectedFolderIds.remove(folder.id),
           ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    final selected = widget.documents
-        .where((document) => _selectedIds.contains(document.id))
-        .toList(growable: false);
-    for (final document in selected) {
-      await MoyueStorageService.instance.deleteDocument(document);
-    }
-    final selectedFolders = widget.folders
-        .where((folder) => _selectedFolderIds.contains(folder.id))
-        .toList(growable: false);
-    for (final folder in selectedFolders) {
-      await MoyueStorageService.instance.deleteFolder(folder);
-    }
-    if (mounted) {
-      setState(() {
-        _selectedIds.clear();
-        _selectedFolderIds.clear();
-      });
+    ];
+    if (actions.isEmpty) return;
+    _deleting = true;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(context.l10n.deleteItemsQuestion(actions.length)),
+          content: Text(context.l10n.deleteItemsWarning),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.delete),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await _deleteLibraryItems(context, actions);
+    } finally {
+      _deleting = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -482,9 +510,15 @@ class LibraryPageState extends State<LibraryPage> {
     if (name == null || !mounted) return;
     try {
       await MoyueStorageService.instance.createFolder(name);
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        showMoyueSnackBar(context, context.l10n.folderCreateFailed('$error'));
+        showMoyueSnackBar(
+          context,
+          context.l10n.folderCreateFailed(
+            documentFailureMessage(context, error),
+          ),
+        );
       }
     }
   }
@@ -505,11 +539,14 @@ class LibraryPageState extends State<LibraryPage> {
       );
       if (!mounted) return;
       await Navigator.of(context).push(readerDetailRoute(context, document));
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
         showMoyueSnackBar(
           context,
-          context.l10n.createMarkdownFailed('$error'),
+          context.l10n.createMarkdownFailed(
+            documentFailureMessage(context, error),
+          ),
         );
       }
     } finally {
@@ -534,7 +571,10 @@ class LibraryPageState extends State<LibraryPage> {
       final bytes = await file.readAsBytes();
       if (DocumentImportPolicy.textExtensions.contains(extension) &&
           bytes.length > 8 * 1024 * 1024) {
-        throw FormatException(l10n.documentTextLimit);
+        throw DocumentFailure(
+          DocumentFailureReason.textTooLarge,
+          l10n.documentTextLimit,
+        );
       }
       final document = await MoyueStorageService.instance.importDocumentPackage(
         fileName: file.name,
@@ -542,9 +582,13 @@ class LibraryPageState extends State<LibraryPage> {
       );
       if (!mounted) return;
       await Navigator.of(context).push(readerDetailRoute(context, document));
-    } on Exception catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        showMoyueSnackBar(context, context.l10n.importFailed('$error'));
+        showMoyueSnackBar(
+          context,
+          context.l10n.importFailed(documentFailureMessage(context, error)),
+        );
       }
     }
   }
@@ -776,6 +820,7 @@ class _FolderPageState extends State<_FolderPage> {
   late LibraryFolder _folder;
   int _reloadGeneration = 0;
   bool _indexReloading = false;
+  bool _deleting = false;
   final Set<String> _selectedIds = {};
   final Set<String> _selectedDirectories = {};
   final GlobalKey _expandedDropAreaKey = GlobalKey(
@@ -864,9 +909,8 @@ class _FolderPageState extends State<_FolderPage> {
                 thickness: 0.6,
                 indent: 8,
                 endIndent: 8,
-                color: Theme.of(
-                  context,
-                ).colorScheme.outlineVariant.withValues(alpha: 0.55),
+                color: Theme.of(context).colorScheme.outlineVariant
+                    .withValues(alpha: 0.55),
               );
             },
             itemBuilder: (context, index) {
@@ -1369,7 +1413,14 @@ class _FolderPageState extends State<_FolderPage> {
 
   Future<void> _chooseMoveDestination(_FolderMovePayload selection) async {
     if (!mounted) return;
-    final folders = await MoyueStorageService.instance.loadFolders();
+    final List<LibraryFolder> folders;
+    try {
+      folders = await MoyueStorageService.instance.loadFolders();
+    } on Object catch (error, stack) {
+      logMoyueFailure('Load move destinations', error, stack);
+      if (mounted) showMoyueSnackBar(context, context.l10n.libraryLoadFailed);
+      return;
+    }
     final currentMatches = folders.where((folder) => folder.id == _folder.id);
     if (currentMatches.isNotEmpty) _folder = currentMatches.first;
     final targets = _buildMoveDestinations([
@@ -1433,9 +1484,14 @@ class _FolderPageState extends State<_FolderPage> {
         documents: standaloneDocuments,
         folders: exports,
       );
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(context, context.l10n.shareFailed, '$error');
+        await _showNotice(
+          context,
+          context.l10n.shareFailed,
+          documentFailureMessage(context, error),
+        );
       }
     }
   }
@@ -1445,9 +1501,14 @@ class _FolderPageState extends State<_FolderPage> {
       final export = await MoyueStorageService.instance.exportFolder(_folder);
       if (!mounted) return;
       await SystemShareService.shareMoyue(context, export);
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(context, context.l10n.shareFailed, '$error');
+        await _showNotice(
+          context,
+          context.l10n.shareFailed,
+          documentFailureMessage(context, error),
+        );
       }
     }
   }
@@ -1479,10 +1540,15 @@ class _FolderPageState extends State<_FolderPage> {
       } else {
         setState(() => _folder = current.first);
       }
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (!mounted) return;
       setState(() => _dragging = false);
-      await _showNotice(context, context.l10n.moveFailed, '$error');
+      await _showNotice(
+        context,
+        context.l10n.moveFailed,
+        documentFailureMessage(context, error),
+      );
     }
   }
 
@@ -1502,63 +1568,81 @@ class _FolderPageState extends State<_FolderPage> {
       if (mounted && generation == _reloadGeneration && matches.isNotEmpty) {
         setState(() => _folder = matches.first);
       }
-    } on Object {
-      // Preserve the visible index while a failed storage load is retried.
+    } on Object catch (error, stack) {
+      logMoyueFailure('Load folder', error, stack);
+      if (mounted &&
+          generation == _reloadGeneration &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        showMoyueSnackBar(context, context.l10n.libraryLoadFailed);
+      }
     } finally {
       if (generation == _reloadGeneration) _indexReloading = false;
     }
   }
 
   Future<void> _deleteSelected() async {
-    final count = _selectionCount;
+    if (_deleting || !_selecting) return;
+    final storage = MoyueStorageService.instance;
+    final folder = _folder;
     final includesFolders = _selectedDirectories.isNotEmpty;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.deleteProjectsQuestion(count)),
-        content: Text(
-          includesFolders
-              ? context.l10n.deleteFoldersWarning
-              : context.l10n.deleteDocumentsWarning,
+    final actions = <({Future<void> Function() delete, VoidCallback deselect})>[
+      for (final document in folder.documents)
+        if (_selectedIds.contains(document.id))
+          (
+            delete: () => storage.deleteDocument(document),
+            deselect: () => _selectedIds.remove(document.id),
+          ),
+      for (final path in _selectedDirectories)
+        (
+          delete: () =>
+              storage.deleteSubfolder(rootFolder: folder, logicalPath: path),
+          deselect: () => _selectedDirectories.remove(path),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.cancel),
+    ];
+    if (actions.isEmpty) return;
+    _deleting = true;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(context.l10n.deleteProjectsQuestion(actions.length)),
+          content: Text(
+            includesFolders
+                ? context.l10n.deleteFoldersWarning
+                : context.l10n.deleteDocumentsWarning,
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.delete),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    final selected = _folder.documents
-        .where((document) => _selectedIds.contains(document.id))
-        .toList(growable: false);
-    for (final document in selected) {
-      await MoyueStorageService.instance.deleteDocument(document);
-    }
-    for (final logicalPath in _selectedDirectories.toList(growable: false)) {
-      await MoyueStorageService.instance.deleteSubfolder(
-        rootFolder: _folder,
-        logicalPath: logicalPath,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.delete),
+            ),
+          ],
+        ),
       );
+      if (confirmed != true || !mounted) return;
+      await _deleteLibraryItems(context, actions);
+      if (!mounted) return;
+      final folders = await MoyueStorageService.instance.loadFolders();
+      if (!mounted) return;
+      final matches = folders.where((folder) => folder.id == _folder.id);
+      if (matches.isEmpty) {
+        moyuePopCurrentRoute(context);
+        return;
+      }
+      setState(() {
+        _folder = matches.first;
+      });
+    } on Object catch (error, stack) {
+      logMoyueFailure('Reload folder after deletion', error, stack);
+      if (mounted) showMoyueSnackBar(context, context.l10n.libraryLoadFailed);
+    } finally {
+      _deleting = false;
+      if (mounted) setState(() {});
     }
-    if (!mounted) return;
-    final folders = await MoyueStorageService.instance.loadFolders();
-    if (!mounted) return;
-    final matches = folders.where((folder) => folder.id == _folder.id);
-    if (matches.isEmpty) {
-      moyuePopCurrentRoute(context);
-      return;
-    }
-    setState(() {
-      _folder = matches.first;
-      _selectedIds.clear();
-      _selectedDirectories.clear();
-    });
   }
 
   Future<void> _renameFolder() async {
@@ -1575,9 +1659,14 @@ class _FolderPageState extends State<_FolderPage> {
     try {
       await MoyueStorageService.instance.renameFolder(_folder, name);
       if (mounted) setState(() => _folder = _folder.copyWith(name: name));
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(context, context.l10n.renameFolderTitle, '$error');
+        await _showNotice(
+          context,
+          context.l10n.renameFolderTitle,
+          documentFailureMessage(context, error),
+        );
       }
     }
   }
@@ -1606,12 +1695,15 @@ class _FolderPageState extends State<_FolderPage> {
         name: name,
       );
       await _reloadFolder();
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
         await _showNotice(
           context,
           context.l10n.newFolder,
-          context.l10n.folderCreateFailed('$error'),
+          context.l10n.folderCreateFailed(
+            documentFailureMessage(context, error),
+          ),
         );
       }
     }
@@ -1639,11 +1731,14 @@ class _FolderPageState extends State<_FolderPage> {
         markdownEditorRoute,
         arguments: markdownEditorArguments(document),
       );
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
         showMoyueSnackBar(
           context,
-          context.l10n.createMarkdownFailed('$error'),
+          context.l10n.createMarkdownFailed(
+            documentFailureMessage(context, error),
+          ),
         );
       }
     }
@@ -1662,7 +1757,10 @@ class _FolderPageState extends State<_FolderPage> {
       final bytes = await file.readAsBytes();
       if (DocumentImportPolicy.textExtensions.contains(extension) &&
           bytes.length > 8 * 1024 * 1024) {
-        throw FormatException(l10n.fileLimit);
+        throw DocumentFailure(
+          DocumentFailureReason.textTooLarge,
+          l10n.documentTextLimit,
+        );
       }
       await MoyueStorageService.instance.importDocumentPackageIntoFolder(
         folder: _folder,
@@ -1671,9 +1769,13 @@ class _FolderPageState extends State<_FolderPage> {
         logicalDirectory: widget.subPath,
       );
       await _reloadFolder();
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        showMoyueSnackBar(context, context.l10n.importFailed('$error'));
+        showMoyueSnackBar(
+          context,
+          context.l10n.importFailed(documentFailureMessage(context, error)),
+        );
       }
     }
   }
@@ -2466,20 +2568,37 @@ class _LibraryMovePayload {
   final List<LibraryFolder> folders;
 }
 
-Future<void> _showNotice(BuildContext context, String title, String message) =>
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(context.l10n.gotIt),
-          ),
-        ],
-      ),
-    );
+Future<void> _deleteLibraryItems(
+  BuildContext context,
+  List<({Future<void> Function() delete, VoidCallback deselect})> actions,
+) async {
+  var failed = 0;
+  for (final action in actions) {
+    try {
+      await action.delete();
+      action.deselect();
+    } on Object catch (error, stack) {
+      failed++;
+      logMoyueFailure('Delete library item', error, stack);
+    }
+  }
+  if (!context.mounted || failed == 0) return;
+  final completed = actions.length - failed;
+  showMoyueSnackBar(
+    context,
+    completed == 0
+        ? context.l10n.deleteOperationFailed
+        : context.l10n.deletePartiallyFailed(completed, failed),
+  );
+}
+
+Future<void> _showNotice(
+  BuildContext context,
+  String title,
+  String message,
+) async {
+  showMoyueSnackBar(context, message, title: title);
+}
 
 class _EmptyLibrary extends StatelessWidget {
   const _EmptyLibrary({
@@ -2506,10 +2625,7 @@ class _EmptyLibrary extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              l10n.noMatchingDocuments,
-              style: theme.textTheme.titleMedium,
-            ),
+            Text(l10n.noMatchingDocuments, style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
             Text(
               l10n.tryAnotherKeyword,

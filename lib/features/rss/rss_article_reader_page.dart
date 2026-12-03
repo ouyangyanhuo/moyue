@@ -10,6 +10,7 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/markdown_math.dart';
@@ -26,8 +27,8 @@ import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 Route<void> rssArticleReaderRoute(
   BuildContext context,
@@ -534,11 +535,10 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
             ),
           ),
         );
-    } on Object {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Save RSS article to library', error, stack);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(l10n.rssSaveToLibraryFailed)));
+      showMoyueSnackBar(context, l10n.rssSaveToLibraryFailed);
     } finally {
       if (mounted) setState(() => _savingToLibrary = false);
     }
@@ -547,12 +547,10 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
   Future<void> _openInBrowser() async {
     final link = _readerArticle.link ?? widget.article.link;
     if (link == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.articleHasNoLink)),
-      );
+      showMoyueSnackBar(context, context.l10n.articleHasNoLink);
       return;
     }
-    await launchUrl(link, mode: LaunchMode.externalApplication);
+    await openMoyueExternalLink(context, link);
   }
 
   Future<Uint8List?> _loadRemoteImage(String url) async {

@@ -1,14 +1,26 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
+import 'package:moyue_application/core/moyue_error_log.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:rss_dart/dart_rss.dart';
 
 enum FeedRefreshPhase { connecting, downloading, parsing, completed }
+
+enum FeedLoadFailure {
+  notFound,
+  accessDenied,
+  server,
+  timeout,
+  tooLarge,
+  invalidFeed,
+  network,
+}
 
 class FeedRefreshProgress {
   const FeedRefreshProgress({
@@ -37,14 +49,14 @@ class FeedLoadResult {
     required this.rawBody,
     this.siteUrl,
     this.iconUrl,
-    this.errorMessage,
+    this.failure,
   });
   final String title;
   final List<FeedArticle> articles;
   final String rawBody;
   final Uri? siteUrl;
   final Uri? iconUrl;
-  final String? errorMessage;
+  final FeedLoadFailure? failure;
 }
 
 class RssService {
@@ -73,24 +85,33 @@ class RssService {
           .send(request)
           .timeout(const Duration(seconds: 12));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        await response.stream.drain<void>();
+        await response.stream.listen(null).cancel();
+        logMoyueFailure(
+          'Load RSS feed',
+          'HTTP ${response.statusCode}',
+          StackTrace.current,
+        );
         return FeedLoadResult(
           title: source.title,
           articles: const [],
           rawBody: '',
-          errorMessage: '订阅源返回 ${response.statusCode}',
+          failure: switch (response.statusCode) {
+            404 || 410 => FeedLoadFailure.notFound,
+            401 || 403 => FeedLoadFailure.accessDenied,
+            _ => FeedLoadFailure.server,
+          },
         );
       }
 
       final contentLength = response.contentLength;
       final hasExact = contentLength != null && contentLength > 0;
       if (hasExact && contentLength > _maxFeedBytes) {
-        await response.stream.drain<void>();
+        await response.stream.listen(null).cancel();
         return FeedLoadResult(
           title: source.title,
           articles: const [],
           rawBody: '',
-          errorMessage: '订阅源体积超过 8 MB 上限',
+          failure: FeedLoadFailure.tooLarge,
         );
       }
       final builder = BytesBuilder(copy: false);
@@ -109,14 +130,15 @@ class RssService {
         ),
       );
 
-      await for (final chunk
-          in response.stream.timeout(const Duration(seconds: 12))) {
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 12),
+      )) {
         if (totalWatch.elapsed > _maxDownloadDuration) {
           return FeedLoadResult(
             title: source.title,
             articles: const [],
             rawBody: '',
-            errorMessage: '订阅源下载超时',
+            failure: FeedLoadFailure.timeout,
           );
         }
         received += chunk.length;
@@ -125,7 +147,7 @@ class RssService {
             title: source.title,
             articles: const [],
             rawBody: '',
-            errorMessage: '订阅源体积超过 8 MB 上限',
+            failure: FeedLoadFailure.tooLarge,
           );
         }
         builder.add(chunk);
@@ -166,22 +188,34 @@ class RssService {
         ),
       );
       final bytes = builder.takeBytes();
-      if (bytes.length >= _isolateParseThresholdBytes) {
-        return await compute(_decodeAndParseFeedInIsolate, (
-          source: source,
-          bytes: bytes,
-        ));
+      try {
+        if (bytes.length >= _isolateParseThresholdBytes) {
+          return await compute(_decodeAndParseFeedInIsolate, (
+            source: source,
+            bytes: bytes,
+          ));
+        }
+        return parse(source, decodeImportedText(bytes));
+      } on Object catch (error, stack) {
+        logMoyueFailure('Parse RSS feed', error, stack);
+        return _failure(source, FeedLoadFailure.invalidFeed);
       }
-      return parse(source, decodeImportedText(bytes));
-    } on Object catch (error) {
-      return FeedLoadResult(
+    } on TimeoutException catch (error, stack) {
+      logMoyueFailure('RSS request timed out', error, stack);
+      return _failure(source, FeedLoadFailure.timeout);
+    } on Object catch (error, stack) {
+      logMoyueFailure('Load RSS feed', error, stack);
+      return _failure(source, FeedLoadFailure.network);
+    }
+  }
+
+  FeedLoadResult _failure(FeedSource source, FeedLoadFailure failure) =>
+      FeedLoadResult(
         title: source.title,
         articles: const [],
         rawBody: '',
-        errorMessage: '无法读取订阅源：$error',
+        failure: failure,
       );
-    }
-  }
 
   Future<FeedLoadResult> parseAsync(FeedSource source, String body) {
     if (body.length >= _isolateParseThresholdBytes) {

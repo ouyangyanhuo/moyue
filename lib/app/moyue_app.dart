@@ -7,6 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/debug/debug_fps_overlay.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
@@ -73,7 +74,7 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
           ? l10n.fileImported(event.fileName)
           : l10n.fileImportFailed(
               event.fileName,
-              event.error ?? l10n.unknownError,
+              documentFailureMessage(messageContext, event.error),
             );
       final overlay = _navigatorKey.currentState?.overlay;
       if (overlay != null) {
@@ -306,6 +307,7 @@ class _MoyueShellState extends State<MoyueShell> {
   List<ReadingDocument> _documents = const [];
   List<LibraryFolder> _folders = const [];
   bool _loading = true;
+  bool _libraryLoadFailed = false;
   bool _exitArmed = false;
   Timer? _exitTimer;
   int _reloadGeneration = 0;
@@ -328,7 +330,7 @@ class _MoyueShellState extends State<MoyueShell> {
   Future<void> _reloadDocuments() async {
     final generation = ++_reloadGeneration;
     final changed = _storage.changedDocument;
-    if (changed != null && !_loading && !_indexReloading) {
+    if (changed != null && !_loading && !_indexReloading && !_libraryLoadFailed) {
       setState(() {
         _documents = [
           for (final document in _documents)
@@ -349,16 +351,13 @@ class _MoyueShellState extends State<MoyueShell> {
         setState(() {
           _documents = documents;
           _folders = folders;
+          _libraryLoadFailed = false;
         });
       }
-    } on Object {
-      // 加载失败（含存储后端缺失等 Error）一律回退到空状态，
-      // 避免未处理异步异常打断 UI。
+    } on Object catch (error, stack) {
+      logMoyueFailure('Load library', error, stack);
       if (mounted && generation == _reloadGeneration) {
-        setState(() {
-          _documents = const [];
-          _folders = const [];
-        });
+        setState(() => _libraryLoadFailed = true);
       }
     } finally {
       if (mounted && generation == _reloadGeneration) {
@@ -400,6 +399,10 @@ class _MoyueShellState extends State<MoyueShell> {
         documents: _documents,
         folders: _folders,
         loading: _loading,
+        loadFailed: _libraryLoadFailed,
+        onRetry: () {
+          if (!_indexReloading) unawaited(_reloadDocuments());
+        },
       ),
       _rssPage,
       _settingsPage,

@@ -94,29 +94,36 @@ class MoyueStorageService extends ChangeNotifier {
   }
 
   Future<void> deleteFolder(LibraryFolder folder) async {
-    await _packages.deleteFolderById(folder.id);
-    for (final doc in folder.documents) {
-      unawaited(RssArticleCacheService.instance.unlinkByDocumentId(doc.id));
+    try {
+      await _packages.deleteFolderById(folder.id);
+      for (final doc in folder.documents) {
+        unawaited(RssArticleCacheService.instance.unlinkByDocumentId(doc.id));
+      }
+    } finally {
+      // An index entry may have been removed before file cleanup failed.
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   Future<void> deleteSubfolder({
     required LibraryFolder rootFolder,
     required String logicalPath,
   }) async {
-    await _packages.deleteSubfolder(
-      rootFolder: rootFolder,
-      logicalPath: logicalPath,
-    );
-    final prefix = '$logicalPath/';
-    for (final doc in rootFolder.documents) {
-      final path = doc.logicalPath;
-      if (path != null && (path == logicalPath || path.startsWith(prefix))) {
-        unawaited(RssArticleCacheService.instance.unlinkByDocumentId(doc.id));
+    try {
+      await _packages.deleteSubfolder(
+        rootFolder: rootFolder,
+        logicalPath: logicalPath,
+      );
+      final prefix = '$logicalPath/';
+      for (final doc in rootFolder.documents) {
+        final path = doc.logicalPath;
+        if (path != null && (path == logicalPath || path.startsWith(prefix))) {
+          unawaited(RssArticleCacheService.instance.unlinkByDocumentId(doc.id));
+        }
       }
+    } finally {
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   Future<void> renameFolder(LibraryFolder folder, String name) async {
@@ -406,13 +413,18 @@ class MoyueStorageService extends ChangeNotifier {
   }
 
   Future<void> deleteDocument(ReadingDocument document) async {
-    if (document.folderId == null) {
-      await _backend.deleteDocument(document);
-    } else {
-      await _packages.deleteDocument(document);
+    try {
+      if (document.folderId == null) {
+        await _backend.deleteDocument(document);
+      } else {
+        await _packages.deleteDocument(document);
+      }
+      unawaited(
+        RssArticleCacheService.instance.unlinkByDocumentId(document.id),
+      );
+    } finally {
+      notifyListeners();
     }
-    unawaited(RssArticleCacheService.instance.unlinkByDocumentId(document.id));
-    notifyListeners();
   }
 
   Future<List<FeedSource>> loadFeedSources() => _packages.loadFeedSources();

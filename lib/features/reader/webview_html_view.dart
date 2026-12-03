@@ -3,12 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/features/reader/webview_reading_progress.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -32,6 +32,7 @@ class WebViewHtmlView extends StatefulWidget {
     this.initialProgress,
     this.progressLayout = '',
     this.onReadingPosition,
+    this.onOpenNativeReader,
     super.key,
   });
 
@@ -48,6 +49,7 @@ class WebViewHtmlView extends StatefulWidget {
   final Future<ReadingProgress?>? initialProgress;
   final String progressLayout;
   final ValueChanged<ReadingProgress>? onReadingPosition;
+  final VoidCallback? onOpenNativeReader;
 
   @override
   State<WebViewHtmlView> createState() => WebViewHtmlViewState();
@@ -59,7 +61,7 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
 
   WebViewController? _controller;
   bool _loading = true;
-  String? _error;
+  bool _loadFailed = false;
   ReaderOverlayTone? _lastSurfaceTone;
   ReadingProgress? _latestProgress;
   int _loadGeneration = 0;
@@ -116,7 +118,7 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = context.l10n.unsupportedWebViewPlatform;
+          _loadFailed = true;
         });
       }
       return;
@@ -124,7 +126,8 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
     if (mounted) {
       setState(() {
         _loading = true;
-        _error = null;
+        _loadFailed = false;
+        _controller = null;
       });
     }
     try {
@@ -136,72 +139,85 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
         missingResourceLabel: context.l10n.referencedResourceMissing,
       );
       if (!mounted || generation != _loadGeneration) return;
-      final controller = WebViewController()
-        ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..setBackgroundColor(Colors.transparent)
-        ..addJavaScriptChannel(
-          _surfaceToneChannel,
-          onMessageReceived: _handleSurfaceTone,
-        )
-        ..addJavaScriptChannel(
-          _progressChannel,
-          onMessageReceived: (message) {
-            if (mounted && generation == _loadGeneration) {
-              _handleReadingPosition(message);
+      final controller = WebViewController();
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await controller.setBackgroundColor(Colors.transparent);
+      await controller.addJavaScriptChannel(
+        _surfaceToneChannel,
+        onMessageReceived: _handleSurfaceTone,
+      );
+      await controller.addJavaScriptChannel(
+        _progressChannel,
+        onMessageReceived: (message) {
+          if (mounted && generation == _loadGeneration) {
+            _handleReadingPosition(message);
+          }
+        },
+      );
+      await controller.setVerticalScrollBarEnabled(false);
+      await controller.setHorizontalScrollBarEnabled(false);
+      await controller.setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) async {
+            final progress = _latestProgress ?? await initialProgress;
+            if (!mounted || generation != _loadGeneration) return;
+            await _applyTextScale();
+            await _installSurfaceToneObserver();
+            if (!mounted || generation != _loadGeneration) return;
+            try {
+              await _controller?.runJavaScript(
+                buildWebViewReadingProgressScript(
+                  channel: _progressChannel,
+                  layout: widget.progressLayout,
+                  initial: progress,
+                ),
+              );
+            } on Object {
+              // Reading stays usable if the page rejects injected scripts.
             }
+            if (!mounted || generation != _loadGeneration) return;
+            setState(() => _loading = false);
           },
-        )
-        ..setVerticalScrollBarEnabled(false)
-        ..setHorizontalScrollBarEnabled(false)
-        ..setNavigationDelegate(
-          NavigationDelegate(
-            onPageFinished: (_) async {
-              final progress = _latestProgress ?? await initialProgress;
-              if (!mounted || generation != _loadGeneration) return;
-              await _applyTextScale();
-              await _installSurfaceToneObserver();
-              if (!mounted || generation != _loadGeneration) return;
-              try {
-                await _controller?.runJavaScript(
-                  buildWebViewReadingProgressScript(
-                    channel: _progressChannel,
-                    layout: widget.progressLayout,
-                    initial: progress,
-                  ),
-                );
-              } on Object {
-                // Reading stays usable if the page rejects injected scripts.
-              }
-              if (!mounted || generation != _loadGeneration) return;
-              setState(() => _loading = false);
-            },
-            onWebResourceError: (error) {
-              if (error.isForMainFrame != true || !mounted) return;
-              setState(() {
-                _loading = false;
-                _error = error.description;
-              });
-            },
-            onNavigationRequest: (request) {
-              final uri = Uri.tryParse(request.url);
-              if (uri == null ||
-                  uri.scheme == 'data' ||
-                  uri.scheme == 'about' ||
-                  uri.scheme.isEmpty) {
-                return NavigationDecision.navigate;
-              }
-              unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
-              return NavigationDecision.prevent;
-            },
-          ),
-        );
+          onWebResourceError: (error) {
+            if (error.isForMainFrame != true ||
+                !mounted ||
+                generation != _loadGeneration) {
+              return;
+            }
+            logMoyueFailure(
+              'Load HTML in WebView',
+              error.description,
+              StackTrace.current,
+            );
+            setState(() {
+              _loading = false;
+              _loadFailed = true;
+            });
+          },
+          onNavigationRequest: (request) {
+            final uri = Uri.tryParse(request.url);
+            if (uri == null ||
+                uri.scheme == 'data' ||
+                uri.scheme == 'about' ||
+                uri.scheme.isEmpty) {
+              return NavigationDecision.navigate;
+            }
+            if (mounted && generation == _loadGeneration) {
+              unawaited(openMoyueExternalLink(context, uri));
+            }
+            return NavigationDecision.prevent;
+          },
+        ),
+      );
+      if (!mounted || generation != _loadGeneration) return;
       _controller = controller;
       await controller.loadHtmlString(html);
-    } on Object catch (error) {
-      if (!mounted) return;
+    } on Object catch (error, stack) {
+      logMoyueFailure('Initialize HTML WebView', error, stack);
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loading = false;
-        _error = '$error';
+        _loadFailed = true;
       });
     }
   }
@@ -515,17 +531,38 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
+    final l10n = context.l10n;
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (controller != null) _buildWebView(controller),
-        if (_error case final error?)
+        if (controller != null && !_loadFailed) _buildWebView(controller),
+        if (_loadFailed)
           ColoredBox(
             color: Theme.of(context).colorScheme.surface,
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(28),
-                child: Text(error, textAlign: TextAlign.center),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _supported
+                          ? l10n.htmlLoadFailed
+                          : l10n.unsupportedWebViewPlatform,
+                      textAlign: TextAlign.center,
+                    ),
+                    if (_supported)
+                      TextButton(
+                        onPressed: _load,
+                        child: Text(l10n.retryOperation),
+                      ),
+                    if (widget.onOpenNativeReader case final openNative?)
+                      TextButton(
+                        onPressed: openNative,
+                        child: Text(l10n.openNativeReader),
+                      ),
+                  ],
+                ),
               ),
             ),
           )

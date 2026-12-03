@@ -645,6 +645,8 @@ void main() {
     await tester.tap(find.text('导入文件或文档包'));
     await tester.pumpAndSettle();
 
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const ValueKey('moyue-floating-toast')), findsOneWidget);
     expect(find.text('不支持此文件'), findsOneWidget);
     expect(find.textContaining('财务报表.pdf'), findsOneWidget);
     expect(find.textContaining('.htm'), findsOneWidget);

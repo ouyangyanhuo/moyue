@@ -47,6 +47,107 @@ class AppLocalizationsZh extends AppLocalizations {
   String get unknownError => '未知错误';
 
   @override
+  String get retryOperation => '重试';
+
+  @override
+  String get operationRetryHint => '请重试。';
+
+  @override
+  String get importFileUnreadable => '无法读取文件，请重新分享或导入本地副本。';
+
+  @override
+  String get libraryLoadFailed => '无法读取书库。';
+
+  @override
+  String get deleteOperationFailed => '无法删除所选项目，请重试。';
+
+  @override
+  String deletePartiallyFailed(int completed, int failed) {
+    return '已删除 $completed 项，$failed 项未能确认删除。';
+  }
+
+  @override
+  String get packageTooLarge => '文档包超过大小或文件数量限制，请缩小文档包后重试。';
+
+  @override
+  String get invalidDocumentPackage => '文档包已损坏或格式不受支持，请重新下载或导出一份。';
+
+  @override
+  String get encryptedDocumentPackage => '暂不支持加密压缩包。请解压后导入未加密的副本。';
+
+  @override
+  String get packageNeedsTwoFiles => '文档包至少需要包含两个文件。';
+
+  @override
+  String get packageNeedsDocument => '文档包中至少需要一个 Markdown 或 HTML 文档。';
+
+  @override
+  String get unsupportedPackageEntry => '文档包内包含不支持的文件类型，请移除后重试。';
+
+  @override
+  String get duplicateFolderName => '此处已有同名文件夹，请使用其他名称。';
+
+  @override
+  String get documentDestinationMissing => '文件或文件夹已不存在，请刷新书库后重新选择。';
+
+  @override
+  String get invalidFolderMove => '不能把文件夹移入自身或其子文件夹。';
+
+  @override
+  String get emptyFolderExport => '空文件夹无法导出，请先添加文档。';
+
+  @override
+  String get exportPackageTooLarge => '文档包超过导出限制，请分批分享。';
+
+  @override
+  String get editorSaveFailed => '保存失败，修改仍在编辑器中。';
+
+  @override
+  String get editorImageTooLarge => '图片超过 8 MB，请选择较小的图片。';
+
+  @override
+  String get rssStoredFeedsFailed => '无法读取本地订阅。';
+
+  @override
+  String get rssRefreshRetry => '刷新失败，点按重试。';
+
+  @override
+  String get rssFeedNotFound => '订阅源不存在，请检查地址。';
+
+  @override
+  String get rssFeedAccessDenied => '网站拒绝访问此订阅源。';
+
+  @override
+  String get rssFeedServerError => '订阅源服务器未能完成请求，请稍后重试。';
+
+  @override
+  String get rssFeedTimeout => '订阅源请求超时，请重试。';
+
+  @override
+  String get rssFeedTooLarge => '订阅源超过 8 MB 的下载限制。';
+
+  @override
+  String get rssFeedInvalid => '这个地址未返回有效的 RSS 或 Atom 内容。';
+
+  @override
+  String get rssFeedNetworkError => '无法连接订阅源，请检查网络后重试。';
+
+  @override
+  String get htmlLoadFailed => '无法加载此 HTML 文档。';
+
+  @override
+  String get openNativeReader => '用原生阅读器打开';
+
+  @override
+  String get cannotOpenLink => '无法打开此链接。';
+
+  @override
+  String get shareImageTooLarge => '文档太长，无法生成一张分享图片。请改为分享文件或文字。';
+
+  @override
+  String get shareImageRetryAsFile => '无法生成分享图片，请重试或改为分享文件。';
+
+  @override
   String get documentReadFailed => '无法读取文档，请确认文件存在后重试。';
 
   @override

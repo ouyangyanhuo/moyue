@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/dom.dart' as dom;
@@ -11,7 +12,6 @@ import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/lazy_html_section.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// 把 HTML/CSS 映射成原生 Flutter widget 树，不创建 WebView。
 ///
@@ -246,8 +246,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
           if (_engineAnchors.contains(uri.fragment)) return false;
           return _scrollToAnchor(uri.fragment);
         }
-        if (uri == null || !uri.hasScheme) return false;
-        return launchUrl(uri, mode: LaunchMode.externalApplication);
+        return openMoyueExternalLink(context, uri);
       },
       onErrorBuilder: (context, element, error) =>
           const ['img', 'video', 'audio', 'source'].contains(element.localName)

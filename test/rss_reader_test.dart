@@ -595,7 +595,7 @@ void main() {
         },
       );
 
-      expect(result.errorMessage, isNull);
+      expect(result.failure, isNull);
       expect(result.title, '流式订阅');
       expect(phases.first, FeedRefreshPhase.connecting);
       expect(phases, contains(FeedRefreshPhase.downloading));
@@ -731,7 +731,7 @@ void main() {
       expect(xml.length, greaterThan(32 * 1024));
 
       final parsed = await service.parseAsync(source, xml);
-      expect(parsed.errorMessage, isNull);
+      expect(parsed.failure, isNull);
       expect(parsed.title, '大型周刊');
       expect(parsed.articles, hasLength(25));
       expect(parsed.articles.first.title, '文章 0');
@@ -774,7 +774,7 @@ void main() {
           title: '故障源',
           rawBody: '',
           articles: [],
-          errorMessage: '订阅源返回 403',
+          failure: FeedLoadFailure.accessDenied,
         ),
       );
       await tester.pump();
@@ -782,7 +782,8 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('moyue-floating-toast')), findsOneWidget);
-      expect(find.text('订阅源返回 403'), findsOneWidget);
+      expect(find.text('刷新 故障源 失败：网站拒绝访问此订阅源。'), findsOneWidget);
+      expect(find.text('刷新失败，点按重试。'), findsOneWidget);
       expect(find.byKey(const ValueKey('rss-progress-pill')), findsNothing);
 
       // 浮层提示自动消失，不残留定时器和加载锁。

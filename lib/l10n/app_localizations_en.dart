@@ -47,6 +47,126 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unknownError => 'Unknown error';
 
   @override
+  String get retryOperation => 'Retry';
+
+  @override
+  String get operationRetryHint => 'Please try again.';
+
+  @override
+  String get importFileUnreadable =>
+      'Could not open the file. Share it again or import a local copy.';
+
+  @override
+  String get libraryLoadFailed => 'Could not load the library.';
+
+  @override
+  String get deleteOperationFailed =>
+      'Could not delete the selected items. Please try again.';
+
+  @override
+  String deletePartiallyFailed(int completed, int failed) {
+    return 'Deleted $completed items. Could not confirm deletion of $failed items.';
+  }
+
+  @override
+  String get packageTooLarge =>
+      'This package exceeds the import size or file count limit. Try a smaller package.';
+
+  @override
+  String get invalidDocumentPackage =>
+      'This package is damaged or uses an unsupported format. Download it again or export a new copy.';
+
+  @override
+  String get encryptedDocumentPackage =>
+      'Encrypted packages are unsupported. Extract the package and import an unencrypted copy.';
+
+  @override
+  String get packageNeedsTwoFiles =>
+      'The package must contain at least two files.';
+
+  @override
+  String get packageNeedsDocument =>
+      'The package must contain a Markdown or HTML document.';
+
+  @override
+  String get unsupportedPackageEntry =>
+      'The package contains an unsupported file type. Remove it and try again.';
+
+  @override
+  String get duplicateFolderName =>
+      'A folder with this name already exists here. Choose another name.';
+
+  @override
+  String get documentDestinationMissing =>
+      'A file or folder is no longer available. Refresh the library and select it again.';
+
+  @override
+  String get invalidFolderMove =>
+      'A folder cannot be moved into itself or one of its subfolders.';
+
+  @override
+  String get emptyFolderExport =>
+      'Add a document to the folder before exporting it.';
+
+  @override
+  String get exportPackageTooLarge =>
+      'The export is too large. Share fewer items at a time.';
+
+  @override
+  String get editorSaveFailed => 'Save failed. Edits are still here.';
+
+  @override
+  String get editorImageTooLarge =>
+      'The image exceeds 8 MB. Choose a smaller image.';
+
+  @override
+  String get rssStoredFeedsFailed => 'Could not load saved subscriptions.';
+
+  @override
+  String get rssRefreshRetry => 'Refresh failed. Tap to retry.';
+
+  @override
+  String get rssFeedNotFound => 'The feed was not found. Check its address.';
+
+  @override
+  String get rssFeedAccessDenied => 'The site denied access to this feed.';
+
+  @override
+  String get rssFeedServerError =>
+      'The feed server could not complete the request. Try again later.';
+
+  @override
+  String get rssFeedTimeout => 'The request timed out. Please try again.';
+
+  @override
+  String get rssFeedTooLarge => 'The feed exceeds the 8 MB download limit.';
+
+  @override
+  String get rssFeedInvalid =>
+      'This address did not return a valid RSS or Atom feed.';
+
+  @override
+  String get rssFeedNetworkError =>
+      'Could not connect to the feed. Check your connection and retry.';
+
+  @override
+  String get htmlLoadFailed => 'Could not load this HTML document.';
+
+  @override
+  String get openNativeReader => 'Open in the native reader';
+
+  @override
+  String get cannotOpenLink => 'Could not open this link.';
+
+  @override
+  String get shareImageTooLarge =>
+      'This document is too long to share as one image. Share it as a file or text.';
+
+  @override
+  String get shareImageRetryAsFile =>
+      'Could not create the share image. Try again or share the file.';
+
+  @override
   String get documentReadFailed =>
       'Could not read this document. Check that the file exists, then retry.';
 

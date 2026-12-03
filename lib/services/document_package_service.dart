@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:moyue_application/services/package_archive_codec.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
@@ -346,7 +347,10 @@ class DocumentPackageService {
     final db = await index;
     final rootRow = await db.folder(rootFolder.id);
     if (rootRow == null || rootRow['parent_id'] != null) {
-      throw StateError('根文件夹不存在');
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '根文件夹不存在',
+      );
     }
     final normalizedParent = p.posix.normalize(parentPath.trim());
     final parentLogicalPath = normalizedParent == '.' ? '' : normalizedParent;
@@ -360,7 +364,10 @@ class DocumentPackageService {
       logicalPath: parentLogicalPath,
     );
     if (await db.siblingFolderExists(parentId, safeName)) {
-      throw const FormatException('同一目录下已存在同名文件夹');
+      throw const DocumentFailure(
+        DocumentFailureReason.duplicateFolder,
+        '同一目录下已存在同名文件夹',
+      );
     }
 
     final now = DateTime.now();
@@ -373,7 +380,10 @@ class DocumentPackageService {
       return path != null && p.posix.isWithin(logicalPath, path);
     });
     if (impliedByDocument) {
-      throw const FormatException('同一目录下已存在同名文件夹');
+      throw const DocumentFailure(
+        DocumentFailureReason.duplicateFolder,
+        '同一目录下已存在同名文件夹',
+      );
     }
     final relativePath = p.posix.join(
       rootRow['relative_path']! as String,
@@ -409,10 +419,18 @@ class DocumentPackageService {
   }) async {
     final extension = _extension(fileName);
     if (!DocumentImportPolicy.textExtensions.contains(extension)) {
-      throw const FormatException('文件夹内仅支持导入 .md、.html 或 .htm 文件');
+      throw const DocumentFailure(
+        DocumentFailureReason.unsupportedType,
+        '文件夹内仅支持导入 .md、.html 或 .htm 文件',
+      );
     }
     final folderRow = await (await index).folder(folder.id);
-    if (folderRow == null) throw StateError('文件夹不存在');
+    if (folderRow == null) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '文件夹不存在',
+      );
+    }
     final safeName = p.posix.basename(_safeArchivePath(fileName));
     final existing = await (await index).packageDocuments(folder.id);
     final now = DateTime.now();
@@ -475,7 +493,10 @@ class DocumentPackageService {
       );
     }
     if (extension != 'zip' && extension != 'moyue') {
-      throw const FormatException('仅支持 .zip、.moyue、.md、.html 或 .htm 文件');
+      throw const DocumentFailure(
+        DocumentFailureReason.unsupportedType,
+        '仅支持 .zip、.moyue、.md、.html 或 .htm 文件',
+      );
     }
     final decoded = await PackageArchiveCodec.decode(bytes);
     return _importEntries(
@@ -508,7 +529,10 @@ class DocumentPackageService {
       ];
     }
     if (extension != 'zip' && extension != 'moyue') {
-      throw const FormatException('仅支持 .zip、.moyue、.md、.html 或 .htm 文件');
+      throw const DocumentFailure(
+        DocumentFailureReason.unsupportedType,
+        '仅支持 .zip、.moyue、.md、.html 或 .htm 文件',
+      );
     }
 
     final importedPrimary = await importFile(fileName, bytes);
@@ -579,16 +603,36 @@ class DocumentPackageService {
   }) async {
     final metaBytes = entries['meta.json'];
     if (requireMoyueMeta && metaBytes == null) {
-      throw const FormatException('.moyue 缺少 meta.json');
+      throw const DocumentFailure(
+        DocumentFailureReason.invalidArchive,
+        '.moyue 缺少 meta.json',
+      );
     }
-    final meta = metaBytes == null
-        ? <String, Object?>{}
-        : jsonDecode(decodeImportedText(metaBytes)) as Map<String, Object?>;
+    final Map<String, Object?> meta;
+    try {
+      meta = metaBytes == null
+          ? <String, Object?>{}
+          : jsonDecode(decodeImportedText(metaBytes)) as Map<String, Object?>;
+    } on Object catch (error, stack) {
+      Error.throwWithStackTrace(
+        DocumentFailure(
+          DocumentFailureReason.invalidArchive,
+          'Invalid meta.json: $error',
+        ),
+        stack,
+      );
+    }
     if (meta.isNotEmpty && meta['format'] != 'moyue') {
-      throw const FormatException('meta.json 的 format 必须为 moyue');
+      throw const DocumentFailure(
+        DocumentFailureReason.invalidArchive,
+        'meta.json 的 format 必须为 moyue',
+      );
     }
     if (meta.isNotEmpty && meta['format_version'] != 1) {
-      throw const FormatException('暂不支持此 .moyue 格式版本');
+      throw const DocumentFailure(
+        DocumentFailureReason.invalidArchive,
+        '暂不支持此 .moyue 格式版本',
+      );
     }
 
     final declaredDocuments = meta['documents'];
@@ -597,7 +641,12 @@ class DocumentPackageService {
     if (declaredDocuments is List) {
       for (var index = 0; index < declaredDocuments.length; index++) {
         final value = declaredDocuments[index];
-        if (value is! Map) throw const FormatException('文档元信息格式不正确');
+        if (value is! Map) {
+          throw const DocumentFailure(
+            DocumentFailureReason.invalidArchive,
+            '文档元信息格式不正确',
+          );
+        }
         final archivePath = _safeArchivePath(
           (value['archive_path'] ?? value['path']) as String,
         );
@@ -605,7 +654,10 @@ class DocumentPackageService {
           (value['path'] ?? archivePath) as String,
         );
         if (!_isDocument(logicalPath) || !entries.containsKey(archivePath)) {
-          throw FormatException('文档元信息指向了不存在的文件：$logicalPath');
+          throw DocumentFailure(
+            DocumentFailureReason.invalidArchive,
+            '文档元信息指向了不存在的文件：$logicalPath',
+          );
         }
         documentEntries.add((
           archivePath: archivePath,
@@ -624,7 +676,10 @@ class DocumentPackageService {
       }
     }
     if (documentEntries.isEmpty) {
-      throw const FormatException('没有找到 Markdown 或 HTML 文件');
+      throw const DocumentFailure(
+        DocumentFailureReason.noDocuments,
+        '没有找到 Markdown 或 HTML 文件',
+      );
     }
     final declaredPrimary = meta['primary_document'] as String?;
     final declaredPrimaryId = meta['primary_document_id'] as String?;
@@ -639,7 +694,10 @@ class DocumentPackageService {
                     entry.logicalPath == declaredPrimary)),
       );
       if (matches.isEmpty) {
-        throw const FormatException('meta.json 指定的主文档不存在');
+        throw const DocumentFailure(
+          DocumentFailureReason.invalidArchive,
+          'meta.json 指定的主文档不存在',
+        );
       }
       primaryEntry = matches.first;
     }
@@ -698,7 +756,12 @@ class DocumentPackageService {
         <({String archivePath, String logicalPath, String? documentId})>[];
     if (declaredResources is List) {
       for (final value in declaredResources) {
-        if (value is! Map) throw const FormatException('资源元信息格式不正确');
+        if (value is! Map) {
+          throw const DocumentFailure(
+            DocumentFailureReason.invalidArchive,
+            '资源元信息格式不正确',
+          );
+        }
         final archivePath = _safeArchivePath(
           (value['archive_path'] ?? value['path']) as String,
         );
@@ -858,7 +921,10 @@ class DocumentPackageService {
     final sourceFolder = await db.folder(sourceFolderId);
     final targetFolder = await db.folder(target.id);
     if (sourceFolder == null || targetFolder == null) {
-      throw StateError('源文件夹或目标文件夹不存在');
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '源文件夹或目标文件夹不存在',
+      );
     }
 
     final now = DateTime.now();
@@ -870,7 +936,12 @@ class DocumentPackageService {
     );
     final sourceRows = await db.packageDocuments(sourceFolderId);
     final currentRows = sourceRows.where((row) => row['id'] == document.id);
-    if (currentRows.isEmpty) throw StateError('源文档索引不存在');
+    if (currentRows.isEmpty) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '源文档索引不存在',
+      );
+    }
     final currentRow = currentRows.first;
     if (sourceFolderId == target.id) {
       final previousLogicalPath = _logicalPath(
@@ -1100,17 +1171,26 @@ class DocumentPackageService {
     final sourceRootRow = await db.folder(sourceRoot.id);
     final targetRootRow = await db.folder(targetRoot.id);
     if (sourceRootRow == null || sourceRootRow['parent_id'] != null) {
-      throw StateError('源根文件夹不存在');
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '源根文件夹不存在',
+      );
     }
     if (targetRootRow == null || targetRootRow['parent_id'] != null) {
-      throw StateError('目标根文件夹不存在');
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '目标根文件夹不存在',
+      );
     }
 
     final sameRoot = sourceRoot.id == targetRoot.id;
     if (sameRoot &&
         (targetParent == sourcePath ||
             p.posix.isWithin(sourcePath, targetParent))) {
-      throw const FormatException('不能把文件夹移入自身或其子文件夹');
+      throw const DocumentFailure(
+        DocumentFailureReason.invalidMove,
+        '不能把文件夹移入自身或其子文件夹',
+      );
     }
     final previousParent = p.posix.dirname(sourcePath) == '.'
         ? ''
@@ -1125,7 +1205,10 @@ class DocumentPackageService {
       rootPath: sourceRootRow['relative_path']! as String,
     );
     if (!sourceDirectories.contains(sourcePath)) {
-      throw StateError('要移动的文件夹不存在');
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '要移动的文件夹不存在',
+      );
     }
 
     final targetDocumentRows = sameRoot
@@ -1140,7 +1223,10 @@ class DocumentPackageService {
       rootPath: targetRootRow['relative_path']! as String,
     );
     if (targetParent.isNotEmpty && !targetDirectories.contains(targetParent)) {
-      throw StateError('目标子文件夹不存在');
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '目标子文件夹不存在',
+      );
     }
 
     final occupied = <String>{
@@ -1367,16 +1453,25 @@ class DocumentPackageService {
     required LibraryFolder targetRoot,
   }) async {
     if (sourceRoot.id == targetRoot.id) {
-      throw const FormatException('不能把文件夹移入自身');
+      throw const DocumentFailure(
+        DocumentFailureReason.invalidMove,
+        '不能把文件夹移入自身',
+      );
     }
     final db = await index;
     final sourceRow = await db.folder(sourceRoot.id);
     final targetRow = await db.folder(targetRoot.id);
     if (sourceRow == null || sourceRow['parent_id'] != null) {
-      throw StateError('源根文件夹不存在');
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '源根文件夹不存在',
+      );
     }
     if (targetRow == null || targetRow['parent_id'] != null) {
-      throw StateError('目标根文件夹不存在');
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '目标根文件夹不存在',
+      );
     }
 
     final targetDocumentRows = await db.packageDocuments(targetRoot.id);
@@ -1603,7 +1698,12 @@ class DocumentPackageService {
   }) async {
     final db = await index;
     final folder = await db.folder(folderId);
-    if (folder == null) throw StateError('找不到文档包');
+    if (folder == null) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '找不到文档包',
+      );
+    }
     final base = folder['relative_path']! as String;
     final allDocs = await db.packageDocuments(folderId);
     final docs = logicalRoot.isEmpty
@@ -1614,7 +1714,12 @@ class DocumentPackageService {
                 return p.posix.isWithin(logicalRoot, path);
               })
               .toList(growable: false);
-    if (docs.isEmpty) throw StateError('空文件夹无法导出');
+    if (docs.isEmpty) {
+      throw const DocumentFailure(
+        DocumentFailureReason.emptyExport,
+        '空文件夹无法导出',
+      );
+    }
     final documentIds = {for (final row in docs) row['id']! as String};
     final allResources = await db.packageResources(folderId);
     final resources = logicalRoot.isEmpty
@@ -1641,7 +1746,10 @@ class DocumentPackageService {
           nextSize > exportLimits.totalBytes ||
           (!archive.containsKey(path) &&
               archive.length >= exportLimits.entries)) {
-        throw const FormatException('文档包超过安全大小限制，请分批分享');
+        throw const DocumentFailure(
+          DocumentFailureReason.exportTooLarge,
+          '文档包超过安全大小限制，请分批分享',
+        );
       }
       archive[path] = bytes;
       exportBytes = nextSize;

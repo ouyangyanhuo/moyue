@@ -39,7 +39,7 @@ void main() {
     );
 
     expect(result.title, '测试订阅');
-    expect(result.errorMessage, isNull);
+    expect(result.failure, isNull);
     expect(result.rawBody, contains('<rss version="2.0">'));
     expect(result.articles, hasLength(1));
     expect(result.articles.single.title, '原生 RSS 阅读');
@@ -66,7 +66,26 @@ void main() {
     );
 
     expect(result.articles, isEmpty);
-    expect(result.errorMessage, contains('连接失败'));
+    expect(result.failure, FeedLoadFailure.network);
+  });
+
+  test('订阅地址不存在和网页正文返回各自的错误类型', () async {
+    final source = FeedSource(
+      id: 'invalid',
+      title: '测试订阅',
+      url: Uri.parse('https://example.com/feed.xml'),
+    );
+    for (final (status, failure) in [
+      (404, FeedLoadFailure.notFound),
+      (200, FeedLoadFailure.invalidFeed),
+    ]) {
+      final service = RssService(
+        client: MockClient((_) async => http.Response('<html/>', status)),
+      );
+      addTearDown(service.dispose);
+      final result = await service.load(source);
+      expect(result.failure, failure);
+    }
   });
 
   test('未声明 charset 的 GBK 中文 RSS 会按原始字节正确解码', () async {

@@ -6,6 +6,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
@@ -55,11 +56,14 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       ValueNotifier<FeedRefreshProgress?>(null);
   Timer? _completionHoldTimer;
   final Set<String> _selectedSourceIds = {};
+  final Set<String> _failedSourceIds = {};
+  bool _storedFeedsFailed = false;
+  bool _readingStoredFeeds = false;
   final Set<String> _pendingDeletes = {};
   Future<void>? _refreshCompletion;
   bool _deleting = false;
   int _revision = 0;
-  late final Future<void> _initialLoad;
+  late Future<void> _storedFeedLoad;
   Future<void> _sourceWrites = Future.value();
   final MoyueListReorderTracker _sourceReorderTracker =
       MoyueListReorderTracker();
@@ -100,7 +104,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     if (_sources.isNotEmpty) {
       unawaited(_prefetchIcons(_sources));
     }
-    _initialLoad = _loadStoredFeeds();
+    _storedFeedLoad = _loadStoredFeeds();
   }
 
   Future<Uint8List?> _readFeedIconSafe(FeedSource source) async {
@@ -216,12 +220,25 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                     : l10n.subscriptionCountRefresh(_sources.length),
               ),
             ),
-            if (_sources.isEmpty && query.isEmpty)
+            if (_storedFeedsFailed)
+              SliverToBoxAdapter(
+                child: ListTile(
+                  leading: const Icon(Icons.error_outline_rounded),
+                  title: Text(l10n.rssStoredFeedsFailed),
+                  trailing: TextButton(
+                    onPressed: _readingStoredFeeds
+                        ? null
+                        : () => unawaited(_storedFeedLoad = _loadStoredFeeds()),
+                    child: Text(l10n.retryOperation),
+                  ),
+                ),
+              ),
+            if (_sources.isEmpty && query.isEmpty && !_storedFeedsFailed)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: _EmptySources(hasQuery: false, onAdd: _showAddSource),
               )
-            else ...[
+            else if (!_storedFeedsFailed || _sources.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: SectionLabel(
                   l10n.sourcesSection,
@@ -256,9 +273,8 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                             thickness: 0.6,
                             indent: 8,
                             endIndent: 8,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.outlineVariant.withValues(alpha: 0.45),
+                            color: Theme.of(context).colorScheme.outlineVariant
+                                .withValues(alpha: 0.45),
                           );
                         },
                         itemBuilder: (context, index) {
@@ -275,6 +291,9 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                               builder: (context, progress, _) =>
                                   _FeedSourceTile(
                                     source: source,
+                                    refreshFailed: _failedSourceIds.contains(
+                                      source.id,
+                                    ),
                                     iconBytes: _sourceIcons[source.id],
                                     loading: isLoading,
                                     refreshProgress: isLoading
@@ -320,9 +339,8 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                       thickness: 0.6,
                       indent: 6,
                       endIndent: 6,
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.outlineVariant.withValues(alpha: 0.55),
+                      color: Theme.of(context).colorScheme.outlineVariant
+                          .withValues(alpha: 0.55),
                     ),
                     itemBuilder: (context, index) {
                       final article = articles[index];
@@ -380,8 +398,22 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         },
       );
       if (!mounted || !_canRefresh(source.id)) return;
-      if (result.errorMessage case final message?) {
-        showMoyueSnackBar(context, message);
+      if (result.failure case final failure?) {
+        setState(() => _failedSourceIds.add(source.id));
+        final l10n = context.l10n;
+        final message = switch (failure) {
+          FeedLoadFailure.notFound => l10n.rssFeedNotFound,
+          FeedLoadFailure.accessDenied => l10n.rssFeedAccessDenied,
+          FeedLoadFailure.server => l10n.rssFeedServerError,
+          FeedLoadFailure.timeout => l10n.rssFeedTimeout,
+          FeedLoadFailure.tooLarge => l10n.rssFeedTooLarge,
+          FeedLoadFailure.invalidFeed => l10n.rssFeedInvalid,
+          FeedLoadFailure.network => l10n.rssFeedNetworkError,
+        };
+        showMoyueSnackBar(
+          context,
+          l10n.refreshSourceFailed(source.title, message),
+        );
         return;
       }
       final updatedSource = source.copyWith(
@@ -407,6 +439,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         fraction: 1.0,
       );
       setState(() {
+        _failedSourceIds.remove(source.id);
         _articles = [
           ...result.articles,
           ..._articles.where((article) => article.sourceId != source.id),
@@ -436,11 +469,16 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           });
         }
       }
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Refresh RSS subscription', error, stack);
       if (mounted && _canRefresh(source.id)) {
+        setState(() => _failedSourceIds.add(source.id));
         showMoyueSnackBar(
           context,
-          context.l10n.refreshSourceFailed(source.title, '$error'),
+          context.l10n.refreshSourceFailed(
+            source.title,
+            context.l10n.operationRetryHint,
+          ),
         );
       }
     } finally {
@@ -489,26 +527,29 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     if (source == null || !mounted) return;
     // Opening the form needs no disk access. Only merging/persisting its
     // result requires the previous subscriptions to have finished loading.
-    await _initialLoad;
+    await _storedFeedLoad;
     if (!mounted) return;
     _revision++;
     setState(() => _sources.insert(0, source));
     try {
       await _saveSources();
       await _refreshSource(source);
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      logMoyueFailure('Save RSS subscription', error, stack);
       _sources.removeWhere((item) => item.id == source.id);
       if (mounted) {
         setState(() {});
         showMoyueSnackBar(
           context,
-          context.l10n.addSubscriptionFailed('$error'),
+          context.l10n.addSubscriptionFailed(context.l10n.operationRetryHint),
         );
       }
     }
   }
 
   Future<void> _loadStoredFeeds() async {
+    if (_readingStoredFeeds) return;
+    _readingStoredFeeds = true;
     final revision = _revision;
     try {
       final sources = await _storage.loadFeedSources();
@@ -516,26 +557,28 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       final hydratedSources = <FeedSource>[];
       final articles = <FeedArticle>[];
       for (final source in sources) {
-        final xml = await _storage.readFeedXml(source);
-        if (!mounted || revision != _revision) return;
-        if (xml == null || xml.isEmpty) {
-          hydratedSources.add(source);
-          continue;
-        }
         try {
+          final xml = await _storage.readFeedXml(source);
+          if (!mounted || revision != _revision) return;
+          if (xml == null || xml.isEmpty) {
+            hydratedSources.add(source);
+            continue;
+          }
           final parsed = await _rssService.parseAsync(source, xml);
           if (!mounted || revision != _revision) return;
           hydratedSources.add(
             source.copyWith(siteUrl: parsed.siteUrl, iconUrl: parsed.iconUrl),
           );
           articles.addAll(parsed.articles);
-        } on Object {
-          // Keep the subscription even if a previously saved feed is malformed.
+        } on Object catch (error, stack) {
+          logMoyueFailure('Read cached feed', error, stack);
+          if (!mounted || revision != _revision) return;
           hydratedSources.add(source);
         }
       }
       if (mounted && revision == _revision) {
         setState(() {
+          _storedFeedsFailed = false;
           _sources
             ..clear()
             ..addAll(hydratedSources);
@@ -547,8 +590,13 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         });
         unawaited(_prefetchIcons(hydratedSources));
       }
-    } on Object {
-      // The empty-state remains usable if local index initialization fails.
+    } on Object catch (error, stack) {
+      logMoyueFailure('Load subscriptions', error, stack);
+      if (mounted && revision == _revision) {
+        setState(() => _storedFeedsFailed = true);
+      }
+    } finally {
+      _readingStoredFeeds = false;
     }
   }
 
@@ -597,6 +645,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       for (final source in selected) {
         await _storage.deleteFeed(source);
         _sources.removeWhere((item) => item.id == source.id);
+        _failedSourceIds.remove(source.id);
         _sourceIcons.remove(source.id);
         _iconService.evict(source.id);
         _articles.removeWhere((item) => item.sourceId == source.id);
@@ -700,6 +749,7 @@ class _AddFeedSheetState extends State<_AddFeedSheet> {
 class _FeedSourceTile extends StatelessWidget {
   const _FeedSourceTile({
     required this.source,
+    required this.refreshFailed,
     required this.loading,
     required this.onTap,
     required this.onLongPress,
@@ -709,6 +759,7 @@ class _FeedSourceTile extends StatelessWidget {
     this.selecting = false,
   });
   final FeedSource source;
+  final bool refreshFailed;
   final Uint8List? iconBytes;
   final bool loading;
   final FeedRefreshProgress? refreshProgress;
@@ -729,9 +780,8 @@ class _FeedSourceTile extends StatelessWidget {
 
   String _subtitleText(BuildContext context) {
     if (!loading) {
-      return source.url.host.isEmpty
-          ? source.url.toString()
-          : source.url.host;
+      if (refreshFailed) return context.l10n.rssRefreshRetry;
+      return source.url.host.isEmpty ? source.url.toString() : source.url.host;
     }
     final l10n = context.l10n;
     final progress = refreshProgress;
@@ -816,10 +866,7 @@ class _FeedSourceTile extends StatelessWidget {
                         ),
                   layoutBuilder: (currentChild, previousChildren) => Stack(
                     alignment: Alignment.centerLeft,
-                    children: [
-                      ...previousChildren,
-                      ?currentChild,
-                    ],
+                    children: [...previousChildren, ?currentChild],
                   ),
                   child: loading
                       ? Container(

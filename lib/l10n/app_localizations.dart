@@ -164,6 +164,204 @@ abstract class AppLocalizations {
   /// **'Unknown error'**
   String get unknownError;
 
+  /// No description provided for @retryOperation.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get retryOperation;
+
+  /// No description provided for @operationRetryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Please try again.'**
+  String get operationRetryHint;
+
+  /// No description provided for @importFileUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the file. Share it again or import a local copy.'**
+  String get importFileUnreadable;
+
+  /// No description provided for @libraryLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the library.'**
+  String get libraryLoadFailed;
+
+  /// No description provided for @deleteOperationFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not delete the selected items. Please try again.'**
+  String get deleteOperationFailed;
+
+  /// No description provided for @deletePartiallyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {completed} items. Could not confirm deletion of {failed} items.'**
+  String deletePartiallyFailed(int completed, int failed);
+
+  /// No description provided for @packageTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'This package exceeds the import size or file count limit. Try a smaller package.'**
+  String get packageTooLarge;
+
+  /// No description provided for @invalidDocumentPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'This package is damaged or uses an unsupported format. Download it again or export a new copy.'**
+  String get invalidDocumentPackage;
+
+  /// No description provided for @encryptedDocumentPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypted packages are unsupported. Extract the package and import an unencrypted copy.'**
+  String get encryptedDocumentPackage;
+
+  /// No description provided for @packageNeedsTwoFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'The package must contain at least two files.'**
+  String get packageNeedsTwoFiles;
+
+  /// No description provided for @packageNeedsDocument.
+  ///
+  /// In en, this message translates to:
+  /// **'The package must contain a Markdown or HTML document.'**
+  String get packageNeedsDocument;
+
+  /// No description provided for @unsupportedPackageEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'The package contains an unsupported file type. Remove it and try again.'**
+  String get unsupportedPackageEntry;
+
+  /// No description provided for @duplicateFolderName.
+  ///
+  /// In en, this message translates to:
+  /// **'A folder with this name already exists here. Choose another name.'**
+  String get duplicateFolderName;
+
+  /// No description provided for @documentDestinationMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'A file or folder is no longer available. Refresh the library and select it again.'**
+  String get documentDestinationMissing;
+
+  /// No description provided for @invalidFolderMove.
+  ///
+  /// In en, this message translates to:
+  /// **'A folder cannot be moved into itself or one of its subfolders.'**
+  String get invalidFolderMove;
+
+  /// No description provided for @emptyFolderExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a document to the folder before exporting it.'**
+  String get emptyFolderExport;
+
+  /// No description provided for @exportPackageTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The export is too large. Share fewer items at a time.'**
+  String get exportPackageTooLarge;
+
+  /// No description provided for @editorSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Save failed. Edits are still here.'**
+  String get editorSaveFailed;
+
+  /// No description provided for @editorImageTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The image exceeds 8 MB. Choose a smaller image.'**
+  String get editorImageTooLarge;
+
+  /// No description provided for @rssStoredFeedsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load saved subscriptions.'**
+  String get rssStoredFeedsFailed;
+
+  /// No description provided for @rssRefreshRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh failed. Tap to retry.'**
+  String get rssRefreshRetry;
+
+  /// No description provided for @rssFeedNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'The feed was not found. Check its address.'**
+  String get rssFeedNotFound;
+
+  /// No description provided for @rssFeedAccessDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'The site denied access to this feed.'**
+  String get rssFeedAccessDenied;
+
+  /// No description provided for @rssFeedServerError.
+  ///
+  /// In en, this message translates to:
+  /// **'The feed server could not complete the request. Try again later.'**
+  String get rssFeedServerError;
+
+  /// No description provided for @rssFeedTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'The request timed out. Please try again.'**
+  String get rssFeedTimeout;
+
+  /// No description provided for @rssFeedTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The feed exceeds the 8 MB download limit.'**
+  String get rssFeedTooLarge;
+
+  /// No description provided for @rssFeedInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'This address did not return a valid RSS or Atom feed.'**
+  String get rssFeedInvalid;
+
+  /// No description provided for @rssFeedNetworkError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not connect to the feed. Check your connection and retry.'**
+  String get rssFeedNetworkError;
+
+  /// No description provided for @htmlLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load this HTML document.'**
+  String get htmlLoadFailed;
+
+  /// No description provided for @openNativeReader.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in the native reader'**
+  String get openNativeReader;
+
+  /// No description provided for @cannotOpenLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open this link.'**
+  String get cannotOpenLink;
+
+  /// No description provided for @shareImageTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'This document is too long to share as one image. Share it as a file or text.'**
+  String get shareImageTooLarge;
+
+  /// No description provided for @shareImageRetryAsFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not create the share image. Try again or share the file.'**
+  String get shareImageRetryAsFile;
+
   /// No description provided for @documentReadFailed.
   ///
   /// In en, this message translates to:

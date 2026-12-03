@@ -211,10 +211,9 @@ class MainActivity : FlutterActivity() {
         if (uniqueUris.isEmpty()) return
         val fallbackMimeType = intent.type
         incomingFilesExecutor.execute {
-            val staged = uniqueUris.mapNotNull { uri ->
+            val staged = uniqueUris.map { uri ->
                 stageIncomingUri(uri, fallbackMimeType)
             }
-            if (staged.isEmpty()) return@execute
             runOnUiThread {
                 pendingIncomingFiles.addAll(staged)
                 incomingFilesChannel?.invokeMethod("incomingFilesAvailable", null)
@@ -222,7 +221,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun stageIncomingUri(uri: Uri, fallbackMimeType: String?): Map<String, String>? {
+    private fun stageIncomingUri(uri: Uri, fallbackMimeType: String?): Map<String, String> {
         val displayName = queryDisplayName(uri)
             ?: uri.lastPathSegment?.substringAfterLast('/')
             ?: "imported-file"
@@ -230,30 +229,32 @@ class MainActivity : FlutterActivity() {
             .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
             .take(160)
             .ifBlank { "imported-file" }
-        var extension = safeName.substringAfterLast('.', "").lowercase()
-        if (extension !in SUPPORTED_EXTENSIONS) {
-            val mimeExtension = extensionForMimeType(
-                contentResolver.getType(uri) ?: fallbackMimeType
-            ) ?: return null
-            safeName = if (safeName.contains('.')) {
-                "${safeName.substringBeforeLast('.')}.$mimeExtension"
-            } else {
-                "$safeName.$mimeExtension"
-            }
-            extension = mimeExtension
-        }
-        if (extension !in SUPPORTED_EXTENSIONS) return null
-
-        val incomingDirectory = File(cacheDir, "incoming-files").apply { mkdirs() }
-        val target = File(incomingDirectory, "${UUID.randomUUID()}-$safeName")
+        fun failure(reason: String) = mapOf("name" to safeName, "failure" to reason)
         return try {
-            contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(target).use(input::copyTo)
-            } ?: return null
-            mapOf("name" to safeName, "path" to target.absolutePath)
+            if (safeName.substringAfterLast('.', "").lowercase() !in SUPPORTED_EXTENSIONS) {
+                val mimeExtension = extensionForMimeType(
+                    contentResolver.getType(uri) ?: fallbackMimeType
+                ) ?: return failure("unsupportedType")
+                safeName = if (safeName.contains('.')) {
+                    "${safeName.substringBeforeLast('.')}.$mimeExtension"
+                } else {
+                    "$safeName.$mimeExtension"
+                }
+            }
+
+            val incomingDirectory = File(cacheDir, "incoming-files").apply { mkdirs() }
+            val target = File(incomingDirectory, "${UUID.randomUUID()}-$safeName")
+            try {
+                val input = contentResolver.openInputStream(uri)
+                    ?: return failure("unreadableFile")
+                input.use { stream -> FileOutputStream(target).use(stream::copyTo) }
+                mapOf("name" to safeName, "path" to target.absolutePath)
+            } catch (_: Exception) {
+                target.delete()
+                failure("unreadableFile")
+            }
         } catch (_: Exception) {
-            target.delete()
-            null
+            failure("unreadableFile")
         }
     }
 
