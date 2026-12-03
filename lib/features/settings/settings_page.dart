@@ -695,14 +695,7 @@ class SettingsPageState extends State<SettingsPage> {
                           _requestInkModeChange(display, value),
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 12)),
-            SliverToBoxAdapter(
-              child: _SettingsCard(
-                key: const ValueKey('glass-opacity-card'),
-                children: [
+                  const Divider(indent: 56),
                   if (display.isInkMode)
                     _SettingSummaryTile(
                       icon: Icons.opacity_rounded,
@@ -1835,7 +1828,7 @@ class _PaperSwitchControl extends StatelessWidget {
 }
 
 class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.children, super.key});
+  const _SettingsCard({required this.children});
   final List<Widget> children;
 
   @override

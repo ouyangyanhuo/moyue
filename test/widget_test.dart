@@ -110,8 +110,7 @@ void main() {
       tester.widget<LibraryPage>(find.byType(LibraryPage, skipOffstage: false)),
       same(library),
     );
-    // 设置页透明度滑杆位于独立卡片且使用 GlassSlider，开关使用 GlassSwitch。
-    expect(find.byKey(const ValueKey('glass-opacity-card')), findsOneWidget);
+    // 设置页透明度滑杆位于显示卡片内且使用 GlassSlider，开关使用 GlassSwitch。
     final opacitySlider = find.byKey(const ValueKey('glass-opacity-slider'));
     expect(opacitySlider, findsOneWidget);
     expect(tester.widget(opacitySlider), isA<GlassSlider>());
@@ -1477,9 +1476,8 @@ void main() {
         of: find.byType(Card).first,
         matching: find.byType(Divider),
       ),
-      findsNWidgets(2),
+      findsNWidgets(3),
     );
-    expect(find.byKey(const ValueKey('glass-opacity-card')), findsOneWidget);
 
     final inkSwitch = tester.widget<GlassSwitch>(
       find.byType(GlassSwitch).first,
