@@ -19,6 +19,7 @@ import 'package:moyue_application/services/debug_service.dart';
 import 'package:moyue_application/services/incoming_file_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/moyue_transient_message.dart';
 
 class MoyueApp extends StatefulWidget {
   const MoyueApp({this.display, super.key});
@@ -34,6 +35,7 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
       widget.display ?? MoyueDisplayPreferences();
   late final bool _ownsDisplay = widget.display == null;
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+  final _navigatorKey = GlobalKey<NavigatorState>();
   final _incomingFiles = IncomingFileService.instance;
   final _dynamicColorKey = GlobalKey<DynamicColorBuilderState>();
   int _seenIncomingRevision = 0;
@@ -73,9 +75,10 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
               event.fileName,
               event.error ?? l10n.unknownError,
             );
-      _messengerKey.currentState
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(text)));
+      final overlay = _navigatorKey.currentState?.overlay;
+      if (overlay != null) {
+        showMoyueOverlayMessage(overlay, text);
+      }
     });
   }
 
@@ -120,6 +123,7 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
             };
             return MaterialApp(
               debugShowCheckedModeBanner: false,
+              navigatorKey: _navigatorKey,
               scaffoldMessengerKey: _messengerKey,
               scrollBehavior: _display.isInkMode
                   ? const _InkScrollBehavior()

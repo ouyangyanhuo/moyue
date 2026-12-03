@@ -26,6 +26,7 @@ import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
+import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 
@@ -483,9 +484,7 @@ class LibraryPageState extends State<LibraryPage> {
       await MoyueStorageService.instance.createFolder(name);
     } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.folderCreateFailed('$error'))),
-        );
+        showMoyueSnackBar(context, context.l10n.folderCreateFailed('$error'));
       }
     }
   }
@@ -508,8 +507,9 @@ class LibraryPageState extends State<LibraryPage> {
       await Navigator.of(context).push(readerDetailRoute(context, document));
     } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.createMarkdownFailed('$error'))),
+        showMoyueSnackBar(
+          context,
+          context.l10n.createMarkdownFailed('$error'),
         );
       }
     } finally {
@@ -544,9 +544,7 @@ class LibraryPageState extends State<LibraryPage> {
       await Navigator.of(context).push(readerDetailRoute(context, document));
     } on Exception catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.importFailed('$error'))),
-        );
+        showMoyueSnackBar(context, context.l10n.importFailed('$error'));
       }
     }
   }
@@ -1643,8 +1641,9 @@ class _FolderPageState extends State<_FolderPage> {
       );
     } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.createMarkdownFailed('$error'))),
+        showMoyueSnackBar(
+          context,
+          context.l10n.createMarkdownFailed('$error'),
         );
       }
     }
@@ -1674,9 +1673,7 @@ class _FolderPageState extends State<_FolderPage> {
       await _reloadFolder();
     } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.importFailed('$error'))),
-        );
+        showMoyueSnackBar(context, context.l10n.importFailed('$error'));
       }
     }
   }

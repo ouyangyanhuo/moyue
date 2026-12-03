@@ -12,6 +12,7 @@ import 'package:moyue_application/services/app_version_service.dart';
 import 'package:moyue_application/services/debug_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
+import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -216,8 +217,7 @@ class SettingsPageState extends State<SettingsPage> {
     await display.setAppFontScale(selected);
     final restarted = await AppRestartService.restart();
     if (!restarted && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.fontSavedRestartManually)));
+      showMoyueSnackBar(context, l10n.fontSavedRestartManually);
     }
   }
 

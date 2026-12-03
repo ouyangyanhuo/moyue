@@ -1,5 +1,192 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
+
+OverlayEntry? _activeFloatingToastEntry;
+
+/// Shows a transient message safely in both Material [Scaffold] routes and
+/// non-Scaffold shells (such as `GlassScaffold` in `MoyueShell`).
+///
+/// When an ancestor [Scaffold] and [ScaffoldMessenger] exist, delegates to
+/// [ScaffoldMessenger.showSnackBar]; otherwise renders a non-blocking floating
+/// pill in the root [Overlay] so calling this never throws
+/// `'_scaffolds.isNotEmpty'`.
+void showMoyueSnackBar(
+  BuildContext context,
+  String message, {
+  Duration duration = const Duration(seconds: 3),
+}) {
+  if (!context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger != null && Scaffold.maybeOf(context) != null) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), duration: duration));
+    return;
+  }
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  showMoyueOverlayMessage(overlay, message, duration: duration);
+}
+
+/// Inserts a floating pill toast directly into [overlay] without requiring an
+/// ancestor Material [Scaffold]. Any previous toast is replaced cleanly.
+void showMoyueOverlayMessage(
+  OverlayState overlay,
+  String message, {
+  Duration duration = const Duration(seconds: 3),
+}) {
+  if (!overlay.mounted) return;
+  _dismissActiveFloatingToast();
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (context) => _FloatingToastPill(
+      message: message,
+      duration: duration,
+      onFinished: () {
+        if (identical(_activeFloatingToastEntry, entry)) {
+          _activeFloatingToastEntry = null;
+        }
+        if (entry.mounted) {
+          entry.remove();
+        }
+      },
+    ),
+  );
+  _activeFloatingToastEntry = entry;
+  overlay.insert(entry);
+}
+
+void _dismissActiveFloatingToast() {
+  final previous = _activeFloatingToastEntry;
+  _activeFloatingToastEntry = null;
+  if (previous != null && previous.mounted) {
+    previous.remove();
+  }
+}
+
+class _FloatingToastPill extends StatefulWidget {
+  const _FloatingToastPill({
+    required this.message,
+    required this.duration,
+    required this.onFinished,
+  });
+
+  final String message;
+  final Duration duration;
+  final VoidCallback onFinished;
+
+  @override
+  State<_FloatingToastPill> createState() => _FloatingToastPillState();
+}
+
+class _FloatingToastPillState extends State<_FloatingToastPill>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  );
+  late final CurvedAnimation _curved = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
+  Timer? _dismissTimer;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    final motionDuration = moyueMotionDuration(
+      context,
+      const Duration(milliseconds: 180),
+    );
+    _controller.duration = motionDuration;
+    if (motionDuration == Duration.zero) {
+      _controller.value = 1;
+    } else {
+      _controller.forward();
+    }
+    _dismissTimer = Timer(widget.duration, _beginDismiss);
+  }
+
+  Future<void> _beginDismiss() async {
+    if (!mounted) return;
+    if (_controller.duration == Duration.zero) {
+      widget.onFinished();
+      return;
+    }
+    await _controller.reverse();
+    if (mounted) {
+      widget.onFinished();
+    }
+  }
+
+  @override
+  void dispose() {
+    _dismissTimer?.cancel();
+    _curved.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    return Positioned(
+      left: 20,
+      right: 20,
+      bottom: bottomPadding + (inkMode ? 84 : 106),
+      child: IgnorePointer(
+        child: Center(
+          child: FadeTransition(
+            opacity: _curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.12),
+                end: Offset.zero,
+              ).animate(_curved),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Material(
+                  key: const ValueKey('moyue-floating-toast'),
+                  color: theme.colorScheme.inverseSurface.withValues(
+                    alpha: inkMode ? 1 : 0.92,
+                  ),
+                  elevation: inkMode ? 0 : 3,
+                  shadowColor: Colors.black.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(inkMode ? 4 : 18),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Text(
+                      widget.message,
+                      textAlign: TextAlign.center,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onInverseSurface,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Compact document message: the content itself is passive, while tapping
 /// anywhere around it dismisses the message.

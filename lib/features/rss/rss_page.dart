@@ -13,6 +13,7 @@ import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
+import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:moyue_application/widgets/section_label.dart';
@@ -326,9 +327,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       );
       if (!mounted || !_canRefresh(source.id)) return;
       if (result.errorMessage case final message?) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
+        showMoyueSnackBar(context, message);
         return;
       }
       final updatedSource = source.copyWith(
@@ -372,12 +371,9 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       }
     } on Object catch (error) {
       if (mounted && _canRefresh(source.id)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.l10n.refreshSourceFailed(source.title, '$error'),
-            ),
-          ),
+        showMoyueSnackBar(
+          context,
+          context.l10n.refreshSourceFailed(source.title, '$error'),
         );
       }
     } finally {
@@ -400,8 +396,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         (article.contentHtml?.trim().isNotEmpty ?? false) ||
         article.summary.trim().isNotEmpty;
     if (article.link == null && !hasEmbeddedContent) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.articleHasNoLink)));
+      showMoyueSnackBar(context, context.l10n.articleHasNoLink);
       return;
     }
     await Navigator.of(context).push(
@@ -438,8 +433,9 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       _sources.removeWhere((item) => item.id == source.id);
       if (mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.addSubscriptionFailed('$error'))),
+        showMoyueSnackBar(
+          context,
+          context.l10n.addSubscriptionFailed('$error'),
         );
       }
     }
@@ -529,9 +525,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       }
     } on Object {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.storageOperationFailed)),
-        );
+        showMoyueSnackBar(context, context.l10n.storageOperationFailed);
       }
     } finally {
       _pendingDeletes.clear();

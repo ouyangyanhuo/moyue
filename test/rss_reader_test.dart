@@ -736,6 +736,60 @@ void main() {
       expect(parsed.articles.first.title, '文章 0');
     });
 
+    testWidgets('没有 Material Scaffold 时 RSS 刷新报错不会抛异常也不会卡死', (tester) async {
+      final source = FeedSource(
+        id: 'err-source',
+        title: '故障源',
+        url: Uri.parse('https://broken.example.com/rss.xml'),
+      );
+      final rss = _StreamingRssService();
+      addTearDown(rss.dispose);
+      final storage = _FakeStorage(sources: [source]);
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      // 与 MoyueShell 使用 GlassScaffold 一致：不包裹 Material Scaffold。
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: Material(
+              child: RssPage(
+                initialSources: [source],
+                rssService: rss,
+                storage: storage,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('故障源'));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      rss.completer.complete(
+        const FeedLoadResult(
+          title: '故障源',
+          rawBody: '',
+          articles: [],
+          errorMessage: '订阅源返回 403',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('moyue-floating-toast')), findsOneWidget);
+      expect(find.text('订阅源返回 403'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rss-progress-pill')), findsNothing);
+
+      // 浮层提示自动消失，不残留定时器和加载锁。
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('moyue-floating-toast')), findsNothing);
+    });
+
     testWidgets('RSS 保存书库建立索引避免重复创建，编辑本地副本弹窗提醒并在保存修改后删除索引', (tester) async {
       final storage = _FakeStorage();
       final display = MoyueDisplayPreferences();
