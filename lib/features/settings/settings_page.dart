@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/moyue_code_theme_registry.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
@@ -677,8 +679,6 @@ class SettingsPageState extends State<SettingsPage> {
                     onTap: () => _chooseThemePreference(display),
                   ),
                   const Divider(indent: 56),
-                  _GlassOpacityTile(display: display),
-                  const Divider(indent: 56),
                   _SettingSwitchTile(
                     value: display.isInkMode,
                     onChanged: (value) => _requestInkModeChange(display, value),
@@ -695,6 +695,27 @@ class SettingsPageState extends State<SettingsPage> {
                           _requestInkModeChange(display, value),
                     ),
                   ),
+                ],
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+            SliverToBoxAdapter(
+              child: _SettingsCard(
+                key: const ValueKey('glass-opacity-card'),
+                children: [
+                  if (display.isInkMode)
+                    _SettingSummaryTile(
+                      icon: Icons.opacity_rounded,
+                      title: l10n.glassOpacity,
+                      status: l10n.managedByInkMode,
+                      managed: true,
+                      onTap: () => _showInkManagedDetail(
+                        icon: Icons.opacity_rounded,
+                        title: l10n.glassOpacity,
+                      ),
+                    )
+                  else
+                    _GlassOpacityTile(display: display),
                 ],
               ),
             ),
@@ -1542,33 +1563,88 @@ class _GlassOpacityTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final l10n = context.l10n;
     final value = display.glassOpacity;
     String percentage(double opacity) => '${(opacity * 100).round()}%';
 
-    return Column(
-      children: [
-        ListTile(
-          leading: const Icon(Icons.opacity_rounded),
-          title: Text(l10n.glassOpacity),
-          subtitle: Text(l10n.glassOpacityDescription),
-          trailing: Text(percentage(value)),
-        ),
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 48, end: 8),
-          child: Semantics(
-            label: l10n.glassOpacity,
-            child: Slider(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.opacity_rounded,
+                size: 21,
+                color: colors.onSurfaceVariant,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.glassOpacity,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      l10n.glassOpacityDescription,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  percentage(value),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurface,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: GlassSlider(
               key: const ValueKey('glass-opacity-slider'),
               value: value,
               divisions: 100,
+              label: l10n.glassOpacity,
               semanticFormatterCallback: percentage,
+              activeColor: colors.primary,
+              inactiveColor: colors.outlineVariant.withValues(alpha: 0.45),
+              thumbColor: Colors.white,
+              trackHeight: 6,
+              thumbRadius: 14,
+              useOwnLayer: true,
+              settings: moyueGlassSettings(context),
               onChanged: display.setGlassOpacity,
               onChangeEnd: (_) => unawaited(display.saveGlassOpacity()),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1726,6 +1802,7 @@ class _PaperSwitchControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
     return Semantics(
       enabled: onChanged != null,
       toggled: value,
@@ -1737,20 +1814,18 @@ class _PaperSwitchControl extends StatelessWidget {
         child: Align(
           alignment: Alignment.centerRight,
           child: ExcludeSemantics(
-            child: Switch(
+            child: GlassSwitch(
               value: value,
               onChanged: onChanged,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              activeTrackColor: colors.primary,
-              activeThumbColor: colors.onPrimary,
-              inactiveTrackColor: colors.surfaceContainerHighest,
-              inactiveThumbColor: colors.onSurfaceVariant,
-              trackOutlineColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.selected)) {
-                  return Colors.transparent;
-                }
-                return colors.outlineVariant;
-              }),
+              width: 56,
+              height: 25,
+              activeColor: inkMode ? colors.onSurface : colors.primary,
+              inactiveColor: inkMode
+                  ? colors.outlineVariant
+                  : colors.outlineVariant.withValues(alpha: 0.55),
+              thumbColor: inkMode ? colors.surface : Colors.white,
+              useOwnLayer: true,
+              settings: moyueGlassSettings(context),
             ),
           ),
         ),
@@ -1760,7 +1835,7 @@ class _PaperSwitchControl extends StatelessWidget {
 }
 
 class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.children});
+  const _SettingsCard({required this.children, super.key});
   final List<Widget> children;
 
   @override

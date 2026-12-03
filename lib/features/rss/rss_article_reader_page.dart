@@ -587,6 +587,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     final action = await showMoyueActionMenu<_RssReaderMenuAction>(
       context: context,
       title: l10n.rssReaderTitle,
+      enableDrag: true,
       actions: [
         MoyueMenuAction(
           value: _RssReaderMenuAction.toggleTextOnly,

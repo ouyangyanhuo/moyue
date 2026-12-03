@@ -110,12 +110,13 @@ void main() {
       tester.widget<LibraryPage>(find.byType(LibraryPage, skipOffstage: false)),
       same(library),
     );
-    // 对比度滑杆已随无效功能移除；设置页卡片内回归克制的平面 Switch，不堆叠玻璃开关。
-    expect(find.byType(GlassSlider), findsNothing);
-    expect(find.byType(GlassSwitch), findsNothing);
+    // 设置页透明度滑杆位于独立卡片且使用 GlassSlider，开关使用 GlassSwitch。
+    expect(find.byKey(const ValueKey('glass-opacity-card')), findsOneWidget);
     final opacitySlider = find.byKey(const ValueKey('glass-opacity-slider'));
     expect(opacitySlider, findsOneWidget);
-    expect(find.byType(Switch), findsWidgets);
+    expect(tester.widget(opacitySlider), isA<GlassSlider>());
+    expect(find.byType(GlassSwitch), findsWidgets);
+    expect(find.byType(Switch), findsNothing);
 
     expect(find.text('Liquid Glass opacity'), findsOneWidget);
     final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
@@ -1476,10 +1477,13 @@ void main() {
         of: find.byType(Card).first,
         matching: find.byType(Divider),
       ),
-      findsNWidgets(3),
+      findsNWidgets(2),
     );
+    expect(find.byKey(const ValueKey('glass-opacity-card')), findsOneWidget);
 
-    final inkSwitch = tester.widget<Switch>(find.byType(Switch).first);
+    final inkSwitch = tester.widget<GlassSwitch>(
+      find.byType(GlassSwitch).first,
+    );
     expect(inkSwitch.value, isFalse);
     expect(inkSwitch.onChanged, isNotNull);
     expect(
@@ -1887,10 +1891,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     final slider = find.byKey(const ValueKey('glass-opacity-slider'));
     await tester.ensureVisible(slider);
-    await tester.tapAt(tester.getCenter(slider));
-    await tester.pump();
+    final rect = tester.getRect(slider);
+    await tester.dragFrom(
+      Offset(rect.left + 16, rect.center.dy),
+      Offset(rect.width * 0.5 - 16, 0),
+    );
+    await tester.pumpAndSettle();
 
-    expect(display.glassOpacity, closeTo(0.5, 0.02));
+    expect(display.glassOpacity, closeTo(0.5, 0.05));
     final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
     final theme = tester.widget<GlassTheme>(find.byType(GlassTheme)).data;
     expect(dock.settings?.glassColor.a, display.glassOpacity);

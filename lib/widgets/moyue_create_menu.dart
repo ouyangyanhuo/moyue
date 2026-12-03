@@ -39,17 +39,27 @@ class MoyueMaterialSheet extends StatelessWidget {
           mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
           children: [
             if (!inkMode)
-              Container(
-                width: 34,
-                height: 4,
-                margin: const EdgeInsets.only(top: 10, bottom: 8),
-                decoration: BoxDecoration(
-                  color: colors.onSurfaceVariant.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(99),
+              SizedBox(
+                key: const ValueKey('moyue-sheet-drag-handle'),
+                width: double.infinity,
+                height: 24,
+                child: Center(
+                  child: Container(
+                    width: 34,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colors.onSurfaceVariant.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
                 ),
               )
             else
-              const SizedBox(height: 8),
+              const SizedBox(
+                key: ValueKey('moyue-sheet-drag-handle'),
+                width: double.infinity,
+                height: 14,
+              ),
             if (expand) Expanded(child: child) else child,
           ],
         ),

@@ -982,6 +982,48 @@ void main() {
       expect(find.text('纯'), findsOneWidget);
     });
 
+    testWidgets('RSS 阅读页底部操作面板手柄支持向下拖拽关闭', (tester) async {
+      final storage = _FakeStorage();
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      final article = FeedArticle(
+        id: 'drag-sheet-1',
+        sourceId: 's1',
+        sourceTitle: '墨阅周刊',
+        title: '拖拽关闭测试文章',
+        summary: '一段简短摘要',
+        contentHtml: '<p>${'正文内容段落。' * 30}</p>',
+        link: Uri.parse('https://example.com/drag-sheet'),
+        publishedAt: DateTime(2026, 12, 3),
+      );
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: RssArticleReaderPage(article: article, storage: storage),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(
+        tester.widget<BottomSheet>(find.byType(BottomSheet)).enableDrag,
+        isTrue,
+      );
+      final handle = find.byKey(const ValueKey('moyue-sheet-drag-handle'));
+      expect(handle, findsOneWidget);
+
+      await tester.drag(handle, const Offset(0, 320));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BottomSheet), findsNothing);
+    });
+
     testWidgets('RSS 保存书库建立索引避免重复创建，编辑本地副本弹窗提醒并在保存修改后删除索引', (tester) async {
       final storage = _FakeStorage();
       final display = MoyueDisplayPreferences();

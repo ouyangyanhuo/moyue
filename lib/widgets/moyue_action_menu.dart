@@ -30,6 +30,7 @@ Future<T?> showMoyueActionMenu<T>({
   String? title,
   String? message,
   Rect? anchorRect,
+  bool enableDrag = false,
 }) {
   Widget buildContent(BuildContext sheetContext) => Builder(
     builder: (context) {
@@ -108,7 +109,7 @@ Future<T?> showMoyueActionMenu<T>({
     backgroundColor: Colors.transparent,
     useSafeArea: false,
     isScrollControlled: true,
-    enableDrag: false,
+    enableDrag: enableDrag,
     isDismissible: true,
     sheetAnimationStyle: moyueSheetAnimationStyle(context),
     builder: (sheetContext) =>

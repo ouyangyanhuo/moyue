@@ -36,10 +36,11 @@ Future<void> _showUnsupportedImportDialog(
   BuildContext context,
   String fileName,
 ) async {
+  final l10n = context.l10n;
   showMoyueSnackBar(
     context,
-    context.l10n.unsupportedImportFileDescription(fileName),
-    title: context.l10n.unsupportedImportFileTitle,
+    '${l10n.unsupportedImportFileDescription(fileName)} ${l10n.chooseSupportedDocument}',
+    title: l10n.unsupportedImportFileTitle,
   );
 }
 
