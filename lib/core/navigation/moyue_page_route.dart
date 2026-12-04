@@ -16,6 +16,7 @@ class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
     required super.builder,
     required this.reduceMotion,
     required this.inkMode,
+    this.animatedBuilder,
     super.settings,
     super.allowSnapshotting,
     super.maintainState,
@@ -24,6 +25,8 @@ class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
 
   final bool reduceMotion;
   final bool inkMode;
+  final Widget Function(BuildContext context, Animation<double> animation)?
+  animatedBuilder;
 
   @override
   Duration get transitionDuration => reduceMotion
@@ -61,16 +64,25 @@ class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) => RepaintBoundary(
-    child: super.buildPage(context, animation, secondaryAnimation),
+    child: animatedBuilder != null
+        ? Semantics(
+            scopesRoute: true,
+            explicitChildNodes: true,
+            child: animatedBuilder!(context, animation),
+          )
+        : super.buildPage(context, animation, secondaryAnimation),
   );
 }
 
 MoyueMaterialPageRoute<T> moyuePageRoute<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  Widget Function(BuildContext context, Animation<double> animation)?
+  animatedBuilder,
   bool allowSnapshotting = false,
 }) => MoyueMaterialPageRoute<T>(
   builder: builder,
+  animatedBuilder: animatedBuilder,
   allowSnapshotting: allowSnapshotting,
   reduceMotion: moyueReduceMotionOf(context),
   inkMode: DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false,

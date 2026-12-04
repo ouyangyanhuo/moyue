@@ -366,13 +366,11 @@ Widget buildMoyueCodeBlockWidget(
       ThemeData.estimateBrightnessForColor(reader.surface) == Brightness.dark;
   final normalizedLanguage = MoyueCodeBlockBuilder.normalizeLanguage(language);
   final cleanedSource = source.replaceFirst(RegExp(r'\n$'), '');
-  final nodes = moyueCodeParseCache.resolve(normalizedLanguage, cleanedSource);
   final block = MoyueCodeBlock(
     source: cleanedSource,
     language: normalizedLanguage,
     palette: palette,
     selectionColor: selectionColor,
-    spans: MoyueCodeBlockBuilder.convertSyntaxNodes(nodes, palette),
   );
   if (inkMode) return block;
   return DecoratedBox(
@@ -427,13 +425,11 @@ class MoyueCodeBlockBuilder extends MarkdownElementBuilder {
     final language = _language;
     _source = '';
     _language = 'plaintext';
-    final nodes = moyueCodeParseCache.resolve(language, source);
     return MoyueCodeBlock(
       source: source,
       language: language,
       palette: palette,
       selectionColor: selectionColor,
-      spans: convertSyntaxNodes(nodes, palette),
     );
   }
 
@@ -479,7 +475,7 @@ class MoyueCodeBlock extends StatefulWidget {
     required this.language,
     required this.palette,
     required this.selectionColor,
-    required this.spans,
+    this.spans,
     super.key,
   });
 
@@ -487,7 +483,7 @@ class MoyueCodeBlock extends StatefulWidget {
   final String language;
   final MoyueCodeBlockPalette palette;
   final Color selectionColor;
-  final List<TextSpan> spans;
+  final List<TextSpan>? spans;
 
   @override
   State<MoyueCodeBlock> createState() => _MoyueCodeBlockState();
@@ -497,8 +493,27 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
   final ScrollController _horizontalController = ScrollController();
   Timer? _copiedTimer;
   bool _copied = false;
+  late List<TextSpan> _spans = _resolveSpans();
 
   int get _lineCount => math.max(1, '\n'.allMatches(widget.source).length + 1);
+
+  List<TextSpan> _resolveSpans() {
+    final provided = widget.spans;
+    if (provided != null) return provided;
+    final nodes = moyueCodeParseCache.resolve(widget.language, widget.source);
+    return MoyueCodeBlockBuilder.convertSyntaxNodes(nodes, widget.palette);
+  }
+
+  @override
+  void didUpdateWidget(covariant MoyueCodeBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source ||
+        oldWidget.language != widget.language ||
+        oldWidget.palette != widget.palette ||
+        oldWidget.spans != widget.spans) {
+      _spans = _resolveSpans();
+    }
+  }
 
   @override
   void dispose() {
@@ -724,9 +739,9 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
                   softWrap: false,
                   text: TextSpan(
                     style: textStyle,
-                    children: widget.spans.isEmpty
+                    children: _spans.isEmpty
                         ? [TextSpan(text: widget.source)]
-                        : widget.spans,
+                        : _spans,
                   ),
                 ),
               ],

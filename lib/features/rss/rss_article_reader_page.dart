@@ -29,6 +29,7 @@ import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
+import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 
 Route<void> rssArticleReaderRoute(
@@ -746,6 +747,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     _overlayTone.value = tone;
   }
 
+  static const double _chromeScrollHideDistance = 108;
+  static const double _chromeTopSafeZone = 64;
+
   bool _onRssScroll(ScrollNotification notification) {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
@@ -762,15 +766,19 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     } else if (notification is ScrollUpdateNotification &&
         (_userScrolling || notification.dragDetails != null)) {
       final pixels = notification.metrics.pixels;
-      if (pixels > 40) _scrolledPastTop = true;
+      if (pixels > _chromeTopSafeZone) _scrolledPastTop = true;
       if (pixels <= 12 && _scrolledPastTop) {
         _scrolledPastTop = false;
+        _scrollHideAnchor = pixels;
         if (!inkMode && !_chromeVisible.value) {
           _chromeVisible.value = true;
         }
-      } else if (_chromeVisible.value && pixels > 12) {
+      } else if (_chromeVisible.value) {
         final anchor = _scrollHideAnchor ?? pixels;
-        if ((pixels - anchor).abs() >= 24) {
+        if (pixels < anchor) {
+          _scrollHideAnchor = pixels;
+        } else if (pixels > _chromeTopSafeZone &&
+            pixels - anchor >= _chromeScrollHideDistance) {
           _chromeVisible.value = false;
         }
       }
@@ -1080,6 +1088,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
             Positioned.fill(
               child: ReaderOverlayToneSampler(
                 backgroundColor: palette.surface,
+                enabledListenable: _chromeVisible,
                 topSampleY: mediaQuery.padding.top + 30,
                 bottomSampleY: mediaQuery.size.height - 32,
                 topLeadingXRatio: topLeadingXRatio,
@@ -1102,6 +1111,16 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                     textOnly: _textOnly,
                     palette: palette,
                   ),
+                ),
+              ),
+            if (!inkMode)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: ReaderTopEdgeScrim(
+                  surfaceColor: palette.surface,
+                  topPadding: mediaQuery.padding.top,
                 ),
               ),
             Positioned(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -17,6 +18,7 @@ import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
+import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -507,6 +509,139 @@ void main() {
     // Ghost copy uses CustomPaint so find.text only matches once.
     expect(find.text('这是一个明显超过顶部玻璃胶囊宽度的超长文章标题名称'), findsOneWidget);
     expect(find.text('短标题'), findsOneWidget);
+  });
+
+  testWidgets('轻微下滑不误收顶栏，下滑超过阈值才隐藏；顶部渐变遮罩在沉浸态常驻且墨模式不渲染', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final longMarkdown = List.generate(
+      40,
+      (i) => '第 ${i + 1} 段：验证阅读器顶部柔和渐变遮罩与 108dp 下滑收起行程的正文内容。',
+    ).join('\n\n');
+    final document = ReadingDocument(
+      id: 'scrim-threshold-doc',
+      title: '渐变与行程测试',
+      content: longMarkdown,
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(home: ReaderDetailPage(document: document)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReaderTopEdgeScrim), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-top-edge-scrim')), findsOneWidget);
+
+    final docScrollable = find.byKey(
+      const ValueKey('reader-immersive-tap-area'),
+    );
+    // Small 48px nudge must NOT collapse the header/toolbar.
+    await tester.drag(docScrollable, const Offset(0, -48));
+    await tester.pumpAndSettle();
+    expect(_chromeSlide(tester, 'reader-chrome-header'), Offset.zero);
+    expect(_chromeSlide(tester, 'reader-chrome-toolbar'), Offset.zero);
+
+    // Deliberate downward drag (> 108px) collapses chrome while keeping scrim.
+    await tester.drag(docScrollable, const Offset(0, -240));
+    await tester.pumpAndSettle();
+    expect(_chromeSlide(tester, 'reader-chrome-header').dy, lessThan(0));
+    expect(find.byType(ReaderTopEdgeScrim), findsOneWidget);
+
+    // Ink Mode disables the translucent top scrim.
+    await display.setMode(ReadingDisplayMode.ink);
+    await tester.pumpAndSettle();
+    expect(find.byType(ReaderTopEdgeScrim), findsNothing);
+  });
+
+  testWidgets('长文章路由转场期间延后解析正文以避免阻塞标题 Hero 动画，转场结束后正常呈现', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final hugeContent = List.generate(
+      120,
+      (i) => '## 第 ${i + 1} 节\n\n${'长文章测试正文内容。' * 12}',
+    ).join('\n\n');
+    expect(hugeContent.length, greaterThan(8192));
+    final document = ReadingDocument(
+      id: 'hero-long-doc',
+      title: '超长文章 Hero 流畅测试',
+      content: hugeContent,
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          navigatorKey: navKey,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => navKey.currentState!.push(
+                  readerDetailRoute(
+                    context,
+                    document,
+                    titleHeroTag: 'hero-long-doc-tag',
+                  ),
+                ),
+                child: const Text('打开长文'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开长文'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+
+    // Mid-flight: destination header is already mounted, heavy Markdown body waits.
+    expect(find.byType(FloatingDocumentHeader), findsOneWidget);
+    expect(find.byType(Markdown), findsNothing);
+
+    await tester.pumpAndSettle();
+    // After Hero flight settles, full Markdown body mounts cleanly.
+    expect(find.byType(Markdown), findsOneWidget);
+  });
+
+  testWidgets('ReaderOverlayToneSampler 在浮层隐藏时停止采样，重新显示后再恢复', (tester) async {
+    final visible = ValueNotifier<bool>(false);
+    addTearDown(visible.dispose);
+    var callbacks = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderOverlayToneSampler(
+          backgroundColor: Colors.white,
+          enabledListenable: visible,
+          topSampleY: 40,
+          bottomSampleY: 550,
+          onChanged: (_) => callbacks++,
+          child: const ColoredBox(color: Colors.black),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
+    expect(callbacks, 0);
+
+    visible.value = true;
+    await tester.pump(const Duration(milliseconds: 120));
+    for (var attempt = 0; attempt < 10 && callbacks == 0; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+      await tester.pump();
+    }
+    expect(callbacks, greaterThan(0));
   });
 }
 

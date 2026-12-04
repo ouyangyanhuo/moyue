@@ -30,12 +30,12 @@ import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
-import 'package:moyue_application/widgets/document_content_loader.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
+import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
@@ -45,17 +45,23 @@ class ReaderDetailPage extends StatefulWidget {
     required this.document,
     this.titleHeroTag,
     this.initialProgress,
+    this.transitionAnimation,
     super.key,
   });
   final ReadingDocument document;
   final Object? titleHeroTag;
   final Future<ReadingProgress?>? initialProgress;
+  final Animation<double>? transitionAnimation;
 
   @override
   State<ReaderDetailPage> createState() => _ReaderDetailPageState();
 }
 
 /// 禁用路由快照，让阅读器和实时玻璃层一起转场。
+///
+/// 始终直接挂载 [ReaderDetailPage]（由页面内部异步加载未读入的正文），
+/// 避免加载态和阅读态各自挂载不同的 `FloatingDocumentHeader` 导致标题
+/// Hero 在飞行半途被卸载重建。
 Route<void> readerDetailRoute(
   BuildContext context,
   ReadingDocument document, {
@@ -64,21 +70,20 @@ Route<void> readerDetailRoute(
   // Start reading progress alongside the document loader, before the route
   // builds its first body frame.
   final progress = ReadingProgressService.instance.read(document.id);
-  Widget reader(ReadingDocument loaded) => ReaderDetailPage(
-    document: loaded,
-    titleHeroTag: titleHeroTag,
-    initialProgress: progress,
-  );
   return moyuePageRoute<void>(
     context: context,
     allowSnapshotting: false,
-    builder: (_) => document.contentLoaded
-        ? reader(document)
-        : DocumentContentLoader(
-            document: document,
-            titleHeroTag: titleHeroTag,
-            builder: reader,
-          ),
+    builder: (_) => ReaderDetailPage(
+      document: document,
+      titleHeroTag: titleHeroTag,
+      initialProgress: progress,
+    ),
+    animatedBuilder: (_, animation) => ReaderDetailPage(
+      document: document,
+      titleHeroTag: titleHeroTag,
+      initialProgress: progress,
+      transitionAnimation: animation,
+    ),
   );
 }
 
@@ -125,15 +130,58 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   late String _contentHash;
   int _reloadGeneration = 0;
   bool _leaving = false;
+  bool _documentLoadFailed = false;
+  int _contentLoadGeneration = 0;
+  Animation<double>? _routeAnimation;
+  bool _routeTransitionSettled = false;
+  bool _bodyWasDeferred = false;
+
+  static const int _deferredBodyCharThreshold = 8192;
 
   @override
   void initState() {
     super.initState();
     _document = widget.document;
+    _routeAnimation = widget.transitionAnimation;
+    _routeTransitionSettled =
+        _routeAnimation == null ||
+        _routeAnimation!.status == AnimationStatus.completed;
+    _routeAnimation?.addStatusListener(_onRouteAnimationStatus);
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScrollChanged);
     _initializeProgress();
+    if (!_document.contentLoaded) {
+      unawaited(_loadDocumentContent());
+    }
     MoyueStorageService.instance.addListener(_reloadDocument);
+  }
+
+  Future<void> _loadDocumentContent() async {
+    final generation = ++_contentLoadGeneration;
+    if (_documentLoadFailed && mounted) {
+      setState(() => _documentLoadFailed = false);
+    }
+    try {
+      final loaded = await MoyueStorageService.instance.readDocument(_document);
+      if (!mounted || generation != _contentLoadGeneration) return;
+      setState(() {
+        _document = loaded;
+        _documentLoadFailed = false;
+        _contentHash =
+            loaded.contentFingerprint ??
+            readingContentFingerprint(loaded.content);
+      });
+    } on Object {
+      if (!mounted || generation != _contentLoadGeneration) return;
+      setState(() => _documentLoadFailed = true);
+    }
+  }
+
+  void _onRouteAnimationStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.completed && !_routeTransitionSettled) {
+      setState(() => _routeTransitionSettled = true);
+    }
   }
 
   @override
@@ -242,6 +290,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     );
   }
 
+  static const double _chromeScrollHideDistance = 108;
+  static const double _chromeTopSafeZone = 64;
+
   bool _onReaderScroll(ScrollNotification notification) {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
@@ -261,15 +312,19 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     } else if (notification is ScrollUpdateNotification &&
         (_userScrolling || notification.dragDetails != null)) {
       final pixels = notification.metrics.pixels;
-      if (pixels > 40) _scrolledPastTop = true;
+      if (pixels > _chromeTopSafeZone) _scrolledPastTop = true;
       if (pixels <= 12 && _scrolledPastTop) {
         _scrolledPastTop = false;
+        _scrollHideAnchor = pixels;
         if (!inkMode && !_chromeVisible.value) {
           _chromeVisible.value = true;
         }
-      } else if (_chromeVisible.value && pixels > 12) {
+      } else if (_chromeVisible.value) {
         final anchor = _scrollHideAnchor ?? pixels;
-        if ((pixels - anchor).abs() >= 24) {
+        if (pixels < anchor) {
+          _scrollHideAnchor = pixels;
+        } else if (pixels > _chromeTopSafeZone &&
+            pixels - anchor >= _chromeScrollHideDistance) {
           _chromeVisible.value = false;
         }
       }
@@ -339,12 +394,18 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _scrollHideAnchor = null;
       _chromeVisible.value =
           !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false);
+      _documentLoadFailed = false;
+      _bodyWasDeferred = false;
       _initializeProgress();
+      if (!_document.contentLoaded) {
+        unawaited(_loadDocumentContent());
+      }
     }
   }
 
   @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
     WidgetsBinding.instance.removeObserver(this);
     _recordNativePosition();
     _progressSession.dispose();
@@ -517,6 +578,28 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               ),
             ),
     );
+    final deferHeavyBody =
+        !_routeTransitionSettled &&
+        !inkMode &&
+        _document.contentLoaded &&
+        _document.content.length >= _deferredBodyCharThreshold;
+    if (deferHeavyBody) _bodyWasDeferred = true;
+    final bodyReady =
+        _document.contentLoaded && _progressReady && !deferHeavyBody;
+    final bodyFadeDuration = _bodyWasDeferred
+        ? moyueMotionDuration(context, const Duration(milliseconds: 160))
+        : Duration.zero;
+    final interactiveContent = useWebView
+        ? nativeContent
+        : Listener(
+            key: const ValueKey('reader-immersive-tap-area'),
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _handlePointerDown,
+            onPointerMove: _handlePointerMove,
+            onPointerUp: _handlePointerUp,
+            onPointerCancel: _handlePointerCancel,
+            child: nativeContent,
+          );
     final readerContent = NotificationListener<ScrollMetricsNotification>(
       onNotification: (notification) {
         if (notification.depth == 0 &&
@@ -527,18 +610,32 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       },
       child: NotificationListener<ScrollNotification>(
         onNotification: _onReaderScroll,
-        child: !_progressReady
+        child: _documentLoadFailed
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(context.l10n.documentReadFailed),
+                    const SizedBox(height: 12),
+                    TextButton(
+                      onPressed: () => unawaited(_loadDocumentContent()),
+                      child: Text(context.l10n.retryOperation),
+                    ),
+                  ],
+                ),
+              )
+            : !bodyReady
             ? const SizedBox.expand()
-            : useWebView
-            ? nativeContent
-            : Listener(
-                key: const ValueKey('reader-immersive-tap-area'),
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: _handlePointerDown,
-                onPointerMove: _handlePointerMove,
-                onPointerUp: _handlePointerUp,
-                onPointerCancel: _handlePointerCancel,
-                child: nativeContent,
+            : bodyFadeDuration == Duration.zero
+            ? interactiveContent
+            : TweenAnimationBuilder<double>(
+                key: ValueKey('deferred-reader-body-${_document.id}'),
+                tween: Tween(begin: 0, end: 1),
+                duration: bodyFadeDuration,
+                curve: Curves.easeOutCubic,
+                child: interactiveContent,
+                builder: (context, opacity, child) =>
+                    opacity >= 1 ? child! : Opacity(opacity: opacity, child: child),
               ),
       ),
     );
@@ -562,6 +659,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                     ? ColoredBox(color: readerSurface, child: readerContent)
                     : ReaderOverlayToneSampler(
                         backgroundColor: readerSurface,
+                        enabledListenable: _chromeVisible,
                         topSampleY: readerTopInset - 43,
                         bottomSampleY:
                             mediaQuery.size.height - readerBottomInset + 48,
@@ -648,6 +746,16 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                   ),
                 ),
               ] else ...[
+                if (!useWebView && !inkMode)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: ReaderTopEdgeScrim(
+                      surfaceColor: readerSurface,
+                      topPadding: mediaQuery.padding.top,
+                    ),
+                  ),
                 Positioned(
                   top: 0,
                   left: 0,

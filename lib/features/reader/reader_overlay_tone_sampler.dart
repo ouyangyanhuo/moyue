@@ -109,6 +109,7 @@ class ReaderOverlayToneSampler extends StatefulWidget {
     required this.bottomSampleY,
     required this.onChanged,
     required this.child,
+    this.enabledListenable,
     this.topLeadingXRatio = 0.08,
     this.topActionXRatio = 0.92,
     this.bottomSlotXRatios = const [0.09, 0.24, 0.39, 0.54],
@@ -118,6 +119,7 @@ class ReaderOverlayToneSampler extends StatefulWidget {
   final Color backgroundColor;
   final double topSampleY;
   final double bottomSampleY;
+  final ValueListenable<bool>? enabledListenable;
   final double topLeadingXRatio;
   final double topActionXRatio;
   final List<double> bottomSlotXRatios;
@@ -130,26 +132,43 @@ class ReaderOverlayToneSampler extends StatefulWidget {
 }
 
 class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
+  static const int _maxPaintRetries = 3;
+  static const Duration _captureTimeout = Duration(milliseconds: 500);
+
   final GlobalKey _boundaryKey = GlobalKey();
   Timer? _timer;
+  Timer? _captureWatchdog;
   bool _sampling = false;
   bool _sampleAgain = false;
+  bool _scrolling = false;
+  int _paintRetryCount = 0;
   ReaderOverlayTone? _lastTone;
   Animation<double>? _routeAnimation;
   Animation<double>? _secondaryAnimation;
   bool _tickersEnabled = true;
-  final _scrollPolicy = ReaderToneSamplingPolicy();
-  final _clock = Stopwatch()..start();
 
-  // GPU readbacks compete with the route's glass/transition raster work.
-  // Status listeners suspend sampling without adding a per-frame rebuild.
+  bool get _chromeEnabled => widget.enabledListenable?.value ?? true;
+
+  // GPU readbacks compete with route transitions, scrolling, and glass raster
+  // work. Only sample when visible, resting, and active on screen.
   bool get _canSample =>
       mounted &&
       _tickersEnabled &&
+      _chromeEnabled &&
+      !_scrolling &&
       (_routeAnimation == null ||
           _routeAnimation!.status == AnimationStatus.completed) &&
       (_secondaryAnimation == null ||
           _secondaryAnimation!.status == AnimationStatus.dismissed);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.enabledListenable?.addListener(_onEnabledChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scheduleSample();
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -168,39 +187,79 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     _routeStatusChanged(AnimationStatus.dismissed);
   }
 
-  void _routeStatusChanged(AnimationStatus _) {
+  void _onEnabledChanged() {
+    if (!mounted) return;
     if (_canSample) {
       _scheduleSample();
     } else {
-      _timer?.cancel();
-      _timer = null;
-      _sampleAgain = false;
+      _cancelPending();
     }
   }
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleSample());
+  void _cancelPending() {
+    _timer?.cancel();
+    _timer = null;
+    _captureWatchdog?.cancel();
+    _captureWatchdog = null;
+    _sampleAgain = false;
+    _paintRetryCount = 0;
+  }
+
+  Future<T?> _awaitWithWatchdog<T>(Future<T?> future) {
+    final completer = Completer<T?>();
+    _captureWatchdog?.cancel();
+    _captureWatchdog = Timer(_captureTimeout, () {
+      _captureWatchdog = null;
+      if (!completer.isCompleted) completer.complete(null);
+    });
+    future.then(
+      (value) {
+        _captureWatchdog?.cancel();
+        _captureWatchdog = null;
+        if (!completer.isCompleted) completer.complete(value);
+      },
+      onError: (Object _) {
+        _captureWatchdog?.cancel();
+        _captureWatchdog = null;
+        if (!completer.isCompleted) completer.complete(null);
+      },
+    );
+    return completer.future;
+  }
+
+  void _routeStatusChanged(AnimationStatus _) {
+    if (!mounted) return;
+    if (_canSample) {
+      _scheduleSample();
+    } else {
+      _cancelPending();
+    }
   }
 
   @override
   void didUpdateWidget(covariant ReaderOverlayToneSampler oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabledListenable != widget.enabledListenable) {
+      oldWidget.enabledListenable?.removeListener(_onEnabledChanged);
+      widget.enabledListenable?.addListener(_onEnabledChanged);
+      if (!_chromeEnabled) _cancelPending();
+    }
     if (oldWidget.backgroundColor != widget.backgroundColor ||
         oldWidget.topSampleY != widget.topSampleY ||
         oldWidget.bottomSampleY != widget.bottomSampleY ||
         oldWidget.topLeadingXRatio != widget.topLeadingXRatio ||
         oldWidget.topActionXRatio != widget.topActionXRatio ||
-        !listEquals(oldWidget.bottomSlotXRatios, widget.bottomSlotXRatios) ||
-        oldWidget.child != widget.child) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleSample());
+        !listEquals(oldWidget.bottomSlotXRatios, widget.bottomSlotXRatios)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scheduleSample();
+      });
     }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _cancelPending();
+    widget.enabledListenable?.removeListener(_onEnabledChanged);
     _routeAnimation?.removeStatusListener(_routeStatusChanged);
     _secondaryAnimation?.removeStatusListener(_routeStatusChanged);
     super.dispose();
@@ -210,14 +269,16 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
     }
-    if (notification is ScrollEndNotification) {
-      _scrollPolicy.reset();
-      _timer?.cancel();
-      _timer = null;
-      _scheduleSample(delay: const Duration(milliseconds: 60));
-    } else if (notification is ScrollUpdateNotification &&
-        _scrollPolicy.onScroll(notification.metrics.pixels, _clock.elapsed)) {
-      _scheduleSample(delay: Duration.zero);
+    if (notification is ScrollStartNotification ||
+        notification is ScrollUpdateNotification) {
+      _scrolling = true;
+      _cancelPending();
+    } else if (notification is ScrollEndNotification) {
+      _scrolling = false;
+      _cancelPending();
+      if (_canSample) {
+        _scheduleSample(delay: const Duration(milliseconds: 80));
+      }
     }
     return false;
   }
@@ -231,7 +292,10 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     if (_timer?.isActive ?? false) return;
     _timer = Timer(delay, () {
       _timer = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _sample());
+      if (!_canSample) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_sample());
+      });
       WidgetsBinding.instance.scheduleFrame();
     });
   }
@@ -246,49 +310,57 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     if (!_canSample || _sampling) return;
     final renderObject = _boundaryKey.currentContext?.findRenderObject();
     if (renderObject is! _RenderToneSamplingBoundary ||
-        !renderObject.hasSize ||
-        renderObject.debugNeedsPaint) {
+        !renderObject.attached ||
+        !renderObject.hasSize) {
+      return;
+    }
+    if (renderObject.debugNeedsPaint || !renderObject.canCaptureLayer) {
+      if (_paintRetryCount >= _maxPaintRetries) {
+        _paintRetryCount = 0;
+        return;
+      }
+      _paintRetryCount++;
       WidgetsBinding.instance.scheduleFrame();
       _scheduleSample();
       return;
     }
+    _paintRetryCount = 0;
     _sampling = true;
     try {
       final size = renderObject.size;
-      if (size.isEmpty) return;
+      if (size.isEmpty || size.width < 2 || size.height < 2) return;
       final pixelRatio = math.min(0.18, 128 / size.width);
       final background = widget.backgroundColor;
       final slotRatios = widget.bottomSlotXRatios;
-      // Capture both strips from the same frame before awaiting GPU readback.
-      final (topLuminances, bottomLuminances) = await (
-        _sampleBand(
-          renderObject,
-          size,
-          pixelRatio: pixelRatio,
-          sampleY: widget.topSampleY,
-          background: background,
-          spots: [
-            const [0.34, 0.5, 0.66],
-            _spotRatios(widget.topLeadingXRatio),
-            _spotRatios(widget.topActionXRatio),
-          ],
-        ),
-        _sampleBand(
-          renderObject,
-          size,
-          pixelRatio: pixelRatio,
-          sampleY: widget.bottomSampleY,
-          background: background,
-          spots: slotRatios.isEmpty
-              ? const [
-                  [0.1, 0.25, 0.4, 0.55],
-                ]
-              : slotRatios.map(_spotRatios).toList(growable: false),
-        ),
-      ).wait;
-      if (!_canSample || topLuminances == null || bottomLuminances == null) {
-        return;
-      }
+      // Run top and bottom band readbacks serially with a strict timeout so two
+      // simultaneous Impeller OffsetLayer.toImage calls can never deadlock the
+      // raster thread or stall route completion.
+      final topLuminances = await _sampleBand(
+        renderObject,
+        size,
+        pixelRatio: pixelRatio,
+        sampleY: widget.topSampleY,
+        background: background,
+        spots: [
+          const [0.34, 0.5, 0.66],
+          _spotRatios(widget.topLeadingXRatio),
+          _spotRatios(widget.topActionXRatio),
+        ],
+      );
+      if (!_canSample || topLuminances == null) return;
+      final bottomLuminances = await _sampleBand(
+        renderObject,
+        size,
+        pixelRatio: pixelRatio,
+        sampleY: widget.bottomSampleY,
+        background: background,
+        spots: slotRatios.isEmpty
+            ? const [
+                [0.1, 0.25, 0.4, 0.55],
+              ]
+            : slotRatios.map(_spotRatios).toList(growable: false),
+      );
+      if (!_canSample || bottomLuminances == null) return;
       final prev = _lastTone;
       final bottomSlots = <Brightness>[];
       for (var i = 0; i < slotRatios.length; i++) {
@@ -333,13 +405,13 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
         widget.onChanged(nextTone);
       }
     } on Object {
-      // A frame can become dirty between the check and capture. The next
-      // scroll/frame schedules another bounded attempt without surfacing UI.
+      // A frame can become dirty or detach between the check and capture.
+      // Ignore quietly rather than stalling or crashing the reader.
     } finally {
       _sampling = false;
       if (_sampleAgain) {
         _sampleAgain = false;
-        _scheduleSample();
+        if (_canSample) _scheduleSample();
       }
     }
   }
@@ -352,8 +424,9 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     required Color background,
     required List<List<double>> spots,
   }) async {
-    final lastRow = (size.height * pixelRatio).ceil() - 1;
-    final yRatio = sampleY / size.height;
+    if (!boundary.attached || !boundary.canCaptureLayer) return null;
+    final lastRow = math.max(0, (size.height * pixelRatio).ceil() - 1);
+    final yRatio = (sampleY / size.height).clamp(0.0, 1.0);
     final rows = [
       for (final offset in const [-0.012, 0.0, 0.012])
         ((yRatio + offset).clamp(0.0, 1.0) * lastRow).round(),
@@ -361,18 +434,20 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     // Use the same pixel grid as the previous full-viewport capture.
     final first = rows.first;
     final sampleRows = rows.map((row) => row - first).toList(growable: false);
-    final image = await boundary.captureBand(
-      Rect.fromLTWH(
-        0,
-        first / pixelRatio,
-        size.width,
-        (rows.last - first + 1) / pixelRatio,
+    final bandHeight = (rows.last - first + 1) / pixelRatio;
+    if (bandHeight <= 0 || !bandHeight.isFinite) return null;
+    final image = await _awaitWithWatchdog(
+      boundary.captureBand(
+        Rect.fromLTWH(0, first / pixelRatio, size.width, bandHeight),
+        pixelRatio: pixelRatio,
       ),
-      pixelRatio: pixelRatio,
     );
+    if (image == null) return null;
     try {
-      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (data == null) return null;
+      final data = await _awaitWithWatchdog(
+        image.toByteData(format: ui.ImageByteFormat.rawRgba),
+      );
+      if (data == null || !mounted) return null;
       final bytes = data.buffer.asUint8List(
         data.offsetInBytes,
         data.lengthInBytes,
@@ -442,8 +517,19 @@ class _ToneSamplingBoundary extends RepaintBoundary {
 }
 
 class _RenderToneSamplingBoundary extends RenderRepaintBoundary {
-  Future<ui.Image> captureBand(Rect bounds, {required double pixelRatio}) {
-    assert(!debugNeedsPaint);
-    return (layer! as OffsetLayer).toImage(bounds, pixelRatio: pixelRatio);
+  bool get canCaptureLayer =>
+      attached && hasSize && !debugNeedsPaint && layer is OffsetLayer;
+
+  Future<ui.Image?> captureBand(Rect bounds, {required double pixelRatio}) async {
+    if (!canCaptureLayer ||
+        bounds.isEmpty ||
+        bounds.width <= 0 ||
+        bounds.height <= 0 ||
+        pixelRatio <= 0) {
+      return null;
+    }
+    final currentLayer = layer;
+    if (currentLayer is! OffsetLayer) return null;
+    return currentLayer.toImage(bounds, pixelRatio: pixelRatio);
   }
 }
