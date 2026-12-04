@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
@@ -91,6 +94,47 @@ void main() {
     expect(progress.target(2000, 'new'), 1300);
     expect(progress.target(100, 'old'), 100);
     expect(progress.target(0, 'new'), 0);
+  });
+
+  testWidgets('有阅读记录时正文第一次绘制就在目标位置', (tester) async {
+    final pending = Completer<ReadingProgress?>();
+    final display = MoyueDisplayPreferences()
+      ..setMarkdownRenderingMode(MarkdownRenderingMode.wholeDocument);
+    addTearDown(display.dispose);
+    final doc = ReadingDocument(
+      id: 'first-visible-restoration',
+      title: '恢复阅读',
+      content: List.generate(100, (i) => '第 $i 段正文').join('\n\n'),
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: ReaderDetailPage(
+            document: doc,
+            initialProgress: pending.future,
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(MarkdownBody), findsNothing);
+    pending.complete(
+      const ReadingProgress(
+        offset: 600,
+        extent: 1000,
+        layout: 'previous layout',
+        textScale: 1.2,
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(MarkdownBody), findsOneWidget);
+    final position = _position(tester);
+    final first = position.pixels;
+    expect(first, closeTo(position.maxScrollExtent * 0.6, 1));
+    await tester.pump(const Duration(seconds: 2));
+    expect(position.pixels, first);
   });
 
   testWidgets('持续滚动合并写入且退出立即提交最后位置', (tester) async {

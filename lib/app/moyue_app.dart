@@ -22,10 +22,34 @@ import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 
+class MoyueLibrarySnapshot {
+  const MoyueLibrarySnapshot({
+    this.documents = const [],
+    this.folders = const [],
+    this.loadFailed = false,
+  });
+
+  final List<ReadingDocument> documents;
+  final List<LibraryFolder> folders;
+  final bool loadFailed;
+
+  static Future<MoyueLibrarySnapshot> load(MoyueStorageService storage) async {
+    try {
+      final documents = await storage.loadDocuments();
+      final folders = await storage.loadFolders();
+      return MoyueLibrarySnapshot(documents: documents, folders: folders);
+    } on Object catch (error, stack) {
+      logMoyueFailure('Load library', error, stack);
+      return const MoyueLibrarySnapshot(loadFailed: true);
+    }
+  }
+}
+
 class MoyueApp extends StatefulWidget {
-  const MoyueApp({this.display, super.key});
+  const MoyueApp({this.display, this.initialLibrary, super.key});
 
   final MoyueDisplayPreferences? display;
+  final MoyueLibrarySnapshot? initialLibrary;
 
   @override
   State<MoyueApp> createState() => _MoyueAppState();
@@ -216,7 +240,7 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-              home: const MoyueShell(),
+              home: MoyueShell(initialLibrary: widget.initialLibrary),
             );
           },
         ),
@@ -288,7 +312,9 @@ class _InkGlassQualityBoundary extends StatelessWidget {
 }
 
 class MoyueShell extends StatefulWidget {
-  const MoyueShell({super.key});
+  const MoyueShell({this.initialLibrary, super.key});
+
+  final MoyueLibrarySnapshot? initialLibrary;
 
   @override
   State<MoyueShell> createState() => _MoyueShellState();
@@ -316,7 +342,15 @@ class _MoyueShellState extends State<MoyueShell> {
   void initState() {
     super.initState();
     _storage.addListener(_reloadDocuments);
-    _reloadDocuments();
+    final initial = widget.initialLibrary;
+    if (initial == null) {
+      unawaited(_reloadDocuments());
+    } else {
+      _documents = initial.documents;
+      _folders = initial.folders;
+      _libraryLoadFailed = initial.loadFailed;
+      _loading = false;
+    }
   }
 
   @override
@@ -329,7 +363,10 @@ class _MoyueShellState extends State<MoyueShell> {
   Future<void> _reloadDocuments() async {
     final generation = ++_reloadGeneration;
     final changed = _storage.changedDocument;
-    if (changed != null && !_loading && !_indexReloading && !_libraryLoadFailed) {
+    if (changed != null &&
+        !_loading &&
+        !_indexReloading &&
+        !_libraryLoadFailed) {
       setState(() {
         _documents = [
           for (final document in _documents)
@@ -343,30 +380,18 @@ class _MoyueShellState extends State<MoyueShell> {
       return;
     }
     _indexReloading = true;
-    try {
-      final documents = await _storage.loadDocuments();
-      final folders = await _storage.loadFolders();
-      if (mounted && generation == _reloadGeneration) {
-        setState(() {
-          _documents = documents;
-          _folders = folders;
-          _libraryLoadFailed = false;
-        });
+    final snapshot = await MoyueLibrarySnapshot.load(_storage);
+    if (!mounted || generation != _reloadGeneration) return;
+    setState(() {
+      if (!snapshot.loadFailed) {
+        _documents = snapshot.documents;
+        _folders = snapshot.folders;
       }
-    } on Object catch (error, stack) {
-      logMoyueFailure('Load library', error, stack);
-      if (mounted && generation == _reloadGeneration) {
-        setState(() => _libraryLoadFailed = true);
-      }
-    } finally {
-      if (mounted && generation == _reloadGeneration) {
-        setState(() {
-          _indexReloading = false;
-          _loading = false;
-          _libraryPage = null;
-        });
-      }
-    }
+      _libraryLoadFailed = snapshot.loadFailed;
+      _indexReloading = false;
+      _loading = false;
+      _libraryPage = null;
+    });
   }
 
   @override

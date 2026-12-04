@@ -63,7 +63,8 @@ class LibraryPage extends StatefulWidget {
   State<LibraryPage> createState() => LibraryPageState();
 }
 
-class LibraryPageState extends State<LibraryPage> {
+class LibraryPageState extends State<LibraryPage>
+    with SingleTickerProviderStateMixin {
   String _query = '';
   final Set<String> _selectedIds = {};
   final Set<String> _selectedFolderIds = {};
@@ -75,6 +76,11 @@ class LibraryPageState extends State<LibraryPage> {
   late List<ReadingDocument> _visibleDocuments;
   late List<LibraryFolder> _visibleFolders;
   int _progressRequest = 0;
+  late final _initialReveal = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 160),
+    value: 1,
+  );
 
   bool get _selecting =>
       _selectedIds.isNotEmpty || _selectedFolderIds.isNotEmpty;
@@ -91,6 +97,12 @@ class LibraryPageState extends State<LibraryPage> {
   void didUpdateWidget(covariant LibraryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     _visibleQuery = null;
+    if (oldWidget.loading &&
+        !widget.loading &&
+        !widget.loadFailed &&
+        !moyueReduceMotionOf(context)) {
+      _initialReveal.forward(from: 0);
+    }
     if (oldWidget.documents != widget.documents) {
       unawaited(_loadProgress());
     }
@@ -99,6 +111,7 @@ class LibraryPageState extends State<LibraryPage> {
   @override
   void dispose() {
     ReadingProgressService.instance.updates.removeListener(_loadProgress);
+    _initialReveal.dispose();
     super.dispose();
   }
 
@@ -234,128 +247,134 @@ class LibraryPageState extends State<LibraryPage> {
               ),
             ),
           if (widget.loading)
-            const SliverFillRemaining(
-              child: Center(child: CircularProgressIndicator()),
-            )
+            const SliverToBoxAdapter(child: _LibraryLoadingPlaceholder())
           else if (widget.loadFailed &&
               filtered.isEmpty &&
               filteredFolders.isEmpty)
             const SliverToBoxAdapter(child: SizedBox.shrink())
           else if (filtered.isEmpty && filteredFolders.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: _EmptyLibrary(
-                hasQuery: query.isNotEmpty,
-                creatingSample: _creatingSample,
-                onOpenSample: _openSampleDocument,
-                onCreate: _createMarkdown,
-                onImport: _importDocument,
+            SliverFadeTransition(
+              opacity: _initialReveal,
+              sliver: SliverFillRemaining(
+                hasScrollBody: false,
+                child: _EmptyLibrary(
+                  hasQuery: query.isNotEmpty,
+                  creatingSample: _creatingSample,
+                  onOpenSample: _openSampleDocument,
+                  onCreate: _createMarkdown,
+                  onImport: _importDocument,
+                ),
               ),
             )
           else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 118),
-              sliver: SliverList.separated(
-                itemCount: filteredFolders.length + filtered.length,
-                separatorBuilder: (_, index) {
-                  bool isSelectedAt(int i) => i < filteredFolders.length
-                      ? _selectedFolderIds.contains(filteredFolders[i].id)
-                      : _selectedIds.contains(
-                          filtered[i - filteredFolders.length].id,
-                        );
-                  if (isSelectedAt(index) || isSelectedAt(index + 1)) {
-                    return const SizedBox(height: 2);
-                  }
-                  return Divider(
-                    height: 1,
-                    thickness: 0.6,
-                    indent: 8,
-                    endIndent: 8,
-                    color: theme.colorScheme.outlineVariant.withValues(
-                      alpha: 0.55,
-                    ),
-                  );
-                },
-                itemBuilder: (context, index) {
-                  if (index < filteredFolders.length) {
-                    final folder = filteredFolders[index];
-                    final selected = _selectedFolderIds.contains(folder.id);
-                    final folderHeroTag = 'folder-title:root:${folder.id}';
-                    return MoyueAnimatedListItem(
-                      key: ValueKey('lib-folder-row-${folder.id}'),
-                      itemId: 'folder:${folder.id}',
-                      tracker: _reorderTracker,
-                      child: DragTarget<_LibraryMovePayload>(
-                        onWillAcceptWithDetails: (details) =>
-                            !details.data.folders.any(
-                              (item) => item.id == folder.id,
-                            ) &&
-                            (details.data.documents.any(
-                                  (document) => document.folderId != folder.id,
-                                ) ||
-                                details.data.folders.isNotEmpty),
-                        onAcceptWithDetails: (details) =>
-                            _moveLibraryItems(details.data, folder),
-                        builder: (context, candidates, _) =>
-                            _DraggableFolderTile(
-                              folder: folder,
-                              titleHeroTag: folderHeroTag,
-                              dragData: () => _dragSelection(folder: folder),
-                              selected: selected,
-                              selecting: _selecting,
-                              dropTarget: candidates.isNotEmpty,
-                              onDragStarted: () => _selectFolderForDrag(folder),
-                              onTap: () {
-                                if (_selecting) {
-                                  _toggleFolderSelection(folder);
-                                } else {
-                                  Navigator.of(context).push(
-                                    moyuePageRoute<void>(
-                                      context: context,
-                                      builder: (_) => _FolderPage(
-                                        folder: folder,
-                                        initialDestinations: widget.folders,
-                                        titleHeroTag: folderHeroTag,
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
-                            ),
+            SliverFadeTransition(
+              opacity: _initialReveal,
+              sliver: SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 118),
+                sliver: SliverList.separated(
+                  itemCount: filteredFolders.length + filtered.length,
+                  separatorBuilder: (_, index) {
+                    bool isSelectedAt(int i) => i < filteredFolders.length
+                        ? _selectedFolderIds.contains(filteredFolders[i].id)
+                        : _selectedIds.contains(
+                            filtered[i - filteredFolders.length].id,
+                          );
+                    if (isSelectedAt(index) || isSelectedAt(index + 1)) {
+                      return const SizedBox(height: 2);
+                    }
+                    return Divider(
+                      height: 1,
+                      thickness: 0.6,
+                      indent: 8,
+                      endIndent: 8,
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.55,
                       ),
                     );
-                  }
-                  final document = filtered[index - filteredFolders.length];
-                  final selected = _selectedIds.contains(document.id);
-                  final docHeroTag = 'doc-title:root:${document.id}';
-                  return MoyueAnimatedListItem(
-                    key: ValueKey('lib-doc-row-${document.id}'),
-                    itemId: 'doc:${document.id}',
-                    tracker: _reorderTracker,
-                    child: _DraggableDocumentTile(
-                      document: document,
-                      titleHeroTag: docHeroTag,
-                      progress: _progress[document.id],
-                      dragData: () => _dragSelection(document: document),
-                      selected: selected,
-                      selecting: _selecting,
-                      onDragStarted: () => _selectForDrag(document),
-                      onTap: () {
-                        if (_selecting) {
-                          _toggleSelection(document);
-                        } else {
-                          Navigator.of(context).push(
-                            readerDetailRoute(
-                              context,
-                              document,
-                              titleHeroTag: docHeroTag,
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  );
-                },
+                  },
+                  itemBuilder: (context, index) {
+                    if (index < filteredFolders.length) {
+                      final folder = filteredFolders[index];
+                      final selected = _selectedFolderIds.contains(folder.id);
+                      final folderHeroTag = 'folder-title:root:${folder.id}';
+                      return MoyueAnimatedListItem(
+                        key: ValueKey('lib-folder-row-${folder.id}'),
+                        itemId: 'folder:${folder.id}',
+                        tracker: _reorderTracker,
+                        child: DragTarget<_LibraryMovePayload>(
+                          onWillAcceptWithDetails: (details) =>
+                              !details.data.folders.any(
+                                (item) => item.id == folder.id,
+                              ) &&
+                              (details.data.documents.any(
+                                    (document) =>
+                                        document.folderId != folder.id,
+                                  ) ||
+                                  details.data.folders.isNotEmpty),
+                          onAcceptWithDetails: (details) =>
+                              _moveLibraryItems(details.data, folder),
+                          builder: (context, candidates, _) =>
+                              _DraggableFolderTile(
+                                folder: folder,
+                                titleHeroTag: folderHeroTag,
+                                dragData: () => _dragSelection(folder: folder),
+                                selected: selected,
+                                selecting: _selecting,
+                                dropTarget: candidates.isNotEmpty,
+                                onDragStarted: () =>
+                                    _selectFolderForDrag(folder),
+                                onTap: () {
+                                  if (_selecting) {
+                                    _toggleFolderSelection(folder);
+                                  } else {
+                                    Navigator.of(context).push(
+                                      moyuePageRoute<void>(
+                                        context: context,
+                                        builder: (_) => _FolderPage(
+                                          folder: folder,
+                                          initialDestinations: widget.folders,
+                                          titleHeroTag: folderHeroTag,
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                        ),
+                      );
+                    }
+                    final document = filtered[index - filteredFolders.length];
+                    final selected = _selectedIds.contains(document.id);
+                    final docHeroTag = 'doc-title:root:${document.id}';
+                    return MoyueAnimatedListItem(
+                      key: ValueKey('lib-doc-row-${document.id}'),
+                      itemId: 'doc:${document.id}',
+                      tracker: _reorderTracker,
+                      child: _DraggableDocumentTile(
+                        document: document,
+                        titleHeroTag: docHeroTag,
+                        progress: _progress[document.id],
+                        dragData: () => _dragSelection(document: document),
+                        selected: selected,
+                        selecting: _selecting,
+                        onDragStarted: () => _selectForDrag(document),
+                        onTap: () {
+                          if (_selecting) {
+                            _toggleSelection(document);
+                          } else {
+                            Navigator.of(context).push(
+                              readerDetailRoute(
+                                context,
+                                document,
+                                titleHeroTag: docHeroTag,
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
         ],
@@ -1022,9 +1041,7 @@ class _FolderPageState extends State<_FolderPage> {
               valueListenable: _expandSheetProgress,
               child: listContent,
               builder: (context, progress, child) {
-                final scale = inkMode || reduced
-                    ? 1.0
-                    : 1.0 - 0.06 * progress;
+                final scale = inkMode || reduced ? 1.0 : 1.0 - 0.06 * progress;
                 final dimAlpha = inkMode ? 0.0 : 0.30 * progress;
                 return Stack(
                   fit: StackFit.expand,
@@ -2618,6 +2635,53 @@ Future<void> _showNotice(
   String message,
 ) async {
   showMoyueSnackBar(context, message, title: title);
+}
+
+class _LibraryLoadingPlaceholder extends StatelessWidget {
+  const _LibraryLoadingPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget bar(double width, double height) => Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: colors.onSurface.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(6),
+      ),
+    );
+    return ExcludeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(28, 4, 28, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final width in const [156.0, 195.0, 124.0, 178.0])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    bar(40, 40),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          bar(width, 12),
+                          const SizedBox(height: 8),
+                          bar(84, 8),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _EmptyLibrary extends StatelessWidget {

@@ -18,8 +18,7 @@ String buildWebViewReadingProgressScript({
   let restoring = !!initial;
   let active = false;
   let timer = 0;
-  let restoreTimer = 0;
-  const deadline = performance.now() + 1500;
+  let restoreFrame = 0;
   const extent = () => Math.max(0,
     document.documentElement.scrollHeight - innerHeight,
     document.body ? document.body.scrollHeight - innerHeight : 0);
@@ -32,12 +31,13 @@ String buildWebViewReadingProgressScript({
     channel.postMessage(JSON.stringify(snapshot()));
   };
   const schedule = () => {
-    if (!restoring) active = true;
+    if (restoring) return;
+    active = true;
     if (!timer) timer = setTimeout(report, 200);
   };
   const takeOver = () => {
     restoring = false; active = true;
-    clearTimeout(restoreTimer);
+    cancelAnimationFrame(restoreFrame);
   };
   const restore = () => {
     if (!restoring) return;
@@ -45,9 +45,9 @@ String buildWebViewReadingProgressScript({
     const ratio = initial.extent > 0 ? initial.offset / initial.extent : 0;
     const target = Math.max(0, Math.min(max,
       sameLayout ? initial.offset : ratio * max));
-    window.scrollTo({top: target, left: scrollX, behavior: 'instant'});
-    if (performance.now() < deadline) {
-      restoreTimer = setTimeout(restore, 120);
+    if (Math.abs(scrollY - target) > 0.5) {
+      window.scrollTo({top: target, left: scrollX, behavior: 'instant'});
+      restoreFrame = requestAnimationFrame(() => { restoring = false; });
     } else {
       restoring = false;
     }
@@ -65,7 +65,7 @@ String buildWebViewReadingProgressScript({
   window.__moyueReadingSnapshot = snapshot;
   window.__moyueReadingTakeOver = takeOver;
   window.__moyueReadingCleanup = () => {
-    clearTimeout(timer); clearTimeout(restoreTimer);
+    clearTimeout(timer); cancelAnimationFrame(restoreFrame);
     removeEventListener('scroll', schedule);
     removeEventListener('scrollend', report);
     removeEventListener('pointerdown', takeOver);

@@ -8,9 +8,16 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/features/reader/markdown_math.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+  });
 
   testWidgets('整体渲染允许重复块公式和缺失图片共存', (tester) async {
     final display = MoyueDisplayPreferences()
@@ -158,7 +165,7 @@ $$
     await tester.pumpWidget(
       MaterialApp(home: ReaderDetailPage(document: document)),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.byType(Math), findsNWidgets(2));
     expect(find.byKey(const ValueKey('markdown-latex-inline')), findsOneWidget);
@@ -187,7 +194,7 @@ $$
     await tester.pumpWidget(
       MaterialApp(home: ReaderDetailPage(document: document)),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     final initialParseCount = moyueLatexRenderCache.debugParseCount;
     expect(initialParseCount, greaterThan(0));
@@ -242,7 +249,7 @@ $$
     await tester.pumpWidget(
       MaterialApp(home: ReaderDetailPage(document: document)),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     final markdown = tester.widget<Markdown>(find.byType(Markdown));
     expect(markdown.selectable, isFalse);
@@ -299,7 +306,7 @@ $$
         child: MaterialApp(home: ReaderDetailPage(document: document)),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(
       find.byKey(const ValueKey('markdown-whole-document-renderer')),
@@ -355,7 +362,7 @@ $$
     await tester.pumpWidget(
       MaterialApp(home: ReaderDetailPage(document: document)),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.drag(find.byType(Markdown), const Offset(0, -600));
     await tester.pump();
     final areaFinder = find.byKey(

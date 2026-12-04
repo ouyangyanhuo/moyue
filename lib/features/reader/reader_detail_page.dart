@@ -20,6 +20,7 @@ import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/markdown_math.dart';
 import 'package:moyue_application/features/reader/native_html_view.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/features/reader/reader_scroll_controller.dart';
 import 'package:moyue_application/features/reader/webview_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
@@ -33,6 +34,7 @@ import 'package:moyue_application/widgets/document_content_loader.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
@@ -42,10 +44,12 @@ class ReaderDetailPage extends StatefulWidget {
   const ReaderDetailPage({
     required this.document,
     this.titleHeroTag,
+    this.initialProgress,
     super.key,
   });
   final ReadingDocument document;
   final Object? titleHeroTag;
+  final Future<ReadingProgress?>? initialProgress;
 
   @override
   State<ReaderDetailPage> createState() => _ReaderDetailPageState();
@@ -56,28 +60,33 @@ Route<void> readerDetailRoute(
   BuildContext context,
   ReadingDocument document, {
   Object? titleHeroTag,
-}) => moyuePageRoute<void>(
-  context: context,
-  allowSnapshotting: false,
-  builder: (_) => document.contentLoaded
-      ? ReaderDetailPage(document: document, titleHeroTag: titleHeroTag)
-      : DocumentContentLoader(
-          document: document,
-          titleHeroTag: titleHeroTag,
-          builder: (loaded) => ReaderDetailPage(
-            document: loaded,
+}) {
+  // Start reading progress alongside the document loader, before the route
+  // builds its first body frame.
+  final progress = ReadingProgressService.instance.read(document.id);
+  Widget reader(ReadingDocument loaded) => ReaderDetailPage(
+    document: loaded,
+    titleHeroTag: titleHeroTag,
+    initialProgress: progress,
+  );
+  return moyuePageRoute<void>(
+    context: context,
+    allowSnapshotting: false,
+    builder: (_) => document.contentLoaded
+        ? reader(document)
+        : DocumentContentLoader(
+            document: document,
             titleHeroTag: titleHeroTag,
+            builder: reader,
           ),
-        ),
-);
+  );
+}
 
 class _ReaderDetailPageState extends State<ReaderDetailPage>
     with WidgetsBindingObserver {
   double _textScale = 1;
   late ReadingDocument _document;
-  final ScrollController _scrollController = ScrollController(
-    keepScrollOffset: false,
-  );
+  final _scrollController = ReaderScrollController();
   final GlobalKey<NativeHtmlViewState> _htmlKey =
       GlobalKey<NativeHtmlViewState>();
   final GlobalKey<WebViewHtmlViewState> _webViewKey =
@@ -107,10 +116,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   late ReadingProgressSession _progressSession;
   late Future<ReadingProgress?> _progressFuture;
   ReadingProgress? _restoreProgress;
-  Timer? _restoreTimer;
   bool _progressReady = false;
   bool _userNavigated = false;
-  bool _restoring = false;
   bool _usesWebView = false;
   bool _useNativeHtmlForDocument = false;
   bool _expandedMarkdownSelection = false;
@@ -134,7 +141,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     super.didChangeDependencies();
     if (!_chromeInitialized) {
       _chromeInitialized = true;
-      final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+      final inkMode =
+          DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
       if (inkMode) _chromeVisible.value = false;
     }
   }
@@ -147,57 +155,32 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _document.id,
       ReadingProgressService.instance,
     );
-    _progressFuture = _loadProgress();
-  }
-
-  Future<ReadingProgress?> _loadProgress() async {
-    final id = _document.id;
-    final progress = await ReadingProgressService.instance.read(id);
-    if (!mounted || _document.id != id) return null;
-    _progressReady = true;
-    if (_userNavigated) {
-      _recordNativePosition();
-      return null;
-    }
-    if (progress == null) return null;
-    _restoreProgress = progress;
-    if (_textScale != progress.textScale) {
-      setState(() => _textScale = progress.textScale);
-    }
-    // Retry briefly while lazy blocks/images establish their scroll extents.
-    // No per-frame polling, and a user gesture always takes precedence.
-    _restoring = true;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _restoreNativePosition(),
+    _progressFuture = _loadProgress(
+      widget.initialProgress ??
+          ReadingProgressService.instance.read(_document.id),
     );
-    var attempts = 0;
-    _restoreTimer = Timer.periodic(const Duration(milliseconds: 120), (timer) {
-      if (!mounted || _userNavigated || ++attempts >= 12 || _usesWebView) {
-        timer.cancel();
-        _restoring = false;
-        return;
-      }
-      _restoreNativePosition();
-    });
-    return progress;
   }
 
-  void _restoreNativePosition() {
+  Future<ReadingProgress?> _loadProgress(
+    Future<ReadingProgress?> pending,
+  ) async {
+    final session = _progressSession;
+    final progress = await pending;
+    if (!mounted || !identical(_progressSession, session)) return null;
+    final restore = _userNavigated ? null : progress;
+    setState(() {
+      _progressReady = true;
+      _restoreProgress = restore;
+      if (restore != null) _textScale = restore.textScale;
+    });
+    return restore;
+  }
+
+  void _prepareNativeRestore() {
     final progress = _restoreProgress;
-    if (!mounted ||
-        !_restoring ||
-        _usesWebView ||
-        progress == null ||
-        !_scrollController.hasClients) {
-      return;
-    }
-    final position = _scrollController.position;
-    if (!position.hasContentDimensions) return;
-    final target = progress.target(position.maxScrollExtent, _layout);
-    if ((position.pixels - target).abs() > 0.5) {
-      _scrollController.jumpTo(target);
-    }
-    _updateScrollProgress();
+    if (progress == null) return;
+    _restoreProgress = null;
+    _scrollController.restore(progress, _layout);
   }
 
   void _onScrollChanged() {
@@ -236,14 +219,13 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
 
   void _takeOverReading() {
     _userNavigated = true;
-    _restoring = false;
-    _restoreTimer?.cancel();
+    _restoreProgress = null;
+    _scrollController.cancelRestore();
   }
 
   void _recordNativePosition() {
     if (!_progressReady ||
         !_userNavigated ||
-        _restoring ||
         _usesWebView ||
         !_scrollController.hasClients) {
       return;
@@ -264,7 +246,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
     }
-    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    final inkMode =
+        DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
       _takeOverReading();
@@ -276,7 +259,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _userScrolling = true;
       _scrollHideAnchor ??= notification.metrics.pixels;
     } else if (notification is ScrollUpdateNotification &&
-        !_restoring &&
         (_userScrolling || notification.dragDetails != null)) {
       final pixels = notification.metrics.pixels;
       if (pixels > 40) _scrolledPastTop = true;
@@ -292,17 +274,15 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         }
       }
     } else if (notification is ScrollEndNotification) {
-      if (!_restoring) {
-        if (_userScrolling &&
-            notification.metrics.pixels <= 12 &&
-            _scrolledPastTop &&
-            !inkMode) {
-          _scrolledPastTop = false;
-          _chromeVisible.value = true;
-        }
-        _recordNativePosition();
-        unawaited(_progressSession.flush());
+      if (_userScrolling &&
+          notification.metrics.pixels <= 12 &&
+          _scrolledPastTop &&
+          !inkMode) {
+        _scrolledPastTop = false;
+        _chromeVisible.value = true;
       }
+      _recordNativePosition();
+      unawaited(_progressSession.flush());
       _userScrolling = false;
       _scrollHideAnchor = null;
     }
@@ -345,10 +325,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (oldWidget.document.id != widget.document.id) {
       _useNativeHtmlForDocument = false;
       _progressSession.dispose();
-      _restoreTimer?.cancel();
+      _scrollController.cancelRestore();
       _document = widget.document;
       _expandedMarkdownSelection = false;
-      _progressReady = _restoring = _userNavigated = false;
+      _progressReady = _userNavigated = false;
       _restoreProgress = null;
       _textScale = 1;
       _imageCache.clear();
@@ -367,7 +347,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _recordNativePosition();
-    _restoreTimer?.cancel();
     _progressSession.dispose();
     MoyueStorageService.instance.removeListener(_reloadDocument);
     _readerMessageTimer?.cancel();
@@ -423,6 +402,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       display?.effectiveMarkdownThemeId,
       display?.effectiveCodeThemeId,
     ].join(':');
+    if (_progressReady && _document.kind == DocumentKind.markdown) {
+      _prepareNativeRestore();
+    }
     // 墨模式与纸张模式共用同一套滚动排版：滚动是电子纸上最自然、
     // 性能最好的阅读方式，不做分页与逐行刷新模拟。
     final viewportWidth = math.max(1.0, mediaQuery.size.width);
@@ -493,9 +475,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                   _useNativeHtmlForDocument = true;
                   _overlayTone.value = null;
                 });
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) _restoreNativePosition();
-                });
               },
               data: _document.content,
               resourceLoader: (source) => MoyueStorageService.instance
@@ -532,24 +511,36 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                 data: _document.content,
                 resourceCacheKey: _document.id,
                 imageCache: _imageCache,
+                onContentAvailable: _prepareNativeRestore,
                 resourceLoader: (source) => MoyueStorageService.instance
                     .readLinkedResource(_document, source),
               ),
             ),
     );
-    final readerContent = NotificationListener<ScrollNotification>(
-      onNotification: _onReaderScroll,
-      child: useWebView
-          ? nativeContent
-          : Listener(
-              key: const ValueKey('reader-immersive-tap-area'),
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _handlePointerDown,
-              onPointerMove: _handlePointerMove,
-              onPointerUp: _handlePointerUp,
-              onPointerCancel: _handlePointerCancel,
-              child: nativeContent,
-            ),
+    final readerContent = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        if (notification.depth == 0 &&
+            notification.metrics.axis == Axis.vertical) {
+          _updateScrollProgress();
+        }
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onReaderScroll,
+        child: !_progressReady
+            ? const SizedBox.expand()
+            : useWebView
+            ? nativeContent
+            : Listener(
+                key: const ValueKey('reader-immersive-tap-area'),
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: _handlePointerDown,
+                onPointerMove: _handlePointerMove,
+                onPointerUp: _handlePointerUp,
+                onPointerCancel: _handlePointerCancel,
+                child: nativeContent,
+              ),
+      ),
     );
     final chromeDuration = moyueMotionDuration(
       context,
@@ -665,22 +656,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                     valueListenable: _chromeVisible,
                     builder: (context, visible, child) {
                       final showHeader = useWebView || visible;
-                      return IgnorePointer(
-                        ignoring: !showHeader,
-                        child: AnimatedSlide(
-                          key: const ValueKey('reader-chrome-header'),
-                          offset: showHeader
-                              ? Offset.zero
-                              : const Offset(0, -1.2),
-                          duration: chromeDuration,
-                          curve: Curves.easeOutCubic,
-                          child: AnimatedOpacity(
-                            opacity: showHeader ? 1 : 0,
-                            duration: chromeDuration,
-                            curve: Curves.easeOutCubic,
-                            child: child,
-                          ),
-                        ),
+                      return MoyueFloatingGlassMotion(
+                        key: const ValueKey('reader-chrome-header'),
+                        visible: showHeader,
+                        hiddenOffset: const Offset(0, -1.2),
+                        duration: chromeDuration,
+                        child: child!,
                       );
                     },
                     child: SafeArea(
@@ -736,22 +717,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                         return const SizedBox.shrink();
                       }
                       final showToolbar = useWebView || _chromeVisible.value;
-                      return IgnorePointer(
-                        ignoring: !showToolbar,
-                        child: AnimatedSlide(
-                          key: const ValueKey('reader-chrome-toolbar'),
-                          offset: showToolbar
-                              ? Offset.zero
-                              : const Offset(0, 1.35),
-                          duration: chromeDuration,
-                          curve: Curves.easeOutCubic,
-                          child: AnimatedOpacity(
-                            opacity: showToolbar ? 1 : 0,
-                            duration: chromeDuration,
-                            curve: Curves.easeOutCubic,
-                            child: child,
-                          ),
-                        ),
+                      return MoyueFloatingGlassMotion(
+                        key: const ValueKey('reader-chrome-toolbar'),
+                        visible: showToolbar,
+                        hiddenOffset: const Offset(0, 1.35),
+                        duration: chromeDuration,
+                        child: child!,
                       );
                     },
                     child: ValueListenableBuilder<ReaderOverlayTone?>(
@@ -764,10 +735,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                           onTableOfContents: () =>
                               _showTableOfContents(ModalRoute.of(context)),
                           onDecreaseText: () => setState(
-                            () => _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
+                            () =>
+                                _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
                           ),
                           onIncreaseText: () => setState(
-                            () => _textScale = (_textScale + 0.1).clamp(0.8, 1.4),
+                            () =>
+                                _textScale = (_textScale + 0.1).clamp(0.8, 1.4),
                           ),
                           onShare: _shareDocument,
                           tocForegroundColor: _overlayForeground(
@@ -1210,13 +1183,11 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       logMoyueFailure('Share document', error, stack);
       if (!mounted) return;
       final l10n = context.l10n;
-      _message(
-        switch (error) {
-          _ShareImageTooLarge() => l10n.shareImageTooLarge,
-          _ when capturingImage => l10n.shareImageRetryAsFile,
-          _ => l10n.shareDocumentFailed(documentFailureMessage(context, error)),
-        },
-      );
+      _message(switch (error) {
+        _ShareImageTooLarge() => l10n.shareImageTooLarge,
+        _ when capturingImage => l10n.shareImageRetryAsFile,
+        _ => l10n.shareDocumentFailed(documentFailureMessage(context, error)),
+      });
     }
   }
 
@@ -1744,6 +1715,7 @@ class _ReaderToolbar extends StatelessWidget {
       scrollDirection: Axis.horizontal,
       // The group lives below the chrome fade, within a single render pass.
       child: GlassBackdropGroup.hoisted(
+        enabled: MoyueFloatingGlassMotion.canShareBackdropOf(context),
         backdrop: const SizedBox.shrink(),
         overlay: Row(mainAxisSize: MainAxisSize.min, children: controls),
       ),

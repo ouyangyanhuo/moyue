@@ -24,6 +24,7 @@ import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
+import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
@@ -1109,47 +1110,40 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
               top: mediaQuery.padding.top + 8,
               child: ValueListenableBuilder<bool>(
                 valueListenable: _chromeVisible,
-                builder: (context, visible, _) => IgnorePointer(
-                  ignoring: !visible,
-                  child: AnimatedSlide(
-                    key: const ValueKey('rss-reader-chrome-header'),
-                    offset: visible ? Offset.zero : const Offset(0, -1.2),
-                    duration: inkMode ? Duration.zero : chromeDuration,
-                    curve: Curves.easeOutCubic,
-                    child: AnimatedOpacity(
-                      opacity: visible ? 1 : 0,
-                      duration: inkMode ? Duration.zero : chromeDuration,
-                      curve: Curves.easeOutCubic,
-                      child: ValueListenableBuilder<ReaderOverlayTone?>(
-                        valueListenable: _overlayTone,
-                        builder: (context, tone, _) {
-                          final titleColor = _overlayForeground(
-                            context,
-                            tone?.topTitle ?? fallbackBrightness,
-                          );
-                          return FloatingDocumentHeader(
-                            title: headerTitle,
-                            titleHeroTag: widget.titleHeroTag,
-                            shareBackdrop: !inkMode,
-                            onBack: () => Navigator.of(context).maybePop(),
-                            actionIcon: Icons.more_horiz_rounded,
-                            actionLabel: l10n.rssReaderTitle,
-                            onAction: _showReaderMenu,
-                            foregroundColor: titleColor,
-                            leadingForegroundColor: _overlayForeground(
-                              context,
-                              tone?.topLeading ?? fallbackBrightness,
-                            ),
-                            titleForegroundColor: titleColor,
-                            actionForegroundColor: _overlayForeground(
-                              context,
-                              tone?.topAction ?? fallbackBrightness,
-                            ),
-                          );
-                        },
+                builder: (context, visible, child) => MoyueFloatingGlassMotion(
+                  key: const ValueKey('rss-reader-chrome-header'),
+                  visible: visible,
+                  hiddenOffset: const Offset(0, -1.2),
+                  duration: inkMode ? Duration.zero : chromeDuration,
+                  child: child!,
+                ),
+                child: ValueListenableBuilder<ReaderOverlayTone?>(
+                  valueListenable: _overlayTone,
+                  builder: (context, tone, _) {
+                    final titleColor = _overlayForeground(
+                      context,
+                      tone?.topTitle ?? fallbackBrightness,
+                    );
+                    return FloatingDocumentHeader(
+                      title: headerTitle,
+                      titleHeroTag: widget.titleHeroTag,
+                      shareBackdrop: !inkMode,
+                      onBack: () => Navigator.of(context).maybePop(),
+                      actionIcon: Icons.more_horiz_rounded,
+                      actionLabel: l10n.rssReaderTitle,
+                      onAction: _showReaderMenu,
+                      foregroundColor: titleColor,
+                      leadingForegroundColor: _overlayForeground(
+                        context,
+                        tone?.topLeading ?? fallbackBrightness,
                       ),
-                    ),
-                  ),
+                      titleForegroundColor: titleColor,
+                      actionForegroundColor: _overlayForeground(
+                        context,
+                        tone?.topAction ?? fallbackBrightness,
+                      ),
+                    );
+                  },
                 ),
               ),
             ),

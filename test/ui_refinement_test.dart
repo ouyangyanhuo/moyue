@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
@@ -68,34 +69,61 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(
-          home: ReaderDetailPage(document: document),
-        ),
+        child: MaterialApp(home: ReaderDetailPage(document: document)),
       ),
     );
     await tester.pumpAndSettle();
 
-    AnimatedSlide header() => tester.widget<AnimatedSlide>(
-      find.byKey(const ValueKey('reader-chrome-header')),
-    );
-    AnimatedSlide toolbar() => tester.widget<AnimatedSlide>(
-      find.byKey(const ValueKey('reader-chrome-toolbar')),
-    );
+    Offset header() => _chromeSlide(tester, 'reader-chrome-header');
+    Offset toolbar() => _chromeSlide(tester, 'reader-chrome-toolbar');
 
-    expect(header().offset, Offset.zero);
-    expect(toolbar().offset, Offset.zero);
+    expect(header(), Offset.zero);
+    expect(toolbar(), Offset.zero);
+
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    for (final (key, hiddenY) in [
+      ('reader-chrome-header', -1.2),
+      ('reader-chrome-toolbar', 1.35),
+    ]) {
+      final chrome = find.byKey(ValueKey(key));
+      final opacity = tester
+          .widget<FadeTransition>(
+            find
+                .descendant(of: chrome, matching: find.byType(FadeTransition))
+                .first,
+          )
+          .opacity
+          .value;
+      expect(opacity, allOf(greaterThan(0), lessThan(1)));
+      expect(
+        _chromeSlide(tester, key).dy,
+        closeTo(hiddenY * (1 - opacity), 0.001),
+      );
+      final group = tester.widget<GlassBackdropGroup>(
+        find
+            .descendant(of: chrome, matching: find.byType(GlassBackdropGroup))
+            .first,
+      );
+      expect(group.enabled, isFalse);
+    }
+    await tester.pumpAndSettle();
+
+    expect(header().dy, lessThan(0));
+    expect(toolbar().dy, greaterThan(0));
 
     await tester.tapAt(const Offset(200, 320));
     await tester.pumpAndSettle();
 
-    expect(header().offset.dy, lessThan(0));
-    expect(toolbar().offset.dy, greaterThan(0));
-
-    await tester.tapAt(const Offset(200, 320));
-    await tester.pumpAndSettle();
-
-    expect(header().offset, Offset.zero);
-    expect(toolbar().offset, Offset.zero);
+    expect(header(), Offset.zero);
+    expect(toolbar(), Offset.zero);
+    expect(
+      tester
+          .widgetList<GlassBackdropGroup>(find.byType(GlassBackdropGroup))
+          .map((group) => group.enabled),
+      everyElement(isTrue),
+    );
   });
 
   testWidgets('多选文档使用独立浅纸面卡片样式，无边缘提示线且相邻选中项之间有明显间隔', (tester) async {
@@ -377,32 +405,30 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    AnimatedSlide docHeader() => tester.widget<AnimatedSlide>(
-      find.byKey(const ValueKey('reader-chrome-header')),
-    );
-    AnimatedSlide docToolbar() => tester.widget<AnimatedSlide>(
-      find.byKey(const ValueKey('reader-chrome-toolbar')),
-    );
-    expect(docHeader().offset, Offset.zero);
-    expect(docToolbar().offset, Offset.zero);
+    Offset docHeader() => _chromeSlide(tester, 'reader-chrome-header');
+    Offset docToolbar() => _chromeSlide(tester, 'reader-chrome-toolbar');
+    expect(docHeader(), Offset.zero);
+    expect(docToolbar(), Offset.zero);
 
     // Scroll down -> auto hides header and toolbar.
-    final docScrollable = find.byKey(const ValueKey('reader-immersive-tap-area'));
+    final docScrollable = find.byKey(
+      const ValueKey('reader-immersive-tap-area'),
+    );
     await tester.drag(docScrollable, const Offset(0, -320));
     await tester.pumpAndSettle();
-    expect(docHeader().offset.dy, lessThan(0));
-    expect(docToolbar().offset.dy, greaterThan(0));
+    expect(docHeader().dy, lessThan(0));
+    expect(docToolbar().dy, greaterThan(0));
 
     // Small upward scroll mid-article -> stays hidden (2A behavior).
     await tester.drag(docScrollable, const Offset(0, 60));
     await tester.pumpAndSettle();
-    expect(docHeader().offset.dy, lessThan(0));
+    expect(docHeader().dy, lessThan(0));
 
     // Scroll back to very top -> restores header and toolbar.
     await tester.drag(docScrollable, const Offset(0, 500));
     await tester.pumpAndSettle();
-    expect(docHeader().offset, Offset.zero);
-    expect(docToolbar().offset, Offset.zero);
+    expect(docHeader(), Offset.zero);
+    expect(docToolbar(), Offset.zero);
 
     // Verify RSS built-in reader behaves identically.
     final longHtml = List.generate(
@@ -427,18 +453,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    AnimatedSlide rssHeader() => tester.widget<AnimatedSlide>(
-      find.byKey(const ValueKey('rss-reader-chrome-header')),
+    Offset rssHeader() => _chromeSlide(tester, 'rss-reader-chrome-header');
+    expect(rssHeader(), Offset.zero);
+
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, -320),
     );
-    expect(rssHeader().offset, Offset.zero);
-
-    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -320));
     await tester.pumpAndSettle();
-    expect(rssHeader().offset.dy, lessThan(0));
+    expect(rssHeader().dy, lessThan(0));
 
-    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 500));
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, 500),
+    );
     await tester.pumpAndSettle();
-    expect(rssHeader().offset, Offset.zero);
+    expect(rssHeader(), Offset.zero);
   });
 
   testWidgets('超长标题启用动态边缘羽化遮罩且短标题不加遮罩', (tester) async {
@@ -468,3 +498,15 @@ void main() {
     expect(find.text('短标题'), findsOneWidget);
   });
 }
+
+Offset _chromeSlide(WidgetTester tester, String key) => tester
+    .widget<SlideTransition>(
+      find
+          .descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(SlideTransition),
+          )
+          .first,
+    )
+    .position
+    .value;

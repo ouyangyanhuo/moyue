@@ -23,6 +23,7 @@ class NativeHtmlView extends StatefulWidget {
     this.resourceLoader,
     this.resourceCacheKey,
     this.imageCache,
+    this.onContentAvailable,
     this.lazyLoading = true,
     super.key,
   });
@@ -31,6 +32,7 @@ class NativeHtmlView extends StatefulWidget {
   final Future<Uint8List?> Function(String source)? resourceLoader;
   final Object? resourceCacheKey;
   final ReaderImageSessionCache? imageCache;
+  final VoidCallback? onContentAvailable;
   final bool lazyLoading;
 
   @override
@@ -130,6 +132,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
       future: _preparedData,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
+          widget.onContentAvailable?.call();
           return SelectionArea(child: _htmlWidget(context, widget.data));
         }
         final data = snapshot.data;
@@ -139,6 +142,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
             child: Center(child: CircularProgressIndicator.adaptive()),
           );
         }
+        widget.onContentAvailable?.call();
         if (!identical(_prepared, data)) {
           _prepared = data;
           _htmlKeys = List.generate(

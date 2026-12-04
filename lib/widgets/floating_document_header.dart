@@ -3,6 +3,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 
 class FloatingDocumentHeader extends StatelessWidget {
@@ -80,6 +81,7 @@ class FloatingDocumentHeader extends StatelessWidget {
     );
     if (!shareBackdrop || !useOwnLayer) return row;
     return GlassBackdropGroup.hoisted(
+      enabled: MoyueFloatingGlassMotion.canShareBackdropOf(context),
       backdrop: const SizedBox.shrink(),
       overlay: row,
     );
