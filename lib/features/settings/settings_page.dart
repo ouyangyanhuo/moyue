@@ -418,7 +418,7 @@ class SettingsPageState extends State<SettingsPage> {
 
   Future<void> _showGlassOpacitySheet(DisplayModeController display) =>
       _showSettingDetail(
-        listenable: display,
+        listenable: display.glassOpacityChanges,
         contentBuilder: (context) => _GlassOpacitySheet(
           key: const ValueKey('glass-opacity-sheet'),
           display: display,

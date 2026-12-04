@@ -39,8 +39,66 @@ void main() {
         brightness == Brightness.dark ? Colors.white : Colors.black,
       );
     }
+    sampler.onChanged(
+      const ReaderOverlayTone(
+        top: Brightness.light,
+        bottom: Brightness.light,
+        topLeading: Brightness.dark,
+      ),
+    );
+    await tester.pump();
+    final header = tester.widget<FloatingDocumentHeader>(
+      find.byType(FloatingDocumentHeader),
+    );
+    expect(header.leadingForegroundColor, Colors.white);
+    expect(header.titleForegroundColor, Colors.black);
+    expect(tester.widget<Markdown>(find.byType(Markdown)), same(markdown));
     await tester.pumpWidget(const SizedBox());
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄带取色仍区分顶部和底部各控件背后的明暗', (tester) async {
+    ReaderOverlayTone? tone;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderOverlayToneSampler(
+          backgroundColor: Colors.white,
+          topSampleY: 40,
+          bottomSampleY: 550,
+          bottomSlotXRatios: const [0.1, 0.4],
+          onChanged: (value) => tone = value,
+          child: const Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                width: 140,
+                height: 90,
+                child: ColoredBox(color: Colors.black),
+              ),
+              Positioned(
+                left: 260,
+                bottom: 0,
+                width: 120,
+                height: 100,
+                child: ColoredBox(color: Colors.black),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var attempt = 0; attempt < 10 && tone == null; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(tone?.topLeading, Brightness.dark);
+    expect(tone?.topTitle, Brightness.light);
+    expect(tone?.topAction, Brightness.light);
+    expect(tone?.bottomSlots, [Brightness.light, Brightness.dark]);
   });
 
   testWidgets('隐藏页面停止滚动标题的 ticker 和等待计时，恢复后继续', (tester) async {

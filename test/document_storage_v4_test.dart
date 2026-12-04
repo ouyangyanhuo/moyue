@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
@@ -70,6 +71,32 @@ void main() {
   setUpAll(() {
     sqfliteFfiInit();
     sqflite.databaseFactory = databaseFactoryFfi;
+  });
+
+  test('大篇幅 Markdown 新建和更新保存相同的字节和索引哈希', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-large-save-');
+    final store = _IndexedMemoryStore(root);
+    final service = DocumentPackageService(store: store);
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+    final initial = '正文 😀\n' * 12000;
+    final created = await service.saveMarkdown(title: '长文', content: initial);
+    final revised = '$initial\n# 更新';
+    final updated = await service.saveMarkdown(
+      title: '编辑后的长文',
+      content: revised,
+      existing: created,
+    );
+    final bytes = utf8.encode(revised);
+    final index = await service.index;
+    final row = await index.packageDocument(updated.folderId!, updated.id);
+    expect(created.content, initial);
+    expect(updated.id, created.id);
+    expect(updated.content, revised);
+    expect(store.files[updated.relativePath], bytes);
+    expect(row?['content_hash'], sha256.convert(bytes).toString());
   });
 
   test('列表只读取索引，正文按需加载；元数据移动仍携带引用图片', () async {

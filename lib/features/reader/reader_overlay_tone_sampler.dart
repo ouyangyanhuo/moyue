@@ -245,7 +245,7 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
   Future<void> _sample() async {
     if (!_canSample || _sampling) return;
     final renderObject = _boundaryKey.currentContext?.findRenderObject();
-    if (renderObject is! RenderRepaintBoundary ||
+    if (renderObject is! _RenderToneSamplingBoundary ||
         !renderObject.hasSize ||
         renderObject.debugNeedsPaint) {
       WidgetsBinding.instance.scheduleFrame();
@@ -253,86 +253,70 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
       return;
     }
     _sampling = true;
-    ui.Image? image;
     try {
-      if (renderObject.size.isEmpty) return;
-      image = await renderObject.toImage(
-        pixelRatio: math.min(0.18, 128 / renderObject.size.width),
-      );
-      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (!_canSample || data == null) return;
-      final bytes = data.buffer.asUint8List(
-        data.offsetInBytes,
-        data.lengthInBytes,
-      );
-      final logicalHeight = renderObject.size.height;
-      final topY = widget.topSampleY / logicalHeight;
-      final bottomY = widget.bottomSampleY / logicalHeight;
+      final size = renderObject.size;
+      if (size.isEmpty) return;
+      final pixelRatio = math.min(0.18, 128 / size.width);
+      final background = widget.backgroundColor;
+      final slotRatios = widget.bottomSlotXRatios;
+      // Capture both strips from the same frame before awaiting GPU readback.
+      final (topLuminances, bottomLuminances) = await (
+        _sampleBand(
+          renderObject,
+          size,
+          pixelRatio: pixelRatio,
+          sampleY: widget.topSampleY,
+          background: background,
+          spots: [
+            const [0.34, 0.5, 0.66],
+            _spotRatios(widget.topLeadingXRatio),
+            _spotRatios(widget.topActionXRatio),
+          ],
+        ),
+        _sampleBand(
+          renderObject,
+          size,
+          pixelRatio: pixelRatio,
+          sampleY: widget.bottomSampleY,
+          background: background,
+          spots: slotRatios.isEmpty
+              ? const [
+                  [0.1, 0.25, 0.4, 0.55],
+                ]
+              : slotRatios.map(_spotRatios).toList(growable: false),
+        ),
+      ).wait;
+      if (!_canSample || topLuminances == null || bottomLuminances == null) {
+        return;
+      }
       final prev = _lastTone;
-
-      final topTitleLuminance = _medianLuminance(
-        image,
-        bytes,
-        xRatios: const [0.34, 0.5, 0.66],
-        yRatio: topY,
-      );
-      final topLeadingLuminance = _medianLuminance(
-        image,
-        bytes,
-        xRatios: _spotRatios(widget.topLeadingXRatio),
-        yRatio: topY,
-      );
-      final topActionLuminance = _medianLuminance(
-        image,
-        bytes,
-        xRatios: _spotRatios(widget.topActionXRatio),
-        yRatio: topY,
-      );
-
       final bottomSlots = <Brightness>[];
-      final slotLuminances = <double>[];
-      for (var i = 0; i < widget.bottomSlotXRatios.length; i++) {
-        final lum = _medianLuminance(
-          image,
-          bytes,
-          xRatios: _spotRatios(widget.bottomSlotXRatios[i]),
-          yRatio: bottomY,
-        );
-        slotLuminances.add(lum);
+      for (var i = 0; i < slotRatios.length; i++) {
         bottomSlots.add(
           readerSurfaceBrightness(
-            lum,
+            bottomLuminances[i],
             previous: prev != null && i < prev.bottomSlots.length
                 ? prev.bottomSlots[i]
                 : prev?.bottom,
           ),
         );
       }
-
-      final bottomFallbackLuminance = slotLuminances.isEmpty
-          ? _medianLuminance(
-              image,
-              bytes,
-              xRatios: const [0.1, 0.25, 0.4, 0.55],
-              yRatio: bottomY,
-            )
-          : (List<double>.of(slotLuminances)..sort())[slotLuminances.length ~/
-                2];
+      bottomLuminances.sort();
 
       final topTitle = readerSurfaceBrightness(
-        topTitleLuminance,
+        topLuminances[0],
         previous: prev?.topTitle,
       );
       final topLeading = readerSurfaceBrightness(
-        topLeadingLuminance,
+        topLuminances[1],
         previous: prev?.topLeading,
       );
       final topAction = readerSurfaceBrightness(
-        topActionLuminance,
+        topLuminances[2],
         previous: prev?.topAction,
       );
       final bottom = readerSurfaceBrightness(
-        bottomFallbackLuminance,
+        bottomLuminances[bottomLuminances.length ~/ 2],
         previous: prev?.bottom,
       );
 
@@ -352,7 +336,6 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
       // A frame can become dirty between the check and capture. The next
       // scroll/frame schedules another bounded attempt without surfacing UI.
     } finally {
-      image?.dispose();
       _sampling = false;
       if (_sampleAgain) {
         _sampleAgain = false;
@@ -361,36 +344,80 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     }
   }
 
+  Future<List<double>?> _sampleBand(
+    _RenderToneSamplingBoundary boundary,
+    Size size, {
+    required double pixelRatio,
+    required double sampleY,
+    required Color background,
+    required List<List<double>> spots,
+  }) async {
+    final lastRow = (size.height * pixelRatio).ceil() - 1;
+    final yRatio = sampleY / size.height;
+    final rows = [
+      for (final offset in const [-0.012, 0.0, 0.012])
+        ((yRatio + offset).clamp(0.0, 1.0) * lastRow).round(),
+    ];
+    // Use the same pixel grid as the previous full-viewport capture.
+    final first = rows.first;
+    final sampleRows = rows.map((row) => row - first).toList(growable: false);
+    final image = await boundary.captureBand(
+      Rect.fromLTWH(
+        0,
+        first / pixelRatio,
+        size.width,
+        (rows.last - first + 1) / pixelRatio,
+      ),
+      pixelRatio: pixelRatio,
+    );
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (data == null) return null;
+      final bytes = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+      return [
+        for (final spot in spots)
+          _medianLuminance(
+            image.width,
+            bytes,
+            xRatios: spot,
+            rows: sampleRows,
+            background: background,
+          ),
+      ];
+    } finally {
+      image.dispose();
+    }
+  }
+
   double _medianLuminance(
-    ui.Image image,
+    int width,
     Uint8List bytes, {
     required List<double> xRatios,
-    required double yRatio,
+    required Iterable<int> rows,
+    required Color background,
   }) {
     final values = <double>[];
-    for (final yOffset in const [-0.012, 0.0, 0.012]) {
-      final y = ((yRatio + yOffset).clamp(0.0, 1.0) * (image.height - 1))
-          .round();
+    for (final y in rows) {
       for (final ratio in xRatios) {
-        final x = (ratio.clamp(0.0, 1.0) * (image.width - 1)).round();
-        final offset = (y * image.width + x) * 4;
+        final x = (ratio.clamp(0.0, 1.0) * (width - 1)).round();
+        final offset = (y * width + x) * 4;
         if (offset + 3 >= bytes.length) continue;
         final alpha = bytes[offset + 3] / 255;
         final color = Color.fromARGB(
           255,
-          (bytes[offset] * alpha + widget.backgroundColor.r * 255 * (1 - alpha))
+          (bytes[offset] * alpha + background.r * 255 * (1 - alpha)).round(),
+          (bytes[offset + 1] * alpha + background.g * 255 * (1 - alpha))
               .round(),
-          (bytes[offset + 1] * alpha +
-                  widget.backgroundColor.g * 255 * (1 - alpha))
-              .round(),
-          (bytes[offset + 2] * alpha +
-                  widget.backgroundColor.b * 255 * (1 - alpha))
+          (bytes[offset + 2] * alpha + background.b * 255 * (1 - alpha))
               .round(),
         );
         values.add(color.computeLuminance());
       }
     }
-    if (values.isEmpty) return widget.backgroundColor.computeLuminance();
+    if (values.isEmpty) return background.computeLuminance();
     values.sort();
     return values[values.length ~/ 2];
   }
@@ -399,9 +426,24 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
   Widget build(BuildContext context) =>
       NotificationListener<ScrollNotification>(
         onNotification: _handleScroll,
-        child: RepaintBoundary(
+        child: _ToneSamplingBoundary(
           key: _boundaryKey,
           child: ColoredBox(color: widget.backgroundColor, child: widget.child),
         ),
       );
+}
+
+class _ToneSamplingBoundary extends RepaintBoundary {
+  const _ToneSamplingBoundary({super.key, required super.child});
+
+  @override
+  _RenderToneSamplingBoundary createRenderObject(BuildContext context) =>
+      _RenderToneSamplingBoundary();
+}
+
+class _RenderToneSamplingBoundary extends RenderRepaintBoundary {
+  Future<ui.Image> captureBand(Rect bounds, {required double pixelRatio}) {
+    assert(!debugNeedsPaint);
+    return (layer! as OffsetLayer).toImage(bounds, pixelRatio: pixelRatio);
+  }
 }

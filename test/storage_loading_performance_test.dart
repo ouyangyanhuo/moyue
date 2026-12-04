@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
+import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/document_package_service.dart';
@@ -35,6 +36,18 @@ class _Packages extends DocumentPackageService {
   Completer<void>? saveGate;
   bool failSave = false;
   ReadingDocument document = _document();
+  final feeds = <String, String>{};
+
+  @override
+  Future<FeedSource> saveFeed(FeedSource source, String xml) async {
+    feeds[source.id] = xml;
+    return source;
+  }
+
+  @override
+  Future<void> deleteFeed(FeedSource source) async {
+    feeds.remove(source.id);
+  }
 
   @override
   Future<List<ReadingDocument>> loadDocuments({
@@ -106,6 +119,32 @@ class _DelayedPackages extends _Packages {
 }
 
 void main() {
+  test('RSS 增删保留其它来源的 XML 和书库索引快照', () async {
+    final packages = _Packages()..feeds['old'] = '<rss>旧缓存</rss>';
+    final storage = MoyueStorageService.forTesting(
+      backend: _Backend(),
+      packages: packages,
+    );
+    addTearDown(storage.dispose);
+    var libraryChanges = 0;
+    storage.addListener(() => libraryChanges++);
+    final documents = storage.loadDocuments();
+    final folders = storage.loadFolders();
+    await Future.wait([documents, folders]);
+    final source = FeedSource(
+      id: 'new',
+      title: '新订阅',
+      url: Uri.parse('https://example.com/rss'),
+    );
+    await storage.addFeed(source);
+    expect(packages.feeds, {'old': '<rss>旧缓存</rss>', 'new': ''});
+    await storage.deleteFeed(source);
+    expect(packages.feeds, {'old': '<rss>旧缓存</rss>'});
+    expect(storage.loadDocuments(), same(documents));
+    expect(storage.loadFolders(), same(folders));
+    expect(libraryChanges, 0);
+  });
+
   testWidgets('书库读取失败保留旧列表并提供重试', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);

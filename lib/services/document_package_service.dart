@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:moyue_application/services/package_archive_codec.dart';
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -15,6 +15,22 @@ import 'package:moyue_application/services/storage/package_file_store.dart';
 import 'package:moyue_application/services/storage/package_file_store_base.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
+
+typedef _MarkdownSavePayload = ({
+  Uint8List bytes,
+  String hash,
+  String? importedContent,
+});
+
+_MarkdownSavePayload _prepareMarkdownSave((String, bool) request) {
+  final (content, isNewDocument) = request;
+  final bytes = utf8.encode(content);
+  return (
+    bytes: bytes,
+    hash: sha256.convert(bytes).toString(),
+    importedContent: isNewDocument ? decodeImportedText(bytes) : null,
+  );
+}
 
 class MoyueExport {
   const MoyueExport({required this.fileName, required this.bytes});
@@ -207,9 +223,7 @@ class DocumentPackageService {
     if (document.contentLoaded) return document;
     final path = document.relativePath;
     if (path == null) throw StateError('文档路径不存在');
-    return document.copyWith(
-      content: decodeImportedText(await _files.readBytes(path)),
-    );
+    return decodeReadingDocument(document, await _files.readBytes(path));
   }
 
   Future<List<ReadingDocument>> loadDocuments({
@@ -252,15 +266,22 @@ class DocumentPackageService {
   }
 
   Future<List<LibraryFolder>> loadFolders({bool includeContent = true}) async {
-    final folderRows = await (await index).libraryFolders();
+    final indexRows = await (await index).libraryFolderIndex();
+    final documentsByFolder = <String, List<Map<String, Object?>>>{};
+    for (final row in indexRows.documents) {
+      (documentsByFolder[row['folder_id']! as String] ??= []).add(row);
+    }
+    final pathsByFolder = <String, List<String>>{};
+    for (final row in indexRows.descendants) {
+      (pathsByFolder[row['root_id']! as String] ??= []).add(
+        row['logical_path']! as String,
+      );
+    }
     final folders = <LibraryFolder>[];
-    for (final folderRow in folderRows) {
+    for (final folderRow in indexRows.folders) {
       final folderId = folderRow['id']! as String;
-      final rows = await (await index).packageDocuments(folderId);
-      final nestedRows = await (await index).nestedFolders(folderId);
       final documents = <ReadingDocument>[];
-      for (final row in rows) {
-        if (row['kind'] == 'rss') continue;
+      for (final row in documentsByFolder[folderId] ?? const []) {
         final relativePath = row['relative_path']! as String;
         try {
           documents.add(
@@ -299,10 +320,9 @@ class DocumentPackageService {
           updatedAt: DateTime.fromMillisecondsSinceEpoch(
             folderRow['updated_at']! as int,
           ),
-          subfolderPaths: nestedRows
-              .map((row) => row['logical_path']! as String)
-              .where((path) => path.isNotEmpty)
-              .toList(growable: false),
+          subfolderPaths: (pathsByFolder[folderId] ?? const <String>[]).toList(
+            growable: false,
+          ),
         ),
       );
     }
@@ -483,13 +503,24 @@ class DocumentPackageService {
     );
   }
 
-  Future<ReadingDocument> importFile(String fileName, Uint8List bytes) async {
+  Future<ReadingDocument> importFile(String fileName, Uint8List bytes) =>
+      _importFile(fileName, bytes);
+
+  Future<ReadingDocument> _importFile(
+    String fileName,
+    Uint8List bytes, {
+    String? contentHash,
+    String? decodedContent,
+  }) async {
     final extension = _extension(fileName);
     if (DocumentImportPolicy.textExtensions.contains(extension)) {
+      final path = _safeArchivePath(fileName);
       return _importEntries(
         sourceName: fileName,
-        entries: {_safeArchivePath(fileName): bytes},
+        entries: {path: bytes},
         single: true,
+        contentHashes: contentHash == null ? const {} : {path: contentHash},
+        decodedPrimaryContent: decodedContent,
       );
     }
     if (extension != 'zip' && extension != 'moyue') {
@@ -600,6 +631,7 @@ class DocumentPackageService {
     required bool single,
     bool requireMoyueMeta = false,
     Map<String, String> contentHashes = const {},
+    String? decodedPrimaryContent,
   }) async {
     final metaBytes = entries['meta.json'];
     if (requireMoyueMeta && metaBytes == null) {
@@ -852,7 +884,9 @@ class DocumentPackageService {
     return ReadingDocument(
       id: primary.id,
       title: primary.name,
-      content: decodeImportedText(entries[primaryEntry.archivePath]!),
+      content:
+          decodedPrimaryContent ??
+          decodeImportedText(entries[primaryEntry.archivePath]!),
       kind: kind,
       updatedAt: now,
       sourceLabel: single ? '本地文件' : '文档包',
@@ -868,24 +902,42 @@ class DocumentPackageService {
     required String content,
     ReadingDocument? existing,
   }) async {
-    final data = Uint8List.fromList(utf8.encode(content));
-    if (existing?.folderId == null || existing?.relativePath == null) {
-      return importFile('$title.md', data);
+    final folderId = existing?.folderId;
+    final relativePath = existing?.relativePath;
+    final isNewDocument =
+        existing == null || folderId == null || relativePath == null;
+    final request = (content, isNewDocument);
+    // Keep isolate startup out of small saves and large text work off the UI.
+    final payload = content.length < backgroundDocumentTextThreshold
+        ? _prepareMarkdownSave(request)
+        : await compute(
+            _prepareMarkdownSave,
+            request,
+            debugLabel: 'Markdown save',
+          );
+    if (existing == null || folderId == null || relativePath == null) {
+      final imported = await _importFile(
+        '$title.md',
+        payload.bytes,
+        contentHash: payload.hash,
+        decodedContent: payload.importedContent,
+      );
+      return imported.copyWith(
+        contentFingerprint: imported.content == content ? payload.hash : null,
+      );
     }
     final now = DateTime.now();
     final db = await index;
-    final rows = await db.packageDocuments(existing!.folderId!);
-    final currentRows = rows.where((row) => row['id'] == existing.id);
-    final currentRow = currentRows.isEmpty ? null : currentRows.first;
+    final currentRow = await db.packageDocument(folderId, existing.id);
     final updated = DocumentRecord(
       id: existing.id,
-      folderId: existing.folderId!,
+      folderId: folderId,
       name: title,
       kind: 'markdown',
-      relativePath: existing.relativePath!,
+      relativePath: relativePath,
       logicalPath: _renamedLogicalPath(existing, title, 'md'),
       isPrimary: currentRow?['is_primary'] == 1,
-      contentHash: sha256.convert(data).toString(),
+      contentHash: payload.hash,
       createdAt: currentRow == null
           ? existing.updatedAt
           : DateTime.fromMillisecondsSinceEpoch(
@@ -894,10 +946,11 @@ class DocumentPackageService {
       updatedAt: now,
     );
     await db.updateDocument(updated);
-    await _files.writeFiles({updated.relativePath: data});
+    await _files.writeFiles({updated.relativePath: payload.bytes});
     return existing.copyWith(
       title: title,
       content: content,
+      contentFingerprint: payload.hash,
       updatedAt: now,
       logicalPath: updated.logicalPath,
     );
@@ -2009,8 +2062,8 @@ class DocumentPackageService {
   Future<void> deleteFeed(FeedSource source) async {
     final folder = await (await index).folder(source.id);
     if (folder == null) return;
-    await (await index).deleteFolder(source.id);
     await _files.deleteFolder(folder['relative_path']! as String);
+    await (await index).deleteFolder(source.id);
   }
 
   Future<String> _ensureNestedFolderPath({

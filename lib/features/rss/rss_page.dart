@@ -63,23 +63,13 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   Future<void>? _refreshCompletion;
   bool _deleting = false;
   int _revision = 0;
-  late Future<void> _storedFeedLoad;
-  Future<void> _sourceWrites = Future.value();
+  Future<void>? _storedFeedLoad;
   final MoyueListReorderTracker _sourceReorderTracker =
       MoyueListReorderTracker();
   final MoyueListReorderTracker _articleReorderTracker =
       MoyueListReorderTracker();
   MoyueStorageService get _storage =>
       widget.storage ?? MoyueStorageService.instance;
-  Future<void> _saveSources() {
-    final snapshot = List<FeedSource>.of(_sources);
-    final write = _sourceWrites.then((_) => _storage.saveFeedSources(snapshot));
-    _sourceWrites = write.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    return write;
-  }
 
   bool _canRefresh(String id) =>
       mounted &&
@@ -101,10 +91,23 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       final cached = _iconService.peekCached(source.id);
       if (cached != null) _sourceIcons[source.id] = cached;
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (TickerMode.valuesOf(context).enabled) {
+      unawaited(_ensureStoredFeedLoad());
+    }
+  }
+
+  Future<void> _ensureStoredFeedLoad() {
+    final pending = _storedFeedLoad;
+    if (pending != null) return pending;
     if (_sources.isNotEmpty) {
       unawaited(_prefetchIcons(_sources));
     }
-    _storedFeedLoad = _loadStoredFeeds();
+    return _storedFeedLoad = _loadStoredFeeds();
   }
 
   Future<Uint8List?> _readFeedIconSafe(FeedSource source) async {
@@ -192,16 +195,18 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       onSearch: (value) => setState(() => _query = value),
       showSearch: !_selecting,
       trailing: _selecting
-          ? MoyueGlassIconButton(
-              icon: Icon(
-                Icons.delete_rounded,
-                color: Theme.of(context).colorScheme.error,
+          ? Builder(
+              builder: (context) => MoyueGlassIconButton(
+                icon: Icon(
+                  Icons.delete_rounded,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                onPressed: _deleteSelectedSources,
+                semanticLabel: l10n.deleteSelectedSubscriptions,
+                size: 44,
+                useOwnLayer: true,
+                settings: moyueGlassSettings(context),
               ),
-              onPressed: _deleteSelectedSources,
-              semanticLabel: l10n.deleteSelectedSubscriptions,
-              size: 44,
-              useOwnLayer: true,
-              settings: moyueGlassSettings(context),
             )
           : null,
       child: RefreshIndicator(
@@ -527,18 +532,17 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     if (source == null || !mounted) return;
     // Opening the form needs no disk access. Only merging/persisting its
     // result requires the previous subscriptions to have finished loading.
-    await _storedFeedLoad;
+    await _ensureStoredFeedLoad();
     if (!mounted) return;
-    _revision++;
-    setState(() => _sources.insert(0, source));
     try {
-      await _saveSources();
-      await _refreshSource(source);
+      final stored = await _storage.addFeed(source);
+      if (!mounted) return;
+      _revision++;
+      setState(() => _sources.insert(0, stored));
+      await _refreshSource(stored);
     } on Object catch (error, stack) {
       logMoyueFailure('Save RSS subscription', error, stack);
-      _sources.removeWhere((item) => item.id == source.id);
       if (mounted) {
-        setState(() {});
         showMoyueSnackBar(
           context,
           context.l10n.addSubscriptionFailed(context.l10n.operationRetryHint),
@@ -650,8 +654,6 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         _iconService.evict(source.id);
         _articles.removeWhere((item) => item.sourceId == source.id);
         _selectedSourceIds.remove(source.id);
-        // Persist each successful deletion so a later failure cannot restore it.
-        await _saveSources();
         if (!mounted) return;
       }
     } on Object {

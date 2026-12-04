@@ -49,12 +49,16 @@ class FakeStorage implements MoyueStorageService {
   Completer<List<FeedSource>>? readGate;
   Completer<void>? xmlGate;
   bool failDelete = false;
+  int sourceReads = 0;
   int xmlWrites = 0;
   final deleted = <String>[];
-  final saves = <List<FeedSource>>[];
+  final added = <FeedSource>[];
   @override
-  Future<List<FeedSource>> loadFeedSources() async =>
-      readGate == null ? sources : await readGate!.future;
+  Future<List<FeedSource>> loadFeedSources() async {
+    sourceReads++;
+    return readGate == null ? sources : await readGate!.future;
+  }
+
   @override
   Future<String?> readFeedXml(FeedSource source) async => null;
   @override
@@ -65,8 +69,11 @@ class FakeStorage implements MoyueStorageService {
   }
 
   @override
-  Future<void> saveFeedSources(List<FeedSource> sources) async =>
-      saves.add(List.of(sources));
+  Future<FeedSource> addFeed(FeedSource source) async {
+    added.add(source);
+    return source;
+  }
+
   @override
   Future<void> deleteFeed(FeedSource source) async {
     if (failDelete) throw StateError('disk unavailable');
@@ -94,6 +101,33 @@ Future<void> deleteSource(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('loads stored feeds once on first tab activation', (
+    tester,
+  ) async {
+    final rss = FakeRss();
+    addTearDown(rss.dispose);
+    final store = FakeStorage();
+    final rssPage = RssPage(rssService: rss, storage: store);
+
+    Future<void> showTab({required bool active}) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TickerMode(enabled: active, child: rssPage),
+        ),
+      ),
+    );
+
+    await showTab(active: false);
+    expect(store.sourceReads, 0);
+    await showTab(active: true);
+    await tester.pump();
+    expect(store.sourceReads, 1);
+    expect(find.text(source.title), findsOneWidget);
+    await showTab(active: false);
+    await showTab(active: true);
+    expect(store.sourceReads, 1);
+  });
+
   testWidgets(
     'show add form during initial read, merge only after it completes',
     (tester) async {
@@ -112,15 +146,15 @@ void main() {
       );
       await tester.tap(find.widgetWithText(FilledButton, '添加订阅'));
       await tester.pumpAndSettle();
-      expect(store.saves, isEmpty);
+      expect(store.added, isEmpty);
       rss.response.complete(result);
       store.readGate!.complete([source]);
       await add;
       await tester.pumpAndSettle();
-      expect(store.saves.first.map((s) => s.url.toString()), [
+      expect(store.added.map((s) => s.url.toString()), [
         'https://example.com/new',
-        source.url.toString(),
       ]);
+      expect(find.text('测试源'), findsOneWidget);
     },
   );
   testWidgets(
@@ -151,7 +185,7 @@ void main() {
       await refresh;
       await tester.pump();
       expect(tester.takeException(), isNull);
-      expect(store.saves, isEmpty);
+      expect(store.added, isEmpty);
       expect(rss.loads, 1);
     },
   );
@@ -171,7 +205,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.xmlWrites, 0);
       expect(store.deleted, ['test']);
-      expect(store.saves.last, isEmpty);
+      expect(store.added, isEmpty);
       expect(find.text('新文章'), findsNothing);
       expect(tester.takeException(), isNull);
     },

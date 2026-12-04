@@ -83,6 +83,7 @@ void main() {
     );
     expect(webTitle.quality, GlassQuality.premium);
     expect(webTitle.platformViewBackdrop, isFalse);
+    _expectReaderBackdropGroups(tester, toolbarButtons: 2);
 
     final webHeaderSignatures = _headerSignatures(tester);
     final webTitleSignature = _titleSignature(webTitle);
@@ -116,7 +117,28 @@ void main() {
       ),
     );
     expect(_titleSignature(nativeTitle), webTitleSignature);
+    _expectReaderBackdropGroups(tester, toolbarButtons: 4);
   });
+}
+
+void _expectReaderBackdropGroups(
+  WidgetTester tester, {
+  required int toolbarButtons,
+}) {
+  final groups = tester
+      .elementList(find.byType(GlassBackdropGroup))
+      .where((element) => (element.widget as GlassBackdropGroup).enabled);
+  // Group membership is local to the header or toolbar fade subtree.
+  final sizes = groups
+      .map((group) {
+        final buttons = find.descendant(
+          of: find.byElementPredicate((element) => identical(element, group)),
+          matching: find.byType(GlassButton),
+        );
+        return buttons.evaluate().length;
+      })
+      .where((count) => count > 0);
+  expect(sizes, unorderedEquals([2, toolbarButtons]));
 }
 
 List<Object> _headerSignatures(WidgetTester tester) => tester

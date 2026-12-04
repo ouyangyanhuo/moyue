@@ -430,13 +430,7 @@ class MoyueStorageService extends ChangeNotifier {
   Future<List<FeedSource>> loadFeedSources() => _packages.loadFeedSources();
   Future<String?> readFeedXml(FeedSource source) => _packages.readFeed(source);
 
-  Future<void> saveFeedSources(List<FeedSource> sources) async {
-    for (final source in sources) {
-      final existing = await _packages.readFeed(source) ?? '';
-      await _packages.saveFeed(source, existing);
-    }
-    notifyListeners();
-  }
+  Future<FeedSource> addFeed(FeedSource source) => _packages.saveFeed(source, '');
 
   Future<FeedSource> saveFeedXml(FeedSource source, String xml) async {
     return _packages.saveFeed(source, xml);
@@ -448,8 +442,5 @@ class MoyueStorageService extends ChangeNotifier {
   Future<void> saveFeedIcon(FeedSource source, Uint8List bytes) =>
       _packages.saveFeedIcon(source, bytes);
 
-  Future<void> deleteFeed(FeedSource source) async {
-    await _packages.deleteFeed(source);
-    notifyListeners();
-  }
+  Future<void> deleteFeed(FeedSource source) => _packages.deleteFeed(source);
 }

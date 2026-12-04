@@ -1889,6 +1889,12 @@ void main() {
     // 主页显示固定简介、不展示变化数值，点击后在弹层内调节。
     expect(find.byKey(const ValueKey('glass-opacity-slider')), findsNothing);
     expect(find.text('Adjust bar and button translucency'), findsOneWidget);
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    final settingsScroll = find.descendant(
+      of: find.byType(SettingsPage),
+      matching: find.byType(CustomScrollView),
+    );
+    final settingsContent = tester.widget<CustomScrollView>(settingsScroll);
     await tester.tap(find.byIcon(Icons.opacity_rounded));
     await tester.pumpAndSettle();
 
@@ -1960,6 +1966,11 @@ void main() {
     expect(dock.settings?.glassColor.a, display.glassOpacity);
     expect(theme.light.settings?.glassColor?.a, display.glassOpacity);
     expect(theme.dark.settings?.glassColor?.a, display.glassOpacity);
+    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)), same(app));
+    expect(
+      tester.widget<CustomScrollView>(settingsScroll),
+      same(settingsContent),
+    );
 
     Navigator.of(
       tester.element(find.byKey(const ValueKey('glass-opacity-sheet'))),

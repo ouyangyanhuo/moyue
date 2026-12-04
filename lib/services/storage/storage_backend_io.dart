@@ -94,9 +94,7 @@ class _IoStorageBackend implements MoyueStorageBackend {
     if (document.contentLoaded) return document;
     final path = document.filePath;
     if (path == null) throw StateError('文档路径不存在');
-    return document.copyWith(
-      content: decodeImportedText(await File(path).readAsBytes()),
-    );
+    return decodeReadingDocument(document, await File(path).readAsBytes());
   }
 
   @override

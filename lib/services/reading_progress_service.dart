@@ -94,23 +94,20 @@ class ReadingProgressService {
     Iterable<String> documentIds,
   ) async {
     await _writes;
-    final ids = documentIds.toSet();
-    if (ids.isEmpty) return const {};
-    final result = <String, ReadingProgress>{};
-    await Future.wait([
-      for (final id in ids)
-        () async {
-          try {
-            final decoded = ReadingProgress.decode(
-              await _store.getString(keyFor(id)),
-            );
-            if (decoded != null) result[id] = decoded;
-          } on Object {
-            // Ignore transient read errors per entry.
-          }
-        }(),
-    ]);
-    return result;
+    final keys = {for (final id in documentIds) keyFor(id): id};
+    if (keys.isEmpty) return const {};
+    try {
+      final values = await _store.getAll(allowList: keys.keys.toSet());
+      final result = <String, ReadingProgress>{};
+      for (final entry in keys.entries) {
+        final value = values[entry.key];
+        final progress = value is String ? ReadingProgress.decode(value) : null;
+        if (progress != null) result[entry.value] = progress;
+      }
+      return result;
+    } on Object {
+      return const {};
+    }
   }
 
   Future<void> save(String documentId, ReadingProgress progress) {

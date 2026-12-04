@@ -177,9 +177,7 @@ class MoyueIndexDatabase {
     ''');
   }
 
-  Future<List<Map<String, Object?>>> libraryFolders() async {
-    final db = await _db;
-    return db.rawQuery('''
+  static const _libraryRootsQuery = '''
       SELECT f.*, COUNT(d.id) AS document_count
       FROM folders f
       LEFT JOIN documents d
@@ -188,8 +186,48 @@ class MoyueIndexDatabase {
         AND f.parent_id IS NULL
       GROUP BY f.id
       HAVING f.marker = 'user-folder' OR COUNT(d.id) > 2
-      ORDER BY f.updated_at DESC
-    ''');
+  ''';
+
+  /// Read the complete library folder index in one snapshot, with a fixed
+  /// number of queries regardless of the number or depth of folders.
+  Future<
+    ({
+      List<Map<String, Object?>> folders,
+      List<Map<String, Object?>> documents,
+      List<Map<String, Object?>> descendants,
+    })
+  >
+  libraryFolderIndex() async {
+    final db = await _db;
+    return db.transaction((transaction) async {
+      final folders = await transaction.rawQuery(
+        '$_libraryRootsQuery ORDER BY f.updated_at DESC',
+      );
+      if (folders.isEmpty) {
+        const empty = <Map<String, Object?>>[];
+        return (folders: folders, documents: empty, descendants: empty);
+      }
+      final documents = await transaction.rawQuery('''
+        WITH roots AS ($_libraryRootsQuery)
+        SELECT d.* FROM documents d JOIN roots r ON r.id = d.folder_id
+        WHERE d.kind IN ('markdown','html')
+        ORDER BY d.rowid
+      ''');
+      final descendants = await transaction.rawQuery('''
+        WITH RECURSIVE roots AS ($_libraryRootsQuery),
+        descendants(root_id, id, logical_path) AS (
+          SELECT r.id, child.id, child.logical_path
+          FROM folders child JOIN roots r ON child.parent_id = r.id
+          UNION ALL
+          SELECT parent.root_id, child.id, child.logical_path
+          FROM folders child JOIN descendants parent ON child.parent_id = parent.id
+        )
+        SELECT root_id, logical_path FROM descendants
+        WHERE logical_path != ''
+        ORDER BY logical_path COLLATE NOCASE
+      ''');
+      return (folders: folders, documents: documents, descendants: descendants);
+    }, exclusive: false);
   }
 
   /// 返回根文件夹下所有显式创建的子目录。文档包原有的隐式目录仍由
@@ -267,6 +305,19 @@ class MoyueIndexDatabase {
   Future<List<Map<String, Object?>>> packageDocuments(String folderId) async {
     final db = await _db;
     return db.query('documents', where: 'folder_id = ?', whereArgs: [folderId]);
+  }
+
+  Future<Map<String, Object?>?> packageDocument(
+    String folderId,
+    String documentId,
+  ) async {
+    final db = await _db;
+    final rows = await db.query(
+      'documents',
+      where: 'id = ? AND folder_id = ?',
+      whereArgs: [documentId, folderId],
+    );
+    return rows.singleOrNull;
   }
 
   Future<List<Map<String, Object?>>> packageResources(String folderId) async {

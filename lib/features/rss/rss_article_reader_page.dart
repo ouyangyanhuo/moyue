@@ -730,7 +730,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     return '${local.year}-$mm-$dd';
   }
 
-  Color _overlayForeground(Brightness background) {
+  Color _overlayForeground(BuildContext context, Brightness background) {
     final ink = Theme.of(context).extension<MoyueInkTheme>();
     if (ink?.enabled ?? false) {
       return background == Brightness.dark
@@ -1124,21 +1124,25 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                         valueListenable: _overlayTone,
                         builder: (context, tone, _) {
                           final titleColor = _overlayForeground(
+                            context,
                             tone?.topTitle ?? fallbackBrightness,
                           );
                           return FloatingDocumentHeader(
                             title: headerTitle,
                             titleHeroTag: widget.titleHeroTag,
+                            shareBackdrop: !inkMode,
                             onBack: () => Navigator.of(context).maybePop(),
                             actionIcon: Icons.more_horiz_rounded,
                             actionLabel: l10n.rssReaderTitle,
                             onAction: _showReaderMenu,
                             foregroundColor: titleColor,
                             leadingForegroundColor: _overlayForeground(
+                              context,
                               tone?.topLeading ?? fallbackBrightness,
                             ),
                             titleForegroundColor: titleColor,
                             actionForegroundColor: _overlayForeground(
+                              context,
                               tone?.topAction ?? fallbackBrightness,
                             ),
                           );

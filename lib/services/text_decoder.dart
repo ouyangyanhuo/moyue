@@ -2,6 +2,36 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:charset/charset.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:moyue_application/models/reading_document.dart';
+
+const backgroundDocumentTextThreshold = 64 * 1024;
+
+String readingContentFingerprint(String content) =>
+    sha256.convert(utf8.encode(content)).toString();
+
+({String content, String fingerprint}) _decodeReadingText(Uint8List bytes) {
+  final content = decodeImportedText(bytes);
+  return (content: content, fingerprint: readingContentFingerprint(content));
+}
+
+Future<ReadingDocument> decodeReadingDocument(
+  ReadingDocument indexEntry,
+  Uint8List bytes,
+) async {
+  final result = bytes.length < backgroundDocumentTextThreshold
+      ? _decodeReadingText(bytes)
+      : await compute(
+          _decodeReadingText,
+          bytes,
+          debugLabel: 'Read document text',
+        );
+  return indexEntry.copyWith(
+    content: result.content,
+    contentFingerprint: result.fingerprint,
+  );
+}
 
 String decodeImportedText(Uint8List bytes) {
   if (bytes.length >= 3 &&

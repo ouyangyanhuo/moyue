@@ -26,6 +26,7 @@ abstract interface class DisplayModeController implements Listenable {
   /// 生效值：墨模式强制减少动态效果，接管用户偏好。
   bool get effectiveReduceMotion;
   double get glassOpacity;
+  ValueListenable<double> get glassOpacityChanges;
   bool get htmlWebViewEnabled;
   double get appFontScale;
   MoyueThemePreference get themePreference;
@@ -74,7 +75,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   bool _reduceMotion = false;
   bool _htmlWebViewEnabled = false;
   double _appFontScale = 1;
-  double _glassOpacity = 0;
+  final _glassOpacity = ValueNotifier<double>(0);
   bool _glassOpacityEdited = false;
   Future<void> _glassOpacityWrite = Future<void>.value();
   MoyueThemePreference _themePreference = MoyueThemePreference.system;
@@ -105,6 +106,21 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const _markdownRenderingModeKey = 'reader.markdown_rendering_mode';
   static const _useDynamicColorKey = 'display.use_dynamic_color';
   static const _customSeedArgbKey = 'display.custom_seed_argb';
+  static const _preferenceKeys = {
+    _htmlWebViewKey,
+    _displayModeKey,
+    _reduceMotionKey,
+    _appFontScaleKey,
+    _glassOpacityKey,
+    _themePreferenceKey,
+    _localePreferenceKey,
+    _fontFamilyKey,
+    _markdownStyleKey,
+    _codeBlockStyleKey,
+    _markdownRenderingModeKey,
+    _useDynamicColorKey,
+    _customSeedArgbKey,
+  };
 
   @override
   ReadingDisplayMode get mode => _mode;
@@ -115,7 +131,9 @@ class MoyueDisplayPreferences extends ChangeNotifier
   @override
   bool get effectiveReduceMotion => _reduceMotion || isInkMode;
   @override
-  double get glassOpacity => _glassOpacity;
+  double get glassOpacity => _glassOpacity.value;
+  @override
+  ValueListenable<double> get glassOpacityChanges => _glassOpacity;
   @override
   bool get htmlWebViewEnabled => _htmlWebViewEnabled;
   @override
@@ -161,56 +179,62 @@ class MoyueDisplayPreferences extends ChangeNotifier
   Future<void> load() async {
     try {
       final preferences = SharedPreferencesAsync();
+      final (values, appearance) = await (
+        preferences.getAll(allowList: _preferenceKeys),
+        SystemAppearanceService.load(),
+      ).wait;
+      T? read<T>(String key) {
+        final value = values[key];
+        return value is T ? value : null;
+      }
+
       final modeValue = _enumByName(
         ReadingDisplayMode.values,
-        await preferences.getString(_displayModeKey),
+        read<String>(_displayModeKey),
         ReadingDisplayMode.paper,
       );
-      final htmlValue = await preferences.getBool(_htmlWebViewKey) ?? false;
-      final reduceMotionValue =
-          await preferences.getBool(_reduceMotionKey) ?? false;
-      final fontValue = await preferences.getDouble(_appFontScaleKey) ?? 1.0;
-      final storedOpacity = await preferences.getDouble(_glassOpacityKey) ?? 0;
+      final htmlValue = read<bool>(_htmlWebViewKey) ?? false;
+      final reduceMotionValue = read<bool>(_reduceMotionKey) ?? false;
+      final fontValue = read<num>(_appFontScaleKey)?.toDouble() ?? 1.0;
+      final storedOpacity = read<num>(_glassOpacityKey)?.toDouble() ?? 0.0;
       final themeValue = _enumByName(
         MoyueThemePreference.values,
-        await preferences.getString(_themePreferenceKey),
+        read<String>(_themePreferenceKey),
         MoyueThemePreference.system,
       );
       final localeValue = _enumByName(
         MoyueLocalePreference.values,
-        await preferences.getString(_localePreferenceKey),
+        read<String>(_localePreferenceKey),
         MoyueLocalePreference.system,
       );
       final familyValue = _enumByName(
         MoyueFontFamily.values,
-        await preferences.getString(_fontFamilyKey),
+        read<String>(_fontFamilyKey),
         MoyueFontFamily.system,
       );
       final markdownThemeValue = MoyueMarkdownThemeRegistry.migrateLegacyId(
-        await preferences.getString(_markdownStyleKey),
+        read<String>(_markdownStyleKey),
       );
       final codeThemeValue = MoyueCodeThemeRegistry.migrateLegacyId(
-        await preferences.getString(_codeBlockStyleKey),
+        read<String>(_codeBlockStyleKey),
       );
       final markdownRenderingModeValue = _enumByName(
         MarkdownRenderingMode.values,
-        await preferences.getString(_markdownRenderingModeKey),
+        read<String>(_markdownRenderingModeKey),
         MarkdownRenderingMode.segmented,
       );
-      final useDynamicValue =
-          await preferences.getBool(_useDynamicColorKey) ?? false;
-      final storedCustomSeed = await preferences.getInt(_customSeedArgbKey);
+      final useDynamicValue = read<bool>(_useDynamicColorKey) ?? false;
+      final storedCustomSeed = read<int>(_customSeedArgbKey);
       final customSeedValue = storedCustomSeed == _legacyDefaultSeedArgb
           ? _defaultCustomSeedArgb
           : storedCustomSeed ?? _defaultCustomSeedArgb;
       if (storedCustomSeed == _legacyDefaultSeedArgb) {
         await preferences.setInt(_customSeedArgbKey, customSeedValue);
       }
-      final appearance = await SystemAppearanceService.load();
       final nextFont = fontValue.clamp(0.8, 1.4);
       // A foreground refresh may overlap with an active slider drag.
       final nextOpacity = _glassOpacityEdited
-          ? _glassOpacity
+          ? glassOpacity
           : storedOpacity.isFinite
           ? storedOpacity.clamp(0.0, maxGlassOpacity)
           : 0.0;
@@ -219,7 +243,6 @@ class MoyueDisplayPreferences extends ChangeNotifier
           _htmlWebViewEnabled != htmlValue ||
           _reduceMotion != reduceMotionValue ||
           _appFontScale != nextFont ||
-          _glassOpacity != nextOpacity ||
           _themePreference != themeValue ||
           _localePreference != localeValue ||
           _appFontFamily != familyValue ||
@@ -234,7 +257,6 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _htmlWebViewEnabled = htmlValue;
       _reduceMotion = reduceMotionValue;
       _appFontScale = nextFont;
-      _glassOpacity = nextOpacity;
       _themePreference = themeValue;
       _localePreference = localeValue;
       _appFontFamily = familyValue;
@@ -245,6 +267,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _customSeedArgb = customSeedValue;
       _dynamicColorSupported = appearance.dynamicColorSupported;
       _dynamicSeedArgb = appearance.seedArgb;
+      _glassOpacity.value = nextOpacity;
       if (changed) notifyListeners();
     } on Object {
       // 测试环境或平台存储暂不可用时保留安全的原生 HTML 默认值。
@@ -301,15 +324,14 @@ class MoyueDisplayPreferences extends ChangeNotifier
   void setGlassOpacity(double value) {
     if (!value.isFinite) return;
     final next = value.clamp(0.0, maxGlassOpacity);
-    if (_glassOpacity == next) return;
+    if (glassOpacity == next) return;
     _glassOpacityEdited = true;
-    _glassOpacity = next;
-    notifyListeners();
+    _glassOpacity.value = next;
   }
 
   @override
   Future<void> saveGlassOpacity() {
-    final value = _glassOpacity;
+    final value = glassOpacity;
     return _glassOpacityWrite = _glassOpacityWrite.then((_) async {
       try {
         await SharedPreferencesAsync().setDouble(_glassOpacityKey, value);
@@ -317,6 +339,12 @@ class MoyueDisplayPreferences extends ChangeNotifier
         // Keep the live value if platform storage is temporarily unavailable.
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _glassOpacity.dispose();
+    super.dispose();
   }
 
   @override
@@ -472,21 +500,51 @@ AnimationStyle moyueSheetAnimationStyle(BuildContext context) {
   );
 }
 
-class DisplayPreferencesScope extends InheritedNotifier<DisplayModeController> {
+class DisplayPreferencesScope extends StatelessWidget {
   const DisplayPreferencesScope({
-    required DisplayModeController controller,
-    required super.child,
+    required this.controller,
+    required this.child,
     super.key,
-  }) : super(notifier: controller);
+  });
+
+  final DisplayModeController controller;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => _DisplayPreferencesNotifier(
+    notifier: controller,
+    child: _GlassOpacityNotifier(
+      notifier: controller.glassOpacityChanges,
+      child: child,
+    ),
+  );
 
   static DisplayModeController of(BuildContext context) {
-    final scope = context
-        .dependOnInheritedWidgetOfExactType<DisplayPreferencesScope>();
-    assert(scope != null, 'DisplayPreferencesScope is missing.');
-    return scope!.notifier!;
+    final controller = maybeOf(context);
+    assert(controller != null, 'DisplayPreferencesScope is missing.');
+    return controller!;
   }
 
   static DisplayModeController? maybeOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<DisplayPreferencesScope>()
+      .dependOnInheritedWidgetOfExactType<_DisplayPreferencesNotifier>()
       ?.notifier;
+
+  static double glassOpacityOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_GlassOpacityNotifier>()
+          ?.notifier
+          ?.value ??
+      0;
+}
+
+class _DisplayPreferencesNotifier
+    extends InheritedNotifier<DisplayModeController> {
+  const _DisplayPreferencesNotifier({
+    required super.notifier,
+    required super.child,
+  });
+}
+
+class _GlassOpacityNotifier extends InheritedNotifier<ValueListenable<double>> {
+  const _GlassOpacityNotifier({required super.notifier, required super.child});
 }

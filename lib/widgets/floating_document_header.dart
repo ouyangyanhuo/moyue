@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
@@ -14,6 +15,7 @@ class FloatingDocumentHeader extends StatelessWidget {
     this.actionColor,
     this.onTitleTap,
     this.useOwnLayer = true,
+    this.shareBackdrop = false,
     this.foregroundColor,
     this.leadingForegroundColor,
     this.titleForegroundColor,
@@ -30,6 +32,7 @@ class FloatingDocumentHeader extends StatelessWidget {
   final Color? actionColor;
   final VoidCallback? onTitleTap;
   final bool useOwnLayer;
+  final bool shareBackdrop;
   final Color? foregroundColor;
   final Color? leadingForegroundColor;
   final Color? titleForegroundColor;
@@ -41,7 +44,7 @@ class FloatingDocumentHeader extends StatelessWidget {
     final leadingColor = leadingForegroundColor ?? foregroundColor;
     final titleColor = titleForegroundColor ?? foregroundColor;
     final trailingColor = actionForegroundColor ?? foregroundColor;
-    return Row(
+    final row = Row(
       children: [
         MoyueGlassIconButton(
           onPressed: onBack,
@@ -74,6 +77,11 @@ class FloatingDocumentHeader extends StatelessWidget {
           foregroundColor: trailingColor,
         ),
       ],
+    );
+    if (!shareBackdrop || !useOwnLayer) return row;
+    return GlassBackdropGroup.hoisted(
+      backdrop: const SizedBox.shrink(),
+      overlay: row,
     );
   }
 }

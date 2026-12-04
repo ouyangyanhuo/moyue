@@ -7,7 +7,7 @@ Color moyueGlassTint(Brightness brightness, double opacity) =>
         .withValues(alpha: opacity);
 
 Color moyueGlassForeground(BuildContext context, Brightness backdrop) {
-  final opacity = DisplayPreferencesScope.maybeOf(context)?.glassOpacity ?? 0;
+  final opacity = DisplayPreferencesScope.glassOpacityOf(context);
   // Once the tint dominates the glass, use its tone for label contrast.
   final surface = opacity >= 0.65 ? Theme.of(context).brightness : backdrop;
   return surface == Brightness.dark ? Colors.white : Colors.black;
@@ -39,7 +39,7 @@ List<BoxShadow> moyueGlassShadow(double opacity) {
 /// the custom outside shadow avoids the package's tighter contact shadow.
 LiquidGlassSettings moyueGlassSettings(BuildContext context) {
   final display = DisplayPreferencesScope.maybeOf(context);
-  final opacity = display?.glassOpacity ?? 0;
+  final opacity = DisplayPreferencesScope.glassOpacityOf(context);
   final inkMode = display?.isInkMode ?? false;
   return LiquidGlassSettings(
     ambientRim: 0.18,

@@ -7,6 +7,22 @@ import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/types.dart';
+
+final class _CountingPreferences extends InMemorySharedPreferencesAsync {
+  _CountingPreferences() : super.empty();
+
+  final requests = <Set<String>?>[];
+
+  @override
+  Future<Map<String, Object>> getPreferences(
+    GetPreferencesParameters parameters,
+    SharedPreferencesOptions options,
+  ) {
+    requests.add(parameters.filter.allowList);
+    return super.getPreferences(parameters, options);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +37,27 @@ void main() {
     layout: 'old',
     textScale: 1.2,
   );
+
+  test('书库进度合并为一次读取并忽略损坏与缺少的记录', () async {
+    final platform = _CountingPreferences();
+    SharedPreferencesAsyncPlatform.instance = platform;
+    final service = ReadingProgressService();
+    final preferences = SharedPreferencesAsync();
+    await preferences.setInt(ReadingProgressService.keyFor('invalid'), 12);
+    await service.save('a/同名', progress);
+    await service.save('other', progress);
+    final result = await service.readMany([
+      'a/同名',
+      'a/同名',
+      'missing',
+      'invalid',
+    ]);
+    expect(result.keys, ['a/同名']);
+    expect(result.values.single.offset, progress.offset);
+    expect(platform.requests, [
+      {'a/同名', 'missing', 'invalid'}.map(ReadingProgressService.keyFor).toSet(),
+    ]);
+  });
 
   test('阅读进度按 ID 隔离且可从新的服务实例读回', () async {
     final store = ReadingProgressService();

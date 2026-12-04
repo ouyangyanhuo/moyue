@@ -1,14 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:crypto/crypto.dart';
-
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
@@ -28,6 +27,7 @@ import 'package:moyue_application/services/ink_image_processor.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
+import 'package:moyue_application/services/text_decoder.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/document_content_loader.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
@@ -102,7 +102,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   final _overlayTone = ValueNotifier<ReaderOverlayTone?>(null);
   String? _headingsContent;
   DocumentKind? _headingsKind;
-  List<_ReaderHeading> _cachedHeadings = const [];
+  Future<List<_ReaderHeading>>? _cachedHeadings;
+  bool _showingContents = false;
   late ReadingProgressSession _progressSession;
   late Future<ReadingProgress?> _progressFuture;
   ReadingProgress? _restoreProgress;
@@ -139,7 +140,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   void _initializeProgress() {
-    _contentHash = sha256.convert(utf8.encode(_document.content)).toString();
+    _contentHash =
+        _document.contentFingerprint ??
+        readingContentFingerprint(_document.content);
     _progressSession = ReadingProgressSession(
       _document.id,
       ReadingProgressService.instance,
@@ -640,7 +643,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                       return _InkReaderToolbar(
                         key: const ValueKey('ink-reader-toolbar'),
                         textScale: _textScale,
-                        onTableOfContents: _showTableOfContents,
+                        onTableOfContents: () =>
+                            _showTableOfContents(ModalRoute.of(context)),
                         onDecreaseText: () => setState(
                           () => _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
                         ),
@@ -687,11 +691,13 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                           valueListenable: _overlayTone,
                           builder: (context, tone, _) {
                             final titleColor = _overlayForeground(
+                              context,
                               tone?.topTitle ?? fallbackBrightness,
                             );
                             return FloatingDocumentHeader(
                               title: _document.title,
                               titleHeroTag: widget.titleHeroTag,
+                              shareBackdrop: true,
                               onBack: _leaveReader,
                               actionIcon: Icons.edit_outlined,
                               actionLabel: context.l10n.editMarkdown,
@@ -700,10 +706,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                   : null,
                               foregroundColor: titleColor,
                               leadingForegroundColor: _overlayForeground(
+                                context,
                                 tone?.topLeading ?? fallbackBrightness,
                               ),
                               titleForegroundColor: titleColor,
                               actionForegroundColor: _overlayForeground(
+                                context,
                                 tone?.topAction ?? fallbackBrightness,
                               ),
                             );
@@ -753,7 +761,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                         return _ReaderToolbar(
                           showTextControls: !useWebView,
                           textControlsEnabled: true,
-                          onTableOfContents: _showTableOfContents,
+                          onTableOfContents: () =>
+                              _showTableOfContents(ModalRoute.of(context)),
                           onDecreaseText: () => setState(
                             () => _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
                           ),
@@ -762,15 +771,19 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                           ),
                           onShare: _shareDocument,
                           tocForegroundColor: _overlayForeground(
+                            context,
                             tone?.bottomAt(0) ?? fallbackBrightness,
                           ),
                           decreaseForegroundColor: _overlayForeground(
+                            context,
                             tone?.bottomAt(1) ?? fallbackBrightness,
                           ),
                           increaseForegroundColor: _overlayForeground(
+                            context,
                             tone?.bottomAt(2) ?? fallbackBrightness,
                           ),
                           shareForegroundColor: _overlayForeground(
+                            context,
                             tone?.bottomAt(shareSlot) ?? fallbackBrightness,
                           ),
                         );
@@ -797,7 +810,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     );
   }
 
-  Color _overlayForeground(Brightness background) {
+  Color _overlayForeground(BuildContext context, Brightness background) {
     final ink = Theme.of(context).extension<MoyueInkTheme>();
     if (ink?.enabled ?? false) {
       return background == Brightness.dark
@@ -885,11 +898,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   void _updateOverlayTone(ReaderOverlayTone tone) {
-    if (!mounted ||
-        (_overlayTone.value?.top == tone.top &&
-            _overlayTone.value?.bottom == tone.bottom)) {
-      return;
-    }
+    if (!mounted || _overlayTone.value == tone) return;
     // Changing the glass foreground must not reparse/rebuild the document.
     _overlayTone.value = tone;
   }
@@ -959,7 +968,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (next.content != _document.content ||
         next.updatedAt != _document.updatedAt) {
       _imageCache.clear();
-      _contentHash = sha256.convert(utf8.encode(next.content)).toString();
+      if (next.content != _document.content) {
+        _contentHash =
+            next.contentFingerprint ?? readingContentFingerprint(next.content);
+      }
     }
     setState(() {
       _document = next;
@@ -967,23 +979,33 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     });
   }
 
-  List<_ReaderHeading> get _headings {
-    if (_headingsContent != _document.content ||
+  Future<List<_ReaderHeading>> get _headings {
+    if (_cachedHeadings == null ||
+        _headingsContent != _document.content ||
         _headingsKind != _document.kind) {
-      _cachedHeadings = _parseHeadings();
       _headingsContent = _document.content;
       _headingsKind = _document.kind;
+      final input = (_document.kind, _document.content);
+      _cachedHeadings =
+          _document.content.length < backgroundDocumentTextThreshold
+          ? Future.sync(() => _parseHeadings(input))
+          : compute(
+              _parseHeadings,
+              input,
+              debugLabel: 'Read document headings',
+            );
     }
-    return _cachedHeadings;
+    return _cachedHeadings!;
   }
 
-  List<_ReaderHeading> _parseHeadings() {
-    if (_document.kind == DocumentKind.markdown) {
+  static List<_ReaderHeading> _parseHeadings((DocumentKind, String) input) {
+    final (kind, content) = input;
+    if (kind == DocumentKind.markdown) {
       final nodes = md.Document(
         extensionSet: md.ExtensionSet.gitHubWeb,
         blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
         inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
-      ).parseLines(_document.content.split('\n'));
+      ).parseLines(content.split('\n'));
       final headingElements = <md.Element>[];
       void collect(md.Node node) {
         if (node is! md.Element) return;
@@ -1004,7 +1026,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       return headingElements
           .map((element) {
             final title = element.textContent.trim();
-            final offset = _document.content.indexOf(title, searchOffset);
+            final offset = content.indexOf(title, searchOffset);
             if (offset >= 0) searchOffset = offset + title.length;
             return _ReaderHeading(
               index: index++,
@@ -1018,7 +1040,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final matches = RegExp(
       r'<h([1-6])(?:\s[^>]*)?>([\s\S]*?)</h\1>',
       caseSensitive: false,
-    ).allMatches(_document.content);
+    ).allMatches(content);
     return matches.indexed
         .map(
           (entry) => _ReaderHeading(
@@ -1032,8 +1054,37 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         .toList(growable: false);
   }
 
-  Future<void> _showTableOfContents() async {
-    final headings = _headings;
+  Future<void> _showTableOfContents(ModalRoute<dynamic>? route) async {
+    if (_showingContents) return;
+    _showingContents = true;
+    try {
+      final document = _document;
+      final pending = _headings;
+      List<_ReaderHeading> headings;
+      try {
+        headings = await pending;
+      } on Object catch (error, stack) {
+        if (identical(_cachedHeadings, pending)) _cachedHeadings = null;
+        logMoyueFailure('Read document headings', error, stack);
+        if (mounted && route?.isCurrent != false) {
+          _message(context.l10n.operationRetryHint);
+        }
+        return;
+      }
+      if (!mounted ||
+          route?.isCurrent == false ||
+          document.id != _document.id ||
+          document.kind != _document.kind ||
+          document.content != _document.content) {
+        return;
+      }
+      await _openContentsMenu(headings);
+    } finally {
+      _showingContents = false;
+    }
+  }
+
+  Future<void> _openContentsMenu(List<_ReaderHeading> headings) async {
     if (headings.isEmpty) {
       _message(context.l10n.documentHasNoHeadings);
       return;
@@ -1654,45 +1705,47 @@ class _ReaderToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final controls = <Widget>[
+      _button(
+        context,
+        icon: Icons.format_list_bulleted_rounded,
+        label: l10n.tableOfContents,
+        onPressed: onTableOfContents,
+        foregroundColor: tocForegroundColor,
+      ),
+      if (showTextControls) ...[
+        const SizedBox(width: 8),
+        _button(
+          context,
+          icon: Icons.text_decrease_rounded,
+          label: l10n.decreaseFontSize,
+          onPressed: textControlsEnabled ? onDecreaseText : null,
+          foregroundColor: decreaseForegroundColor,
+        ),
+        const SizedBox(width: 8),
+        _button(
+          context,
+          icon: Icons.text_increase_rounded,
+          label: l10n.increaseFontSize,
+          onPressed: textControlsEnabled ? onIncreaseText : null,
+          foregroundColor: increaseForegroundColor,
+        ),
+      ],
+      const SizedBox(width: 8),
+      _button(
+        context,
+        icon: Icons.ios_share_rounded,
+        label: l10n.shareDocument,
+        onPressed: onShare,
+        foregroundColor: shareForegroundColor,
+      ),
+    ];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _button(
-            context,
-            icon: Icons.format_list_bulleted_rounded,
-            label: l10n.tableOfContents,
-            onPressed: onTableOfContents,
-            foregroundColor: tocForegroundColor,
-          ),
-          if (showTextControls) ...[
-            const SizedBox(width: 8),
-            _button(
-              context,
-              icon: Icons.text_decrease_rounded,
-              label: l10n.decreaseFontSize,
-              onPressed: textControlsEnabled ? onDecreaseText : null,
-              foregroundColor: decreaseForegroundColor,
-            ),
-            const SizedBox(width: 8),
-            _button(
-              context,
-              icon: Icons.text_increase_rounded,
-              label: l10n.increaseFontSize,
-              onPressed: textControlsEnabled ? onIncreaseText : null,
-              foregroundColor: increaseForegroundColor,
-            ),
-          ],
-          const SizedBox(width: 8),
-          _button(
-            context,
-            icon: Icons.ios_share_rounded,
-            label: l10n.shareDocument,
-            onPressed: onShare,
-            foregroundColor: shareForegroundColor,
-          ),
-        ],
+      // The group lives below the chrome fade, within a single render pass.
+      child: GlassBackdropGroup.hoisted(
+        backdrop: const SizedBox.shrink(),
+        overlay: Row(mainAxisSize: MainAxisSize.min, children: controls),
       ),
     );
   }

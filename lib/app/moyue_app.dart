@@ -183,49 +183,8 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                             MediaQuery.accessibleNavigationOf(context) ||
                             _display.effectiveReduceMotion,
                       ),
-                      child: GlassTheme(
-                        data: GlassThemeData(
-                          light: GlassThemeVariant.light.copyWith(
-                            settings: GlassThemeVariant.light.settings
-                                ?.copyWith(
-                                  glassColor: moyueGlassTint(
-                                    Brightness.light,
-                                    _display.glassOpacity,
-                                  ),
-                                  lightIntensity: _display.isInkMode
-                                      ? 0.22
-                                      : 0.28,
-                                  ambientStrength: 0,
-                                  fresnelStrength: _display.isInkMode
-                                      ? 0.08
-                                      : 0,
-                                  edgeAbsorption: 0.06,
-                                  saturation: _display.isInkMode ? 0 : null,
-                                  chromaticAberration: _display.isInkMode
-                                      ? 0
-                                      : null,
-                                ),
-                          ),
-                          dark: GlassThemeVariant.dark.copyWith(
-                            settings: GlassThemeVariant.dark.settings?.copyWith(
-                              glassColor: moyueGlassTint(
-                                Brightness.dark,
-                                _display.glassOpacity,
-                              ),
-                              lightIntensity: _display.isInkMode ? 0.18 : 0.22,
-                              ambientStrength: 0,
-                              fresnelStrength: _display.isInkMode ? 0.08 : 0,
-                              edgeAbsorption: 0.09,
-                              saturation: _display.isInkMode ? 0 : null,
-                              chromaticAberration: _display.isInkMode
-                                  ? 0
-                                  : null,
-                            ),
-                          ),
-                          interaction: GlassInteractionSettings(
-                            stretch: _display.isInkMode ? 0 : 0.18,
-                          ),
-                        ),
+                      child: _MoyueGlassTheme(
+                        inkMode: _display.isInkMode,
                         // 全局调试浮层挂在 Navigator 之上的最外层，
                         // 这样阅读页、文件夹页、编辑页等被推入的完整路由也能覆盖到。
                         child: _InkGlassQualityBoundary(
@@ -262,6 +221,46 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
           },
         ),
       ),
+    );
+  }
+}
+
+class _MoyueGlassTheme extends StatelessWidget {
+  const _MoyueGlassTheme({required this.inkMode, required this.child});
+
+  final bool inkMode;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    return GlassTheme(
+      data: GlassThemeData(
+        light: GlassThemeVariant.light.copyWith(
+          settings: GlassThemeVariant.light.settings?.copyWith(
+            glassColor: moyueGlassTint(Brightness.light, opacity),
+            lightIntensity: inkMode ? 0.22 : 0.28,
+            ambientStrength: 0,
+            fresnelStrength: inkMode ? 0.08 : 0,
+            edgeAbsorption: 0.06,
+            saturation: inkMode ? 0 : null,
+            chromaticAberration: inkMode ? 0 : null,
+          ),
+        ),
+        dark: GlassThemeVariant.dark.copyWith(
+          settings: GlassThemeVariant.dark.settings?.copyWith(
+            glassColor: moyueGlassTint(Brightness.dark, opacity),
+            lightIntensity: inkMode ? 0.18 : 0.22,
+            ambientStrength: 0,
+            fresnelStrength: inkMode ? 0.08 : 0,
+            edgeAbsorption: 0.09,
+            saturation: inkMode ? 0 : null,
+            chromaticAberration: inkMode ? 0 : null,
+          ),
+        ),
+        interaction: GlassInteractionSettings(stretch: inkMode ? 0 : 0.18),
+      ),
+      child: child,
     );
   }
 }
@@ -376,23 +375,6 @@ class _MoyueShellState extends State<MoyueShell> {
     final l10n = AppLocalizations.of(context);
     final display = DisplayPreferencesScope.of(context);
     final inkMode = display.isInkMode;
-    final dockSettings = LiquidGlassSettings(
-      ambientRim: 1,
-      thickness: 30,
-      blur: inkMode ? 1 : 3,
-      chromaticAberration: inkMode ? 0 : 0.45,
-      lightIntensity: inkMode ? 0.28 : 0.4,
-      refractiveIndex: 1.59,
-      saturation: inkMode ? 0 : 0.7,
-      ambientStrength: inkMode ? 0.06 : 1,
-      fresnelStrength: inkMode ? 0.12 : 1,
-      lightAngle: 2.356,
-      glowIntensity: inkMode ? 0 : 0.75,
-      shadowElevation: 0,
-      edgeAbsorption: 0.06,
-      shadow: moyueGlassShadow(display.glassOpacity),
-      glassColor: moyueGlassTint(theme.brightness, display.glassOpacity),
-    );
     final pages = [
       _libraryPage ??= LibraryPage(
         key: _libraryKey,
@@ -411,10 +393,7 @@ class _MoyueShellState extends State<MoyueShell> {
     final pageBody = SafeArea(
       top: false,
       bottom: false,
-      child: _DirectionalTabStack(
-        index: _selectedIndex,
-        children: pages,
-      ),
+      child: _DirectionalTabStack(index: _selectedIndex, children: pages),
     );
 
     final Widget shellBody = inkMode
@@ -438,89 +417,110 @@ class _MoyueShellState extends State<MoyueShell> {
           )
         : Material(
             type: MaterialType.transparency,
-            child: GlassScaffold(
-              background: const MoyueBackdrop(),
-              // GlassScaffold uses this color for its bottom edge fade even
-              // when a custom background widget is present. Supplying the
-              // active surface keeps the dock mask dark in night mode.
-              backgroundColor: theme.colorScheme.surface,
-              // The package's texture-capture fade can retain a light
-              // background frame across a runtime theme change. Moyue uses
-              // an explicit theme-aware overlay below the dock instead.
-              bottomEdgeFade: false,
-              bodyOverlays: [
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: 132 + MediaQuery.paddingOf(context).bottom,
-                  child: const _MoyueDockEdgeFade(),
-                ),
-              ],
-              statusBarStyle: theme.brightness == Brightness.dark
-                  ? GlassStatusBarStyle.light
-                  : GlassStatusBarStyle.dark,
-              bottomBar: GlassTabBar.bottom(
-                tabs: [
-                  GlassTab(
-                    icon: const Icon(Icons.menu_book_outlined),
-                    activeIcon: const Icon(Icons.menu_book_rounded),
-                    label: l10n.readingTab,
-                    semanticLabel: l10n.readingTab,
+            child: Builder(
+              builder: (context) {
+                final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+                return GlassScaffold(
+                  background: const MoyueBackdrop(),
+                  // GlassScaffold uses this color for its bottom edge fade even
+                  // when a custom background widget is present. Supplying the
+                  // active surface keeps the dock mask dark in night mode.
+                  backgroundColor: theme.colorScheme.surface,
+                  // The package's texture-capture fade can retain a light
+                  // background frame across a runtime theme change. Moyue uses
+                  // an explicit theme-aware overlay below the dock instead.
+                  bottomEdgeFade: false,
+                  bodyOverlays: [
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 132 + MediaQuery.paddingOf(context).bottom,
+                      child: const _MoyueDockEdgeFade(),
+                    ),
+                  ],
+                  statusBarStyle: theme.brightness == Brightness.dark
+                      ? GlassStatusBarStyle.light
+                      : GlassStatusBarStyle.dark,
+                  bottomBar: GlassTabBar.bottom(
+                    tabs: [
+                      GlassTab(
+                        icon: const Icon(Icons.menu_book_outlined),
+                        activeIcon: const Icon(Icons.menu_book_rounded),
+                        label: l10n.readingTab,
+                        semanticLabel: l10n.readingTab,
+                      ),
+                      GlassTab(
+                        icon: const Icon(Icons.rss_feed_outlined),
+                        activeIcon: const Icon(Icons.rss_feed_rounded),
+                        label: l10n.subscriptionsTab,
+                        semanticLabel: l10n.subscriptionsTab,
+                      ),
+                      GlassTab(
+                        icon: const Icon(Icons.tune_outlined),
+                        activeIcon: const Icon(Icons.tune_rounded),
+                        label: l10n.settingsTab,
+                        semanticLabel: l10n.settingsTab,
+                      ),
+                    ],
+                    selectedIndex: _selectedIndex,
+                    onTabSelected: (index) {
+                      if (index == _selectedIndex) return;
+                      setState(() => _selectedIndex = index);
+                    },
+                    settings: LiquidGlassSettings(
+                      ambientRim: 1,
+                      thickness: 30,
+                      blur: 3,
+                      chromaticAberration: 0.45,
+                      lightIntensity: 0.4,
+                      refractiveIndex: 1.59,
+                      saturation: 0.7,
+                      ambientStrength: 1,
+                      fresnelStrength: 1,
+                      lightAngle: 2.356,
+                      glowIntensity: 0.75,
+                      shadowElevation: 0,
+                      edgeAbsorption: 0.06,
+                      shadow: moyueGlassShadow(opacity),
+                      glassColor: moyueGlassTint(theme.brightness, opacity),
+                    ),
+                    quality: GlassQuality.premium,
+                    glowDuration: display.effectiveReduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 300),
+                    extraButton: GlassTabBarExtraButton(
+                      icon: _MorphingActionIcon(
+                        icon: _selectedIndex == 2
+                            ? Icons.info_outline_rounded
+                            : Icons.add_rounded,
+                      ),
+                      label: switch (_selectedIndex) {
+                        0 => l10n.createOrImport,
+                        1 => l10n.addSubscription,
+                        _ => l10n.aboutMoyue,
+                      },
+                      size: 64,
+                      onTap: _invokePrimaryAction,
+                    ),
+                    barHeight: 64,
+                    horizontalPadding: 16,
+                    verticalPadding: 14,
+                    indicatorColor: theme.colorScheme.primary.withValues(
+                      alpha: 0.2,
+                    ),
+                    selectedIconColor: theme.colorScheme.onSurface,
+                    selectedLabelColor: theme.colorScheme.onSurface,
+                    unselectedIconColor: theme.colorScheme.onSurfaceVariant,
+                    unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
+                    labelFontSize: 11,
                   ),
-                  GlassTab(
-                    icon: const Icon(Icons.rss_feed_outlined),
-                    activeIcon: const Icon(Icons.rss_feed_rounded),
-                    label: l10n.subscriptionsTab,
-                    semanticLabel: l10n.subscriptionsTab,
+                  body: Material(
+                    type: MaterialType.transparency,
+                    child: pageBody,
                   ),
-                  GlassTab(
-                    icon: const Icon(Icons.tune_outlined),
-                    activeIcon: const Icon(Icons.tune_rounded),
-                    label: l10n.settingsTab,
-                    semanticLabel: l10n.settingsTab,
-                  ),
-                ],
-                selectedIndex: _selectedIndex,
-                onTabSelected: (index) {
-                  if (index == _selectedIndex) return;
-                  setState(() => _selectedIndex = index);
-                },
-                settings: dockSettings,
-                quality: GlassQuality.premium,
-                glowDuration: display.effectiveReduceMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 300),
-                extraButton: GlassTabBarExtraButton(
-                  icon: _MorphingActionIcon(
-                    icon: _selectedIndex == 2
-                        ? Icons.info_outline_rounded
-                        : Icons.add_rounded,
-                  ),
-                  label: switch (_selectedIndex) {
-                    0 => l10n.createOrImport,
-                    1 => l10n.addSubscription,
-                    _ => l10n.aboutMoyue,
-                  },
-                  size: 64,
-                  onTap: _invokePrimaryAction,
-                ),
-                barHeight: 64,
-                horizontalPadding: 16,
-                verticalPadding: 14,
-                indicatorColor: theme.colorScheme.primary.withValues(
-                  alpha: 0.2,
-                ),
-                selectedIconColor: theme.colorScheme.onSurface,
-                selectedLabelColor: theme.colorScheme.onSurface,
-                unselectedIconColor: theme.colorScheme.onSurfaceVariant,
-                unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
-                labelFontSize: 11,
-              ),
-              body: Material(
-                type: MaterialType.transparency,
-                child: pageBody,
-              ),
+                );
+              },
             ),
           );
 
@@ -794,32 +794,29 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
   Widget build(BuildContext context) {
     final reduced = moyueReduceMotionOf(context);
     final inkMode = MoyueMotion.isInkModeOf(context);
+    final transitioning = !inkMode && _previousIndex != null;
+    final progress = _controller.drive(
+      CurveTween(curve: MoyueMotion.continuityCurve),
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final travel = (constraints.maxWidth * 0.065).clamp(16.0, 44.0);
-        return AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            final transitioning =
-                !inkMode &&
-                _previousIndex != null &&
-                _controller.value < 1.0;
-            final t = MoyueMotion.continuityCurve.transform(_controller.value);
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                for (var i = 0; i < widget.children.length; i++)
-                  _buildTabChild(
-                    index: i,
-                    child: widget.children[i],
-                    transitioning: transitioning,
-                    t: t,
-                    travel: travel,
-                    reduced: reduced,
-                  ),
-              ],
-            );
-          },
+        final width = constraints.maxWidth;
+        final travel = width > 0
+            ? (width * 0.065).clamp(16.0, 44.0) / width
+            : 0.0;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            for (var i = 0; i < widget.children.length; i++)
+              _buildTabChild(
+                index: i,
+                child: widget.children[i],
+                transitioning: transitioning,
+                progress: progress,
+                travel: travel,
+                reduced: reduced,
+              ),
+          ],
         );
       },
     );
@@ -829,7 +826,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     required int index,
     required Widget child,
     required bool transitioning,
-    required double t,
+    required Animation<double> progress,
     required double travel,
     required bool reduced,
   }) {
@@ -837,21 +834,30 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     final isPrevious = transitioning && index == _previousIndex;
     final visible = isCurrent || isPrevious;
 
-    final double opacity;
-    final double dx;
-    if (transitioning && isPrevious) {
-      opacity = reduced
-          ? (1.0 - t).clamp(0.0, 1.0)
-          : (1.0 - (t / 0.35)).clamp(0.0, 1.0);
-      dx = reduced ? 0.0 : -_direction * travel * 0.45 * t;
+    Animation<double> opacity = const AlwaysStoppedAnimation(1);
+    Animation<Offset> position = const AlwaysStoppedAnimation(Offset.zero);
+    if (isPrevious) {
+      final fade = reduced
+          ? progress
+          : progress.drive(CurveTween(curve: const Interval(0, 0.35)));
+      opacity = ReverseAnimation(fade);
+      if (!reduced) {
+        position = progress.drive(
+          Tween(
+            begin: Offset.zero,
+            end: Offset(-_direction * travel * 0.45, 0),
+          ),
+        );
+      }
     } else if (transitioning && isCurrent) {
       opacity = reduced
-          ? t.clamp(0.0, 1.0)
-          : ((t - 0.12) / 0.88).clamp(0.0, 1.0);
-      dx = reduced ? 0.0 : _direction * travel * (1.0 - t);
-    } else {
-      opacity = 1.0;
-      dx = 0.0;
+          ? progress
+          : progress.drive(CurveTween(curve: const Interval(0.12, 1)));
+      if (!reduced) {
+        position = progress.drive(
+          Tween(begin: Offset(_direction * travel, 0), end: Offset.zero),
+        );
+      }
     }
 
     // Keep the wrapper hierarchy constant across idle/transitioning states so
@@ -860,10 +866,10 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
       offstage: !visible,
       child: IgnorePointer(
         ignoring: !isCurrent,
-        child: Opacity(
+        child: FadeTransition(
           opacity: opacity,
-          child: Transform.translate(
-            offset: Offset(dx, 0),
+          child: SlideTransition(
+            position: position,
             child: TickerMode(
               enabled: isCurrent,
               child: RepaintBoundary(child: child),

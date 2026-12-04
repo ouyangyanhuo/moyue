@@ -15,6 +15,7 @@ class ReadingDocument {
     required this.kind,
     required this.updatedAt,
     this.contentLoaded = true,
+    this.contentFingerprint,
     this.sourceLabel = '本地文件',
     this.filePath,
     this.folderId,
@@ -28,6 +29,9 @@ class ReadingDocument {
 
   /// Empty text is a valid document; distinguish it from an unloaded index row.
   final bool contentLoaded;
+
+  /// SHA-256 of the decoded text as UTF-8, used to match reading layouts.
+  final String? contentFingerprint;
   final DocumentKind kind;
   final DateTime updatedAt;
   final String sourceLabel;
@@ -43,6 +47,7 @@ class ReadingDocument {
     String? title,
     String? content,
     bool? contentLoaded,
+    String? contentFingerprint,
     DocumentKind? kind,
     DateTime? updatedAt,
     String? sourceLabel,
@@ -56,6 +61,9 @@ class ReadingDocument {
     content: content ?? this.content,
     contentLoaded:
         contentLoaded ?? (content != null ? true : this.contentLoaded),
+    contentFingerprint:
+        contentFingerprint ??
+        (content == null ? this.contentFingerprint : null),
     kind: kind ?? this.kind,
     updatedAt: updatedAt ?? this.updatedAt,
     sourceLabel: sourceLabel ?? this.sourceLabel,

@@ -90,7 +90,7 @@ class _FakeStorage implements MoyueStorageService {
   Future<FeedSource> saveFeedXml(FeedSource source, String xml) async => source;
 
   @override
-  Future<void> saveFeedSources(List<FeedSource> sources) async {}
+  Future<FeedSource> addFeed(FeedSource source) async => source;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

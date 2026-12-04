@@ -275,4 +275,39 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  testWidgets('长篇目录在后台读取并在连续点按时只打开一个菜单', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderDetailPage(
+          document: ReadingDocument(
+            id: 'long-contents',
+            title: '长文',
+            content: '# 开篇\n\n<!-- ${'x' * 65536} -->\n\n## 后记',
+            kind: DocumentKind.markdown,
+            updatedAt: DateTime(2026),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final contentsButton = find.byIcon(Icons.format_list_bulleted_rounded);
+    await tester.tap(contentsButton);
+    await tester.tap(contentsButton);
+    final menu = find.byType(BottomSheet);
+    for (var attempt = 0; attempt < 30 && menu.evaluate().isEmpty; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+    expect(find.descendant(of: menu, matching: find.text('后记')), findsOneWidget);
+    Navigator.of(tester.element(menu)).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(contentsButton);
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+  });
 }
