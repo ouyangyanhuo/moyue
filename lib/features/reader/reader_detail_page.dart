@@ -17,6 +17,8 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
+import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
+import 'package:moyue_application/features/reader/markdown_chunker.dart';
 import 'package:moyue_application/features/reader/markdown_math.dart';
 import 'package:moyue_application/features/reader/native_html_view.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
@@ -45,13 +47,13 @@ class ReaderDetailPage extends StatefulWidget {
     required this.document,
     this.titleHeroTag,
     this.initialProgress,
-    this.transitionAnimation,
+    this.initialDocument,
     super.key,
   });
   final ReadingDocument document;
   final Object? titleHeroTag;
   final Future<ReadingProgress?>? initialProgress;
-  final Animation<double>? transitionAnimation;
+  final Future<ReadingDocument>? initialDocument;
 
   @override
   State<ReaderDetailPage> createState() => _ReaderDetailPageState();
@@ -59,17 +61,20 @@ class ReaderDetailPage extends StatefulWidget {
 
 /// 禁用路由快照，让阅读器和实时玻璃层一起转场。
 ///
-/// 始终直接挂载 [ReaderDetailPage]（由页面内部异步加载未读入的正文），
-/// 避免加载态和阅读态各自挂载不同的 `FloatingDocumentHeader` 导致标题
-/// Hero 在飞行半途被卸载重建。
+/// 在路由推入瞬间并行预取阅读进度与未加载的正文，始终直接挂载
+/// [ReaderDetailPage]，避免加载态切换卸载重建 `FloatingDocumentHeader`
+/// 导致标题 Hero 飞行中断，同时配合分块懒解析让正文随转场立即出现。
 Route<void> readerDetailRoute(
   BuildContext context,
   ReadingDocument document, {
   Object? titleHeroTag,
 }) {
-  // Start reading progress alongside the document loader, before the route
-  // builds its first body frame.
+  // Prefetch reading progress and document bytes in parallel before the first
+  // frame of the route builds.
   final progress = ReadingProgressService.instance.read(document.id);
+  final loadedDocument = document.contentLoaded
+      ? null
+      : MoyueStorageService.instance.readDocument(document);
   return moyuePageRoute<void>(
     context: context,
     allowSnapshotting: false,
@@ -77,12 +82,7 @@ Route<void> readerDetailRoute(
       document: document,
       titleHeroTag: titleHeroTag,
       initialProgress: progress,
-    ),
-    animatedBuilder: (_, animation) => ReaderDetailPage(
-      document: document,
-      titleHeroTag: titleHeroTag,
-      initialProgress: progress,
-      transitionAnimation: animation,
+      initialDocument: loadedDocument,
     ),
   );
 }
@@ -96,7 +96,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       GlobalKey<NativeHtmlViewState>();
   final GlobalKey<WebViewHtmlViewState> _webViewKey =
       GlobalKey<WebViewHtmlViewState>();
+  final GlobalKey<ChunkedMarkdownViewState> _chunkedMarkdownKey =
+      GlobalKey<ChunkedMarkdownViewState>();
   final Map<int, GlobalKey> _markdownHeadingKeys = {};
+  String? _chunkedContent;
+  MarkdownChunkDocument? _chunkDocument;
+  int _initialChunkIndex = 0;
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final _readerMenuVisible = ValueNotifier<bool>(false);
   final _chromeVisible = ValueNotifier<bool>(true);
@@ -132,102 +137,57 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   bool _leaving = false;
   bool _documentLoadFailed = false;
   int _contentLoadGeneration = 0;
-  Animation<double>? _routeAnimation;
-  bool _routeTransitionSettled = false;
-  bool _bodyWasDeferred = false;
-  bool _bodyMounted = false;
   bool _inkMode = false;
 
-  static const int _deferredBodyCharThreshold = 4096;
-
-  bool get _hasSavedRestoreOffset =>
-      (_restoreProgress?.offset ?? 0) > 0 ||
-      _scrollController.hasPendingRestore;
-
-  bool _shouldDeferBodyForCurrentRoute(bool inkMode) =>
-      !_routeTransitionSettled &&
-      !inkMode &&
-      _document.contentLoaded &&
-      (_document.content.length >= _deferredBodyCharThreshold ||
-          _hasSavedRestoreOffset);
+  MarkdownChunkDocument? _ensureMarkdownChunks() {
+    if (_document.kind != DocumentKind.markdown || !_document.contentLoaded) {
+      return null;
+    }
+    if (_chunkDocument == null || _chunkedContent != _document.content) {
+      _chunkedContent = _document.content;
+      _chunkDocument = splitMarkdownIntoChunks(_document.content);
+    }
+    return _chunkDocument;
+  }
 
   @override
   void initState() {
     super.initState();
     _document = widget.document;
-    _routeAnimation = widget.transitionAnimation;
-    _routeTransitionSettled = _routeAnimation == null;
-    if (_routeAnimation != null) {
-      _routeAnimation!.addStatusListener(_onRouteAnimationStatus);
-      _scheduleRouteSettleCheck();
-    }
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScrollChanged);
     _initializeProgress();
     if (!_document.contentLoaded) {
-      unawaited(_loadDocumentContent());
+      unawaited(_loadDocumentContent(prefetched: widget.initialDocument));
     }
     MoyueStorageService.instance.addListener(_reloadDocument);
   }
 
-  Future<void> _loadDocumentContent() async {
+  Future<void> _loadDocumentContent({
+    Future<ReadingDocument>? prefetched,
+  }) async {
     final generation = ++_contentLoadGeneration;
     if (_documentLoadFailed && mounted) {
       setState(() => _documentLoadFailed = false);
     }
     try {
-      final loaded = await MoyueStorageService.instance.readDocument(_document);
+      final loaded =
+          await (prefetched ??
+              MoyueStorageService.instance.readDocument(_document));
       if (!mounted || generation != _contentLoadGeneration) return;
       final nextHash =
           loaded.contentFingerprint ?? readingContentFingerprint(loaded.content);
-      final deferMidFlight =
-          !_routeTransitionSettled &&
-          !_inkMode &&
-          (!_progressReady ||
-              loaded.content.length >= _deferredBodyCharThreshold ||
-              _hasSavedRestoreOffset);
-      if (deferMidFlight) {
-        // Avoid rebuilding the whole reader page mid-Hero flight when the body
-        // will remain deferred until the route transition settles.
-        _document = loaded;
-        _documentLoadFailed = false;
-        _contentHash = nextHash;
-        _bodyWasDeferred = true;
-        return;
-      }
       setState(() {
         _document = loaded;
         _documentLoadFailed = false;
         _contentHash = nextHash;
+        _chunkedContent = null;
+        _chunkDocument = null;
       });
     } on Object {
       if (!mounted || generation != _contentLoadGeneration) return;
       setState(() => _documentLoadFailed = true);
     }
-  }
-
-  void _onRouteAnimationStatus(AnimationStatus status) {
-    if (!mounted || status != AnimationStatus.completed) return;
-    _scheduleRouteSettleCheck();
-  }
-
-  void _scheduleRouteSettleCheck() {
-    // HeroController pulses the destination route animation to completed on
-    // frame 0 (offstage) to measure the target Hero rect, then switches it back
-    // to forward. Confirm completion after the frame so heavy Markdown parsing
-    // stays deferred throughout the Hero flight, while zero-duration routes
-    // settle right away.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _routeTransitionSettled) return;
-      if (_routeAnimation == null ||
-          _routeAnimation!.status == AnimationStatus.completed) {
-        if (!_bodyMounted && _document.contentLoaded && _progressReady) {
-          setState(() => _routeTransitionSettled = true);
-        } else {
-          _routeTransitionSettled = true;
-        }
-      }
-    });
   }
 
   @override
@@ -266,21 +226,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     }
     if (!mounted || !identical(_progressSession, session)) return null;
     final restore = _userNavigated ? null : progress;
-    final deferMidFlight =
-        !_routeTransitionSettled &&
-        !_inkMode &&
-        (!_document.contentLoaded ||
-            (restore?.offset ?? 0) > 0 ||
-            _document.content.length >= _deferredBodyCharThreshold);
-    if (deferMidFlight) {
-      // Keep the Hero flight free of extra rebuilds and deep-scroll layout
-      // passes; the restored position will apply on the first post-flight frame.
-      _progressReady = true;
-      _restoreProgress = restore;
-      if (restore != null) _textScale = restore.textScale;
-      _bodyWasDeferred = true;
-      return restore;
-    }
     setState(() {
       _progressReady = true;
       _restoreProgress = restore;
@@ -296,6 +241,41 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _scrollController.restore(progress, _layout);
   }
 
+  void _prepareMarkdownRestore({
+    required MarkdownChunkDocument? chunkDoc,
+    required double topInset,
+  }) {
+    final progress = _restoreProgress;
+    if (progress == null) return;
+    _restoreProgress = null;
+    if (chunkDoc != null && chunkDoc.isMultiChunk) {
+      final int targetIndex;
+      final double targetSectionOffset;
+      if (progress.sectionIndex != null) {
+        targetIndex = progress.sectionIndex!.clamp(
+          0,
+          chunkDoc.chunks.length - 1,
+        );
+        targetSectionOffset = progress.layout == _layout
+            ? progress.sectionOffset
+            : 0.0;
+      } else if (progress.fraction > 0) {
+        targetIndex = chunkDoc.chunkIndexForFraction(progress.fraction);
+        targetSectionOffset = 0.0;
+      } else {
+        targetIndex = 0;
+        targetSectionOffset = 0.0;
+      }
+      _initialChunkIndex = targetIndex;
+      final anchorPixels = targetIndex == 0
+          ? math.max(0.0, targetSectionOffset)
+          : targetSectionOffset - topInset;
+      _scrollController.restoreAnchor(anchorPixels);
+      return;
+    }
+    _scrollController.restore(progress, _layout);
+  }
+
   void _onScrollChanged() {
     _updateScrollProgress();
     _recordNativePosition();
@@ -305,8 +285,18 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
-    final max = position.maxScrollExtent;
-    final fraction = max <= 0 ? 1.0 : (position.pixels / max).clamp(0.0, 1.0);
+    final double fraction;
+    if (_chunkedMarkdownKey.currentState?.captureAnchor() case final anchor?) {
+      fraction = anchor.fraction;
+    } else {
+      final span = position.maxScrollExtent - position.minScrollExtent;
+      fraction = span <= 0
+          ? 1.0
+          : ((position.pixels - position.minScrollExtent) / span).clamp(
+              0.0,
+              1.0,
+            );
+    }
     if ((_scrollProgress.value - fraction).abs() > 0.004) {
       _scrollProgress.value = fraction;
     }
@@ -320,7 +310,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     // Leave ~52px (~1.5 lines) overlap so the eye never loses its place.
     final step = math.max(120.0, position.viewportDimension - 52.0);
     final target = (position.pixels + direction * step).clamp(
-      0.0,
+      position.minScrollExtent,
       position.maxScrollExtent,
     );
     if ((target - position.pixels).abs() < 0.5) return;
@@ -345,6 +335,29 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     }
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
+    if (_chunkedMarkdownKey.currentState?.captureAnchor() case final anchor?) {
+      final span = math.max(
+        1.0,
+        position.maxScrollExtent - position.minScrollExtent,
+      );
+      final useDirectPixels = position.minScrollExtent == 0;
+      final savedExtent = useDirectPixels ? position.maxScrollExtent : span;
+      final savedOffset = useDirectPixels
+          ? position.pixels.clamp(0.0, position.maxScrollExtent).toDouble()
+          : (anchor.fraction * span).clamp(0.0, span).toDouble();
+      _progressSession.record(
+        ReadingProgress(
+          offset: savedOffset,
+          extent: savedExtent,
+          layout: _layout,
+          textScale: _textScale,
+          sectionIndex: anchor.sectionIndex,
+          sectionOffset: anchor.sectionOffset,
+          savedFraction: anchor.fraction,
+        ),
+      );
+      return;
+    }
     _progressSession.record(
       ReadingProgress(
         offset: position.pixels.clamp(0, position.maxScrollExtent),
@@ -383,8 +396,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       }
       if (_userScrolling || notification.dragDetails != null) {
         final pixels = notification.metrics.pixels;
-        if (pixels > _chromeTopSafeZone) _scrolledPastTop = true;
-        if (pixels <= 12 && _scrolledPastTop) {
+        final distFromTop = pixels - notification.metrics.minScrollExtent;
+        if (distFromTop > _chromeTopSafeZone) _scrolledPastTop = true;
+        if (distFromTop <= 12 && _scrolledPastTop) {
           _scrolledPastTop = false;
           _scrollHideAnchor = pixels;
           if (!inkMode && !_chromeVisible.value) {
@@ -394,17 +408,16 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           final anchor = _scrollHideAnchor ?? pixels;
           if (pixels < anchor) {
             _scrollHideAnchor = pixels;
-          } else if (pixels > _chromeTopSafeZone &&
+          } else if (distFromTop > _chromeTopSafeZone &&
               pixels - anchor >= _chromeScrollHideDistance) {
             _chromeVisible.value = false;
           }
         }
       }
     } else if (notification is ScrollEndNotification) {
-      if (_userScrolling &&
-          notification.metrics.pixels <= 12 &&
-          _scrolledPastTop &&
-          !inkMode) {
+      final distFromTop =
+          notification.metrics.pixels - notification.metrics.minScrollExtent;
+      if (_userScrolling && distFromTop <= 12 && _scrolledPastTop && !inkMode) {
         _scrolledPastTop = false;
         _chromeVisible.value = true;
       }
@@ -449,18 +462,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   @override
   void didUpdateWidget(covariant ReaderDetailPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.transitionAnimation != widget.transitionAnimation) {
-      _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
-      _routeAnimation = widget.transitionAnimation;
-      if (_routeAnimation == null) {
-        _routeTransitionSettled = true;
-      } else {
-        _routeAnimation!.addStatusListener(_onRouteAnimationStatus);
-        if (!_routeTransitionSettled) {
-          _scheduleRouteSettleCheck();
-        }
-      }
-    }
     if (oldWidget.document.id != widget.document.id) {
       _useNativeHtmlForDocument = false;
       _progressSession.dispose();
@@ -472,6 +473,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _textScale = 1;
       _imageCache.clear();
       _markdownHeadingKeys.clear();
+      _chunkedContent = null;
+      _chunkDocument = null;
+      _initialChunkIndex = 0;
       _scrollProgress.value = 0;
       _userScrolling = false;
       _scrolledPastTop = false;
@@ -479,18 +483,15 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _chromeVisible.value =
           !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false);
       _documentLoadFailed = false;
-      _bodyWasDeferred = false;
-      _bodyMounted = false;
       _initializeProgress();
       if (!_document.contentLoaded) {
-        unawaited(_loadDocumentContent());
+        unawaited(_loadDocumentContent(prefetched: widget.initialDocument));
       }
     }
   }
 
   @override
   void dispose() {
-    _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
     WidgetsBinding.instance.removeObserver(this);
     _recordNativePosition();
     _progressSession.dispose();
@@ -563,6 +564,23 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
             ((12.0 + 48.0 * 2 + 16.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
             ((12.0 + 48.0 * 3 + 24.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
           ];
+    final renderingMode = _expandedMarkdownSelection
+        ? MarkdownRenderingMode.wholeDocument
+        : display?.markdownRenderingMode ?? MarkdownRenderingMode.segmented;
+    final bodyReady = _document.contentLoaded && _progressReady;
+    final chunkDoc = bodyReady && _document.kind == DocumentKind.markdown
+        ? _ensureMarkdownChunks()
+        : null;
+    final useChunkedMarkdown =
+        renderingMode == MarkdownRenderingMode.segmented &&
+        chunkDoc != null &&
+        chunkDoc.isMultiChunk;
+    if (bodyReady && _document.kind == DocumentKind.markdown) {
+      _prepareMarkdownRestore(
+        chunkDoc: useChunkedMarkdown ? chunkDoc : null,
+        topInset: readerTopInset,
+      );
+    }
     final nativeContent = MediaQuery(
       key: ValueKey('reader-content-${_document.id}'),
       data: mediaQuery.copyWith(textScaler: TextScaler.linear(_textScale)),
@@ -576,13 +594,13 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               headingKeys: _markdownHeadingKeys,
               bottomInset: readerBottomInset,
               imageCache: _imageCache,
+              chunkDocument: useChunkedMarkdown ? chunkDoc : null,
+              chunkedMarkdownKey: _chunkedMarkdownKey,
+              initialChunkIndex: _initialChunkIndex,
               onInteractiveTap: _suppressChromeToggle,
               onSelectionChanged: (hasSelection) =>
                   _hasActiveSelection = hasSelection,
-              renderingMode: _expandedMarkdownSelection
-                  ? MarkdownRenderingMode.wholeDocument
-                  : display?.markdownRenderingMode ??
-                        MarkdownRenderingMode.segmented,
+              renderingMode: renderingMode,
               onSelectAllFromSegmented: (region) {
                 if (_expandedMarkdownSelection) {
                   region.selectAll(SelectionChangedCause.toolbar);
@@ -658,17 +676,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               ),
             ),
     );
-    final deferHeavyBody = _shouldDeferBodyForCurrentRoute(inkMode);
-    if (deferHeavyBody) _bodyWasDeferred = true;
-    final bodyReady =
-        _document.contentLoaded && _progressReady && !deferHeavyBody;
-    if (bodyReady) _bodyMounted = true;
-    if (bodyReady && _document.kind == DocumentKind.markdown) {
-      _prepareNativeRestore();
-    }
-    final bodyFadeDuration = _bodyWasDeferred
-        ? moyueMotionDuration(context, const Duration(milliseconds: 160))
-        : Duration.zero;
     final interactiveContent = useWebView
         ? nativeContent
         : Listener(
@@ -706,21 +713,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               )
             : !bodyReady
             ? const SizedBox.expand()
-            : bodyFadeDuration == Duration.zero
-            ? interactiveContent
-            : TweenAnimationBuilder<double>(
-                key: ValueKey('deferred-reader-body-${_document.id}'),
-                tween: Tween(begin: 0, end: 1),
-                duration: bodyFadeDuration,
-                curve: Curves.easeOutCubic,
-                child: interactiveContent,
-                // Keep the Opacity wrapper unconditionally so the subtree never
-                // remounts (losing ScrollPosition / re-parsing Markdown) when
-                // opacity reaches 1.0; RenderOpacity is a zero-layer passthrough
-                // at opacity == 1.0.
-                builder: (context, opacity, child) =>
-                    Opacity(opacity: opacity, child: child),
-              ),
+            : interactiveContent,
       ),
     );
     final chromeShowDuration = moyueMotionDuration(
@@ -1147,6 +1140,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     setState(() {
       _document = next;
       _expandedMarkdownSelection = false;
+      _chunkedContent = null;
+      _chunkDocument = null;
     });
   }
 
@@ -1307,6 +1302,26 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           curve: Curves.easeOutCubic,
           alignment: 0.04,
         );
+        return;
+      }
+      final chunkedState = _chunkedMarkdownKey.currentState;
+      final chunkDoc = _chunkDocument;
+      if (chunkedState != null && chunkDoc != null && chunkDoc.isMultiChunk) {
+        final targetChunk = chunkDoc.chunkIndexForCharOffset(heading.offset);
+        chunkedState.jumpToSection(targetChunk);
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+        final alignedContext =
+            _markdownHeadingKeys[heading.index]?.currentContext;
+        if (alignedContext != null && alignedContext.mounted) {
+          await Scrollable.ensureVisible(
+            alignedContext,
+            duration: Duration.zero,
+            alignment: 0.04,
+          );
+        }
+        _updateScrollProgress();
+        _recordNativePosition();
         return;
       }
     }
@@ -1949,6 +1964,9 @@ class _MarkdownDocument extends StatelessWidget {
     required this.imageCache,
     required this.renderingMode,
     required this.onSelectAllFromSegmented,
+    this.chunkDocument,
+    this.chunkedMarkdownKey,
+    this.initialChunkIndex = 0,
     this.onInteractiveTap,
     this.onSelectionChanged,
   });
@@ -1956,24 +1974,38 @@ class _MarkdownDocument extends StatelessWidget {
   final ReadingDocument document;
   final double topInset;
   final double horizontalInset;
-  final ScrollController controller;
+  final ReaderScrollController controller;
   final Map<int, GlobalKey> headingKeys;
   final double bottomInset;
   final ReaderImageSessionCache imageCache;
   final MarkdownRenderingMode renderingMode;
   final ValueChanged<SelectableRegionState> onSelectAllFromSegmented;
+  final MarkdownChunkDocument? chunkDocument;
+  final GlobalKey<ChunkedMarkdownViewState>? chunkedMarkdownKey;
+  final int initialChunkIndex;
   final VoidCallback? onInteractiveTap;
   final ValueChanged<bool>? onSelectionChanged;
 
   @override
   Widget build(BuildContext context) {
-    final headingAllocator = _MarkdownHeadingAllocator(headingKeys);
-    final builders = <String, MarkdownElementBuilder>{
-      ...buildMoyueMarkdownMathBuilders(),
-      'pre': buildMoyueCodeBlockBuilder(context),
-      for (final tag in const ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
-        tag: _MarkdownHeadingBuilder(headingAllocator),
-    };
+    final styleSheet = buildMoyueMarkdownStyleSheet(context);
+    final blockSyntaxes = buildMoyueMarkdownBlockSyntaxes();
+    final inlineSyntaxes = buildMoyueMarkdownInlineSyntaxes();
+    Map<String, MarkdownElementBuilder> buildElementBuilders({
+      int headingStartIndex = 0,
+    }) {
+      final headingAllocator = _MarkdownHeadingAllocator(
+        headingKeys,
+        startIndex: headingStartIndex,
+      );
+      return <String, MarkdownElementBuilder>{
+        ...buildMoyueMarkdownMathBuilders(),
+        'pre': buildMoyueCodeBlockBuilder(context),
+        for (final tag in const ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+          tag: _MarkdownHeadingBuilder(headingAllocator),
+      };
+    }
+
     Widget imageBuilder(Uri uri, String? title, String? alt) => ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: StableReaderImage(
@@ -2007,6 +2039,24 @@ class _MarkdownDocument extends StatelessWidget {
     }
 
     final markdown = switch (renderingMode) {
+      MarkdownRenderingMode.segmented
+          when chunkDocument != null && chunkDocument!.isMultiChunk =>
+        ChunkedMarkdownView(
+          key: chunkedMarkdownKey,
+          chunkDocument: chunkDocument!,
+          controller: controller,
+          topInset: topInset,
+          bottomInset: bottomInset,
+          horizontalInset: horizontalInset,
+          styleSheet: styleSheet,
+          blockSyntaxes: blockSyntaxes,
+          inlineSyntaxes: inlineSyntaxes,
+          buildersForChunk: (chunk) =>
+              buildElementBuilders(headingStartIndex: chunk.firstHeadingIndex),
+          imageBuilder: imageBuilder,
+          onTapLink: onTapLink,
+          initialSectionIndex: initialChunkIndex,
+        ),
       MarkdownRenderingMode.segmented => Markdown(
         key: const ValueKey('markdown-segmented-renderer'),
         data: data,
@@ -2014,18 +2064,18 @@ class _MarkdownDocument extends StatelessWidget {
         // A page-level SelectionArea lets one selection span the Markdown
         // blocks that the lazy list has currently built.
         selectable: false,
-        blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
-        inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
+        blockSyntaxes: blockSyntaxes,
+        inlineSyntaxes: inlineSyntaxes,
         padding: EdgeInsets.fromLTRB(
           horizontalInset,
           topInset,
           horizontalInset,
           bottomInset,
         ),
-        builders: builders,
+        builders: buildElementBuilders(),
         imageBuilder: imageBuilder,
         onTapLink: onTapLink,
-        styleSheet: buildMoyueMarkdownStyleSheet(context),
+        styleSheet: styleSheet,
       ),
       MarkdownRenderingMode.wholeDocument => SingleChildScrollView(
         key: const ValueKey('markdown-whole-document-renderer'),
@@ -2041,12 +2091,12 @@ class _MarkdownDocument extends StatelessWidget {
           // MarkdownBody creates the complete render tree, allowing the outer
           // SelectionArea to select paragraphs that have never entered view.
           selectable: false,
-          blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
-          inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
-          builders: builders,
+          blockSyntaxes: blockSyntaxes,
+          inlineSyntaxes: inlineSyntaxes,
+          builders: buildElementBuilders(),
           imageBuilder: imageBuilder,
           onTapLink: onTapLink,
-          styleSheet: buildMoyueMarkdownStyleSheet(context),
+          styleSheet: styleSheet,
         ),
       ),
     };
@@ -2157,9 +2207,10 @@ class _MarkdownShareCanvas extends StatelessWidget {
 }
 
 class _MarkdownHeadingAllocator {
-  _MarkdownHeadingAllocator(this.keys);
+  _MarkdownHeadingAllocator(this.keys, {int startIndex = 0})
+    : _next = startIndex;
   final Map<int, GlobalKey> keys;
-  int _next = 0;
+  int _next;
   // Allocate during rendering; opening a reader no longer needs a second
   // full Markdown parse just to enumerate heading keys ahead of time.
   GlobalKey take() => keys.putIfAbsent(_next++, GlobalKey.new);

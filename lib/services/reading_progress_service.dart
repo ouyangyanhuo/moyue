@@ -11,6 +11,9 @@ class ReadingProgress {
     required this.extent,
     required this.layout,
     required this.textScale,
+    this.sectionIndex,
+    this.sectionOffset = 0,
+    this.savedFraction,
   });
 
   final double offset;
@@ -18,7 +21,20 @@ class ReadingProgress {
   final String layout;
   final double textScale;
 
-  double get fraction => extent > 0 ? (offset / extent).clamp(0, 1) : 0;
+  /// Optional zero-based chunk index for O(1) bidirectional anchor restore.
+  final int? sectionIndex;
+
+  /// Pixel offset within [sectionIndex] below the top reading line.
+  final double sectionOffset;
+
+  /// Optional monotonic `0.0..1.0` progress computed from document characters.
+  final double? savedFraction;
+
+  double get fraction {
+    final saved = savedFraction;
+    if (saved != null && saved.isFinite) return saved.clamp(0.0, 1.0);
+    return extent > 0 ? (offset / extent).clamp(0.0, 1.0) : 0.0;
+  }
 
   double target(double currentExtent, String currentLayout) =>
       (layout == currentLayout ? offset : fraction * currentExtent).clamp(
@@ -32,6 +48,9 @@ class ReadingProgress {
     'extent': extent,
     'layout': layout,
     'textScale': textScale,
+    if (sectionIndex != null) 'sectionIndex': sectionIndex,
+    if (sectionIndex != null) 'sectionOffset': sectionOffset,
+    if (savedFraction != null) 'fraction': savedFraction,
     'savedAt': DateTime.now().toUtc().toIso8601String(),
   });
 
@@ -57,11 +76,35 @@ class ReadingProgress {
           scale > 1.4) {
         return null;
       }
+      final rawSectionIndex = data['sectionIndex'];
+      final int? sectionIndex =
+          rawSectionIndex is int && rawSectionIndex >= 0
+          ? rawSectionIndex
+          : null;
+      final rawSectionOffset = data['sectionOffset'];
+      final double sectionOffset =
+          sectionIndex != null &&
+              rawSectionOffset is num &&
+              rawSectionOffset.isFinite &&
+              rawSectionOffset >= 0
+          ? rawSectionOffset.toDouble()
+          : 0.0;
+      final rawFraction = data['fraction'];
+      final double? savedFraction =
+          rawFraction is num &&
+              rawFraction.isFinite &&
+              rawFraction >= 0 &&
+              rawFraction <= 1
+          ? rawFraction.toDouble()
+          : null;
       return ReadingProgress(
         offset: offset.toDouble().clamp(0, extent.toDouble()),
         extent: extent.toDouble(),
         layout: data['layout'] as String,
         textScale: scale.toDouble(),
+        sectionIndex: sectionIndex,
+        sectionOffset: sectionOffset,
+        savedFraction: savedFraction,
       );
     } on Object {
       return null;

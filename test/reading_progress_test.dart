@@ -7,6 +7,8 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
+import 'package:moyue_application/features/reader/markdown_chunker.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
@@ -321,37 +323,44 @@ void main() {
     // First open, scroll down deeply, then pop back.
     await tester.tap(find.text('打开文档'));
     await tester.pump();
-    for (var i = 0; i < 10 && find.byType(Markdown).evaluate().isEmpty; i++) {
+    for (var i = 0; i < 10 && find.byType(ChunkedMarkdownView).evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       await tester.pump(const Duration(milliseconds: 80));
     }
     await tester.pumpAndSettle();
-    expect(find.byType(Markdown), findsOneWidget);
+    expect(find.byType(ChunkedMarkdownView), findsOneWidget);
     for (var i = 0; i < 4; i++) {
       await tester.drag(_verticalScroll(), const Offset(0, -600));
       await tester.pumpAndSettle();
     }
-    final savedPixels = _position(tester).pixels;
-    expect(savedPixels, greaterThan(1500));
+    final savedAnchor = tester
+        .state<ChunkedMarkdownViewState>(find.byType(ChunkedMarkdownView))
+        .captureAnchor()!;
+    expect(savedAnchor.fraction, greaterThan(0.2));
 
     navKey.currentState!.pop();
     await tester.pumpAndSettle();
     final stored = await ReadingProgressService.instance.read(unloadedDoc.id);
-    expect(stored?.offset, closeTo(savedPixels, 2));
+    expect(stored?.sectionIndex, savedAnchor.sectionIndex);
+    expect(stored?.sectionOffset, closeTo(savedAnchor.sectionOffset, 2));
 
     // Reopen the same unloaded document via readerDetailRoute.
     await tester.tap(find.text('打开文档'));
     await tester.pump();
-    for (var i = 0; i < 10 && find.byType(Markdown).evaluate().isEmpty; i++) {
+    for (var i = 0; i < 10 && find.byType(ChunkedMarkdownView).evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       await tester.pump(const Duration(milliseconds: 80));
     }
     await tester.pumpAndSettle();
-    expect(_position(tester).pixels, closeTo(savedPixels, 2));
+    final restoredAnchor = tester
+        .state<ChunkedMarkdownViewState>(find.byType(ChunkedMarkdownView))
+        .captureAnchor()!;
+    expect(restoredAnchor.sectionIndex, savedAnchor.sectionIndex);
+    expect(restoredAnchor.sectionOffset, closeTo(savedAnchor.sectionOffset, 4));
   });
 
   testWidgets('带源 Hero 且使用返回按钮、HTML、滚轮滚动退出后重开均恢复阅读位置', (tester) async {
@@ -567,7 +576,7 @@ void main() {
     );
 
     Future<void> waitReady() async {
-      for (var i = 0; i < 20 && find.byType(Markdown).evaluate().isEmpty; i++) {
+      for (var i = 0; i < 20 && find.byType(ChunkedMarkdownView).evaluate().isEmpty; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
@@ -583,8 +592,11 @@ void main() {
       await tester.drag(_verticalScroll(), const Offset(0, -600));
       await tester.pumpAndSettle();
     }
-    final deepPixels = _position(tester).pixels;
-    expect(deepPixels, greaterThan(5000));
+    final deepAnchor = tester
+        .state<ChunkedMarkdownViewState>(find.byType(ChunkedMarkdownView))
+        .captureAnchor()!;
+    expect(deepAnchor.sectionIndex, greaterThan(1));
+    expect(deepAnchor.fraction, greaterThan(0.3));
 
     navKey.currentState!.pop();
     await tester.pumpAndSettle();
@@ -592,7 +604,54 @@ void main() {
     await tester.tap(find.text('打开超长文'));
     await tester.pump();
     await waitReady();
-    expect(_position(tester).pixels, closeTo(deepPixels, 4));
+    final restoredState = tester.state<ChunkedMarkdownViewState>(
+      find.byType(ChunkedMarkdownView),
+    );
+    expect(restoredState.anchorIndex, deepAnchor.sectionIndex);
+    final restoredAnchor = restoredState.captureAnchor()!;
+    expect(restoredAnchor.sectionIndex, deepAnchor.sectionIndex);
+    expect(restoredAnchor.sectionOffset, closeTo(deepAnchor.sectionOffset, 4));
+    // Reopening at a deep anchor must still allow scrolling smoothly upward.
+    await tester.drag(_verticalScroll(), const Offset(0, 600));
+    await tester.pumpAndSettle();
+    final upwardAnchor = restoredState.captureAnchor()!;
+    expect(upwardAnchor.fraction, lessThan(restoredAnchor.fraction));
+  });
+
+  test('splitMarkdownIntoChunks 保护围栏代码块、公式块并保留引用式链接定义', () {
+    final source = [
+      for (var i = 0; i < 18; i++)
+        '## 第 ${i + 1} 节\n\n请参考 [文档链接][ref1]，${'测试段落文本内容。' * 12}',
+      '```dart\n\nvoid keepTogether() {\n\n  print("not split");\n}\n```',
+      '\$\$\n\n\\sum_{i=1}^n x_i\n\n\$\$',
+      for (var i = 0; i < 10; i++) '后续段落 $i：${'更多 Markdown 正文。' * 10}',
+      '[ref1]: https://example.com/docs',
+    ].join('\n\n');
+
+    final chunkDoc = splitMarkdownIntoChunks(source);
+    expect(chunkDoc.isMultiChunk, isTrue);
+    expect(chunkDoc.chunks.length, greaterThan(3));
+    // Code block and math block must stay intact inside a single chunk.
+    expect(
+      chunkDoc.chunks.where((c) => c.text.contains('void keepTogether')).length,
+      1,
+    );
+    final codeChunk = chunkDoc.chunks.firstWhere(
+      (c) => c.text.contains('void keepTogether'),
+    );
+    expect(codeChunk.text, contains('print("not split")'));
+    final mathChunk = chunkDoc.chunks.firstWhere(
+      (c) => c.text.contains(r'\sum_{i=1}^n x_i'),
+    );
+    expect(mathChunk.text.trim(), contains(r'$$'));
+    // First chunk referencing [ref1] receives the reference definition.
+    expect(
+      chunkDoc.chunks.first.renderText,
+      contains('[ref1]: https://example.com/docs'),
+    );
+    // Heading indices increase monotonically across chunks.
+    expect(chunkDoc.chunks.first.firstHeadingIndex, 0);
+    expect(chunkDoc.chunks.last.firstHeadingIndex, greaterThan(0));
   });
 }
 

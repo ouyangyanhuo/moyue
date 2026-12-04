@@ -207,7 +207,10 @@ $$
       findsWidgets,
     );
 
-    await tester.drag(find.byType(Markdown), const Offset(0, -2200));
+    await tester.drag(
+      find.byKey(const ValueKey('markdown-document-selection-area')),
+      const Offset(0, -2200),
+    );
     await tester.pumpAndSettle();
 
     expect(
@@ -363,7 +366,10 @@ $$
       MaterialApp(home: ReaderDetailPage(document: document)),
     );
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Markdown), const Offset(0, -600));
+    await tester.drag(
+      find.byKey(const ValueKey('markdown-document-selection-area')),
+      const Offset(0, -600),
+    );
     await tester.pump();
     final areaFinder = find.byKey(
       const ValueKey('markdown-document-selection-area'),

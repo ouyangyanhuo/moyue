@@ -6,6 +6,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
@@ -561,7 +562,7 @@ void main() {
     expect(find.byType(ReaderTopEdgeScrim), findsNothing);
   });
 
-  testWidgets('长文章路由转场期间延后解析正文以避免阻塞标题 Hero 动画，转场结束后正常呈现', (tester) async {
+  testWidgets('长文章路由转场中即可见首屏内容且仅懒解析视口分块，不阻塞标题 Hero 动画', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final hugeContent = List.generate(
@@ -605,27 +606,33 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
 
-    // Mid-flight: destination header is already mounted, heavy Markdown body waits.
+    // Mid-flight: both destination header AND first-screen chunk are already
+    // visible (no 520ms blank screen), while far-below chunks stay unparsed.
     expect(find.byType(FloatingDocumentHeader), findsOneWidget);
-    expect(find.byType(Markdown), findsNothing);
+    expect(find.byType(ChunkedMarkdownView), findsOneWidget);
+    final chunked = tester.widget<ChunkedMarkdownView>(
+      find.byType(ChunkedMarkdownView),
+    );
+    expect(chunked.chunkDocument.chunks.length, greaterThan(6));
+    final mountedChunkBodies = find.byType(MarkdownBody).evaluate().length;
+    expect(mountedChunkBodies, greaterThan(0));
+    expect(mountedChunkBodies, lessThan(chunked.chunkDocument.chunks.length));
+    expect(find.text('第 1 节'), findsOneWidget);
+    expect(find.text('第 120 节'), findsNothing);
 
     await tester.pumpAndSettle();
-    // After Hero flight settles, full Markdown body mounts cleanly.
-    expect(find.byType(Markdown), findsOneWidget);
+    expect(find.byType(ChunkedMarkdownView), findsOneWidget);
   });
 
-  testWidgets('带有已读位置的文章在路由转场期间延后恢复深滚排版，转场结束后直接呈现在已读位置', (
+  testWidgets('带有已读位置的文章在路由转场中即通过双向锚点直达已读分块，不排版已读位置之前的内容', (
     tester,
   ) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
-    // Medium-length Chinese article (< 4096 chars) that still spans multiple
-    // screens and has a saved reading offset.
     final content = List.generate(
-      45,
-      (i) => '## 第 ${i + 1} 节\n\n这是带有已读位置的测试段落内容，用于验证恢复进度时不阻塞标题飞行。',
+      100,
+      (i) => '## 第 ${i + 1} 节\n\n这是带有已读位置的测试段落内容，用于验证双向锚点直达已读位置而不阻塞标题飞行。',
     ).join('\n\n');
-    expect(content.length, lessThan(4096));
     final document = ReadingDocument(
       id: 'hero-resumed-doc',
       title: '续读文章 Hero 流畅测试',
@@ -636,10 +643,11 @@ void main() {
     await ReadingProgressService.instance.save(
       document.id,
       const ReadingProgress(
-        offset: 900,
-        extent: 1800,
+        offset: 1200,
+        extent: 2000,
         layout: 'previous-layout',
         textScale: 1.0,
+        savedFraction: 0.65,
       ),
     );
 
@@ -671,19 +679,21 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
 
-    // Mid-flight: Hero header is mounted while deep-scroll layout waits.
+    // Mid-flight: article is ALREADY visible at the restored middle chunk,
+    // while chunk 0 (top of the article) was never parsed or laid out!
     expect(find.byType(FloatingDocumentHeader), findsOneWidget);
-    expect(find.byType(Markdown), findsNothing);
+    expect(find.byType(ChunkedMarkdownView), findsOneWidget);
+    final state = tester.state<ChunkedMarkdownViewState>(
+      find.byType(ChunkedMarkdownView),
+    );
+    expect(state.anchorIndex, greaterThan(0));
+    expect(find.text('第 1 节'), findsNothing);
 
     await tester.pumpAndSettle();
-    expect(find.byType(Markdown), findsOneWidget);
-    final scrollable = tester.state<ScrollableState>(
-      find.descendant(
-        of: find.byType(Markdown),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    expect(scrollable.position.pixels, greaterThan(400));
+    final anchor = state.captureAnchor();
+    expect(anchor, isNotNull);
+    expect(anchor!.sectionIndex, equals(state.anchorIndex));
+    expect(anchor.fraction, greaterThan(0.45));
   });
 
   testWidgets('ReaderOverlayToneSampler 在浮层隐藏时停止采样，重新显示后再恢复', (tester) async {
