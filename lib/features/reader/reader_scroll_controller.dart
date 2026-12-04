@@ -50,13 +50,15 @@ class _ReaderScrollPosition extends ScrollPositionWithSingleContext {
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
     var corrected = false;
     if (controller._pending case final pending?) {
-      // The ready body has laid out. Any later size changes belong to normal
-      // scrolling, so consume the saved position even for a short document.
-      controller.cancelRestore();
-      final target = pending.progress.target(maxScrollExtent, pending.layout);
-      if ((pixels - target).abs() > 0.5) {
-        correctPixels(target);
-        corrected = true;
+      if (hasViewportDimension && viewportDimension > 0) {
+        // The ready body has laid out. Any later size changes belong to normal
+        // scrolling, so consume the saved position even for a short document.
+        controller.cancelRestore();
+        final target = pending.progress.target(maxScrollExtent, pending.layout);
+        if ((pixels - target).abs() > 0.5) {
+          correctPixels(target);
+          corrected = true;
+        }
       }
     }
     final accepted = super.applyContentDimensions(

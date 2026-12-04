@@ -136,6 +136,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   bool _routeTransitionSettled = false;
   bool _bodyWasDeferred = false;
   bool _bodyMounted = false;
+  bool _inkMode = false;
 
   static const int _deferredBodyCharThreshold = 4096;
 
@@ -177,13 +178,11 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     try {
       final loaded = await MoyueStorageService.instance.readDocument(_document);
       if (!mounted || generation != _contentLoadGeneration) return;
-      final inkMode =
-          DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
       final nextHash =
           loaded.contentFingerprint ?? readingContentFingerprint(loaded.content);
       final deferMidFlight =
           !_routeTransitionSettled &&
-          !inkMode &&
+          !_inkMode &&
           (!_progressReady ||
               loaded.content.length >= _deferredBodyCharThreshold ||
               _hasSavedRestoreOffset);
@@ -234,11 +233,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
     if (!_chromeInitialized) {
       _chromeInitialized = true;
-      final inkMode =
-          DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
-      if (inkMode) _chromeVisible.value = false;
+      if (_inkMode) _chromeVisible.value = false;
     }
   }
 
@@ -260,14 +258,17 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     Future<ReadingProgress?> pending,
   ) async {
     final session = _progressSession;
-    final progress = await pending;
+    ReadingProgress? progress;
+    try {
+      progress = await pending;
+    } on Object {
+      progress = null;
+    }
     if (!mounted || !identical(_progressSession, session)) return null;
     final restore = _userNavigated ? null : progress;
-    final inkMode =
-        DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
     final deferMidFlight =
         !_routeTransitionSettled &&
-        !inkMode &&
+        !_inkMode &&
         (!_document.contentLoaded ||
             (restore?.offset ?? 0) > 0 ||
             _document.content.length >= _deferredBodyCharThreshold);
@@ -373,23 +374,30 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _takeOverReading();
       _userScrolling = true;
       _scrollHideAnchor ??= notification.metrics.pixels;
-    } else if (notification is ScrollUpdateNotification &&
-        (_userScrolling || notification.dragDetails != null)) {
-      final pixels = notification.metrics.pixels;
-      if (pixels > _chromeTopSafeZone) _scrolledPastTop = true;
-      if (pixels <= 12 && _scrolledPastTop) {
-        _scrolledPastTop = false;
-        _scrollHideAnchor = pixels;
-        if (!inkMode && !_chromeVisible.value) {
-          _chromeVisible.value = true;
-        }
-      } else if (_chromeVisible.value) {
-        final anchor = _scrollHideAnchor ?? pixels;
-        if (pixels < anchor) {
+    } else if (notification is ScrollUpdateNotification) {
+      if (!_userNavigated &&
+          !_scrollController.hasPendingRestore &&
+          (notification.dragDetails != null ||
+              (notification.scrollDelta?.abs() ?? 0) > 0.5)) {
+        _takeOverReading();
+      }
+      if (_userScrolling || notification.dragDetails != null) {
+        final pixels = notification.metrics.pixels;
+        if (pixels > _chromeTopSafeZone) _scrolledPastTop = true;
+        if (pixels <= 12 && _scrolledPastTop) {
+          _scrolledPastTop = false;
           _scrollHideAnchor = pixels;
-        } else if (pixels > _chromeTopSafeZone &&
-            pixels - anchor >= _chromeScrollHideDistance) {
-          _chromeVisible.value = false;
+          if (!inkMode && !_chromeVisible.value) {
+            _chromeVisible.value = true;
+          }
+        } else if (_chromeVisible.value) {
+          final anchor = _scrollHideAnchor ?? pixels;
+          if (pixels < anchor) {
+            _scrollHideAnchor = pixels;
+          } else if (pixels > _chromeTopSafeZone &&
+              pixels - anchor >= _chromeScrollHideDistance) {
+            _chromeVisible.value = false;
+          }
         }
       }
     } else if (notification is ScrollEndNotification) {

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
@@ -267,6 +270,329 @@ void main() {
     expect(_position(tester).pixels, 0);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('通过 readerDetailRoute 打开未加载正文的文档，滚动退出后再打开能恢复原位置', (tester) async {
+    final display = MoyueDisplayPreferences()
+      ..setMarkdownRenderingMode(MarkdownRenderingMode.segmented);
+    addTearDown(display.dispose);
+    final tempDir = Directory.systemTemp.createTempSync('moyue_progress_');
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+    final file = File('${tempDir.path}${Platform.pathSeparator}long.md');
+    final body = List.generate(
+      70,
+      (i) => '## 第 ${i + 1} 节\n\n这是用于测试通过真实路由打开并恢复阅读位置的正文内容，包含多段文字以便产生足够长的滚动行程。',
+    ).join('\n\n');
+    file.writeAsStringSync(body);
+    final unloadedDoc = ReadingDocument(
+      id: 'route-unloaded-doc',
+      title: '真实路由恢复测试',
+      content: '',
+      contentLoaded: false,
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+      filePath: file.path,
+    );
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          navigatorKey: navKey,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => navKey.currentState!.push(
+                  readerDetailRoute(
+                    context,
+                    unloadedDoc,
+                    titleHeroTag: 'hero-route-unloaded',
+                  ),
+                ),
+                child: const Text('打开文档'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // First open, scroll down deeply, then pop back.
+    await tester.tap(find.text('打开文档'));
+    await tester.pump();
+    for (var i = 0; i < 10 && find.byType(Markdown).evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(Markdown), findsOneWidget);
+    for (var i = 0; i < 4; i++) {
+      await tester.drag(_verticalScroll(), const Offset(0, -600));
+      await tester.pumpAndSettle();
+    }
+    final savedPixels = _position(tester).pixels;
+    expect(savedPixels, greaterThan(1500));
+
+    navKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    final stored = await ReadingProgressService.instance.read(unloadedDoc.id);
+    expect(stored?.offset, closeTo(savedPixels, 2));
+
+    // Reopen the same unloaded document via readerDetailRoute.
+    await tester.tap(find.text('打开文档'));
+    await tester.pump();
+    for (var i = 0; i < 10 && find.byType(Markdown).evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    await tester.pumpAndSettle();
+    expect(_position(tester).pixels, closeTo(savedPixels, 2));
+  });
+
+  testWidgets('带源 Hero 且使用返回按钮、HTML、滚轮滚动退出后重开均恢复阅读位置', (tester) async {
+    final display = MoyueDisplayPreferences()
+      ..setMarkdownRenderingMode(MarkdownRenderingMode.segmented);
+    addTearDown(display.dispose);
+    final tempDir = Directory.systemTemp.createTempSync('moyue_hero_prog_');
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+
+    // 1. Short/medium Markdown (< 4096 chars) with real source MoyueTitleHero
+    final mdFile = File('${tempDir.path}${Platform.pathSeparator}med.md');
+    final mdBody = List.generate(
+      40,
+      (i) => '## 章节 ${i + 1}\n\n这是中等长度正文段落，用来测试带源 Hero 和返回按钮退出后的恢复。',
+    ).join('\n\n');
+    expect(mdBody.length, lessThan(4096));
+    mdFile.writeAsStringSync(mdBody);
+    final mdDoc = ReadingDocument(
+      id: 'hero-med-md',
+      title: '带 Hero 恢复测试',
+      content: '',
+      contentLoaded: false,
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+      filePath: mdFile.path,
+    );
+
+    // 2. HTML document via readerDetailRoute
+    final htmlFile = File('${tempDir.path}${Platform.pathSeparator}doc.html');
+    htmlFile.writeAsStringSync(
+      List.generate(80, (i) => '<p>HTML 第 $i 段正文内容用于恢复位置测试。</p>').join(),
+    );
+    final htmlDoc = ReadingDocument(
+      id: 'hero-html-doc',
+      title: 'HTML 路由恢复测试',
+      content: '',
+      contentLoaded: false,
+      kind: DocumentKind.html,
+      updatedAt: DateTime(2026),
+      filePath: htmlFile.path,
+    );
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          navigatorKey: navKey,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Column(
+                children: [
+                  TextButton(
+                    onPressed: () => navKey.currentState!.push(
+                      readerDetailRoute(
+                        context,
+                        mdDoc,
+                        titleHeroTag: 'hero-tag-med-md',
+                      ),
+                    ),
+                    child: const MoyueTitleHero(
+                      tag: 'hero-tag-med-md',
+                      title: '带 Hero 恢复测试',
+                      style: TextStyle(fontSize: 16),
+                      child: Text('带 Hero 恢复测试'),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => navKey.currentState!.push(
+                      readerDetailRoute(
+                        context,
+                        htmlDoc,
+                        titleHeroTag: 'hero-tag-html',
+                      ),
+                    ),
+                    child: const Text('打开 HTML'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> waitUntilScrollable() async {
+      final verticalScrolls = find.descendant(
+        of: find.byType(ReaderDetailPage),
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      for (var i = 0; i < 15; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+        if (verticalScrolls.evaluate().isNotEmpty &&
+            _position(tester).maxScrollExtent > 0) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+    }
+
+    // Test 1: Medium MD with real source Hero + mouse wheel scroll + back button
+    await tester.tap(find.text('带 Hero 恢复测试'));
+    await tester.pump();
+    await waitUntilScrollable();
+
+    final center = tester.getCenter(_verticalScroll());
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(pointer.hover(center));
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, 180)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    final wheelPixels = _position(tester).pixels;
+    expect(wheelPixels, greaterThan(500), reason: 'center=$center');
+
+    // Tap body to reveal collapsed chrome, then exit via back button (_leaveReader).
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pumpAndSettle();
+
+    // Reopen MD
+    await tester.tap(find.text('带 Hero 恢复测试'));
+    await tester.pump();
+    await waitUntilScrollable();
+    expect(
+      _position(tester).pixels,
+      closeTo(wheelPixels, 4),
+      reason: 'MD mouse-wheel reopen should restore',
+    );
+
+    // Exit MD
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pumpAndSettle();
+
+    // Test 2: HTML document via readerDetailRoute
+    await tester.tap(find.text('打开 HTML'));
+    await tester.pump();
+    await waitUntilScrollable();
+    await tester.drag(_verticalScroll(), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    final htmlPixels = _position(tester).pixels;
+    expect(htmlPixels, greaterThan(600));
+
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('打开 HTML'));
+    await tester.pump();
+    await waitUntilScrollable();
+    expect(
+      _position(tester).pixels,
+      closeTo(htmlPixels, 4),
+      reason: 'HTML route reopen should restore',
+    );
+  });
+
+  testWidgets('超长含代码块 Markdown 深度滚动后退出再打开不会回到顶部', (tester) async {
+    final display = MoyueDisplayPreferences()
+      ..setMarkdownRenderingMode(MarkdownRenderingMode.segmented);
+    addTearDown(display.dispose);
+    final tempDir = Directory.systemTemp.createTempSync('moyue_very_long_');
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+    final file = File('${tempDir.path}${Platform.pathSeparator}huge.md');
+    final body = List.generate(
+      180,
+      (i) => i % 6 == 0
+          ? '## 第 ${i + 1} 章\n\n```dart\nvoid fn$i() {\n  final list = [1, 2, 3, 4, 5];\n  print(list.join(","));\n}\n```'
+          : '第 ${i + 1} 段正文内容：${'深度滚动与代码块懒加载恢复测试段落。' * 3}',
+    ).join('\n\n');
+    file.writeAsStringSync(body);
+    final doc = ReadingDocument(
+      id: 'very-long-code-doc',
+      title: '超长含代码块长文',
+      content: '',
+      contentLoaded: false,
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+      filePath: file.path,
+    );
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          navigatorKey: navKey,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => navKey.currentState!.push(
+                  readerDetailRoute(
+                    context,
+                    doc,
+                    titleHeroTag: 'hero-very-long',
+                  ),
+                ),
+                child: const Text('打开超长文'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> waitReady() async {
+      for (var i = 0; i < 20 && find.byType(Markdown).evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('打开超长文'));
+    await tester.pump();
+    await waitReady();
+    for (var i = 0; i < 12; i++) {
+      await tester.drag(_verticalScroll(), const Offset(0, -600));
+      await tester.pumpAndSettle();
+    }
+    final deepPixels = _position(tester).pixels;
+    expect(deepPixels, greaterThan(5000));
+
+    navKey.currentState!.pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('打开超长文'));
+    await tester.pump();
+    await waitReady();
+    expect(_position(tester).pixels, closeTo(deepPixels, 4));
   });
 }
 
