@@ -98,8 +98,8 @@ class MarkdownChunkDocument {
 ///   attached to chunks that contain reference-style link syntax (`[`).
 MarkdownChunkDocument splitMarkdownIntoChunks(
   String source, {
-  int targetChunkChars = 1500,
-  int minSplitChars = 2400,
+  int targetChunkChars = 480,
+  int minSplitChars = 1800,
 }) {
   if (source.isEmpty || source.length < minSplitChars) {
     return MarkdownChunkDocument(

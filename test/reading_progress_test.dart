@@ -187,31 +187,69 @@ void main() {
       await tester.pumpAndSettle();
       final before = _position(tester).pixels;
       expect(before, greaterThan(900));
+      final chunkedBefore = find.byType(ChunkedMarkdownView).evaluate().isNotEmpty
+          ? tester
+                .state<ChunkedMarkdownViewState>(
+                  find.byType(ChunkedMarkdownView),
+                )
+                .captureAnchor()
+          : null;
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
-      expect(
-        (await ReadingProgressService.instance.read(doc.id))?.offset,
-        closeTo(before, 1),
-      );
+      final savedBefore = await ReadingProgressService.instance.read(doc.id);
+      if (chunkedBefore != null) {
+        expect(savedBefore?.sectionIndex, chunkedBefore.sectionIndex);
+        expect(
+          savedBefore?.sectionOffset,
+          closeTo(chunkedBefore.sectionOffset, 2),
+        );
+      } else {
+        expect(savedBefore?.offset, closeTo(before, 1));
+      }
 
       // Rename/move preserve the stable identity, and consequently its history.
       await tester.pumpWidget(
         app(doc.copyWith(title: '已重命名.md', folderId: 'moved')),
       );
       await tester.pumpAndSettle();
-      expect(_position(tester).pixels, closeTo(before, 2));
+      if (chunkedBefore != null) {
+        final restoredAnchor = tester
+            .state<ChunkedMarkdownViewState>(find.byType(ChunkedMarkdownView))
+            .captureAnchor()!;
+        expect(restoredAnchor.sectionIndex, chunkedBefore.sectionIndex);
+        expect(
+          restoredAnchor.sectionOffset,
+          closeTo(chunkedBefore.sectionOffset, 4),
+        );
+      } else {
+        expect(_position(tester).pixels, closeTo(before, 2));
+      }
+      final beforeUpPixels = _position(tester).pixels;
       await tester.drag(_verticalScroll(), const Offset(0, 350));
       await tester.pumpAndSettle();
       final after = _position(tester).pixels;
-      expect(after, lessThan(before));
+      expect(after, lessThan(beforeUpPixels));
+      final chunkedAfter = find.byType(ChunkedMarkdownView).evaluate().isNotEmpty
+          ? tester
+                .state<ChunkedMarkdownViewState>(
+                  find.byType(ChunkedMarkdownView),
+                )
+                .captureAnchor()
+          : null;
       await tester.pump(const Duration(milliseconds: 1600));
       expect(_position(tester).pixels, closeTo(after, 1));
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
-      expect(
-        (await ReadingProgressService.instance.read(doc.id))?.offset,
-        closeTo(after, 1),
-      );
+      final savedAfter = await ReadingProgressService.instance.read(doc.id);
+      if (chunkedAfter != null) {
+        expect(savedAfter?.sectionIndex, chunkedAfter.sectionIndex);
+        expect(
+          savedAfter?.sectionOffset,
+          closeTo(chunkedAfter.sectionOffset, 2),
+        );
+      } else {
+        expect(savedAfter?.offset, closeTo(after, 1));
+      }
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpWidget(const SizedBox());
       await ReadingProgressService.instance.read(doc.id);
@@ -482,6 +520,11 @@ void main() {
     await tester.pumpAndSettle();
     final wheelPixels = _position(tester).pixels;
     expect(wheelPixels, greaterThan(500), reason: 'center=$center');
+    final wheelAnchor = find.byType(ChunkedMarkdownView).evaluate().isNotEmpty
+        ? tester
+              .state<ChunkedMarkdownViewState>(find.byType(ChunkedMarkdownView))
+              .captureAnchor()
+        : null;
 
     // Tap body to reveal collapsed chrome, then exit via back button (_leaveReader).
     await tester.tapAt(center);
@@ -493,11 +536,19 @@ void main() {
     await tester.tap(find.text('带 Hero 恢复测试'));
     await tester.pump();
     await waitUntilScrollable();
-    expect(
-      _position(tester).pixels,
-      closeTo(wheelPixels, 4),
-      reason: 'MD mouse-wheel reopen should restore',
-    );
+    if (wheelAnchor != null) {
+      final restoredWheel = tester
+          .state<ChunkedMarkdownViewState>(find.byType(ChunkedMarkdownView))
+          .captureAnchor()!;
+      expect(restoredWheel.sectionIndex, wheelAnchor.sectionIndex);
+      expect(restoredWheel.sectionOffset, closeTo(wheelAnchor.sectionOffset, 4));
+    } else {
+      expect(
+        _position(tester).pixels,
+        closeTo(wheelPixels, 4),
+        reason: 'MD mouse-wheel reopen should restore',
+      );
+    }
 
     // Exit MD
     await tester.tap(find.byIcon(Icons.chevron_left_rounded));

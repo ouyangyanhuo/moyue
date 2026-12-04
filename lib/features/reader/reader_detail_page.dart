@@ -423,6 +423,15 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       }
       _recordNativePosition();
       unawaited(_progressSession.flush());
+      // A fast drag can end before RenderSliverList mounts the newly-entered
+      // chunk; re-capture after layout so sectionIndex/sectionOffset are exact.
+      if (_userNavigated && _chunkedMarkdownKey.currentState != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_userNavigated) return;
+          _recordNativePosition();
+          unawaited(_progressSession.flush());
+        });
+      }
       _userScrolling = false;
       _scrollHideAnchor = null;
     }
@@ -692,6 +701,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         if (notification.depth == 0 &&
             notification.metrics.axis == Axis.vertical) {
           _updateScrollProgress();
+          if (_userNavigated) _recordNativePosition();
         }
         return false;
       },

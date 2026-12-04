@@ -245,7 +245,7 @@ class ChunkedMarkdownViewState extends State<ChunkedMarkdownView> {
       key: ValueKey<String>('chunked-scroll-$_scrollViewGeneration'),
       controller: widget.controller,
       center: _centerKey,
-      scrollCacheExtent: const ScrollCacheExtent.pixels(200),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(140),
       slivers: [
         if (anchor > 0) ...[
           SliverToBoxAdapter(child: SizedBox(height: widget.topInset)),
