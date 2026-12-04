@@ -95,7 +95,7 @@ class _IoStorageBackend implements MoyueStorageBackend {
     bool includeContent = true,
   }) async {
     final root = await _root();
-    final (markdown, html) = await (
+    final results = await Future.wait<List<ReadingDocument>>([
       _loadCategoryDocuments(
         root,
         DocumentKind.markdown,
@@ -106,8 +106,8 @@ class _IoStorageBackend implements MoyueStorageBackend {
         DocumentKind.html,
         includeContent: includeContent,
       ),
-    ).wait;
-    return [...markdown, ...html]
+    ]);
+    return [...results[0], ...results[1]]
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   }
 

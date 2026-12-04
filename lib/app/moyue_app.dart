@@ -35,11 +35,13 @@ class MoyueLibrarySnapshot {
 
   static Future<MoyueLibrarySnapshot> load(MoyueStorageService storage) async {
     try {
-      final (documents, folders) = await (
-        storage.loadDocuments(),
-        storage.loadFolders(),
-      ).wait;
-      return MoyueLibrarySnapshot(documents: documents, folders: folders);
+      final documentsFuture = storage.loadDocuments();
+      final foldersFuture = storage.loadFolders();
+      await Future.wait<Object?>([documentsFuture, foldersFuture]);
+      return MoyueLibrarySnapshot(
+        documents: await documentsFuture,
+        folders: await foldersFuture,
+      );
     } on Object catch (error, stack) {
       logMoyueFailure('Load library', error, stack);
       return const MoyueLibrarySnapshot(loadFailed: true);

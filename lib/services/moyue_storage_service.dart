@@ -59,11 +59,11 @@ class MoyueStorageService extends ChangeNotifier {
   }
 
   Future<List<ReadingDocument>> _loadDocumentIndex() async {
-    final (indexed, legacy) = await (
+    final results = await Future.wait<List<ReadingDocument>>([
       _packages.loadDocuments(includeContent: false),
       _backend.loadDocuments(includeContent: false),
-    ).wait;
-    return [...indexed, ...legacy]
+    ]);
+    return [...results[0], ...results[1]]
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   }
 
