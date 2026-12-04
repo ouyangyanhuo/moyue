@@ -1,7 +1,15 @@
 import 'package:flutter/widgets.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-/// Moves a glass row and its opacity together. Backdrop hoisting is suspended
-/// during motion so the blur is painted in the moving glass layer itself.
+/// Moves a glass row while dissolving its blur, tint, and refraction through
+/// [GlassMaterializeTransition] (`LiquidGlassSettings.visibility`) instead of
+/// an ancestor [FadeTransition].
+///
+/// An ancestor `OpacityLayer` splits Impeller into a separate render pass that
+/// desynchronizes Pass-1 blur and Pass-2 refraction coordinates during motion.
+/// Driving `visibility` directly keeps blur sigma and glass geometry locked
+/// frame-for-frame with [SlideTransition], and backdrop hoisting is enabled
+/// only while fully visible at rest.
 class MoyueFloatingGlassMotion extends StatefulWidget {
   const MoyueFloatingGlassMotion({
     required this.visible,
@@ -17,10 +25,10 @@ class MoyueFloatingGlassMotion extends StatefulWidget {
   final Widget child;
 
   static bool canShareBackdropOf(BuildContext context) =>
-      !(context
-              .dependOnInheritedWidgetOfExactType<_GlassMotionScope>()
-              ?.moving ??
-          false);
+      context
+          .dependOnInheritedWidgetOfExactType<_GlassMotionScope>()
+          ?.canShareBackdrop ??
+      true;
 
   @override
   State<MoyueFloatingGlassMotion> createState() =>
@@ -41,12 +49,17 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
         widget.duration == oldWidget.duration) {
       return;
     }
-    final target = widget.visible ? 1.0 : 0.0;
     if (widget.duration == Duration.zero) {
-      _visibility.value = target;
-    } else {
+      _visibility.value = widget.visible ? 1.0 : 0.0;
+    } else if (widget.visible) {
       _visibility.animateTo(
-        target,
+        1.0,
+        duration: widget.duration,
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _visibility.animateBack(
+        0.0,
         duration: widget.duration,
         curve: Curves.easeOutCubic,
       );
@@ -67,29 +80,37 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
   }
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    ignoring: !widget.visible,
-    child: SlideTransition(
-      position: _visibility.drive(
-        Tween(begin: widget.hiddenOffset, end: Offset.zero),
-      ),
-      child: FadeTransition(
-        opacity: _visibility,
-        child: _GlassMotionScope(
-          moving: _visibility.isAnimating,
-          child: widget.child,
+  Widget build(BuildContext context) {
+    final canShareBackdrop = _visibility.status == AnimationStatus.completed;
+    return IgnorePointer(
+      ignoring: !widget.visible,
+      child: SlideTransition(
+        position: _visibility.drive(
+          Tween(begin: widget.hiddenOffset, end: Offset.zero),
+        ),
+        child: GlassMaterializeTransition(
+          animation: _visibility,
+          scaleFrom: 1.0,
+          contentSigma: 0.0,
+          child: _GlassMotionScope(
+            canShareBackdrop: canShareBackdrop,
+            child: widget.child,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _GlassMotionScope extends InheritedWidget {
-  const _GlassMotionScope({required this.moving, required super.child});
+  const _GlassMotionScope({
+    required this.canShareBackdrop,
+    required super.child,
+  });
 
-  final bool moving;
+  final bool canShareBackdrop;
 
   @override
   bool updateShouldNotify(_GlassMotionScope oldWidget) =>
-      moving != oldWidget.moving;
+      canShareBackdrop != oldWidget.canShareBackdrop;
 }

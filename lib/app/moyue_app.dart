@@ -35,8 +35,10 @@ class MoyueLibrarySnapshot {
 
   static Future<MoyueLibrarySnapshot> load(MoyueStorageService storage) async {
     try {
-      final documents = await storage.loadDocuments();
-      final folders = await storage.loadFolders();
+      final (documents, folders) = await (
+        storage.loadDocuments(),
+        storage.loadFolders(),
+      ).wait;
       return MoyueLibrarySnapshot(documents: documents, folders: folders);
     } on Object catch (error, stack) {
       logMoyueFailure('Load library', error, stack);
@@ -71,9 +73,15 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _incomingFiles.addListener(_handleIncomingFile);
-    unawaited(DebugService.instance.refresh());
     if (widget.display == null) unawaited(_display.load());
-    unawaited(_incomingFiles.initialize());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(DebugService.instance.refresh());
+      unawaited(_incomingFiles.initialize());
+      if (widget.display != null) {
+        unawaited(_display.refreshSystemAppearance());
+      }
+    });
   }
 
   @override
@@ -325,8 +333,9 @@ class _MoyueShellState extends State<MoyueShell> {
   final _libraryKey = GlobalKey<LibraryPageState>();
   final _rssKey = GlobalKey<RssPageState>();
   final _settingsKey = GlobalKey<SettingsPageState>();
-  late final _rssPage = RssPage(key: _rssKey);
-  late final _settingsPage = SettingsPage(key: _settingsKey);
+  RssPage? _rssPage;
+  SettingsPage? _settingsPage;
+  final Set<int> _mountedTabs = {0};
   Widget? _libraryPage;
   final _storage = MoyueStorageService.instance;
   List<ReadingDocument> _documents = const [];
@@ -411,8 +420,14 @@ class _MoyueShellState extends State<MoyueShell> {
           if (!_indexReloading) unawaited(_reloadDocuments());
         },
       ),
-      _rssPage,
-      _settingsPage,
+      if (_mountedTabs.contains(1))
+        _rssPage ??= RssPage(key: _rssKey)
+      else
+        const SizedBox.shrink(),
+      if (_mountedTabs.contains(2))
+        _settingsPage ??= SettingsPage(key: _settingsKey)
+      else
+        const SizedBox.shrink(),
     ];
 
     final pageBody = SafeArea(
@@ -433,10 +448,7 @@ class _MoyueShellState extends State<MoyueShell> {
             bottomNavigationBar: _InkBottomNavigationBar(
               key: const ValueKey('ink-bottom-bar'),
               selectedIndex: _selectedIndex,
-              onTabSelected: (index) {
-                if (index == _selectedIndex) return;
-                setState(() => _selectedIndex = index);
-              },
+              onTabSelected: _selectTab,
               onPrimaryAction: _invokePrimaryAction,
             ),
           )
@@ -489,10 +501,7 @@ class _MoyueShellState extends State<MoyueShell> {
                       ),
                     ],
                     selectedIndex: _selectedIndex,
-                    onTabSelected: (index) {
-                      if (index == _selectedIndex) return;
-                      setState(() => _selectedIndex = index);
-                    },
+                    onTabSelected: _selectTab,
                     settings: LiquidGlassSettings(
                       ambientRim: 1,
                       thickness: 30,
@@ -595,6 +604,14 @@ class _MoyueShellState extends State<MoyueShell> {
         ],
       ),
     );
+  }
+
+  void _selectTab(int index) {
+    if (index == _selectedIndex) return;
+    setState(() {
+      _selectedIndex = index;
+      _mountedTabs.add(index);
+    });
   }
 
   void _invokePrimaryAction() {

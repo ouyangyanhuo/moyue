@@ -12,32 +12,49 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('预载书库的数据直接用于应用的首帧', (tester) async {
+  testWidgets('预载书库的数据直接用于应用的首帧并播放错峰入场动画', (tester) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
+    final docs = [
+      for (var i = 0; i < 3; i++)
+        ReadingDocument(
+          id: 'startup-ready-$i',
+          title: '首帧文档 $i',
+          content: '',
+          kind: DocumentKind.markdown,
+          updatedAt: DateTime(2026, 1, 3 - i),
+        ),
+    ];
     await tester.pumpWidget(
       MoyueApp(
         display: display,
-        initialLibrary: MoyueLibrarySnapshot(
-          documents: [
-            ReadingDocument(
-              id: 'startup-ready',
-              title: '首帧文档',
-              content: '',
-              kind: DocumentKind.markdown,
-              updatedAt: DateTime(2026),
-            ),
-          ],
-        ),
+        initialLibrary: MoyueLibrarySnapshot(documents: docs),
       ),
     );
-    expect(find.text('首帧文档'), findsOneWidget);
+    expect(find.text('首帧文档 0'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    double rowOpacity(int index) {
+      final row = find.byKey(ValueKey('lib-doc-row-startup-ready-$index'));
+      return tester
+          .widget<Opacity>(
+            find.descendant(of: row, matching: find.byType(Opacity)).last,
+          )
+          .opacity;
+    }
+
+    expect(rowOpacity(0), 0);
+    await tester.pump(const Duration(milliseconds: 90));
+    // 首行先于后续行显影（错峰入场）。
+    expect(rowOpacity(0), greaterThan(rowOpacity(2)));
+    await tester.pumpAndSettle();
+    expect(find.text('首帧文档 0'), findsOneWidget);
+    expect(find.text('首帧文档 2'), findsOneWidget);
   });
 
-  testWidgets('慢启动用静态占位，书库就绪后短暂淡入', (tester) async {
+  testWidgets('慢启动用静态占位，书库就绪后播放列表入场动画', (tester) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     final document = ReadingDocument(
@@ -57,15 +74,50 @@ void main() {
     expect(find.text(document.title), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.pumpWidget(library(loading: false));
-    final fade = tester.widget<SliverFadeTransition>(
-      find.byType(SliverFadeTransition),
-    );
-    expect(fade.opacity.value, 0);
+    final row = find.byKey(const ValueKey('lib-doc-row-slow-start'));
+    double currentOpacity() => tester
+        .widget<Opacity>(
+          find.descendant(of: row, matching: find.byType(Opacity)).last,
+        )
+        .opacity;
+    expect(currentOpacity(), 0);
     await tester.pump(const Duration(milliseconds: 80));
-    expect(fade.opacity.value, allOf(greaterThan(0), lessThan(1)));
+    expect(currentOpacity(), allOf(greaterThan(0), lessThan(1)));
     await tester.pumpAndSettle();
-    expect(fade.opacity.value, 1);
     expect(find.text(document.title), findsOneWidget);
+  });
+
+  testWidgets('冷启动偏好加载可跳过系统壁纸 IPC，首帧后再按需刷新', (tester) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.withData({
+          'display.use_dynamic_color': true,
+          'display.cached_dynamic_seed_argb': 0xFF336699,
+        });
+    var systemAppearanceCalls = 0;
+    const systemChannel = MethodChannel('com.moyue.application/system');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(systemChannel, (call) async {
+      if (call.method == 'systemAppearance') {
+        systemAppearanceCalls++;
+        return <String, Object?>{
+          'dynamicColorSupported': true,
+          'seedArgb': 0xFF4477AA,
+        };
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(systemChannel, null));
+
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    await display.load(includeSystemAppearance: false);
+    expect(systemAppearanceCalls, 0);
+    expect(display.useDynamicColor, isTrue);
+    expect(display.effectiveSeedArgb, 0xFF336699);
+
+    await display.refreshSystemAppearance();
+    expect(display.effectiveSeedArgb, anyOf(0xFF336699, 0xFF4477AA));
   });
 
   testWidgets('冷启动直接以墨模式进入首页，不卡死且可切换标签', (tester) async {

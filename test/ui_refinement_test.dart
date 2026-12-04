@@ -88,18 +88,23 @@ void main() {
       ('reader-chrome-toolbar', 1.35),
     ]) {
       final chrome = find.byKey(ValueKey(key));
-      final opacity = tester
-          .widget<FadeTransition>(
-            find
-                .descendant(of: chrome, matching: find.byType(FadeTransition))
-                .first,
-          )
-          .opacity
-          .value;
-      expect(opacity, allOf(greaterThan(0), lessThan(1)));
+      expect(
+        find.descendant(of: chrome, matching: find.byType(FadeTransition)),
+        findsNothing,
+      );
+      final materialize = tester.widget<GlassMaterializeTransition>(
+        find
+            .descendant(
+              of: chrome,
+              matching: find.byType(GlassMaterializeTransition),
+            )
+            .first,
+      );
+      final progress = materialize.animation.value;
+      expect(progress, allOf(greaterThan(0), lessThan(1)));
       expect(
         _chromeSlide(tester, key).dy,
-        closeTo(hiddenY * (1 - opacity), 0.001),
+        closeTo(hiddenY * (1 - progress), 0.001),
       );
       final group = tester.widget<GlassBackdropGroup>(
         find
@@ -112,6 +117,12 @@ void main() {
 
     expect(header().dy, lessThan(0));
     expect(toolbar().dy, greaterThan(0));
+    expect(
+      tester
+          .widgetList<GlassBackdropGroup>(find.byType(GlassBackdropGroup))
+          .map((group) => group.enabled),
+      everyElement(isFalse),
+    );
 
     await tester.tapAt(const Offset(200, 320));
     await tester.pumpAndSettle();

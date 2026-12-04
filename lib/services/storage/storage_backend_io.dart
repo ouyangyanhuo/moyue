@@ -11,8 +11,11 @@ MoyueStorageBackend createStorageBackend() => _IoStorageBackend();
 
 class _IoStorageBackend implements MoyueStorageBackend {
   static const _channel = MethodChannel('com.moyue.application/storage');
+  Future<Directory>? _rootFuture;
 
-  Future<Directory> _root() async {
+  Future<Directory> _root() => _rootFuture ??= _resolveRoot();
+
+  Future<Directory> _resolveRoot() async {
     String root;
     if (Platform.isAndroid) {
       try {
@@ -49,44 +52,63 @@ class _IoStorageBackend implements MoyueStorageBackend {
     return clean.isEmpty ? '未命名文稿' : clean;
   }
 
+  Future<List<ReadingDocument>> _loadCategoryDocuments(
+    Directory root,
+    DocumentKind kind, {
+    required bool includeContent,
+  }) async {
+    final name = kind == DocumentKind.markdown ? 'markdown' : 'html';
+    final directory = Directory('${root.path}${Platform.pathSeparator}$name');
+    if (!await directory.exists()) return const [];
+    final result = <ReadingDocument>[];
+    await for (final entity in directory.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final extension = entity.path.split('.').last.toLowerCase();
+      final allowed = kind == DocumentKind.markdown
+          ? extension == 'md' || extension == 'markdown'
+          : extension == 'html' || extension == 'htm';
+      if (!allowed) continue;
+      final stat = await entity.stat();
+      final title = entity.uri.pathSegments.last.replaceFirst(
+        RegExp(r'\.[^.]+$'),
+        '',
+      );
+      result.add(
+        ReadingDocument(
+          id: entity.path,
+          title: Uri.decodeComponent(title),
+          content: includeContent
+              ? decodeImportedText(await entity.readAsBytes())
+              : '',
+          contentLoaded: includeContent,
+          kind: kind,
+          updatedAt: stat.modified,
+          filePath: entity.path,
+        ),
+      );
+    }
+    return result;
+  }
+
   @override
   Future<List<ReadingDocument>> loadDocuments({
     bool includeContent = true,
   }) async {
-    final result = <ReadingDocument>[];
-    for (final kind in DocumentKind.values) {
-      final directory = await _category(
-        kind == DocumentKind.markdown ? 'markdown' : 'html',
-      );
-      await for (final entity in directory.list()) {
-        if (entity is! File) continue;
-        final extension = entity.path.split('.').last.toLowerCase();
-        final allowed = kind == DocumentKind.markdown
-            ? extension == 'md' || extension == 'markdown'
-            : extension == 'html' || extension == 'htm';
-        if (!allowed) continue;
-        final stat = await entity.stat();
-        final name = entity.uri.pathSegments.last.replaceFirst(
-          RegExp(r'\.[^.]+$'),
-          '',
-        );
-        result.add(
-          ReadingDocument(
-            id: entity.path,
-            title: Uri.decodeComponent(name),
-            content: includeContent
-                ? decodeImportedText(await entity.readAsBytes())
-                : '',
-            contentLoaded: includeContent,
-            kind: kind,
-            updatedAt: stat.modified,
-            filePath: entity.path,
-          ),
-        );
-      }
-    }
-    result.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return result;
+    final root = await _root();
+    final (markdown, html) = await (
+      _loadCategoryDocuments(
+        root,
+        DocumentKind.markdown,
+        includeContent: includeContent,
+      ),
+      _loadCategoryDocuments(
+        root,
+        DocumentKind.html,
+        includeContent: includeContent,
+      ),
+    ).wait;
+    return [...markdown, ...html]
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   }
 
   @override

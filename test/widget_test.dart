@@ -64,21 +64,12 @@ void main() {
     expect(find.byIcon(Icons.edit_outlined), findsNothing);
 
     final library = tester.widget<LibraryPage>(find.byType(LibraryPage));
-    final rss = tester.widget<RssPage>(
-      find.byType(RssPage, skipOffstage: false),
-    );
-    final settings = tester.widget<SettingsPage>(
-      find.byType(SettingsPage, skipOffstage: false),
-    );
+    // 非首屏标签按需懒挂载，避免拖慢冷启动首帧。
+    expect(find.byType(RssPage, skipOffstage: false), findsNothing);
+    expect(find.byType(SettingsPage, skipOffstage: false), findsNothing);
     expect(
       TickerMode.valuesOf(tester.element(find.byType(LibraryPage))).enabled,
       isTrue,
-    );
-    expect(
-      TickerMode.valuesOf(
-        tester.element(find.byType(RssPage, skipOffstage: false)),
-      ).enabled,
-      isFalse,
     );
 
     await tester.tapAt(
@@ -87,7 +78,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Subscriptions'), findsWidgets);
     expect(find.text('No subscriptions yet'), findsOneWidget);
-    expect(tester.widget<RssPage>(find.byType(RssPage)), same(rss));
+    final rss = tester.widget<RssPage>(find.byType(RssPage));
     expect(
       TickerMode.valuesOf(tester.element(find.byType(RssPage))).enabled,
       isTrue,
@@ -102,14 +93,22 @@ void main() {
     await tester.tapAt(tester.getCenter(find.byIcon(Icons.tune_outlined).last));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Settings'), findsWidgets);
+    final settings = tester.widget<SettingsPage>(find.byType(SettingsPage));
     expect(
-      tester.widget<SettingsPage>(find.byType(SettingsPage)),
-      same(settings),
+      tester.widget<RssPage>(find.byType(RssPage, skipOffstage: false)),
+      same(rss),
+    );
+    expect(
+      TickerMode.valuesOf(
+        tester.element(find.byType(RssPage, skipOffstage: false)),
+      ).enabled,
+      isFalse,
     );
     expect(
       tester.widget<LibraryPage>(find.byType(LibraryPage, skipOffstage: false)),
       same(library),
     );
+    expect(settings, isNotNull);
     // 设置页「玻璃透度」收起为摘要入口（滑杆在弹层内），开关使用 GlassSwitch。
     expect(find.byType(GlassSlider), findsNothing);
     expect(find.byType(GlassSwitch), findsWidgets);

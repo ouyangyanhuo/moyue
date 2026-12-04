@@ -106,6 +106,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const _markdownRenderingModeKey = 'reader.markdown_rendering_mode';
   static const _useDynamicColorKey = 'display.use_dynamic_color';
   static const _customSeedArgbKey = 'display.custom_seed_argb';
+  static const _cachedDynamicSeedArgbKey = 'display.cached_dynamic_seed_argb';
   static const _preferenceKeys = {
     _htmlWebViewKey,
     _displayModeKey,
@@ -120,6 +121,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _markdownRenderingModeKey,
     _useDynamicColorKey,
     _customSeedArgbKey,
+    _cachedDynamicSeedArgbKey,
   };
 
   @override
@@ -176,13 +178,21 @@ class MoyueDisplayPreferences extends ChangeNotifier
     MoyueLocalePreference.english => const Locale('en'),
   };
 
-  Future<void> load() async {
+  Future<void> load({bool includeSystemAppearance = true}) async {
     try {
       final preferences = SharedPreferencesAsync();
-      final (values, appearance) = await (
-        preferences.getAll(allowList: _preferenceKeys),
-        SystemAppearanceService.load(),
-      ).wait;
+      final Map<String, Object?> values;
+      SystemAppearance? appearance;
+      if (includeSystemAppearance) {
+        final (loadedValues, loadedAppearance) = await (
+          preferences.getAll(allowList: _preferenceKeys),
+          SystemAppearanceService.load(),
+        ).wait;
+        values = loadedValues;
+        appearance = loadedAppearance;
+      } else {
+        values = await preferences.getAll(allowList: _preferenceKeys);
+      }
       T? read<T>(String key) {
         final value = values[key];
         return value is T ? value : null;
@@ -225,11 +235,12 @@ class MoyueDisplayPreferences extends ChangeNotifier
       );
       final useDynamicValue = read<bool>(_useDynamicColorKey) ?? false;
       final storedCustomSeed = read<int>(_customSeedArgbKey);
+      final cachedDynamicSeed = read<int>(_cachedDynamicSeedArgbKey);
       final customSeedValue = storedCustomSeed == _legacyDefaultSeedArgb
           ? _defaultCustomSeedArgb
           : storedCustomSeed ?? _defaultCustomSeedArgb;
       if (storedCustomSeed == _legacyDefaultSeedArgb) {
-        await preferences.setInt(_customSeedArgbKey, customSeedValue);
+        unawaited(_saveInt(_customSeedArgbKey, customSeedValue));
       }
       final nextFont = fontValue.clamp(0.8, 1.4);
       // A foreground refresh may overlap with an active slider drag.
@@ -238,6 +249,15 @@ class MoyueDisplayPreferences extends ChangeNotifier
           : storedOpacity.isFinite
           ? storedOpacity.clamp(0.0, maxGlassOpacity)
           : 0.0;
+      final nextDynamicSupported =
+          appearance?.dynamicColorSupported ?? _dynamicColorSupported;
+      final nextDynamicSeed = appearance != null
+          ? appearance.seedArgb
+          : (_dynamicSeedArgb ?? cachedDynamicSeed);
+      if (appearance?.seedArgb case final liveSeed?
+          when liveSeed != cachedDynamicSeed) {
+        unawaited(_saveInt(_cachedDynamicSeedArgbKey, liveSeed));
+      }
       final changed =
           _mode != modeValue ||
           _htmlWebViewEnabled != htmlValue ||
@@ -251,8 +271,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
           _markdownRenderingMode != markdownRenderingModeValue ||
           _useDynamicColor != useDynamicValue ||
           _customSeedArgb != customSeedValue ||
-          _dynamicColorSupported != appearance.dynamicColorSupported ||
-          _dynamicSeedArgb != appearance.seedArgb;
+          _dynamicColorSupported != nextDynamicSupported ||
+          _dynamicSeedArgb != nextDynamicSeed;
       _mode = modeValue;
       _htmlWebViewEnabled = htmlValue;
       _reduceMotion = reduceMotionValue;
@@ -265,12 +285,32 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _markdownRenderingMode = markdownRenderingModeValue;
       _useDynamicColor = useDynamicValue;
       _customSeedArgb = customSeedValue;
-      _dynamicColorSupported = appearance.dynamicColorSupported;
-      _dynamicSeedArgb = appearance.seedArgb;
+      _dynamicColorSupported = nextDynamicSupported;
+      _dynamicSeedArgb = nextDynamicSeed;
       _glassOpacity.value = nextOpacity;
       if (changed) notifyListeners();
     } on Object {
       // 测试环境或平台存储暂不可用时保留安全的原生 HTML 默认值。
+    }
+  }
+
+  /// Fetches live Android Monet wallpaper appearance after the first frame so
+  /// cold start never blocks the splash screen on WallpaperManager IPC.
+  Future<void> refreshSystemAppearance() async {
+    try {
+      final appearance = await SystemAppearanceService.load();
+      final changed =
+          _dynamicColorSupported != appearance.dynamicColorSupported ||
+          _dynamicSeedArgb != appearance.seedArgb;
+      final seedChanged = _dynamicSeedArgb != appearance.seedArgb;
+      _dynamicColorSupported = appearance.dynamicColorSupported;
+      _dynamicSeedArgb = appearance.seedArgb;
+      if (seedChanged && appearance.seedArgb != null) {
+        unawaited(_saveInt(_cachedDynamicSeedArgbKey, appearance.seedArgb!));
+      }
+      if (changed) notifyListeners();
+    } on Object {
+      // Keep the cached or default seed if the platform channel is unavailable.
     }
   }
 

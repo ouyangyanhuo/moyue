@@ -163,16 +163,20 @@ class MoyueIndexDatabase {
   Future<List<Map<String, Object?>>> primaryDocuments() async {
     final db = await _db;
     return db.rawQuery('''
+      WITH folder_counts AS (
+        SELECT folder_id, COUNT(*) AS document_count
+        FROM documents
+        GROUP BY folder_id
+        HAVING COUNT(*) <= 2
+      )
       SELECT d.*, f.name AS folder_name, f.single, f.marker,
              f.relative_path AS folder_path,
-             (SELECT COUNT(*) FROM documents dc
-              WHERE dc.folder_id = f.id) AS document_count
+             c.document_count
       FROM documents d
       JOIN folders f ON f.id = d.folder_id
+      JOIN folder_counts c ON c.folder_id = f.id
       WHERE d.kind IN ('markdown','html')
         AND f.marker != 'user-folder'
-        AND (SELECT COUNT(*) FROM documents dc
-             WHERE dc.folder_id = f.id) <= 2
       ORDER BY d.updated_at DESC
     ''');
   }
@@ -206,6 +210,30 @@ class MoyueIndexDatabase {
       if (folders.isEmpty) {
         const empty = <Map<String, Object?>>[];
         return (folders: folders, documents: empty, descendants: empty);
+      }
+      final rootIds = [for (final row in folders) row['id']! as String];
+      if (rootIds.length <= 500) {
+        final placeholders = List.filled(rootIds.length, '?').join(',');
+        final documents = await transaction.rawQuery('''
+          SELECT d.* FROM documents d
+          WHERE d.folder_id IN ($placeholders)
+            AND d.kind IN ('markdown','html')
+          ORDER BY d.rowid
+        ''', rootIds);
+        final descendants = await transaction.rawQuery('''
+          WITH RECURSIVE descendants(root_id, id, logical_path) AS (
+            SELECT child.parent_id, child.id, child.logical_path
+            FROM folders child
+            WHERE child.parent_id IN ($placeholders)
+            UNION ALL
+            SELECT parent.root_id, child.id, child.logical_path
+            FROM folders child JOIN descendants parent ON child.parent_id = parent.id
+          )
+          SELECT root_id, logical_path FROM descendants
+          WHERE logical_path != ''
+          ORDER BY logical_path COLLATE NOCASE
+        ''', rootIds);
+        return (folders: folders, documents: documents, descendants: descendants);
       }
       final documents = await transaction.rawQuery('''
         WITH roots AS ($_libraryRootsQuery)
