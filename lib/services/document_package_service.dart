@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:moyue_application/services/package_archive_codec.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
+import 'package:http/http.dart' as http;
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -44,12 +45,24 @@ class DocumentPackageService {
   DocumentPackageService({
     PackageFileStore? store,
     Future<List<ReadingDocument>> Function()? documentsLoader,
+    http.Client? httpClient,
   }) : _files = store ?? createPackageFileStore(),
        // ignore: prefer_initializing_formals
-       _documentsLoader = documentsLoader;
+       _documentsLoader = documentsLoader,
+       // ignore: prefer_initializing_formals
+       _httpClient = httpClient;
+
+  /// Optional test hook for intercepting remote `http://` / `https://`
+  /// Markdown image fetches in widget tests without real network I/O.
+  @visibleForTesting
+  static http.Client? debugRemoteClientOverride;
+
+  static const int _maxRemoteResourceBytes = 20 * 1024 * 1024;
 
   final PackageFileStore _files;
   final Future<List<ReadingDocument>> Function()? _documentsLoader;
+  final http.Client? _httpClient;
+  http.Client? _ownedHttpClient;
   MoyueIndexDatabase? _index;
 
   /// 编辑器插入图片允许的扩展名。
@@ -71,6 +84,8 @@ class DocumentPackageService {
   Future<void> close() async {
     await _index?.close();
     _index = null;
+    _ownedHttpClient?.close();
+    _ownedHttpClient = null;
   }
 
   /// 把编辑器选中的图片写入文档所在目录的 images/ 子目录，
@@ -1960,11 +1975,27 @@ class DocumentPackageService {
     ReadingDocument document,
     String link,
   ) async {
+    final trimmed = link.trim();
+    if (trimmed.isEmpty) return null;
+    final normalized = trimmed.startsWith('//') ? 'https:$trimmed' : trimmed;
+    final uri = Uri.tryParse(normalized);
+    if (uri == null) return null;
+    if (uri.scheme == 'http' || uri.scheme == 'https') {
+      return _readRemoteResource(uri);
+    }
+    if (uri.scheme == 'data') {
+      final bytes = uri.data?.contentAsBytes();
+      if (bytes == null ||
+          bytes.isEmpty ||
+          bytes.length > _maxRemoteResourceBytes) {
+        return null;
+      }
+      return Uint8List.fromList(bytes);
+    }
+    if (uri.hasScheme || uri.path.isEmpty) return null;
     final documentPath = document.relativePath;
     final folderId = document.folderId;
     if (documentPath == null || folderId == null) return null;
-    final uri = Uri.tryParse(link);
-    if (uri == null || uri.hasScheme || uri.path.isEmpty) return null;
     var relative = Uri.decodeComponent(uri.path);
     if (relative.startsWith('./')) relative = relative.substring(2);
     final folder = await (await index).folder(folderId);
@@ -1978,6 +2009,34 @@ class DocumentPackageService {
     }
     try {
       return await _files.readBytes(resolved);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<Uint8List?> _readRemoteResource(Uri uri) async {
+    final client =
+        debugRemoteClientOverride ??
+        _httpClient ??
+        (_ownedHttpClient ??= http.Client());
+    try {
+      final response = await client
+          .get(
+            uri,
+            headers: {
+              'user-agent':
+                  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
+              if (uri.hasAuthority) 'referer': '${uri.origin}/',
+              'accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final bytes = response.bodyBytes;
+      if (bytes.isEmpty || bytes.length > _maxRemoteResourceBytes) return null;
+      return bytes;
     } on Object {
       return null;
     }

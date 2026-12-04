@@ -28,6 +28,7 @@ class RssContentBlock {
     this.level = 0,
     this.ordered = false,
     this.imageUrl,
+    this.language,
   });
 
   final RssBlockType type;
@@ -35,6 +36,7 @@ class RssContentBlock {
   final int level;
   final bool ordered;
   final String? imageUrl;
+  final String? language;
 
   bool get isImage => type == RssBlockType.image;
 
@@ -44,6 +46,7 @@ class RssContentBlock {
     'level': level,
     'ordered': ordered,
     if (imageUrl != null) 'imageUrl': imageUrl,
+    if (language != null && language!.isNotEmpty) 'language': language,
   };
 
   factory RssContentBlock.fromJson(Map<String, Object?> json) {
@@ -58,6 +61,7 @@ class RssContentBlock {
       level: (json['level'] as num?)?.toInt() ?? 0,
       ordered: json['ordered'] as bool? ?? false,
       imageUrl: json['imageUrl'] as String?,
+      language: json['language'] as String?,
     );
   }
 }
@@ -175,7 +179,8 @@ class RssReaderArticle {
           buffer.writeln('$prefix ${block.text.trim()}');
           buffer.writeln();
         case RssBlockType.codeBlock:
-          buffer.writeln('```');
+          final lang = block.language?.trim() ?? '';
+          buffer.writeln('```$lang');
           buffer.writeln(block.text.trimRight());
           buffer.writeln('```');
           buffer.writeln();

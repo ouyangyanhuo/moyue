@@ -955,7 +955,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                                                   payload.previewCacheWidth,
                                               sourceBorderRadius:
                                                   BorderRadius.circular(
-                                                    inkMode ? 2 : 8,
+                                                    inkMode ? 2 : 12,
                                                   ),
                                             ),
                                           ),
@@ -1381,39 +1381,66 @@ class _RssBlockWidget extends StatelessWidget {
     final bodyStyle = (theme.textTheme.bodyLarge ?? const TextStyle(fontSize: 16))
         .copyWith(
           color: palette.foreground,
-          height: inkMode ? 1.88 : 1.8,
-          letterSpacing: 0.15,
+          height: inkMode ? 1.9 : 1.76,
+          letterSpacing: inkMode ? 0.15 : 0.05,
         );
 
     switch (block.type) {
       case RssBlockType.heading:
         final headingStyle = switch (block.level) {
-          1 => theme.textTheme.titleLarge,
-          2 => theme.textTheme.titleLarge?.copyWith(fontSize: 19),
-          3 => theme.textTheme.titleMedium?.copyWith(fontSize: 17),
-          _ => theme.textTheme.titleSmall?.copyWith(fontSize: 15.5),
+          1 => theme.textTheme.headlineLarge?.copyWith(
+            color: palette.heading,
+            height: inkMode ? 1.28 : 1.2,
+            fontWeight: inkMode ? FontWeight.w700 : FontWeight.w800,
+            letterSpacing: inkMode ? 0 : -0.65,
+          ),
+          2 => theme.textTheme.headlineMedium?.copyWith(
+            color: palette.heading,
+            height: inkMode ? 1.32 : 1.27,
+            fontWeight: FontWeight.w700,
+            letterSpacing: inkMode ? 0 : -0.38,
+          ),
+          3 => theme.textTheme.titleLarge?.copyWith(
+            color: palette.heading,
+            height: 1.34,
+            fontWeight: FontWeight.w700,
+          ),
+          _ => theme.textTheme.titleMedium?.copyWith(
+            color: palette.heading,
+            height: 1.4,
+            fontWeight: FontWeight.w700,
+          ),
+        };
+        final headingPadding = switch (block.level) {
+          1 => const EdgeInsets.only(top: 22, bottom: 9),
+          2 => const EdgeInsets.only(top: 18, bottom: 8),
+          3 => const EdgeInsets.only(top: 14, bottom: 6),
+          _ => const EdgeInsets.only(top: 11, bottom: 5),
         };
         return Padding(
-          padding: const EdgeInsets.only(top: 18, bottom: 10),
+          padding: headingPadding,
           child: MoyueRichMathText(
             text: block.text,
-            style: (headingStyle ?? const TextStyle(fontSize: 18)).copyWith(
-              color: palette.heading,
-              fontWeight: FontWeight.w700,
-              height: 1.38,
-            ),
+            style:
+                headingStyle ??
+                TextStyle(
+                  fontSize: 18,
+                  color: palette.heading,
+                  fontWeight: FontWeight.w700,
+                  height: 1.34,
+                ),
           ),
         );
 
       case RssBlockType.paragraph:
         return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
+          padding: EdgeInsets.only(bottom: inkMode ? 18 : 16),
           child: MoyueRichMathText(text: block.text, style: bodyStyle),
         );
 
       case RssBlockType.blockquote:
         return Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 16),
+          padding: EdgeInsets.only(top: 4, bottom: inkMode ? 18 : 16),
           child: Container(
             width: double.infinity,
             padding: inkMode
@@ -1456,12 +1483,12 @@ class _RssBlockWidget extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                width: block.ordered ? 26 : 18,
+                width: block.ordered ? 27 : 20,
                 child: Text(
                   marker,
                   style: bodyStyle.copyWith(
-                    color: palette.mutedForeground,
-                    fontWeight: FontWeight.w600,
+                    color: palette.accent,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
@@ -1474,35 +1501,20 @@ class _RssBlockWidget extends StatelessWidget {
 
       case RssBlockType.codeBlock:
         return Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 16),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: palette.inlineCodeSurface,
-              borderRadius: BorderRadius.circular(inkMode ? 4 : 8),
-              border: Border.all(
-                color: palette.outline.withValues(alpha: inkMode ? 0.85 : 0.4),
-                width: inkMode ? 0.9 : 0.6,
-              ),
-            ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Text(
-                block.text,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontFamily: 'monospace',
-                  color: palette.inlineCodeForeground,
-                  height: 1.55,
-                ),
-              ),
+          padding: EdgeInsets.only(top: 4, bottom: inkMode ? 18 : 16),
+          child: Listener(
+            onPointerDown: (_) => onInteractiveDown(),
+            child: buildMoyueCodeBlockWidget(
+              context,
+              source: block.text,
+              language: block.language,
             ),
           ),
         );
 
       case RssBlockType.mathBlock:
         return Padding(
-          padding: const EdgeInsets.only(top: 2, bottom: 16),
+          padding: EdgeInsets.only(top: 2, bottom: inkMode ? 18 : 16),
           child: MoyueMathBlockWidget(
             expression: block.text,
             style: bodyStyle,
@@ -1521,7 +1533,7 @@ class _RssBlockWidget extends StatelessWidget {
               Listener(
                 onPointerDown: (_) => onInteractiveDown(),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(inkMode ? 2 : 8),
+                  borderRadius: BorderRadius.circular(inkMode ? 2 : 12),
                   child: StableReaderImage(
                     loader: () => imageLoader(url),
                     cacheKey: url,
@@ -1536,7 +1548,7 @@ class _RssBlockWidget extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: palette.blockquoteSurface,
-                        borderRadius: BorderRadius.circular(inkMode ? 2 : 8),
+                        borderRadius: BorderRadius.circular(inkMode ? 2 : 12),
                         border: Border.all(
                           color: palette.outline.withValues(alpha: 0.5),
                           width: 0.7,
@@ -1583,8 +1595,8 @@ class _RssBlockWidget extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 16),
           child: Divider(
             height: 1,
-            thickness: inkMode ? 0.9 : 0.6,
-            color: palette.outline.withValues(alpha: inkMode ? 0.8 : 0.45),
+            thickness: inkMode ? 0.9 : 0.8,
+            color: palette.outline.withValues(alpha: 0.82),
           ),
         );
     }

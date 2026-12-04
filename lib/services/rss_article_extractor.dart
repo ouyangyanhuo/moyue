@@ -725,9 +725,15 @@ class RssArticleExtractor {
           return;
 
         case 'pre':
-          final code = element.text.replaceAll('\r\n', '\n').trimRight();
+          final code = _extractCodeText(element);
           if (code.trim().isNotEmpty) {
-            blocks.add(RssContentBlock(type: RssBlockType.codeBlock, text: code));
+            blocks.add(
+              RssContentBlock(
+                type: RssBlockType.codeBlock,
+                text: code,
+                language: _extractCodeLanguage(element),
+              ),
+            );
           }
           return;
 
@@ -768,6 +774,26 @@ class RssArticleExtractor {
           return;
 
         case 'figure':
+          if (element.classes.contains('highlight') ||
+              element.querySelector('pre') != null) {
+            final codeCell = element.querySelector('td.code pre') ??
+                element.querySelector('pre');
+            if (codeCell != null) {
+              final code = _extractCodeText(codeCell);
+              if (code.trim().isNotEmpty) {
+                blocks.add(
+                  RssContentBlock(
+                    type: RssBlockType.codeBlock,
+                    text: code,
+                    language:
+                        _extractCodeLanguage(codeCell) ??
+                        _extractCodeLanguage(element),
+                  ),
+                );
+                return;
+              }
+            }
+          }
           final caption = element.querySelector('figcaption')?.text;
           final imgs = element.querySelectorAll('img');
           if (imgs.isNotEmpty) {
@@ -888,6 +914,10 @@ class RssArticleExtractor {
         } else if (tag == 'img') {
           flush();
           emitImage(node);
+        } else if (tag == 'code' &&
+            node.querySelector('[data-moyue-math-inline], [data-moyue-math-block]') ==
+                null) {
+          buffer.write(_wrapInlineCode(node.text));
         } else {
           for (final child in node.nodes) {
             collect(child);
@@ -984,6 +1014,10 @@ class RssArticleExtractor {
         if (_stripTags.contains(tag) || _isHiddenElement(node)) return;
         if (tag == 'br') {
           buffer.write('\n');
+        } else if (tag == 'code' &&
+            node.querySelector('[data-moyue-math-inline], [data-moyue-math-block]') ==
+                null) {
+          buffer.write(_wrapInlineCode(node.text));
         } else {
           for (final child in node.nodes) {
             collect(child);
@@ -996,6 +1030,119 @@ class RssArticleExtractor {
       collect(child);
     }
     return buffer.toString();
+  }
+
+  String _wrapInlineCode(String raw) {
+    final cleaned = raw.replaceAll('\r\n', '\n').replaceAll('\n', ' ').trim();
+    if (cleaned.isEmpty) return '';
+    if (!cleaned.contains('`')) return '`$cleaned`';
+    return '`` $cleaned ``';
+  }
+
+  static final _codeLanguagePattern = RegExp(
+    r'(?:^|\s)(?:language|lang|highlight-source|brush:)-?\s*([a-zA-Z0-9_+#.-]+)',
+    caseSensitive: false,
+  );
+
+  static const _ignoredCodeClasses = {
+    'highlight',
+    'hljs',
+    'code',
+    'codehilite',
+    'sourcecode',
+    'prettyprint',
+    'linenums',
+    'line-numbers',
+    'notranslate',
+    'copyable',
+    'code-block',
+    'wp-block-code',
+  };
+
+  String? _extractCodeLanguage(dom.Element element) {
+    final candidates = <dom.Element>[
+      ...element.querySelectorAll('code'),
+      element,
+      if (element.parent != null) element.parent!,
+    ];
+    for (final node in candidates) {
+      for (final attr in const ['data-lang', 'data-language', 'data-code-lang']) {
+        final value = _cleanCodeLanguage(node.attributes[attr]);
+        if (value != null) return value;
+      }
+      final className = node.attributes['class'] ?? '';
+      if (className.isEmpty) continue;
+      final match = _codeLanguagePattern.firstMatch(className);
+      if (match != null) {
+        final value = _cleanCodeLanguage(match.group(1));
+        if (value != null) return value;
+      }
+      if (node.classes.contains('highlight')) {
+        for (final token in node.classes) {
+          final lower = token.toLowerCase();
+          if (_ignoredCodeClasses.contains(lower)) continue;
+          final value = _cleanCodeLanguage(token);
+          if (value != null) return value;
+        }
+      }
+    }
+    return null;
+  }
+
+  String? _cleanCodeLanguage(String? raw) {
+    if (raw == null) return null;
+    final cleaned = raw.trim().toLowerCase().replaceAll(RegExp(r'^:+|:+$'), '');
+    if (cleaned.isEmpty ||
+        cleaned.length > 24 ||
+        _ignoredCodeClasses.contains(cleaned)) {
+      return null;
+    }
+    if (!RegExp(r'^[a-z0-9_+#.-]+$').hasMatch(cleaned)) return null;
+    return cleaned;
+  }
+
+  String _extractCodeText(dom.Element element) {
+    final hasExplicitBreaks = element.querySelector('br') != null;
+    final buffer = StringBuffer();
+    void collect(dom.Node node) {
+      if (node is dom.Text) {
+        buffer.write(node.text);
+        return;
+      }
+      if (node is! dom.Element) return;
+      final tag = node.localName?.toLowerCase() ?? '';
+      if (tag == 'br') {
+        buffer.write('\n');
+        return;
+      }
+      final cls = (node.attributes['class'] ?? '').toLowerCase();
+      if (cls.contains('gutter') ||
+          cls.contains('line-number') ||
+          cls.contains('hljs-ln-numbers') ||
+          cls.contains('copy-button') ||
+          tag == 'button') {
+        return;
+      }
+      final isLineBlock =
+          tag == 'div' ||
+          tag == 'p' ||
+          tag == 'tr' ||
+          (!hasExplicitBreaks && node.classes.contains('line'));
+      if (isLineBlock &&
+          buffer.isNotEmpty &&
+          !buffer.toString().endsWith('\n')) {
+        buffer.write('\n');
+      }
+      for (final child in node.nodes) {
+        collect(child);
+      }
+      if (isLineBlock && !buffer.toString().endsWith('\n')) {
+        buffer.write('\n');
+      }
+    }
+
+    collect(element);
+    return buffer.toString().replaceAll('\r\n', '\n').trimRight();
   }
 
   String? _resolveImageUrl(dom.Element img, Uri? baseUrl) {

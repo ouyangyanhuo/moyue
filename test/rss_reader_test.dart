@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
@@ -18,11 +19,13 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/models/rss_reader_models.dart';
+import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/feed_icon_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
+import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1141,6 +1144,152 @@ void main() {
       expect(find.text('保存到本地书库'), findsOneWidget);
       expect(find.text('在书库打开'), findsNothing);
       expect(find.text('更新书库副本'), findsNothing);
+    });
+
+    test('extracts code block language, strips line-number gutter, and preserves inline code', () {
+      const html = '''
+      <html><body><article>
+        <p>调用 <code>flutter test</code> 运行单测。</p>
+        <pre><code class="language-dart">void main() {\n  print('hi');\n}</code></pre>
+        <figure class="highlight python">
+          <table><tr>
+            <td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span></pre></td>
+            <td class="code"><pre><span class="line">def fib(n):</span><br><span class="line">    return n</span></pre></td>
+          </tr></table>
+        </figure>
+      </article></body></html>
+      ''';
+      final extractor = RssArticleExtractor();
+      addTearDown(extractor.dispose);
+      final article = FeedArticle(
+        id: 'code-extract-1',
+        sourceId: 's1',
+        sourceTitle: '工程博客',
+        title: '代码块测试',
+        summary: '',
+        link: Uri.parse('https://example.com/code'),
+        publishedAt: null,
+      );
+
+      final result = extractor.extractFromDocumentHtml(
+        html: html,
+        baseUrl: article.link,
+        fallbackArticle: article,
+        origin: RssContentOrigin.httpReadability,
+      );
+
+      expect(result.blocks.first.text, contains('`flutter test`'));
+      final codeBlocks = result.blocks
+          .where((b) => b.type == RssBlockType.codeBlock)
+          .toList();
+      expect(codeBlocks, hasLength(2));
+      expect(codeBlocks[0].language, 'dart');
+      expect(codeBlocks[0].text, contains("print('hi');"));
+      expect(codeBlocks[1].language, 'python');
+      expect(codeBlocks[1].text, 'def fib(n):\n    return n');
+
+      final roundTripped = RssReaderArticle.decodeJson(result.encodeJson())!;
+      final rtCodes = roundTripped.blocks
+          .where((b) => b.type == RssBlockType.codeBlock)
+          .toList();
+      expect(rtCodes[0].language, 'dart');
+      expect(rtCodes[1].language, 'python');
+
+      final md = result.toMarkdown();
+      expect(md, contains('```dart\n'));
+      expect(md, contains('```python\n'));
+    });
+
+    testWidgets('RSS reader renders code blocks with MoyueCodeBlock matching Markdown reader', (tester) async {
+      final article = FeedArticle(
+        id: 'rss-code-widget-1',
+        sourceId: 's1',
+        sourceTitle: '代码周刊',
+        title: '统一代码块渲染',
+        summary: '验证 RSS 代码块复用 Markdown 高亮卡片。',
+        contentHtml: '''
+          <p>在正文中引用行内代码 <code>buildMoyueCodeBlockWidget</code> 以及行内公式 \$x + 1\$，确保体验与 Markdown 阅读器一致。</p>
+          <pre><code class="language-dart">int add(int a, int b) {\n  return a + b;\n}</code></pre>
+        ''',
+        link: Uri.parse('https://example.com/unified-code'),
+        publishedAt: DateTime(2026, 12, 4),
+      );
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(home: RssArticleReaderPage(article: article)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MoyueCodeBlock), findsOneWidget);
+      final codeBlock = tester.widget<MoyueCodeBlock>(
+        find.byType(MoyueCodeBlock),
+      );
+      expect(codeBlock.language, 'dart');
+      expect(find.text('Dart'), findsOneWidget);
+      expect(find.byIcon(Icons.content_copy_rounded), findsOneWidget);
+      expect(find.byKey(const ValueKey('rss-latex-inline')), findsOneWidget);
+    });
+
+    testWidgets('Markdown reader loads http://, https://, and data: images without missing-resource placeholder', (tester) async {
+      final requestedUris = <Uri>[];
+      final mockClient = MockClient((request) async {
+        requestedUris.add(request.url);
+        return http.Response.bytes(_samplePng, 200);
+      });
+      DocumentPackageService.debugRemoteClientOverride = mockClient;
+      addTearDown(() {
+        DocumentPackageService.debugRemoteClientOverride = null;
+        mockClient.close();
+      });
+
+      final service = DocumentPackageService(httpClient: mockClient);
+      addTearDown(service.close);
+      final doc = ReadingDocument(
+        id: 'md-http-img',
+        title: '远程图片测试',
+        content:
+            '# 远程图片\n\n![HTTP图片](http://img.example.com/photo.png)\n\n![HTTPS图片](https://img.example.com/secure.png)',
+        kind: DocumentKind.markdown,
+        updatedAt: DateTime(2026, 12, 4),
+      );
+
+      final httpBytes = await service.readLinkedResource(
+        doc,
+        'http://img.example.com/photo.png',
+      );
+      final dataBytes = await service.readLinkedResource(
+        doc,
+        'data:image/png;base64,${base64Encode(_samplePng)}',
+      );
+      final blockedFile = await service.readLinkedResource(
+        doc,
+        'file:///etc/passwd',
+      );
+      expect(httpBytes, _samplePng);
+      expect(dataBytes, _samplePng);
+      expect(blockedFile, isNull);
+
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(home: ReaderDetailPage(document: doc)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        requestedUris.map((u) => u.toString()),
+        contains('http://img.example.com/photo.png'),
+      );
+      expect(find.byType(MissingResourcePlaceholder), findsNothing);
+      expect(find.byType(StableReaderImage), findsNWidgets(2));
     });
   });
 }

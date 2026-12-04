@@ -6,7 +6,9 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_math_fork/ast.dart' as math_ast;
 import 'package:markdown/markdown.dart' as md;
+import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
+import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 
 const String moyueInlineLatexTag = 'moyue-latex-inline';
 const String moyueBlockLatexTag = 'moyue-latex-block';
@@ -539,30 +541,47 @@ class MoyueLatexBuilder extends MarkdownElementBuilder {
 
     // Keep the diagnostic key local to this formula. MarkdownBody inserts
     // builder results as siblings in one Column, including repeated formulas.
-    return SizedBox(
-      width: double.infinity,
-      child: Container(
-        key: const ValueKey('markdown-latex-block'),
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-        decoration: BoxDecoration(
-          color: palette.inlineCodeSurface.withValues(alpha: 0.58),
-          border: Border.all(color: palette.outline.withValues(alpha: 0.8)),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: constraints.maxWidth),
-              child: Center(child: formula),
-            ),
-          ),
-        ),
-      ),
+    return _buildMoyueMathBlockCard(
+      key: const ValueKey('markdown-latex-block'),
+      palette: palette,
+      inkMode: DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false,
+      formula: formula,
     );
   }
 }
+
+Widget _buildMoyueMathBlockCard({
+  required Key key,
+  required MoyueMarkdownPalette palette,
+  required bool inkMode,
+  required Widget formula,
+}) => SizedBox(
+  width: double.infinity,
+  child: Container(
+    key: key,
+    margin: const EdgeInsets.symmetric(vertical: 4),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+    decoration: BoxDecoration(
+      color: inkMode
+          ? palette.surface
+          : palette.inlineCodeSurface.withValues(alpha: 0.58),
+      border: Border.all(
+        color: palette.outline.withValues(alpha: inkMode ? 0.85 : 0.8),
+        width: inkMode ? 0.9 : 1.0,
+      ),
+      borderRadius: BorderRadius.circular(inkMode ? 4 : 14),
+    ),
+    child: LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: constraints.maxWidth),
+          child: Center(child: formula),
+        ),
+      ),
+    ),
+  ),
+);
 
 /// Renders a standalone display LaTeX equation (`$$ ... $$` / `\[ ... \]`)
 /// using Moyue's shared cached pure-Flutter `flutter_math_fork` pipeline.
@@ -614,40 +633,21 @@ class MoyueMathBlockWidget extends StatelessWidget {
       ],
     );
 
-    return SizedBox(
-      width: double.infinity,
-      child: Container(
-        key: const ValueKey('rss-latex-block'),
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-        decoration: BoxDecoration(
-          color: inkMode
-              ? palette.surface
-              : palette.inlineCodeSurface.withValues(alpha: 0.58),
-          border: Border.all(
-            color: palette.outline.withValues(alpha: inkMode ? 0.85 : 0.72),
-            width: inkMode ? 0.9 : 0.7,
-          ),
-          borderRadius: BorderRadius.circular(inkMode ? 4 : 12),
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: constraints.maxWidth),
-              child: Center(child: formula),
-            ),
-          ),
-        ),
-      ),
+    return _buildMoyueMathBlockCard(
+      key: const ValueKey('rss-latex-block'),
+      palette: palette,
+      inkMode: inkMode,
+      formula: formula,
     );
   }
 }
 
-/// Renders prose that may contain inline LaTeX (`$...$` or `\(...\)`).
+/// Renders prose that may contain inline code (`` `...` ``) and/or inline
+/// LaTeX (`$...$` or `\(...\)`) using the exact same styling as the Markdown
+/// reader.
 ///
 /// Short-circuits to a plain [Text] widget with zero regex overhead when no
-/// math delimiter is present.
+/// inline code or math delimiter is present.
 class MoyueRichMathText extends StatelessWidget {
   const MoyueRichMathText({
     required this.text,
@@ -660,18 +660,23 @@ class MoyueRichMathText extends StatelessWidget {
   final TextStyle style;
   final TextAlign textAlign;
 
-  static final _inlineMathPattern = RegExp(
-    r'(?:\\\((.+?)\\\))|(?:(?<![\\$])\$(?!\$|\s)((?:\\.|[^$\n])*?[^\s$])\$(?!\$))',
+  // Matches inline code spans first so `$` inside code is never treated as math.
+  static final _inlineTokenPattern = RegExp(
+    r'(?:``\s*([^`]+?)\s*``)|(?:`([^`\n]+?)`)|(?:\\\((.+?)\\\))|(?:(?<![\\$])\$(?!\$|\s)((?:\\.|[^$\n])*?[^\s$])\$(?!\$))',
     dotAll: true,
   );
 
   @override
   Widget build(BuildContext context) {
-    if (!text.contains(r'$') && !text.contains(r'\(')) {
+    if (!text.contains(r'$') &&
+        !text.contains(r'\(') &&
+        !text.contains('`')) {
       return Text(text, style: style, textAlign: textAlign);
     }
 
-    final matches = _inlineMathPattern.allMatches(text).toList(growable: false);
+    final matches = _inlineTokenPattern
+        .allMatches(text)
+        .toList(growable: false);
     if (matches.isEmpty) {
       return Text(text, style: style, textAlign: textAlign);
     }
@@ -680,6 +685,20 @@ class MoyueRichMathText extends StatelessWidget {
     final formulaStyle = style.copyWith(
       color: style.color ?? palette.foreground,
       height: 1.25,
+    );
+    final inlineCodeStyle = TextStyle(
+      fontFamily: 'monospace',
+      fontFamilyFallback: const [
+        'Noto Sans Mono',
+        'JetBrains Mono',
+        'Courier New',
+      ],
+      fontSize: (style.fontSize ?? 16) * 0.9,
+      letterSpacing: 0,
+      wordSpacing: 0,
+      fontWeight: FontWeight.w500,
+      color: palette.inlineCodeForeground,
+      backgroundColor: palette.inlineCodeSurface,
     );
     final spans = <InlineSpan>[];
     var cursor = 0;
@@ -693,46 +712,54 @@ class MoyueRichMathText extends StatelessWidget {
           ),
         );
       }
-      final expression = (match.group(1) ?? match.group(2) ?? '').trim();
-      if (expression.isEmpty) {
-        spans.add(TextSpan(text: match.group(0), style: style));
+      final codeText = match.group(1) ?? match.group(2);
+      if (codeText != null) {
+        spans.add(TextSpan(text: codeText, style: inlineCodeStyle));
       } else {
-        final fallback = r'$' + expression + r'$';
-        spans.add(
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: KeyedSubtree(
-              key: const ValueKey('rss-latex-inline'),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Semantics(
-                      label: 'LaTeX: $expression',
-                      child: _MoyueLazyMath(
-                        expression: expression,
-                        display: false,
-                        style: formulaStyle,
-                        errorColor: palette.mutedForeground,
-                        fallbackText: fallback,
-                      ),
-                    ),
-                    ExcludeSemantics(
-                      child: Opacity(
-                        opacity: 0,
-                        child: Text(
-                          fallback,
-                          style: formulaStyle.copyWith(fontSize: 1, height: 1),
+        final expression = (match.group(3) ?? match.group(4) ?? '').trim();
+        if (expression.isEmpty) {
+          spans.add(TextSpan(text: match.group(0), style: style));
+        } else {
+          final fallback = r'$' + expression + r'$';
+          spans.add(
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: KeyedSubtree(
+                key: const ValueKey('rss-latex-inline'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Semantics(
+                        label: 'LaTeX: $expression',
+                        child: _MoyueLazyMath(
+                          expression: expression,
+                          display: false,
+                          style: formulaStyle,
+                          errorColor: palette.mutedForeground,
+                          fallbackText: fallback,
                         ),
                       ),
-                    ),
-                  ],
+                      ExcludeSemantics(
+                        child: Opacity(
+                          opacity: 0,
+                          child: Text(
+                            fallback,
+                            style: formulaStyle.copyWith(
+                              fontSize: 1,
+                              height: 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        );
+          );
+        }
       }
       cursor = match.end;
     }

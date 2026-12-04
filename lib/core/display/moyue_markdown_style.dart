@@ -346,6 +346,50 @@ MoyueCodeBlockBuilder buildMoyueCodeBlockBuilder(BuildContext context) =>
           .withValues(alpha: 0.28),
     );
 
+/// Builds the standalone syntax-highlighted [MoyueCodeBlock] card with the
+/// exact same theme palette, header, line numbers, copy button, and elevation
+/// used by the Markdown reader. Shared by RSS and native readers.
+Widget buildMoyueCodeBlockWidget(
+  BuildContext context, {
+  required String source,
+  String? language,
+}) {
+  final reader = moyueMarkdownPaletteOf(context);
+  final palette = normalizeMoyueCodeBlockPalette(
+    source: moyueCodePaletteOf(context),
+    reader: reader,
+  );
+  final selectionColor = Theme.of(context).colorScheme.primary
+      .withValues(alpha: 0.28);
+  final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+  final readerIsDark =
+      ThemeData.estimateBrightnessForColor(reader.surface) == Brightness.dark;
+  final normalizedLanguage = MoyueCodeBlockBuilder.normalizeLanguage(language);
+  final cleanedSource = source.replaceFirst(RegExp(r'\n$'), '');
+  final nodes = moyueCodeParseCache.resolve(normalizedLanguage, cleanedSource);
+  final block = MoyueCodeBlock(
+    source: cleanedSource,
+    language: normalizedLanguage,
+    palette: palette,
+    selectionColor: selectionColor,
+    spans: MoyueCodeBlockBuilder.convertSyntaxNodes(nodes, palette),
+  );
+  if (inkMode) return block;
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(16),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: readerIsDark ? 0.2 : 0.065),
+          blurRadius: 17,
+          offset: const Offset(0, 6),
+        ),
+      ],
+    ),
+    child: block,
+  );
+}
+
 class MoyueCodeBlockBuilder extends MarkdownElementBuilder {
   MoyueCodeBlockBuilder({required this.palette, required this.selectionColor});
 
@@ -365,7 +409,7 @@ class MoyueCodeBlockBuilder extends MarkdownElementBuilder {
         .firstOrNull;
     final className = code?.attributes['class'] ?? '';
     final match = RegExp(r'(?:language|lang)-([^\s]+)').firstMatch(className);
-    _language = _normalizeLanguage(match?.group(1));
+    _language = normalizeLanguage(match?.group(1));
     _source = element.textContent.replaceFirst(RegExp(r'\n$'), '');
   }
 
@@ -389,32 +433,42 @@ class MoyueCodeBlockBuilder extends MarkdownElementBuilder {
       language: language,
       palette: palette,
       selectionColor: selectionColor,
-      spans: _convertNodes(nodes),
+      spans: convertSyntaxNodes(nodes, palette),
     );
   }
 
-  List<TextSpan> _convertNodes(List<syntax.Node> nodes) => [
-    for (final node in nodes) _convertNode(node),
-  ];
+  static List<TextSpan> convertSyntaxNodes(
+    List<syntax.Node> nodes,
+    MoyueCodeBlockPalette palette,
+  ) => [for (final node in nodes) _convertSyntaxNode(node, palette)];
 
-  TextSpan _convertNode(syntax.Node node) => TextSpan(
+  static TextSpan _convertSyntaxNode(
+    syntax.Node node,
+    MoyueCodeBlockPalette palette,
+  ) => TextSpan(
     text: node.value,
     style: node.className == null ? null : palette.syntaxStyles[node.className],
-    children: node.children.isEmpty ? null : _convertNodes(node.children),
+    children: node.children.isEmpty
+        ? null
+        : convertSyntaxNodes(node.children, palette),
   );
 
-  static String _normalizeLanguage(String? language) =>
+  static String normalizeLanguage(String? language) =>
       switch (language?.toLowerCase()) {
         null || '' => 'plaintext',
         'js' => 'javascript',
         'ts' => 'typescript',
-        'sh' || 'shell' => 'bash',
+        'sh' || 'shell' || 'zsh' => 'bash',
         'yml' => 'yaml',
         'html' => 'xml',
         'kt' => 'kotlin',
-        'py' => 'python',
+        'py' || 'python3' => 'python',
         'rb' => 'ruby',
+        'rs' => 'rust',
+        'golang' => 'go',
+        'c++' || 'cc' || 'cxx' => 'cpp',
         'cs' || 'csharp' => 'csharp',
+        'md' => 'markdown',
         final value => value,
       };
 }
