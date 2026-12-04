@@ -14,6 +14,7 @@ import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
@@ -84,7 +85,7 @@ void main() {
 
     await tester.tapAt(const Offset(200, 320));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 120));
     for (final (key, hiddenY) in [
       ('reader-chrome-header', -1.2),
       ('reader-chrome-toolbar', 1.35),
@@ -103,17 +104,20 @@ void main() {
             .first,
       );
       final progress = materialize.animation.value;
-      expect(progress, allOf(greaterThan(0), lessThan(1)));
+      expect(progress, allOf(greaterThan(0.3), lessThan(0.95)));
+      final curvedProgress = Curves.easeInOutCubic.transform(progress);
       expect(
         _chromeSlide(tester, key).dy,
-        closeTo(hiddenY * (1 - progress), 0.001),
+        closeTo(hiddenY * (1 - curvedProgress), 0.001),
       );
       final group = tester.widget<GlassBackdropGroup>(
         find
             .descendant(of: chrome, matching: find.byType(GlassBackdropGroup))
             .first,
       );
-      expect(group.enabled, isFalse);
+      // Keep hoisted backdrop sharing enabled throughout the slide so collapse
+      // never tears down hoisted blur layers mid-scroll; disable only at rest.
+      expect(group.enabled, isTrue);
     }
     await tester.pumpAndSettle();
 
@@ -608,6 +612,78 @@ void main() {
     await tester.pumpAndSettle();
     // After Hero flight settles, full Markdown body mounts cleanly.
     expect(find.byType(Markdown), findsOneWidget);
+  });
+
+  testWidgets('带有已读位置的文章在路由转场期间延后恢复深滚排版，转场结束后直接呈现在已读位置', (
+    tester,
+  ) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    // Medium-length Chinese article (< 4096 chars) that still spans multiple
+    // screens and has a saved reading offset.
+    final content = List.generate(
+      45,
+      (i) => '## 第 ${i + 1} 节\n\n这是带有已读位置的测试段落内容，用于验证恢复进度时不阻塞标题飞行。',
+    ).join('\n\n');
+    expect(content.length, lessThan(4096));
+    final document = ReadingDocument(
+      id: 'hero-resumed-doc',
+      title: '续读文章 Hero 流畅测试',
+      content: content,
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+    await ReadingProgressService.instance.save(
+      document.id,
+      const ReadingProgress(
+        offset: 900,
+        extent: 1800,
+        layout: 'previous-layout',
+        textScale: 1.0,
+      ),
+    );
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          navigatorKey: navKey,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => navKey.currentState!.push(
+                  readerDetailRoute(
+                    context,
+                    document,
+                    titleHeroTag: 'hero-resumed-doc-tag',
+                  ),
+                ),
+                child: const Text('打开续读文章'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开续读文章'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+
+    // Mid-flight: Hero header is mounted while deep-scroll layout waits.
+    expect(find.byType(FloatingDocumentHeader), findsOneWidget);
+    expect(find.byType(Markdown), findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(find.byType(Markdown), findsOneWidget);
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(Markdown),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scrollable.position.pixels, greaterThan(400));
   });
 
   testWidgets('ReaderOverlayToneSampler 在浮层隐藏时停止采样，重新显示后再恢复', (tester) async {

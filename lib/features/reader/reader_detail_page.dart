@@ -135,18 +135,31 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   Animation<double>? _routeAnimation;
   bool _routeTransitionSettled = false;
   bool _bodyWasDeferred = false;
+  bool _bodyMounted = false;
 
-  static const int _deferredBodyCharThreshold = 8192;
+  static const int _deferredBodyCharThreshold = 4096;
+
+  bool get _hasSavedRestoreOffset =>
+      (_restoreProgress?.offset ?? 0) > 0 ||
+      _scrollController.hasPendingRestore;
+
+  bool _shouldDeferBodyForCurrentRoute(bool inkMode) =>
+      !_routeTransitionSettled &&
+      !inkMode &&
+      _document.contentLoaded &&
+      (_document.content.length >= _deferredBodyCharThreshold ||
+          _hasSavedRestoreOffset);
 
   @override
   void initState() {
     super.initState();
     _document = widget.document;
     _routeAnimation = widget.transitionAnimation;
-    _routeTransitionSettled =
-        _routeAnimation == null ||
-        _routeAnimation!.status == AnimationStatus.completed;
-    _routeAnimation?.addStatusListener(_onRouteAnimationStatus);
+    _routeTransitionSettled = _routeAnimation == null;
+    if (_routeAnimation != null) {
+      _routeAnimation!.addStatusListener(_onRouteAnimationStatus);
+      _scheduleRouteSettleCheck();
+    }
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScrollChanged);
     _initializeProgress();
@@ -164,12 +177,29 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     try {
       final loaded = await MoyueStorageService.instance.readDocument(_document);
       if (!mounted || generation != _contentLoadGeneration) return;
+      final inkMode =
+          DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+      final nextHash =
+          loaded.contentFingerprint ?? readingContentFingerprint(loaded.content);
+      final deferMidFlight =
+          !_routeTransitionSettled &&
+          !inkMode &&
+          (!_progressReady ||
+              loaded.content.length >= _deferredBodyCharThreshold ||
+              _hasSavedRestoreOffset);
+      if (deferMidFlight) {
+        // Avoid rebuilding the whole reader page mid-Hero flight when the body
+        // will remain deferred until the route transition settles.
+        _document = loaded;
+        _documentLoadFailed = false;
+        _contentHash = nextHash;
+        _bodyWasDeferred = true;
+        return;
+      }
       setState(() {
         _document = loaded;
         _documentLoadFailed = false;
-        _contentHash =
-            loaded.contentFingerprint ??
-            readingContentFingerprint(loaded.content);
+        _contentHash = nextHash;
       });
     } on Object {
       if (!mounted || generation != _contentLoadGeneration) return;
@@ -178,10 +208,27 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   void _onRouteAnimationStatus(AnimationStatus status) {
-    if (!mounted) return;
-    if (status == AnimationStatus.completed && !_routeTransitionSettled) {
-      setState(() => _routeTransitionSettled = true);
-    }
+    if (!mounted || status != AnimationStatus.completed) return;
+    _scheduleRouteSettleCheck();
+  }
+
+  void _scheduleRouteSettleCheck() {
+    // HeroController pulses the destination route animation to completed on
+    // frame 0 (offstage) to measure the target Hero rect, then switches it back
+    // to forward. Confirm completion after the frame so heavy Markdown parsing
+    // stays deferred throughout the Hero flight, while zero-duration routes
+    // settle right away.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _routeTransitionSettled) return;
+      if (_routeAnimation == null ||
+          _routeAnimation!.status == AnimationStatus.completed) {
+        if (!_bodyMounted && _document.contentLoaded && _progressReady) {
+          setState(() => _routeTransitionSettled = true);
+        } else {
+          _routeTransitionSettled = true;
+        }
+      }
+    });
   }
 
   @override
@@ -216,6 +263,23 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final progress = await pending;
     if (!mounted || !identical(_progressSession, session)) return null;
     final restore = _userNavigated ? null : progress;
+    final inkMode =
+        DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    final deferMidFlight =
+        !_routeTransitionSettled &&
+        !inkMode &&
+        (!_document.contentLoaded ||
+            (restore?.offset ?? 0) > 0 ||
+            _document.content.length >= _deferredBodyCharThreshold);
+    if (deferMidFlight) {
+      // Keep the Hero flight free of extra rebuilds and deep-scroll layout
+      // passes; the restored position will apply on the first post-flight frame.
+      _progressReady = true;
+      _restoreProgress = restore;
+      if (restore != null) _textScale = restore.textScale;
+      _bodyWasDeferred = true;
+      return restore;
+    }
     setState(() {
       _progressReady = true;
       _restoreProgress = restore;
@@ -377,6 +441,18 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   @override
   void didUpdateWidget(covariant ReaderDetailPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.transitionAnimation != widget.transitionAnimation) {
+      _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
+      _routeAnimation = widget.transitionAnimation;
+      if (_routeAnimation == null) {
+        _routeTransitionSettled = true;
+      } else {
+        _routeAnimation!.addStatusListener(_onRouteAnimationStatus);
+        if (!_routeTransitionSettled) {
+          _scheduleRouteSettleCheck();
+        }
+      }
+    }
     if (oldWidget.document.id != widget.document.id) {
       _useNativeHtmlForDocument = false;
       _progressSession.dispose();
@@ -396,6 +472,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false);
       _documentLoadFailed = false;
       _bodyWasDeferred = false;
+      _bodyMounted = false;
       _initializeProgress();
       if (!_document.contentLoaded) {
         unawaited(_loadDocumentContent());
@@ -463,11 +540,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       display?.effectiveMarkdownThemeId,
       display?.effectiveCodeThemeId,
     ].join(':');
-    if (_progressReady && _document.kind == DocumentKind.markdown) {
-      _prepareNativeRestore();
-    }
-    // 墨模式与纸张模式共用同一套滚动排版：滚动是电子纸上最自然、
-    // 性能最好的阅读方式，不做分页与逐行刷新模拟。
     final viewportWidth = math.max(1.0, mediaQuery.size.width);
     final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
     final topActionXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
@@ -578,14 +650,14 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               ),
             ),
     );
-    final deferHeavyBody =
-        !_routeTransitionSettled &&
-        !inkMode &&
-        _document.contentLoaded &&
-        _document.content.length >= _deferredBodyCharThreshold;
+    final deferHeavyBody = _shouldDeferBodyForCurrentRoute(inkMode);
     if (deferHeavyBody) _bodyWasDeferred = true;
     final bodyReady =
         _document.contentLoaded && _progressReady && !deferHeavyBody;
+    if (bodyReady) _bodyMounted = true;
+    if (bodyReady && _document.kind == DocumentKind.markdown) {
+      _prepareNativeRestore();
+    }
     final bodyFadeDuration = _bodyWasDeferred
         ? moyueMotionDuration(context, const Duration(milliseconds: 160))
         : Duration.zero;
@@ -634,14 +706,22 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                 duration: bodyFadeDuration,
                 curve: Curves.easeOutCubic,
                 child: interactiveContent,
+                // Keep the Opacity wrapper unconditionally so the subtree never
+                // remounts (losing ScrollPosition / re-parsing Markdown) when
+                // opacity reaches 1.0; RenderOpacity is a zero-layer passthrough
+                // at opacity == 1.0.
                 builder: (context, opacity, child) =>
-                    opacity >= 1 ? child! : Opacity(opacity: opacity, child: child),
+                    Opacity(opacity: opacity, child: child),
               ),
       ),
     );
-    final chromeDuration = moyueMotionDuration(
+    final chromeShowDuration = moyueMotionDuration(
       context,
-      const Duration(milliseconds: 220),
+      const Duration(milliseconds: 300),
+    );
+    final chromeHideDuration = moyueMotionDuration(
+      context,
+      const Duration(milliseconds: 380),
     );
     // 墨模式下前景色固定由纸墨灰阶决定，跳过逐帧采样以省电。
     return PopScope(
@@ -768,7 +848,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                         key: const ValueKey('reader-chrome-header'),
                         visible: showHeader,
                         hiddenOffset: const Offset(0, -1.2),
-                        duration: chromeDuration,
+                        duration: chromeShowDuration,
+                        reverseDuration: chromeHideDuration,
                         child: child!,
                       );
                     },
@@ -829,7 +910,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                         key: const ValueKey('reader-chrome-toolbar'),
                         visible: showToolbar,
                         hiddenOffset: const Offset(0, 1.35),
-                        duration: chromeDuration,
+                        duration: chromeShowDuration,
+                        reverseDuration: chromeHideDuration,
                         child: child!,
                       );
                     },

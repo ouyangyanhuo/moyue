@@ -1072,9 +1072,13 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
             ),
           );
 
-    final chromeDuration = moyueMotionDuration(
+    final chromeShowDuration = moyueMotionDuration(
       context,
-      const Duration(milliseconds: 220),
+      const Duration(milliseconds: 300),
+    );
+    final chromeHideDuration = moyueMotionDuration(
+      context,
+      const Duration(milliseconds: 380),
     );
     return Scaffold(
       backgroundColor: palette.surface,
@@ -1133,7 +1137,8 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                   key: const ValueKey('rss-reader-chrome-header'),
                   visible: visible,
                   hiddenOffset: const Offset(0, -1.2),
-                  duration: inkMode ? Duration.zero : chromeDuration,
+                  duration: inkMode ? Duration.zero : chromeShowDuration,
+                  reverseDuration: inkMode ? Duration.zero : chromeHideDuration,
                   child: child!,
                 ),
                 child: ValueListenableBuilder<ReaderOverlayTone?>(

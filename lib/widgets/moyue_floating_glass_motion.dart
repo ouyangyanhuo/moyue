@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 /// Moves a glass row while dissolving its blur, tint, and refraction through
 /// [GlassMaterializeTransition] (`LiquidGlassSettings.visibility`) instead of
@@ -7,14 +8,17 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 ///
 /// An ancestor `OpacityLayer` splits Impeller into a separate render pass that
 /// desynchronizes Pass-1 blur and Pass-2 refraction coordinates during motion.
-/// Driving `visibility` directly keeps blur sigma and glass geometry locked
-/// frame-for-frame with [SlideTransition], and backdrop hoisting is enabled
-/// only while fully visible at rest.
+/// Driving `visibility` linearly keeps [GlassMaterializeTransition]'s internal
+/// choreography at its native cadence while [SlideTransition] uses a smooth
+/// curve, and keeping [GlassBackdropGroup.hoisted] enabled throughout motion
+/// avoids tearing down hoisted blur layers mid-scroll (only releasing them once
+/// fully dismissed off-screen).
 class MoyueFloatingGlassMotion extends StatefulWidget {
   const MoyueFloatingGlassMotion({
     required this.visible,
     required this.hiddenOffset,
     required this.duration,
+    this.reverseDuration,
     required this.child,
     super.key,
   });
@@ -22,6 +26,7 @@ class MoyueFloatingGlassMotion extends StatefulWidget {
   final bool visible;
   final Offset hiddenOffset;
   final Duration duration;
+  final Duration? reverseDuration;
   final Widget child;
 
   static bool canShareBackdropOf(BuildContext context) =>
@@ -37,55 +42,67 @@ class MoyueFloatingGlassMotion extends StatefulWidget {
 
 class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
     with SingleTickerProviderStateMixin {
-  late final _visibility = AnimationController(
+  late final AnimationController _visibility = AnimationController(
     vsync: this,
     value: widget.visible ? 1 : 0,
   )..addStatusListener(_onStatus);
+
+  late final CurvedAnimation _slideCurve = CurvedAnimation(
+    parent: _visibility,
+    curve: MoyueMotion.continuityCurve,
+    reverseCurve: Curves.easeInOutCubic,
+  );
+
+  late bool _canShareBackdrop = widget.visible;
 
   @override
   void didUpdateWidget(covariant MoyueFloatingGlassMotion oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.visible == oldWidget.visible &&
-        widget.duration == oldWidget.duration) {
+        widget.duration == oldWidget.duration &&
+        widget.reverseDuration == oldWidget.reverseDuration) {
       return;
     }
-    if (widget.duration == Duration.zero) {
+    final activeDuration = widget.visible
+        ? widget.duration
+        : (widget.reverseDuration ?? widget.duration);
+    if (activeDuration == Duration.zero) {
       _visibility.value = widget.visible ? 1.0 : 0.0;
     } else if (widget.visible) {
       _visibility.animateTo(
         1.0,
-        duration: widget.duration,
-        curve: Curves.easeOutCubic,
+        duration: activeDuration,
+        curve: Curves.linear,
       );
     } else {
       _visibility.animateBack(
         0.0,
-        duration: widget.duration,
-        curve: Curves.easeOutCubic,
+        duration: activeDuration,
+        curve: Curves.linear,
       );
     }
   }
 
   void _onStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed ||
-        status == AnimationStatus.dismissed) {
-      setState(() {});
+    final nextShare = status != AnimationStatus.dismissed;
+    if (nextShare != _canShareBackdrop) {
+      setState(() => _canShareBackdrop = nextShare);
     }
   }
 
   @override
   void dispose() {
+    _slideCurve.dispose();
     _visibility.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final canShareBackdrop = _visibility.status == AnimationStatus.completed;
     return IgnorePointer(
       ignoring: !widget.visible,
       child: SlideTransition(
-        position: _visibility.drive(
+        position: _slideCurve.drive(
           Tween(begin: widget.hiddenOffset, end: Offset.zero),
         ),
         child: GlassMaterializeTransition(
@@ -93,7 +110,7 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
           scaleFrom: 1.0,
           contentSigma: 0.0,
           child: _GlassMotionScope(
-            canShareBackdrop: canShareBackdrop,
+            canShareBackdrop: _canShareBackdrop,
             child: widget.child,
           ),
         ),

@@ -7,6 +7,8 @@ class ReaderScrollController extends ScrollController {
 
   ({ReadingProgress progress, String layout})? _pending;
 
+  bool get hasPendingRestore => _pending != null;
+
   void restore(ReadingProgress progress, String layout) {
     if (progress.offset > 0) _pending = (progress: progress, layout: layout);
   }
