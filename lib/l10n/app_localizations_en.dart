@@ -571,6 +571,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get versionLoading => 'Reading version information…';
 
   @override
+  String get openSourceLicenses => 'Open-source licenses';
+
+  @override
+  String get internalBuildVersion => 'Internal version';
+
+  @override
+  String get projectSource => 'Moyue source code';
+
+  @override
+  String get thirdPartyOpenSource => 'Third-party open-source projects';
+
+  @override
+  String get bundledLicenseNotices => 'Full license texts';
+
+  @override
+  String get bundledLicenseNoticesDescription =>
+      'Read the license and copyright notices bundled with the app';
+
+  @override
   String get closeSearch => 'Close search';
 
   @override

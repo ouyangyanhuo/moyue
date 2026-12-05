@@ -1064,6 +1064,42 @@ abstract class AppLocalizations {
   /// **'Reading version information…'**
   String get versionLoading;
 
+  /// No description provided for @openSourceLicenses.
+  ///
+  /// In en, this message translates to:
+  /// **'Open-source licenses'**
+  String get openSourceLicenses;
+
+  /// No description provided for @internalBuildVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Internal version'**
+  String get internalBuildVersion;
+
+  /// No description provided for @projectSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Moyue source code'**
+  String get projectSource;
+
+  /// No description provided for @thirdPartyOpenSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Third-party open-source projects'**
+  String get thirdPartyOpenSource;
+
+  /// No description provided for @bundledLicenseNotices.
+  ///
+  /// In en, this message translates to:
+  /// **'Full license texts'**
+  String get bundledLicenseNotices;
+
+  /// No description provided for @bundledLicenseNoticesDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Read the license and copyright notices bundled with the app'**
+  String get bundledLicenseNoticesDescription;
+
   /// No description provided for @closeSearch.
   ///
   /// In en, this message translates to:

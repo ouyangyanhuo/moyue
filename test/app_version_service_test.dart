@@ -49,7 +49,7 @@ void main() {
     );
   }, skip: _expectedBuildDisplayVersion.isEmpty ? '仅在构建工作流传入校验值时运行' : false);
 
-  testWidgets('关于页读取实际构建版本并附加内部版本', (tester) async {
+  testWidgets('关于页和开源协议页共用实际构建版本', (tester) async {
     PackageInfo.setMockInitialValues(
       appName: '墨阅',
       packageName: 'com.moyue.application',
@@ -77,5 +77,37 @@ void main() {
           : AppVersionService.internalVersion,
     );
     expect(find.text(expectedVersion), findsOneWidget);
+    await tester.tap(find.text('开源协议'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('开源协议'), findsOneWidget);
+    expect(find.text('Magneto'), findsOneWidget);
+    expect(find.text('1.0.1'), findsOneWidget);
+    expect(find.text('内部版本号'), findsOneWidget);
+    expect(
+      find.text(
+        AppVersionService.internalVersion.trim().isEmpty
+            ? '3'
+            : AppVersionService.internalVersion.trim(),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('GPL-3.0'), findsOneWidget);
+    expect(find.text('https://github.com/ouyangyanhuo/moyue'), findsOneWidget);
+    expect(find.text('许可证原文'), findsOneWidget);
+    final scroller = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.text('liquid_glass_widgets'),
+      220,
+      scrollable: scroller,
+    );
+    expect(
+      find.text('https://github.com/sdegenaar/liquid_glass_widgets'),
+      findsOneWidget,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(find.text('开源协议'), findsNothing);
   });
 }

@@ -519,6 +519,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get versionLoading => '正在读取版本信息…';
 
   @override
+  String get openSourceLicenses => '开源协议';
+
+  @override
+  String get internalBuildVersion => '内部版本号';
+
+  @override
+  String get projectSource => '墨阅源码';
+
+  @override
+  String get thirdPartyOpenSource => '第三方开源项目';
+
+  @override
+  String get bundledLicenseNotices => '许可证原文';
+
+  @override
+  String get bundledLicenseNoticesDescription => '查看随应用打包的许可证和版权声明';
+
+  @override
   String get closeSearch => '关闭搜索';
 
   @override

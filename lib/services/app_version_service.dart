@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+
+typedef AppBuildVersion = ({String version, String internalVersion});
 
 class AppVersionService {
   const AppVersionService._();
@@ -12,17 +13,24 @@ class AppVersionService {
     defaultValue: '',
   );
 
-  static Future<String> displayVersion() async {
+  static Future<AppBuildVersion> readBuildVersion() async {
     final package = await PackageInfo.fromPlatform();
-    return formatVersion(
-      version: package.version,
+    return (
+      version: package.version.trim(),
       internalVersion: internalVersion.trim().isEmpty
-          ? package.buildNumber
-          : internalVersion,
+          ? package.buildNumber.trim()
+          : internalVersion.trim(),
     );
   }
 
-  @visibleForTesting
+  static Future<String> displayVersion() async {
+    final build = await readBuildVersion();
+    return formatVersion(
+      version: build.version,
+      internalVersion: build.internalVersion,
+    );
+  }
+
   static String formatVersion({
     required String version,
     required String internalVersion,

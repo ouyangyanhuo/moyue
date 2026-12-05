@@ -87,6 +87,9 @@ flutter:
   # 这样就可以使用 material Icons 类中的图标。
   uses-material-design: true
 
+  licenses:
+    - assets/licenses/bundled_projects.txt
+
   assets:
     - assets/textures/ink_paper_fibers.png
     - assets/textures/glass_preview_backdrop.jpg

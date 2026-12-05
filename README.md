@@ -2,7 +2,7 @@
   <img src="assets/branding/launcher_icon.webp" alt="墨阅应用图标" width="104">
 </p>
 
-<h1 align="center">墨阅 · Moyue</h1>
+<h1 align="center">墨阅 - Moyue</h1>
 
 <p align="center">在手机上阅读 Markdown、HTML 和 RSS，整理本地文档，也随手写几段。</p>
 
@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ouyangyanhuo/moyue/releases/latest"><strong>下载 Android APK</strong></a> ·
-  <a href="#快速上手">快速上手</a> ·
-  <a href="#本地开发">本地开发</a> ·
+  <a href="https://github.com/ouyangyanhuo/moyue/releases/latest"><strong>下载 Android APK</strong></a> |
+  <a href="#快速上手">快速上手</a> |
+  <a href="#本地开发">本地开发</a> |
   <a href="https://github.com/ouyangyanhuo/moyue/issues">反馈问题</a>
 </p>
 

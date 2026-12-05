@@ -9,6 +9,9 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/features/settings/open_source_licenses_page.dart';
+import 'package:moyue_application/features/settings/open_source_projects.dart';
 import 'package:moyue_application/services/app_restart_service.dart';
 import 'package:moyue_application/services/app_storage_maintenance_service.dart';
 import 'package:moyue_application/services/app_version_service.dart';
@@ -38,13 +41,17 @@ class SettingsPageState extends State<SettingsPage> {
   AnimationStyle get _sheetAnimationStyle => moyueSheetAnimationStyle(context);
 
   Future<void> showAbout() {
-    final version = AppVersionService.displayVersion();
+    final version = AppVersionService.readBuildVersion();
     return showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       useSafeArea: true,
       sheetAnimationStyle: _sheetAnimationStyle,
-      builder: (sheetContext) => _AboutSheet(version: version),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(child: _AboutSheet(version: version)),
+      ),
     );
   }
 
@@ -912,7 +919,7 @@ class SettingsPageState extends State<SettingsPage> {
 class _AboutSheet extends StatelessWidget {
   const _AboutSheet({required this.version});
 
-  final Future<String> version;
+  final Future<AppBuildVersion> version;
 
   @override
   Widget build(BuildContext context) {
@@ -934,20 +941,42 @@ class _AboutSheet extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.person_outline_rounded),
             title: Text(l10n.author),
-            subtitle: const Text('Magneto'),
+            subtitle: const Text(moyueAuthor),
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.info_outline_rounded),
             title: Text(l10n.version),
-            subtitle: FutureBuilder<String>(
+            subtitle: FutureBuilder<AppBuildVersion>(
               future: version,
               builder: (context, snapshot) {
-                if (snapshot.hasData) return Text(snapshot.data!);
+                if (snapshot.data case final build?) {
+                  return Text(
+                    AppVersionService.formatVersion(
+                      version: build.version,
+                      internalVersion: build.internalVersion,
+                    ),
+                  );
+                }
                 if (snapshot.hasError) return Text(l10n.versionUnavailable);
                 return Text(l10n.versionLoading);
               },
             ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.code_rounded),
+            title: Text(l10n.openSourceLicenses),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () {
+              if (ModalRoute.of(context)?.isCurrent != true) return;
+              Navigator.of(context).pushReplacement<void, void>(
+                moyuePageRoute<void>(
+                  context: context,
+                  builder: (_) => OpenSourceLicensesPage(version: version),
+                ),
+              );
+            },
           ),
         ],
       ),
