@@ -1293,6 +1293,7 @@ void main() {
     final title = find.text('可移动文档');
     final kind = find.text('MD');
     final edited = find.text('昨天修改');
+    expect(find.textContaining('个文件夹 ·'), findsNothing);
     expect(find.byIcon(Icons.calendar_today_outlined), findsNothing);
     expect(find.textContaining('修改于'), findsNothing);
     expect(kind, findsOneWidget);
@@ -1500,6 +1501,7 @@ void main() {
       greaterThanOrEqualTo(68),
     );
     final inkTitle = tester.widget<Text>(find.text('墨模式'));
+    expect(find.text('黑白灰界面，点按翻页'), findsOneWidget);
     expect(
       inkTitle.style?.fontSize,
       lessThan(
@@ -1512,7 +1514,10 @@ void main() {
     await tester.tap(find.text('墨模式'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('墨模式-setting-detail')), findsOneWidget);
-    expect(find.textContaining('Carta'), findsOneWidget);
+    expect(
+      find.textContaining('轻点屏幕左侧或右侧即可翻页。\n\n开启或关闭墨模式都需要重启墨阅'),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('墨模式-detail-switch-touch-area')),
       findsOneWidget,

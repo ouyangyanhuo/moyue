@@ -288,7 +288,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get inkModeDescription =>
-      '模拟 Carta 哑光石白墨水屏：无毛玻璃与阴影，采用实体墨线排版、误差扩散黑白图片与点按整屏翻页。切换需重启，原有设置会保留。';
+      '界面会变成墨水屏一样的黑白灰。阅读 Markdown 时，轻点屏幕左侧或右侧即可翻页。\n\n开启或关闭墨模式都需要重启墨阅，原来的显示设置会保留。';
 
   @override
   String get inkModeRestartDescription =>
@@ -1007,11 +1007,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get storageOperationFailed => '操作失败，请稍后重试';
 
   @override
-  String folderCount(int count) {
-    return '$count 个文件夹';
-  }
-
-  @override
   String get createSampleDocument => '打开示例文档';
 
   @override
@@ -1041,7 +1036,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fpsDisplayShort => '在右上角显示实时帧率';
 
   @override
-  String get inkModeShort => '哑光石白墨水屏、去玻璃化与点按翻页';
+  String get inkModeShort => '黑白灰界面，点按翻页';
 
   @override
   String get webReaderShort => '用系统 WebView 渲染复杂 HTML';

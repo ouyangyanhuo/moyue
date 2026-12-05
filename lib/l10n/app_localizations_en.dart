@@ -313,7 +313,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inkModeDescription =>
-      'Simulate a matte Carta e-ink display with flat opaque ink borders, error-diffused monochrome images, and tap-to-turn paging. Switching restarts Moyue while preserving your preferences.';
+      'Give the app a grayscale, e-ink look. When reading Markdown, tap the left or right edge of the screen to turn the page.\n\nTurning Ink Mode on or off requires restarting Moyue. Your display settings are saved.';
 
   @override
   String get inkModeRestartDescription =>
@@ -1081,17 +1081,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get storageOperationFailed => 'The operation failed. Try again later.';
 
   @override
-  String folderCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count folders',
-      one: '1 folder',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get createSampleDocument => 'Open sample document';
 
   @override
@@ -1123,7 +1112,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fpsDisplayShort => 'Show live FPS badge at top-right';
 
   @override
-  String get inkModeShort => 'Matte e-ink paper, flat borders, tap paging';
+  String get inkModeShort => 'Grayscale display with tap-to-turn pages';
 
   @override
   String get webReaderShort => 'Use system WebView for complex HTML';

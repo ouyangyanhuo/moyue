@@ -641,7 +641,7 @@ abstract class AppLocalizations {
   /// No description provided for @inkModeDescription.
   ///
   /// In en, this message translates to:
-  /// **'Simulate a matte Carta e-ink display with flat opaque ink borders, error-diffused monochrome images, and tap-to-turn paging. Switching restarts Moyue while preserving your preferences.'**
+  /// **'Give the app a grayscale, e-ink look. When reading Markdown, tap the left or right edge of the screen to turn the page.\n\nTurning Ink Mode on or off requires restarting Moyue. Your display settings are saved.'**
   String get inkModeDescription;
 
   /// No description provided for @inkModeRestartDescription.
@@ -1952,12 +1952,6 @@ abstract class AppLocalizations {
   /// **'The operation failed. Try again later.'**
   String get storageOperationFailed;
 
-  /// No description provided for @folderCount.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 folder} other{{count} folders}}'**
-  String folderCount(int count);
-
   /// No description provided for @createSampleDocument.
   ///
   /// In en, this message translates to:
@@ -2015,7 +2009,7 @@ abstract class AppLocalizations {
   /// No description provided for @inkModeShort.
   ///
   /// In en, this message translates to:
-  /// **'Matte e-ink paper, flat borders, tap paging'**
+  /// **'Grayscale display with tap-to-turn pages'**
   String get inkModeShort;
 
   /// No description provided for @webReaderShort.

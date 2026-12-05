@@ -211,19 +211,6 @@ class LibraryPageState extends State<LibraryPage>
     super.dispose();
   }
 
-  String? _librarySubtitle(BuildContext context) {
-    if (widget.loading) return null;
-    final docCount = widget.documents.length;
-    final folderCount = widget.folders.length;
-    if (docCount == 0 && folderCount == 0) return null;
-    final l10n = context.l10n;
-    if (folderCount > 0 && docCount > 0) {
-      return '${l10n.folderCount(folderCount)} · ${l10n.documentCount(docCount)}';
-    }
-    if (folderCount > 0) return l10n.folderCount(folderCount);
-    return l10n.documentCount(docCount);
-  }
-
   void _updateVisibleEntries(String query) {
     if (_visibleQuery == query) return;
     _visibleQuery = query;
@@ -313,9 +300,7 @@ class LibraryPageState extends State<LibraryPage>
           SliverToBoxAdapter(
             child: FloatingPageTitle(
               title: _selecting ? selectingTitle : l10n.libraryTitle,
-              subtitle: _selecting
-                  ? selectingSubtitle
-                  : _librarySubtitle(context),
+              subtitle: _selecting ? selectingSubtitle : null,
             ),
           ),
           if (widget.loadFailed)
