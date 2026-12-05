@@ -475,7 +475,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
   Future<void> _toggleTextOnly() async {
     final next = !_textOnly;
     setState(() => _textOnly = next);
-    await _cache.writeTextOnlyMode(next);
+    // Persist asynchronously without blocking UI rebuild/snackbar or
+    // competing with Ink Mode image decoding on Android's main thread.
+    unawaited(_cache.writeTextOnlyMode(next));
     if (!mounted) return;
     final l10n = context.l10n;
     ScaffoldMessenger.of(context)
@@ -831,11 +833,11 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
         .clamp(0.65, 0.97);
     final topInset = mediaQuery.padding.top + (inkMode ? 22 : 76);
     final bottomInset = mediaQuery.padding.bottom + (inkMode ? 54 : 72);
-    final visibleBlocks = _textOnly
-        ? _readerArticle.blocks
-              .where((block) => !block.isImage)
-              .toList(growable: false)
-        : _readerArticle.blocks;
+    final visibleBlocks = <({int sourceIndex, RssContentBlock block})>[
+      for (var i = 0; i < _readerArticle.blocks.length; i++)
+        if (!_textOnly || !_readerArticle.blocks[i].isImage)
+          (sourceIndex: i, block: _readerArticle.blocks[i]),
+    ];
     final headerTitle = _readerArticle.title.trim().isEmpty
         ? _readerArticle.sourceTitle
         : _readerArticle.title.trim();
@@ -982,31 +984,38 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                           ),
                           sliver: SliverList.builder(
                             itemCount: visibleBlocks.length,
-                            itemBuilder: (context, index) => Align(
-                              alignment: AlignmentDirectional.topStart,
-                              child: _RssBlockWidget(
-                                block: visibleBlocks[index],
-                                palette: palette,
-                                inkMode: inkMode,
-                                imageCache: _imageCache,
-                                imageLoader: _loadRemoteImage,
-                                onInteractiveDown: () =>
-                                    _pointerHitInteractive = true,
-                                onImageTap: (payload) => unawaited(
-                                  ImageLightbox.show(
-                                    context,
-                                    payload.bytes,
-                                    sourceRect: payload.sourceRect,
-                                    intrinsicSize: payload.intrinsicSize,
-                                    previewCacheWidth:
-                                        payload.previewCacheWidth,
-                                    sourceBorderRadius: BorderRadius.circular(
-                                      inkMode ? 2 : 12,
+                            itemBuilder: (context, index) {
+                              final entry = visibleBlocks[index];
+                              return KeyedSubtree(
+                                key: ValueKey<int>(entry.sourceIndex),
+                                child: Align(
+                                  alignment: AlignmentDirectional.topStart,
+                                  child: _RssBlockWidget(
+                                    block: entry.block,
+                                    palette: palette,
+                                    inkMode: inkMode,
+                                    imageCache: _imageCache,
+                                    imageLoader: _loadRemoteImage,
+                                    onInteractiveDown: () =>
+                                        _pointerHitInteractive = true,
+                                    onImageTap: (payload) => unawaited(
+                                      ImageLightbox.show(
+                                        context,
+                                        payload.bytes,
+                                        sourceRect: payload.sourceRect,
+                                        intrinsicSize: payload.intrinsicSize,
+                                        previewCacheWidth:
+                                            payload.previewCacheWidth,
+                                        sourceBorderRadius:
+                                            BorderRadius.circular(
+                                              inkMode ? 2 : 12,
+                                            ),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
+                              );
+                            },
                           ),
                         ),
                       SliverPadding(

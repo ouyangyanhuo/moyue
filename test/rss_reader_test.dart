@@ -30,6 +30,8 @@ import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 // Valid 1x1 transparent PNG bytes for testing inline image rendering without network.
 final Uint8List _samplePng = base64Decode(
@@ -122,6 +124,8 @@ class _StreamingRssService extends RssService {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
     RssArticleCacheService.instance.clearMemoryCache();
   });
 
@@ -505,6 +509,70 @@ void main() {
       await tester.tapAt(Offset(size.width / 2, size.height / 2));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('rss-ink-reader-header')), findsNothing);
+    });
+
+    testWidgets('Ink Mode switching from text-only to illustrated renders images without stalling', (
+      tester,
+    ) async {
+      await RssArticleCacheService.instance.writeTextOnlyMode(true);
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await display.setMode(ReadingDisplayMode.ink);
+
+      final imageClient = MockClient(
+        (_) async => http.Response.bytes(_samplePng, 200),
+      );
+      addTearDown(imageClient.close);
+
+      final article = FeedArticle(
+        id: 'ink-rss-toggle-1',
+        sourceId: 's1',
+        sourceTitle: '纸上杂志',
+        title: '纯文字切图文测试',
+        summary: '摘要',
+        contentHtml: '''
+          <p>第一段正文。</p>
+          <img src="https://example.com/a.png" alt="图一" />
+          <p>第二段正文。</p>
+          <img src="https://example.com/b.png" alt="图二" />
+          <p>第三段正文。</p>
+          <img src="https://example.com/c.png" alt="图三" />
+        ''',
+        link: null,
+        publishedAt: DateTime(2026, 12, 5),
+      );
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            theme: buildMoyueTheme(
+              inkMode: true,
+              brightness: Brightness.light,
+              seedColor: MoyuePalette.moss,
+              fontFamily: MoyueFontFamily.ink,
+            ),
+            home: RssArticleReaderPage(
+              article: article,
+              imageClient: imageClient,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Starts in text-only mode: no images mounted.
+      expect(find.byType(StableReaderImage), findsNothing);
+      expect(find.text('纯文字'), findsWidgets);
+
+      // Toggle from text-only -> illustrated mode in Ink Mode.
+      await tester.tap(find.text('纯文字').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byType(StableReaderImage), findsWidgets);
+      expect(await RssArticleCacheService.instance.readTextOnlyMode(), isFalse);
+      expect(tester.takeException(), isNull);
     });
 
     test('extracts KaTeX, MathJax script, Zhihu data-tex, MathML alttext, and raw TeX delimiters', () {

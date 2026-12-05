@@ -15,6 +15,8 @@ import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
   testWidgets('背景取色仅更新浮动控件，不重建 Markdown 正文', (tester) async {
@@ -295,6 +297,8 @@ void main() {
 
   testWidgets('长 RSS 文章按视口懒加载，首帧不提前构建末尾段落', (tester) async {
     SharedPreferences.setMockInitialValues({});
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final longHtml = List.generate(

@@ -16,9 +16,13 @@ class RssArticleCacheService {
   static const _textOnlyKey = 'rss.reader.text_only_mode';
   static const _savedLinksKey = 'rss.reader.saved_library_index.v1';
   static const _maxEntries = 40;
+  static const Duration _ioTimeout = Duration(seconds: 2);
 
   final Map<String, RssReaderArticle> _memory = {};
   Map<String, String>? _savedLinks;
+  bool? _textOnlyMode;
+
+  SharedPreferencesAsync get _store => SharedPreferencesAsync();
 
   /// Computes a stable key for linking an RSS article to a saved library copy.
   static String articleIndexKey({required String articleId, Uri? link}) {
@@ -35,20 +39,24 @@ class RssArticleCacheService {
   }
 
   Future<bool> readTextOnlyMode() async {
+    final cached = _textOnlyMode;
+    if (cached != null) return cached;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool(_textOnlyKey) ?? false;
+      final stored = await _store
+          .getBool(_textOnlyKey)
+          .timeout(_ioTimeout);
+      return _textOnlyMode = stored ?? false;
     } on Object {
-      return false;
+      return _textOnlyMode ?? false;
     }
   }
 
   Future<void> writeTextOnlyMode(bool value) async {
+    _textOnlyMode = value;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_textOnlyKey, value);
+      await _store.setBool(_textOnlyKey, value).timeout(_ioTimeout);
     } on Object {
-      // Non-critical UI preference; ignore storage errors.
+      // Non-critical UI preference; ignore storage errors or timeouts.
     }
   }
 
@@ -58,8 +66,9 @@ class RssArticleCacheService {
       return cached.copyWith(origin: RssContentOrigin.cache);
     }
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_storageKey(articleId));
+      final raw = await _store
+          .getString(_storageKey(articleId))
+          .timeout(_ioTimeout);
       if (raw == null || raw.isEmpty) return null;
       final parsed = RssReaderArticle.decodeJson(raw);
       if (parsed == null) return null;
@@ -77,18 +86,21 @@ class RssArticleCacheService {
     }
     _memory[article.articleId] = article;
     try {
-      final prefs = await SharedPreferences.getInstance();
       final key = _storageKey(article.articleId);
-      await prefs.setString(key, article.encodeJson());
+      await _store
+          .setString(key, article.encodeJson())
+          .timeout(_ioTimeout);
 
-      final index = List<String>.from(prefs.getStringList(_indexKey) ?? const []);
+      final index = List<String>.from(
+        (await _store.getStringList(_indexKey).timeout(_ioTimeout)) ?? const [],
+      );
       index.remove(key);
       index.insert(0, key);
       while (index.length > _maxEntries) {
         final evicted = index.removeLast();
-        await prefs.remove(evicted);
+        await _store.remove(evicted).timeout(_ioTimeout);
       }
-      await prefs.setStringList(_indexKey, index);
+      await _store.setStringList(_indexKey, index).timeout(_ioTimeout);
     } on Object {
       // Cache write failure should never interrupt reading.
     }
@@ -97,12 +109,13 @@ class RssArticleCacheService {
   Future<void> removeArticle(String articleId) async {
     _memory.remove(articleId);
     try {
-      final prefs = await SharedPreferences.getInstance();
       final key = _storageKey(articleId);
-      await prefs.remove(key);
-      final index = List<String>.from(prefs.getStringList(_indexKey) ?? const []);
+      await _store.remove(key).timeout(_ioTimeout);
+      final index = List<String>.from(
+        (await _store.getStringList(_indexKey).timeout(_ioTimeout)) ?? const [],
+      );
       if (index.remove(key)) {
-        await prefs.setStringList(_indexKey, index);
+        await _store.setStringList(_indexKey, index).timeout(_ioTimeout);
       }
     } on Object {
       // Ignore cache cleanup errors.
@@ -113,8 +126,9 @@ class RssArticleCacheService {
     final cached = _savedLinks;
     if (cached != null) return cached;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_savedLinksKey);
+      final raw = await _store
+          .getString(_savedLinksKey)
+          .timeout(_ioTimeout);
       if (raw == null || raw.isEmpty) {
         return _savedLinks = <String, String>{};
       }
@@ -137,8 +151,9 @@ class RssArticleCacheService {
 
   Future<void> _persistSavedLinks(Map<String, String> links) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_savedLinksKey, jsonEncode(links));
+      await _store
+          .setString(_savedLinksKey, jsonEncode(links))
+          .timeout(_ioTimeout);
     } on Object {
       // Non-fatal persistence error.
     }
@@ -185,5 +200,6 @@ class RssArticleCacheService {
   void clearMemoryCache() {
     _memory.clear();
     _savedLinks = null;
+    _textOnlyMode = null;
   }
 }
