@@ -1,5 +1,5 @@
 name: moyue_application
-description: "A new Flutter project."
+description: "Moyue is a mobile reader for Markdown, HTML, and RSS with a built-in Markdown editor."
 # 下一行可防止软件包被意外地通过 `flutter pub publish` 发布到 pub.dev。
 # 对于私有软件包，建议这样设置。
 publish_to: 'none' # 如需发布到 pub.dev，请删除此行。
@@ -91,6 +91,7 @@ flutter:
     - assets/licenses/bundled_projects.txt
 
   assets:
+    - assets/images/author_avatar.webp
     - assets/textures/ink_paper_fibers.png
     - assets/textures/glass_preview_backdrop.jpg
     - assets/scripts/readability.js

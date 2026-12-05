@@ -102,9 +102,10 @@ class _InkPaperBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final ink = theme.extension<MoyueInkTheme>()!;
+    final paperColor =
+        theme.extension<MoyueInkTheme>()?.paper ?? theme.colorScheme.surface;
     return RepaintBoundary(
-      child: ColoredBox(color: ink.paper, child: const MoyueInkPaperTexture()),
+      child: ColoredBox(color: paperColor, child: const MoyueInkPaperTexture()),
     );
   }
 }

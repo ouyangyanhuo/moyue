@@ -2,9 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/features/settings/open_source_licenses_page.dart';
 import 'package:moyue_application/features/settings/settings_page.dart';
 import 'package:moyue_application/services/app_version_service.dart';
+import 'package:moyue_application/widgets/moyue_author_avatar.dart';
+import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 const _expectedBuildInternalVersion = String.fromEnvironment(
@@ -109,5 +114,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsOneWidget);
     expect(find.text('开源协议'), findsNothing);
+  });
+
+  testWidgets('开源协议页与关于弹层展示作者头像、Liquid Glass 顶栏、协议筛选与墨模式适配', (
+    tester,
+  ) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final key = GlobalKey<SettingsPageState>();
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(home: SettingsPage(key: key)),
+      ),
+    );
+
+    unawaited(key.currentState!.showAbout());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('about-author-avatar')), findsOneWidget);
+    expect(find.byType(MoyueAuthorAvatar), findsWidgets);
+
+    await tester.tap(find.text('开源协议'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('licenses-author-avatar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('licenses-chrome-backdrop-group')), findsOneWidget);
+    expect(find.byType(MoyueGlassTitlePill), findsOneWidget);
+    expect(find.byType(GlassBackdropGroup), findsOneWidget);
+
+    // Filter by MIT -> Flutter (BSD-3-Clause) is filtered out while MIT libs remain.
+    await tester.tap(find.text('MIT').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Flutter'), findsNothing);
+    expect(find.text('liquid_glass_widgets'), findsOneWidget);
+
+    // Toggle search and narrow down to KaTeX.
+    await tester.tap(find.byKey(const ValueKey('licenses-search-toggle')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'KaTeX');
+    await tester.pumpAndSettle();
+    expect(find.text('https://github.com/KaTeX/KaTeX'), findsOneWidget);
+    expect(find.text('liquid_glass_widgets'), findsNothing);
+
+    // Ink Mode uses flat header without glass backdrop group.
+    await display.setMode(ReadingDisplayMode.ink);
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          theme: buildMoyueTheme(
+            inkMode: true,
+            brightness: Brightness.light,
+            seedColor: MoyuePalette.moss,
+            fontFamily: MoyueFontFamily.ink,
+          ),
+          home: OpenSourceLicensesPage(
+            version: Future.value((version: '1.0.1', internalVersion: '3')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('ink-licenses-header')), findsOneWidget);
+    expect(find.byType(GlassBackdropGroup), findsNothing);
+    expect(find.byKey(const ValueKey('licenses-author-avatar')), findsOneWidget);
   });
 }
