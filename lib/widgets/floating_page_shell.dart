@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/widgets/expandable_glass_search.dart';
@@ -71,82 +72,76 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
 
+    final actionsOverlay = Positioned(
+      top: 0,
+      right: 0,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(0, 16, 18, 0),
+          child: AnimatedSwitcher(
+            duration: inkMode
+                ? Duration.zero
+                : reduced
+                ? MoyueMotion.reducedFade
+                : MoyueMotion.duration(
+                    context,
+                    const Duration(milliseconds: 240),
+                  ),
+            switchInCurve: MoyueMotion.continuityCurve,
+            switchOutCurve: Curves.easeOut,
+            transitionBuilder: (child, animation) {
+              if (inkMode) return child;
+              // Use GlassMaterializeTransition instead of Opacity so live
+              // glass buttons remain inside the hoisted GlassBackdropGroup
+              // without opening a separate Impeller OpacityLayer render pass.
+              return GlassMaterializeTransition(
+                animation: animation,
+                scaleFrom: reduced ? 1.0 : 0.88,
+                contentSigma: 0.0,
+                child: child,
+              );
+            },
+            child: Row(
+              key: ValueKey(
+                '${widget.trailing != null}-${widget.showSearch}',
+              ),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.trailing != null) ...[
+                  widget.trailing!,
+                  if (widget.showSearch && widget.onSearch != null)
+                    const SizedBox(width: 8),
+                ],
+                if (widget.showSearch && widget.onSearch != null)
+                  ExpandableGlassSearch(
+                    key: widget.searchKey,
+                    hintText: widget.searchHint ?? '',
+                    onChanged: widget.onSearch!,
+                    onProgressChanged: _handleSearchProgress,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final Widget content = hasActions && !inkMode
+        ? GlassBackdropGroup.hoisted(
+            backdrop: Positioned.fill(child: widget.child),
+            overlay: actionsOverlay,
+          )
+        : Stack(
+            children: [
+              Positioned.fill(child: widget.child),
+              if (hasActions) actionsOverlay,
+            ],
+          );
+
     return _FloatingShellMetricsScope(
       searchProgress: _searchProgress,
-      child: Stack(
-        children: [
-          Positioned.fill(child: widget.child),
-          if (hasActions)
-            Positioned(
-              top: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 16, 18, 0),
-                  child: AnimatedSwitcher(
-                    duration: inkMode
-                        ? Duration.zero
-                        : reduced
-                        ? MoyueMotion.reducedFade
-                        : MoyueMotion.duration(
-                            context,
-                            const Duration(milliseconds: 240),
-                          ),
-                    switchInCurve: MoyueMotion.continuityCurve,
-                    switchOutCurve: Curves.easeOut,
-                    transitionBuilder: (child, animation) {
-                      final isIncoming =
-                          child.key ==
-                          ValueKey(
-                            '${widget.trailing != null}-${widget.showSearch}',
-                          );
-                      return AnimatedBuilder(
-                        animation: animation,
-                        child: child,
-                        builder: (context, builtChild) {
-                          final value = animation.value;
-                          final scaled = inkMode || reduced
-                              ? builtChild!
-                              : Transform.scale(
-                                  scale: 0.88 + 0.12 * value,
-                                  alignment: Alignment.centerRight,
-                                  child: builtChild,
-                                );
-                          return Opacity(
-                            opacity: value.clamp(0.0, 1.0),
-                            alwaysIncludeSemantics: isIncoming,
-                            child: scaled,
-                          );
-                        },
-                      );
-                    },
-                    child: Row(
-                      key: ValueKey(
-                        '${widget.trailing != null}-${widget.showSearch}',
-                      ),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (widget.trailing != null) ...[
-                          widget.trailing!,
-                          if (widget.showSearch && widget.onSearch != null)
-                            const SizedBox(width: 8),
-                        ],
-                        if (widget.showSearch && widget.onSearch != null)
-                          ExpandableGlassSearch(
-                            key: widget.searchKey,
-                            hintText: widget.searchHint ?? '',
-                            onChanged: widget.onSearch!,
-                            onProgressChanged: _handleSearchProgress,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      child: content,
     );
   }
 }

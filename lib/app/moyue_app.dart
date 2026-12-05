@@ -820,7 +820,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     }
     _controller.duration = reduced
         ? MoyueMotion.reducedFade
-        : MoyueMotion.duration(context, const Duration(milliseconds: 420));
+        : MoyueMotion.duration(context, const Duration(milliseconds: 260));
     _controller.forward(from: 0).whenCompleteOrCancel(() {
       if (mounted && _controller.status == AnimationStatus.completed) {
         setState(() => _previousIndex = null);
@@ -883,7 +883,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     if (isPrevious) {
       final fade = reduced
           ? progress
-          : progress.drive(CurveTween(curve: const Interval(0, 0.35)));
+          : progress.drive(CurveTween(curve: const Interval(0, 0.25)));
       opacity = ReverseAnimation(fade);
       if (!reduced) {
         position = progress.drive(
@@ -896,7 +896,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     } else if (transitioning && isCurrent) {
       opacity = reduced
           ? progress
-          : progress.drive(CurveTween(curve: const Interval(0.12, 1)));
+          : progress.drive(CurveTween(curve: const Interval(0.0, 0.65)));
       if (!reduced) {
         position = progress.drive(
           Tween(begin: Offset(_direction * travel, 0), end: Offset.zero),

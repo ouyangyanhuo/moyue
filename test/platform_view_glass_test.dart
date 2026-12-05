@@ -128,7 +128,7 @@ void _expectReaderBackdropGroups(
   final groups = tester
       .elementList(find.byType(GlassBackdropGroup))
       .where((element) => (element.widget as GlassBackdropGroup).enabled);
-  // Group membership is local to the header or toolbar fade subtree.
+  // Header and toolbar share a single screen-level hoisted backdrop group.
   final sizes = groups
       .map((group) {
         final buttons = find.descendant(
@@ -138,7 +138,7 @@ void _expectReaderBackdropGroups(
         return buttons.evaluate().length;
       })
       .where((count) => count > 0);
-  expect(sizes, unorderedEquals([2, toolbarButtons]));
+  expect(sizes, equals([2 + toolbarButtons]));
 }
 
 List<Object> _headerSignatures(WidgetTester tester) => tester

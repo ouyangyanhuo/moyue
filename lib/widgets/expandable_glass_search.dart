@@ -32,6 +32,19 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
   late final AnimationController _expandController = AnimationController(
     vsync: this,
   );
+  late final Animation<double> _triggerMaterialize = ReverseAnimation(
+    _expandController.drive(CurveTween(curve: const Interval(0.0, 0.30))),
+  );
+  late final Animation<double> _fieldMaterialize = _expandController.drive(
+    CurveTween(
+      curve: const Interval(0.12, 1.0, curve: MoyueMotion.continuityCurve),
+    ),
+  );
+  late final Animation<double> _closeMaterialize = _expandController.drive(
+    CurveTween(
+      curve: const Interval(0.45, 1.0, curve: MoyueMotion.continuityCurve),
+    ),
+  );
   bool _expanded = false;
 
   @override
@@ -133,16 +146,27 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
           );
         }
 
-        final fieldOpacity = reduced || inkMode
-            ? t.clamp(0.0, 1.0)
-            : ((t - 0.12) / 0.88).clamp(0.0, 1.0);
-        final closeOpacity = reduced || inkMode
-            ? t.clamp(0.0, 1.0)
-            : ((t - 0.45) / 0.55).clamp(0.0, 1.0);
         final fieldDx = reduced || inkMode ? 0.0 : (1.0 - t) * 32.0;
         final fieldScale = reduced || inkMode ? 1.0 : 0.90 + 0.10 * t;
-        final closeDx = reduced || inkMode ? 0.0 : (1.0 - closeOpacity) * 18.0;
+        final closeProgress = reduced || inkMode
+            ? t.clamp(0.0, 1.0)
+            : ((t - 0.45) / 0.55).clamp(0.0, 1.0);
+        final closeDx = reduced || inkMode
+            ? 0.0
+            : (1.0 - closeProgress) * 18.0;
         final triggerOpacity = (1.0 - t / 0.30).clamp(0.0, 1.0);
+        final fieldAnimation = reduced ? _expandController : _fieldMaterialize;
+        final closeAnimation = reduced ? _expandController : _closeMaterialize;
+
+        Widget wrapMotion(Animation<double> animation, Widget child) {
+          if (inkMode) return child;
+          return GlassMaterializeTransition(
+            animation: animation,
+            scaleFrom: 1.0,
+            contentSigma: 0.0,
+            child: child,
+          );
+        }
 
         return CallbackShortcuts(
           bindings: {
@@ -158,8 +182,10 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
               children: [
                 if (triggerOpacity > 0.01 && !inkMode)
                   IgnorePointer(
-                    child: Opacity(
-                      opacity: triggerOpacity,
+                    child: GlassMaterializeTransition(
+                      animation: _triggerMaterialize,
+                      scaleFrom: 1.0,
+                      contentSigma: 0.0,
                       child: MoyueGlassIconButton(
                         icon: const Icon(Icons.search_rounded),
                         onPressed: null,
@@ -175,10 +201,9 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
                   child: Row(
                     children: [
                       Expanded(
-                        child: Opacity(
-                          opacity: fieldOpacity,
-                          alwaysIncludeSemantics: _expanded,
-                          child: Transform.translate(
+                        child: wrapMotion(
+                          fieldAnimation,
+                          Transform.translate(
                             offset: Offset(fieldDx, 0),
                             child: Transform.scale(
                               scale: fieldScale,
@@ -189,10 +214,9 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Opacity(
-                        opacity: closeOpacity,
-                        alwaysIncludeSemantics: _expanded,
-                        child: Transform.translate(
+                      wrapMotion(
+                        closeAnimation,
+                        Transform.translate(
                           offset: Offset(closeDx, 0),
                           child: MoyueGlassIconButton(
                             icon: const Icon(Icons.close_rounded, size: 20),

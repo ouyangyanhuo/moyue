@@ -878,6 +878,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                   },
                   child: CustomScrollView(
                     controller: _scrollController,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     physics: inkMode
                         ? const ClampingScrollPhysics()
                         : const BouncingScrollPhysics(
@@ -886,183 +887,216 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                     slivers: [
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(
-                          inkMode ? 26 : 24,
+                          math.max(
+                            inkMode ? 26.0 : 24.0,
+                            (viewportWidth - 680.0) / 2,
+                          ),
                           topInset,
-                          inkMode ? 26 : 24,
-                          bottomInset,
+                          math.max(
+                            inkMode ? 26.0 : 24.0,
+                            (viewportWidth - 680.0) / 2,
+                          ),
+                          0,
                         ),
-                        sliver: SliverList(
-                          delegate: SliverChildListDelegate([
-                            Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 680),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _ArticleEditorialHeader(
-                                      article: _readerArticle,
-                                      palette: palette,
-                                      inkMode: inkMode,
-                                      textOnly: _textOnly,
-                                      originLabel: _originLabel(
-                                        context,
-                                        _readerArticle.origin,
-                                      ),
-                                      formattedDate:
-                                          _readerArticle.publishedAt == null
-                                          ? null
-                                          : _formatDate(
-                                              _readerArticle.publishedAt!,
-                                            ),
-                                      onInteractiveDown: () =>
-                                          _pointerHitInteractive = true,
-                                      onToggleTextOnly: () =>
-                                          unawaited(_toggleTextOnly()),
-                                    ),
-                                    if (_stage != _ExtractionStage.idle) ...[
-                                      const SizedBox(height: 14),
-                                      _ExtractionStatusStrip(
-                                        stage: _stage,
-                                        palette: palette,
-                                        inkMode: inkMode,
-                                      ),
-                                    ],
-                                    const SizedBox(height: 20),
-                                    if (visibleBlocks.isEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 16,
-                                        ),
-                                        child: Text(
-                                          l10n.rssEmptyArticleNotice,
-                                          style: theme.textTheme.bodyLarge
-                                              ?.copyWith(
-                                                color: palette.mutedForeground,
-                                                height: 1.75,
-                                              ),
-                                        ),
-                                      )
-                                    else
-                                      for (var i = 0; i < visibleBlocks.length; i++)
-                                        _RssBlockWidget(
-                                          block: visibleBlocks[i],
-                                          palette: palette,
-                                          inkMode: inkMode,
-                                          imageCache: _imageCache,
-                                          imageLoader: _loadRemoteImage,
-                                          onInteractiveDown: () =>
-                                              _pointerHitInteractive = true,
-                                          onImageTap: (payload) => unawaited(
-                                            ImageLightbox.show(
-                                              context,
-                                              payload.bytes,
-                                              sourceRect: payload.sourceRect,
-                                              intrinsicSize:
-                                                  payload.intrinsicSize,
-                                              previewCacheWidth:
-                                                  payload.previewCacheWidth,
-                                              sourceBorderRadius:
-                                                  BorderRadius.circular(
-                                                    inkMode ? 2 : 12,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                    if (_extractionFailed &&
-                                        _stage == _ExtractionStage.idle) ...[
-                                      const SizedBox(height: 20),
-                                      _FallbackNoticeCard(
-                                        palette: palette,
-                                        inkMode: inkMode,
-                                        hasLink:
-                                            (_readerArticle.link ??
-                                                widget.article.link) !=
-                                            null,
-                                        onInteractiveDown: () =>
-                                            _pointerHitInteractive = true,
-                                        onRetry: () => unawaited(
-                                          _loadArticle(
-                                            forceRefresh: true,
-                                            preferDeepExtract: false,
-                                          ),
-                                        ),
-                                        onOpenBrowser: () =>
-                                            unawaited(_openInBrowser()),
-                                      ),
-                                    ],
-                                    if ((_readerArticle.link ??
-                                                widget.article.link) !=
-                                            null &&
-                                        !_extractionFailed &&
-                                        _stage == _ExtractionStage.idle) ...[
-                                      const SizedBox(height: 28),
-                                      Divider(
-                                        height: 1,
-                                        thickness: inkMode ? 0.9 : 0.6,
-                                        color: palette.outline.withValues(
-                                          alpha: inkMode ? 0.8 : 0.45,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 16),
-                                      Wrap(
-                                        spacing: 10,
-                                        runSpacing: 8,
-                                        children: [
-                                          if (_savedLibraryDocument != null) ...[
-                                            _QuietFooterAction(
-                                              icon: Icons.menu_book_outlined,
-                                              label: l10n.rssOpenInLibrary,
-                                              palette: palette,
-                                              inkMode: inkMode,
-                                              onInteractiveDown: () =>
-                                                  _pointerHitInteractive = true,
-                                              onTap: () =>
-                                                  unawaited(_openInLibrary()),
-                                            ),
-                                            _QuietFooterAction(
-                                              icon: Icons.sync_rounded,
-                                              label: l10n.rssUpdateLibraryCopy,
-                                              palette: palette,
-                                              inkMode: inkMode,
-                                              busy: _savingToLibrary,
-                                              onInteractiveDown: () =>
-                                                  _pointerHitInteractive = true,
-                                              onTap: () => unawaited(
-                                                _saveToLibrary(
-                                                  updateExisting: true,
-                                                ),
-                                              ),
-                                            ),
-                                          ] else
-                                            _QuietFooterAction(
-                                              icon: Icons.bookmark_add_outlined,
-                                              label: l10n.rssSaveToLibrary,
-                                              palette: palette,
-                                              inkMode: inkMode,
-                                              busy: _savingToLibrary,
-                                              onInteractiveDown: () =>
-                                                  _pointerHitInteractive = true,
-                                              onTap: () =>
-                                                  unawaited(_saveToLibrary()),
-                                            ),
-                                          _QuietFooterAction(
-                                            icon: Icons.open_in_browser_rounded,
-                                            label: l10n.rssOpenInBrowser,
-                                            palette: palette,
-                                            inkMode: inkMode,
-                                            onInteractiveDown: () =>
-                                                _pointerHitInteractive = true,
-                                            onTap: () =>
-                                                unawaited(_openInBrowser()),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ],
+                        sliver: SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _ArticleEditorialHeader(
+                                article: _readerArticle,
+                                palette: palette,
+                                inkMode: inkMode,
+                                textOnly: _textOnly,
+                                originLabel: _originLabel(
+                                  context,
+                                  _readerArticle.origin,
+                                ),
+                                formattedDate:
+                                    _readerArticle.publishedAt == null
+                                    ? null
+                                    : _formatDate(_readerArticle.publishedAt!),
+                                onInteractiveDown: () =>
+                                    _pointerHitInteractive = true,
+                                onToggleTextOnly: () =>
+                                    unawaited(_toggleTextOnly()),
+                              ),
+                              if (_stage != _ExtractionStage.idle) ...[
+                                const SizedBox(height: 14),
+                                _ExtractionStatusStrip(
+                                  stage: _stage,
+                                  palette: palette,
+                                  inkMode: inkMode,
+                                ),
+                              ],
+                              const SizedBox(height: 20),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (visibleBlocks.isEmpty)
+                        SliverPadding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: math.max(
+                              inkMode ? 26.0 : 24.0,
+                              (viewportWidth - 680.0) / 2,
+                            ),
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              child: Text(
+                                l10n.rssEmptyArticleNotice,
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                  color: palette.mutedForeground,
+                                  height: 1.75,
                                 ),
                               ),
                             ),
-                          ]),
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: math.max(
+                              inkMode ? 26.0 : 24.0,
+                              (viewportWidth - 680.0) / 2,
+                            ),
+                          ),
+                          sliver: SliverList.builder(
+                            itemCount: visibleBlocks.length,
+                            itemBuilder: (context, index) => Align(
+                              alignment: AlignmentDirectional.topStart,
+                              child: _RssBlockWidget(
+                                block: visibleBlocks[index],
+                                palette: palette,
+                                inkMode: inkMode,
+                                imageCache: _imageCache,
+                                imageLoader: _loadRemoteImage,
+                                onInteractiveDown: () =>
+                                    _pointerHitInteractive = true,
+                                onImageTap: (payload) => unawaited(
+                                  ImageLightbox.show(
+                                    context,
+                                    payload.bytes,
+                                    sourceRect: payload.sourceRect,
+                                    intrinsicSize: payload.intrinsicSize,
+                                    previewCacheWidth:
+                                        payload.previewCacheWidth,
+                                    sourceBorderRadius: BorderRadius.circular(
+                                      inkMode ? 2 : 12,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          math.max(
+                            inkMode ? 26.0 : 24.0,
+                            (viewportWidth - 680.0) / 2,
+                          ),
+                          0,
+                          math.max(
+                            inkMode ? 26.0 : 24.0,
+                            (viewportWidth - 680.0) / 2,
+                          ),
+                          bottomInset,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (_extractionFailed &&
+                                  _stage == _ExtractionStage.idle) ...[
+                                const SizedBox(height: 20),
+                                _FallbackNoticeCard(
+                                  palette: palette,
+                                  inkMode: inkMode,
+                                  hasLink:
+                                      (_readerArticle.link ??
+                                          widget.article.link) !=
+                                      null,
+                                  onInteractiveDown: () =>
+                                      _pointerHitInteractive = true,
+                                  onRetry: () => unawaited(
+                                    _loadArticle(
+                                      forceRefresh: true,
+                                      preferDeepExtract: false,
+                                    ),
+                                  ),
+                                  onOpenBrowser: () =>
+                                      unawaited(_openInBrowser()),
+                                ),
+                              ],
+                              if ((_readerArticle.link ??
+                                          widget.article.link) !=
+                                      null &&
+                                  !_extractionFailed &&
+                                  _stage == _ExtractionStage.idle) ...[
+                                const SizedBox(height: 28),
+                                Divider(
+                                  height: 1,
+                                  thickness: inkMode ? 0.9 : 0.6,
+                                  color: palette.outline.withValues(
+                                    alpha: inkMode ? 0.8 : 0.45,
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: [
+                                    if (_savedLibraryDocument != null) ...[
+                                      _QuietFooterAction(
+                                        icon: Icons.menu_book_outlined,
+                                        label: l10n.rssOpenInLibrary,
+                                        palette: palette,
+                                        inkMode: inkMode,
+                                        onInteractiveDown: () =>
+                                            _pointerHitInteractive = true,
+                                        onTap: () =>
+                                            unawaited(_openInLibrary()),
+                                      ),
+                                      _QuietFooterAction(
+                                        icon: Icons.sync_rounded,
+                                        label: l10n.rssUpdateLibraryCopy,
+                                        palette: palette,
+                                        inkMode: inkMode,
+                                        busy: _savingToLibrary,
+                                        onInteractiveDown: () =>
+                                            _pointerHitInteractive = true,
+                                        onTap: () => unawaited(
+                                          _saveToLibrary(updateExisting: true),
+                                        ),
+                                      ),
+                                    ] else
+                                      _QuietFooterAction(
+                                        icon: Icons.bookmark_add_outlined,
+                                        label: l10n.rssSaveToLibrary,
+                                        palette: palette,
+                                        inkMode: inkMode,
+                                        busy: _savingToLibrary,
+                                        onInteractiveDown: () =>
+                                            _pointerHitInteractive = true,
+                                        onTap: () =>
+                                            unawaited(_saveToLibrary()),
+                                      ),
+                                    _QuietFooterAction(
+                                      icon: Icons.open_in_browser_rounded,
+                                      label: l10n.rssOpenInBrowser,
+                                      palette: palette,
+                                      inkMode: inkMode,
+                                      onInteractiveDown: () =>
+                                          _pointerHitInteractive = true,
+                                      onTap: () => unawaited(_openInBrowser()),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     ],

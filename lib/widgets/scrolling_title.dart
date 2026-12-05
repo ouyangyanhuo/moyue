@@ -81,18 +81,85 @@ class ScrollingTitle extends StatefulWidget {
   State<ScrollingTitle> createState() => _ScrollingTitleState();
 }
 
-class _ScrollingTitleState extends State<ScrollingTitle> {
+class _ScrollingTitleState extends State<ScrollingTitle>
+    with SingleTickerProviderStateMixin {
   static const double _marqueeGap = 44;
   static const double _pixelsPerSecond = 34;
   static const _curve = _MarqueeEaseCurve();
 
-  final ScrollController _controller = ScrollController();
+  ScrollController? _controller;
+  AnimationController? _marqueeController;
+  double _animStartOffset = 0;
+  double _animTargetOffset = 0;
   int _run = 0;
   Timer? _waitTimer;
   Completer<void>? _waitCompleter;
   bool _tickersEnabled = true;
   bool _running = false;
+  bool _engaged = false;
   double _cycleDistance = 0;
+
+  String? _measuredText;
+  TextStyle? _measuredStyle;
+  TextDirection? _measuredDirection;
+  TextScaler? _measuredScaler;
+  double _measuredWidth = 0;
+  double _measuredHeight = 0;
+
+  ScrollController _ensureController() => _controller ??= ScrollController();
+
+  AnimationController _ensureMarqueeController() {
+    final existing = _marqueeController;
+    if (existing != null) return existing;
+    final created = AnimationController(vsync: this)
+      ..addListener(_syncMarqueeOffset);
+    _marqueeController = created;
+    return created;
+  }
+
+  void _syncMarqueeOffset() {
+    final anim = _marqueeController;
+    final controller = _controller;
+    if (anim == null || controller == null || !controller.hasClients) return;
+    final maxExtent = controller.position.maxScrollExtent;
+    if (maxExtent <= 0 || _cycleDistance <= 0) return;
+    final target = _animTargetOffset > 0
+        ? math.min(_animTargetOffset, maxExtent)
+        : math.min(_cycleDistance, maxExtent);
+    final start = _animStartOffset.clamp(0.0, target);
+    final t = _curve.transform(anim.value.clamp(0.0, 1.0));
+    final next = (start + (target - start) * t).clamp(0.0, maxExtent);
+    if ((controller.offset - next).abs() > 0.01) {
+      controller.jumpTo(next);
+    }
+  }
+
+  void _measureText({
+    required String text,
+    required TextStyle style,
+    required TextDirection direction,
+    required TextScaler scaler,
+  }) {
+    if (_measuredText == text &&
+        _measuredStyle == style &&
+        _measuredDirection == direction &&
+        _measuredScaler == scaler) {
+      return;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textDirection: direction,
+      textScaler: scaler,
+    )..layout();
+    _measuredText = text;
+    _measuredStyle = style;
+    _measuredDirection = direction;
+    _measuredScaler = scaler;
+    _measuredWidth = painter.width;
+    _measuredHeight = painter.height;
+    painter.dispose();
+  }
 
   @override
   void initState() {
@@ -108,17 +175,12 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
     if (enabled == _tickersEnabled) return;
     _tickersEnabled = enabled;
     if (enabled) {
-      if (widget.autoScroll) _startAfterLayout();
+      if (widget.autoScroll || _engaged) _startAfterLayout();
     } else {
       _run++;
       _running = false;
       _cancelWait();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_tickersEnabled && _controller.hasClients) {
-          // Cancel the scroll activity too, not just its muted ticker.
-          _controller.jumpTo(_controller.offset);
-        }
-      });
+      _marqueeController?.stop();
     }
   }
 
@@ -133,6 +195,22 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
     }
   }
 
+  void _engage() {
+    if (!mounted || widget.autoScroll) return;
+    if (!_engaged) {
+      setState(() => _engaged = true);
+    }
+    unawaited(_start());
+  }
+
+  void _disengage() {
+    if (!mounted || widget.autoScroll) return;
+    _stop(reset: true);
+    if (_engaged && mounted) {
+      setState(() => _engaged = false);
+    }
+  }
+
   void _startAfterLayout() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_start());
@@ -140,13 +218,7 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
   }
 
   Future<void> _start() async {
-    if (_running ||
-        !_tickersEnabled ||
-        !_controller.hasClients ||
-        _controller.position.maxScrollExtent <= 0 ||
-        _cycleDistance <= 0) {
-      return;
-    }
+    if (_running || !_tickersEnabled) return;
     final run = ++_run;
     _running = true;
     try {
@@ -155,25 +227,48 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
             ? const Duration(milliseconds: 450)
             : const Duration(milliseconds: 320),
       );
-      while (mounted && run == _run && _controller.hasClients) {
-        final maxExtent = _controller.position.maxScrollExtent;
-        if (maxExtent <= 0 || _cycleDistance <= 0) return;
-        final target = math.min(_cycleDistance, maxExtent);
-        final remaining = (target - _controller.offset).clamp(0.0, target);
+      if (!mounted || run != _run || !_tickersEnabled) return;
+      final anim = _ensureMarqueeController();
+      while (mounted && run == _run && _tickersEnabled) {
+        final controller = _controller;
+        final hasClients = controller != null && controller.hasClients;
+        final double remaining;
+        if (hasClients) {
+          final maxExtent = controller.position.maxScrollExtent;
+          if (maxExtent <= 0 || _cycleDistance <= 0) return;
+          final target = math.min(_cycleDistance, maxExtent);
+          _animStartOffset = controller.offset.clamp(0.0, target);
+          _animTargetOffset = target;
+          remaining = (target - _animStartOffset).clamp(0.0, target);
+        } else if (_engaged) {
+          // Hover/press timer can elapse before the first marquee frame builds.
+          // Start the ticker now so the first painted frame anchors its start
+          // time; _syncMarqueeOffset reads real _cycleDistance once attached.
+          _animStartOffset = 0;
+          _animTargetOffset = 0;
+          remaining = _measuredWidth > 0
+              ? _measuredWidth + _marqueeGap
+              : 240.0;
+        } else {
+          return;
+        }
         if (remaining > 0.5) {
           final durationMs = ((remaining / _pixelsPerSecond) * 1000)
               .round()
               .clamp(600, 18000);
-          await _controller.animateTo(
-            target,
-            duration: Duration(milliseconds: durationMs),
-            curve: _curve,
-          );
+          anim.duration = Duration(milliseconds: durationMs);
+          try {
+            await anim.forward(from: 0).orCancel;
+          } on TickerCanceled {
+            return;
+          }
         }
-        if (!mounted || run != _run || !_controller.hasClients) return;
+        if (!mounted || run != _run) return;
+        final latest = _controller;
+        if (latest == null || !latest.hasClients) return;
         // Seamless jump back to 0: the trailing ghost copy now aligns pixel-
         // for-pixel with the primary copy at offset 0.
-        _controller.jumpTo(0);
+        latest.jumpTo(0);
         await _wait(const Duration(milliseconds: 1200));
       }
     } finally {
@@ -207,8 +302,13 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
     _run++;
     _running = false;
     _cancelWait();
-    if ((reset || !widget.autoScroll) && _controller.hasClients) {
-      _controller.jumpTo(0);
+    if (!mounted) return;
+    _marqueeController?.stop();
+    final controller = _controller;
+    if ((reset || !widget.autoScroll) &&
+        controller != null &&
+        controller.hasClients) {
+      controller.jumpTo(0);
     }
   }
 
@@ -216,132 +316,164 @@ class _ScrollingTitleState extends State<ScrollingTitle> {
   void dispose() {
     _run++;
     _cancelWait();
-    _controller.dispose();
+    _marqueeController?.dispose();
+    _marqueeController = null;
+    _controller?.dispose();
+    _controller = null;
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final effectiveStyle = DefaultTextStyle.of(context).style.merge(
-      widget.style,
-    );
-    final textDirection = Directionality.of(context);
-    final textScaler = MediaQuery.textScalerOf(context);
+    // Fast path for idle list rows: avoid LayoutBuilder, TextPainter.layout,
+    // SingleChildScrollView, and per-row ShaderMask saveLayers completely.
+    // Keep MouseRegion + Listener as a stable outer wrapper so toggling
+    // `_engaged` never unmounts MouseRegion or fires a spurious `onExit`.
+    final Widget body;
+    if (!widget.autoScroll && !_engaged) {
+      body = Text(
+        widget.text,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.fade,
+        textAlign: widget.textAlign,
+        style: widget.style,
+      );
+    } else {
+      final effectiveStyle = DefaultTextStyle.of(context).style.merge(
+        widget.style,
+      );
+      final textDirection = Directionality.of(context);
+      final textScaler = MediaQuery.textScalerOf(context);
+      _measureText(
+        text: widget.text,
+        style: effectiveStyle,
+        direction: textDirection,
+        scaler: textScaler,
+      );
+      final textWidth = _measuredWidth;
+      final textHeight = _measuredHeight;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : 0.0;
-        final measure = TextPainter(
-          text: TextSpan(text: widget.text, style: effectiveStyle),
-          maxLines: 1,
-          textDirection: textDirection,
-          textScaler: textScaler,
-        )..layout();
-        final textWidth = measure.width;
-        final textHeight = measure.height;
-        measure.dispose();
-        final overflows = maxWidth > 0 && textWidth > maxWidth + 0.5;
-        final seamlessLoop = overflows && _tickersEnabled;
-        _cycleDistance = seamlessLoop ? textWidth + _marqueeGap : 0;
+      body = LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : 0.0;
+          final overflows = maxWidth > 0 && textWidth > maxWidth + 0.5;
+          final seamlessLoop = overflows && _tickersEnabled;
+          _cycleDistance = seamlessLoop ? textWidth + _marqueeGap : 0;
 
-        if (seamlessLoop && widget.autoScroll && !_running) {
-          _startAfterLayout();
-        }
+          final primaryText = Text(
+            widget.text,
+            maxLines: 1,
+            softWrap: false,
+            textAlign: overflows ? TextAlign.start : widget.textAlign,
+            style: widget.style,
+          );
 
-        final primaryText = Text(
-          widget.text,
-          maxLines: 1,
-          softWrap: false,
-          textAlign: overflows ? TextAlign.start : widget.textAlign,
-          style: widget.style,
-        );
+          // Non-overflowing titles never need a ScrollView or ShaderMask.
+          if (!overflows) {
+            return ConstrainedBox(
+              constraints: BoxConstraints(minWidth: maxWidth),
+              child: primaryText,
+            );
+          }
 
-        final Widget scrollChild = seamlessLoop
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  primaryText,
-                  const SizedBox(width: _marqueeGap),
-                  ExcludeSemantics(
-                    child: CustomPaint(
-                      size: Size(textWidth, textHeight),
-                      painter: _MarqueeGhostTextPainter(
-                        text: widget.text,
-                        style: effectiveStyle,
-                        textDirection: textDirection,
-                        textScaler: textScaler,
+          final controller = _ensureController();
+          if (seamlessLoop && (widget.autoScroll || _engaged) && !_running) {
+            _startAfterLayout();
+          }
+
+          final Widget scrollChild = seamlessLoop
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    primaryText,
+                    const SizedBox(width: _marqueeGap),
+                    ExcludeSemantics(
+                      child: CustomPaint(
+                        size: Size(textWidth, textHeight),
+                        painter: _MarqueeGhostTextPainter(
+                          text: widget.text,
+                          style: effectiveStyle,
+                          textDirection: textDirection,
+                          textScaler: textScaler,
+                        ),
                       ),
                     ),
+                  ],
+                )
+              : ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: maxWidth),
+                  child: primaryText,
+                );
+
+          final scrollView = SingleChildScrollView(
+            controller: controller,
+            scrollDirection: Axis.horizontal,
+            physics: _tickersEnabled
+                ? const NeverScrollableScrollPhysics()
+                : const ClampingScrollPhysics(),
+            child: scrollChild,
+          );
+
+          return widget.edgeFadeWidth > 0
+              ? RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: controller,
+                    child: scrollView,
+                    builder: (context, child) {
+                      final offset = controller.hasClients
+                          ? controller.offset
+                          : 0.0;
+                      final maxExtent = controller.hasClients
+                          ? controller.position.maxScrollExtent
+                          : 1.0;
+                      final leftFade = (offset / 16.0).clamp(0.0, 1.0);
+                      final rightFade = seamlessLoop
+                          ? 1.0
+                          : ((maxExtent - offset) / 16.0).clamp(0.0, 1.0);
+                      final stop = (math.min(
+                                widget.edgeFadeWidth,
+                                maxWidth * 0.22,
+                              ) /
+                              maxWidth)
+                          .clamp(0.03, 0.22);
+                      return ShaderMask(
+                        key: const ValueKey('scrolling-title-edge-fade'),
+                        blendMode: BlendMode.dstIn,
+                        shaderCallback: (bounds) => LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            Color.fromRGBO(255, 255, 255, 1.0 - leftFade),
+                            Colors.white,
+                            Colors.white,
+                            Color.fromRGBO(255, 255, 255, 1.0 - rightFade),
+                          ],
+                          stops: [0.0, stop, 1.0 - stop, 1.0],
+                        ).createShader(bounds),
+                        child: child,
+                      );
+                    },
                   ),
-                ],
-              )
-            : ConstrainedBox(
-                constraints: BoxConstraints(minWidth: maxWidth),
-                child: primaryText,
-              );
+                )
+              : scrollView;
+        },
+      );
+    }
 
-        final scrollView = SingleChildScrollView(
-          controller: _controller,
-          scrollDirection: Axis.horizontal,
-          physics: _tickersEnabled
-              ? const NeverScrollableScrollPhysics()
-              : const ClampingScrollPhysics(),
-          child: scrollChild,
-        );
+    if (widget.autoScroll) return body;
 
-        final Widget content = overflows && widget.edgeFadeWidth > 0
-            ? AnimatedBuilder(
-                animation: _controller,
-                child: scrollView,
-                builder: (context, child) {
-                  final offset = _controller.hasClients
-                      ? _controller.offset
-                      : 0.0;
-                  final maxExtent = _controller.hasClients
-                      ? _controller.position.maxScrollExtent
-                      : 1.0;
-                  final leftFade = (offset / 16.0).clamp(0.0, 1.0);
-                  final rightFade = seamlessLoop
-                      ? 1.0
-                      : ((maxExtent - offset) / 16.0).clamp(0.0, 1.0);
-                  final stop = (math.min(widget.edgeFadeWidth, maxWidth * 0.22) /
-                          maxWidth)
-                      .clamp(0.03, 0.22);
-                  return ShaderMask(
-                    key: const ValueKey('scrolling-title-edge-fade'),
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (bounds) => LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        Color.fromRGBO(255, 255, 255, 1.0 - leftFade),
-                        Colors.white,
-                        Colors.white,
-                        Color.fromRGBO(255, 255, 255, 1.0 - rightFade),
-                      ],
-                      stops: [0.0, stop, 1.0 - stop, 1.0],
-                    ).createShader(bounds),
-                    child: child,
-                  );
-                },
-              )
-            : scrollView;
-
-        return MouseRegion(
-          onEnter: widget.autoScroll ? null : (_) => unawaited(_start()),
-          onExit: widget.autoScroll ? null : (_) => _stop(reset: true),
-          child: Listener(
-            onPointerDown: widget.autoScroll ? null : (_) => unawaited(_start()),
-            onPointerUp: widget.autoScroll ? null : (_) => _stop(reset: true),
-            onPointerCancel: widget.autoScroll
-                ? null
-                : (_) => _stop(reset: true),
-            child: content,
-          ),
-        );
-      },
+    return MouseRegion(
+      onEnter: (_) => _engage(),
+      onExit: (_) => _disengage(),
+      child: Listener(
+        onPointerDown: (_) => _engage(),
+        onPointerUp: (_) => _disengage(),
+        onPointerCancel: (_) => _disengage(),
+        child: body,
+      ),
     );
   }
 }

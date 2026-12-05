@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
 
 class ReaderOverlayTone {
   const ReaderOverlayTone({
@@ -146,15 +147,18 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
   Animation<double>? _routeAnimation;
   Animation<double>? _secondaryAnimation;
   bool _tickersEnabled = true;
+  bool _opaqueGlass = false;
 
   bool get _chromeEnabled => widget.enabledListenable?.value ?? true;
 
   // GPU readbacks compete with route transitions, scrolling, and glass raster
-  // work. Only sample when visible, resting, and active on screen.
+  // work. Only sample when visible, resting, active on screen, and when the
+  // glass tint does not already dominate foreground contrast.
   bool get _canSample =>
       mounted &&
       _tickersEnabled &&
       _chromeEnabled &&
+      !_opaqueGlass &&
       !_scrolling &&
       (_routeAnimation == null ||
           _routeAnimation!.status == AnimationStatus.completed) &&
@@ -184,6 +188,7 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
       _secondaryAnimation?.addStatusListener(_routeStatusChanged);
     }
     _tickersEnabled = TickerMode.valuesOf(context).enabled;
+    _opaqueGlass = DisplayPreferencesScope.glassOpacityOf(context) >= 0.65;
     _routeStatusChanged(AnimationStatus.dismissed);
   }
 
@@ -277,7 +282,7 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
       _scrolling = false;
       _cancelPending();
       if (_canSample) {
-        _scheduleSample(delay: const Duration(milliseconds: 80));
+        _scheduleSample(delay: const Duration(milliseconds: 240));
       }
     }
     return false;

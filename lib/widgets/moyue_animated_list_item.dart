@@ -68,21 +68,38 @@ class MoyueAnimatedListItem extends StatefulWidget {
 
 class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    value: 1,
-  );
+  AnimationController? _controller;
   double _startOffsetY = 0;
   bool _fadeIn = false;
   int _seenGeneration = 0;
   bool _measurementScheduled = false;
+
+  AnimationController _ensureController({double initialValue = 1}) {
+    final existing = _controller;
+    if (existing != null) return existing;
+    final created = AnimationController(vsync: this, value: initialValue)
+      ..addStatusListener(_onAnimationStatus);
+    _controller = created;
+    return created;
+  }
+
+  void _onAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted) {
+      setState(() {
+        _startOffsetY = 0;
+        _fadeIn = false;
+      });
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _seenGeneration = widget.tracker.generation;
     _fadeIn = widget.tracker.isNewlyInserted(widget.itemId, _seenGeneration);
-    if (_fadeIn) _controller.value = 0;
+    if (_fadeIn) {
+      _ensureController(initialValue: 0);
+    }
     _scheduleMeasure(allowAnimate: _fadeIn);
   }
 
@@ -94,7 +111,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
       _seenGeneration = nextGen;
       _fadeIn = false;
       _startOffsetY = 0;
-      _controller.value = 1;
+      _controller?.value = 1;
       _scheduleMeasure(allowAnimate: false);
       return;
     }
@@ -110,54 +127,62 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _measurementScheduled = false;
       if (!mounted) return;
+      final inkMode = MoyueMotion.isInkModeOf(context);
+      if (inkMode) {
+        if (_controller != null) {
+          _startOffsetY = 0;
+          _fadeIn = false;
+          _controller!.value = 1;
+        }
+        return;
+      }
       final currentY = _measureContentY();
       if (currentY == null) return;
       final previousY = widget.tracker.previousPosition(widget.itemId);
       widget.tracker.recordPosition(widget.itemId, currentY);
 
       if (!allowAnimate) {
-        if (!_controller.isAnimating) _controller.value = 1;
+        final controller = _controller;
+        if (controller != null && !controller.isAnimating) {
+          controller.value = 1;
+        }
         return;
       }
 
-      final inkMode = MoyueMotion.isInkModeOf(context);
       final reduced = moyueReduceMotionOf(context);
-      if (inkMode) {
-        _startOffsetY = 0;
-        _fadeIn = false;
-        _controller.value = 1;
-        return;
-      }
 
       if (previousY != null) {
         final delta = previousY - currentY;
         if (delta.abs() > 1.5 && delta.abs() < 900) {
+          final controller = _ensureController();
           if (reduced) {
             _startOffsetY = 0;
             _fadeIn = true;
-            _controller.duration = MoyueMotion.reducedFade;
-            _controller.forward(from: 0);
+            controller.duration = MoyueMotion.reducedFade;
           } else {
             // Preserve current visual offset when interrupted mid-flight.
             final currentVisual = _currentTranslateY();
             _startOffsetY = (delta + currentVisual).clamp(-900.0, 900.0);
             _fadeIn = false;
-            _controller.duration = MoyueMotion.duration(
+            controller.duration = MoyueMotion.duration(
               context,
               const Duration(milliseconds: 300),
             );
-            _controller.forward(from: 0);
           }
+          setState(() {});
+          controller.forward(from: 0);
           return;
         }
       }
 
       if (_fadeIn) {
+        final controller = _ensureController(initialValue: 0);
         _startOffsetY = reduced ? 0 : 10;
-        _controller.duration = reduced
+        controller.duration = reduced
             ? MoyueMotion.reducedFade
             : MoyueMotion.duration(context, const Duration(milliseconds: 240));
-        _controller.forward(from: 0);
+        setState(() {});
+        controller.forward(from: 0);
       }
     });
   }
@@ -182,33 +207,43 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
   }
 
   double _currentTranslateY() {
-    if (!_controller.isAnimating) return 0;
-    final t = MoyueMotion.inPlaceCurve.transform(_controller.value);
+    final controller = _controller;
+    if (controller == null || !controller.isAnimating) return 0;
+    final t = MoyueMotion.inPlaceCurve.transform(controller.value);
     return _startOffsetY * (1.0 - t);
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller == null ||
+        (!controller.isAnimating && controller.value >= 1.0)) {
+      return widget.child;
+    }
     return AnimatedBuilder(
-      animation: _controller,
+      animation: controller,
       child: widget.child,
       builder: (context, child) {
-        final active = _controller.isAnimating || _controller.value < 1;
+        final active = controller.isAnimating || controller.value < 1;
         final t = active
-            ? MoyueMotion.inPlaceCurve.transform(_controller.value)
+            ? MoyueMotion.inPlaceCurve.transform(controller.value)
             : 1.0;
         final dy = active ? _startOffsetY * (1.0 - t) : 0.0;
         final opacity = active && _fadeIn ? t.clamp(0.0, 1.0) : 1.0;
+        final translated = dy == 0
+            ? child!
+            : Transform.translate(offset: Offset(0, dy), child: child);
+        if (opacity >= 1.0) return translated;
         return Opacity(
           opacity: opacity,
           alwaysIncludeSemantics: true,
-          child: Transform.translate(offset: Offset(0, dy), child: child),
+          child: translated,
         );
       },
     );

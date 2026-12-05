@@ -112,12 +112,11 @@ void main() {
         closeTo(hiddenY * (1 - curvedProgress), 0.001),
       );
       final group = tester.widget<GlassBackdropGroup>(
-        find
-            .descendant(of: chrome, matching: find.byType(GlassBackdropGroup))
-            .first,
+        find.byKey(const ValueKey('reader-chrome-backdrop-group')),
       );
-      // Keep hoisted backdrop sharing enabled throughout the slide so collapse
-      // never tears down hoisted blur layers mid-scroll; disable only at rest.
+      // Keep the single screen-level hoisted backdrop group enabled throughout
+      // the slide so collapse never tears down hoisted blur layers mid-scroll;
+      // disable only at rest.
       expect(group.enabled, isTrue);
     }
     await tester.pumpAndSettle();

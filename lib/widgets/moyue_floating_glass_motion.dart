@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
@@ -19,6 +20,7 @@ class MoyueFloatingGlassMotion extends StatefulWidget {
     required this.hiddenOffset,
     required this.duration,
     this.reverseDuration,
+    this.onBackdropNeededChanged,
     required this.child,
     super.key,
   });
@@ -27,6 +29,7 @@ class MoyueFloatingGlassMotion extends StatefulWidget {
   final Offset hiddenOffset;
   final Duration duration;
   final Duration? reverseDuration;
+  final ValueChanged<bool>? onBackdropNeededChanged;
   final Widget child;
 
   static bool canShareBackdropOf(BuildContext context) =>
@@ -87,6 +90,19 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
     final nextShare = status != AnimationStatus.dismissed;
     if (nextShare != _canShareBackdrop) {
       setState(() => _canShareBackdrop = nextShare);
+      final callback = widget.onBackdropNeededChanged;
+      if (callback != null) {
+        if (SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _canShareBackdrop == nextShare) {
+              widget.onBackdropNeededChanged?.call(nextShare);
+            }
+          });
+        } else {
+          callback(nextShare);
+        }
+      }
     }
   }
 
@@ -111,7 +127,12 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
           contentSigma: 0.0,
           child: _GlassMotionScope(
             canShareBackdrop: _canShareBackdrop,
-            child: widget.child,
+            // Pause internal tickers (e.g. title marquee) once chrome is
+            // completely hidden off-screen so immersive reading stays idle.
+            child: TickerMode(
+              enabled: _canShareBackdrop,
+              child: widget.child,
+            ),
           ),
         ),
       ),

@@ -105,6 +105,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final _readerMenuVisible = ValueNotifier<bool>(false);
   final _chromeVisible = ValueNotifier<bool>(true);
+  final _chromeBackdropActive = ValueNotifier<bool>(true);
+  bool _headerBackdropActive = true;
+  bool _toolbarBackdropActive = true;
   final _scrollProgress = ValueNotifier<double>(0);
   final _readerMessage = ValueNotifier<String?>(null);
   bool _chromeInitialized = false;
@@ -129,7 +132,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   bool _progressReady = false;
   bool _userNavigated = false;
   bool _usesWebView = false;
+  bool _inkBookLayout = false;
   bool _useNativeHtmlForDocument = false;
+  Timer? _scrollRecordTimer;
+  static const Duration _scrollRecordThrottle = Duration(milliseconds: 200);
   bool _expandedMarkdownSelection = false;
   String _layout = '';
   late String _contentHash;
@@ -277,17 +283,37 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   void _onScrollChanged() {
-    _updateScrollProgress();
-    _recordNativePosition();
+    if (_inkBookLayout) {
+      final anchor = _chunkedMarkdownKey.currentState?.captureAnchor();
+      _updateScrollProgress(anchor: anchor);
+      _scheduleThrottledRecord();
+      return;
+    }
+    _scheduleThrottledRecord();
   }
 
-  void _updateScrollProgress() {
+  void _scheduleThrottledRecord() {
+    if (!_progressReady ||
+        !_userNavigated ||
+        _usesWebView ||
+        !_scrollController.hasClients) {
+      return;
+    }
+    _scrollRecordTimer ??= Timer(_scrollRecordThrottle, () {
+      _scrollRecordTimer = null;
+      if (mounted) _recordNativePosition();
+    });
+  }
+
+  void _updateScrollProgress({MarkdownReadingAnchor? anchor}) {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
     final double fraction;
-    if (_chunkedMarkdownKey.currentState?.captureAnchor() case final anchor?) {
-      fraction = anchor.fraction;
+    final resolvedAnchor =
+        anchor ?? _chunkedMarkdownKey.currentState?.captureAnchor();
+    if (resolvedAnchor != null) {
+      fraction = resolvedAnchor.fraction;
     } else {
       final span = position.maxScrollExtent - position.minScrollExtent;
       fraction = span <= 0
@@ -315,8 +341,11 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     );
     if ((target - position.pixels).abs() < 0.5) return;
     _scrollController.jumpTo(target);
-    _updateScrollProgress();
-    _recordNativePosition();
+    _scrollRecordTimer?.cancel();
+    _scrollRecordTimer = null;
+    final anchor = _chunkedMarkdownKey.currentState?.captureAnchor();
+    if (_inkBookLayout) _updateScrollProgress(anchor: anchor);
+    _recordNativePosition(anchor: anchor);
     unawaited(_progressSession.flush());
   }
 
@@ -326,7 +355,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _scrollController.cancelRestore();
   }
 
-  void _recordNativePosition() {
+  void _recordNativePosition({MarkdownReadingAnchor? anchor}) {
     if (!_progressReady ||
         !_userNavigated ||
         _usesWebView ||
@@ -335,7 +364,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     }
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
-    if (_chunkedMarkdownKey.currentState?.captureAnchor() case final anchor?) {
+    final resolvedAnchor =
+        anchor ?? _chunkedMarkdownKey.currentState?.captureAnchor();
+    if (resolvedAnchor != null) {
       final span = math.max(
         1.0,
         position.maxScrollExtent - position.minScrollExtent,
@@ -344,16 +375,16 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       final savedExtent = useDirectPixels ? position.maxScrollExtent : span;
       final savedOffset = useDirectPixels
           ? position.pixels.clamp(0.0, position.maxScrollExtent).toDouble()
-          : (anchor.fraction * span).clamp(0.0, span).toDouble();
+          : (resolvedAnchor.fraction * span).clamp(0.0, span).toDouble();
       _progressSession.record(
         ReadingProgress(
           offset: savedOffset,
           extent: savedExtent,
           layout: _layout,
           textScale: _textScale,
-          sectionIndex: anchor.sectionIndex,
-          sectionOffset: anchor.sectionOffset,
-          savedFraction: anchor.fraction,
+          sectionIndex: resolvedAnchor.sectionIndex,
+          sectionOffset: resolvedAnchor.sectionOffset,
+          savedFraction: resolvedAnchor.fraction,
         ),
       );
       return;
@@ -421,6 +452,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         _scrolledPastTop = false;
         _chromeVisible.value = true;
       }
+      _scrollRecordTimer?.cancel();
+      _scrollRecordTimer = null;
       _recordNativePosition();
       unawaited(_progressSession.flush());
       // A fast drag can end before RenderSliverList mounts the newly-entered
@@ -446,6 +479,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   Future<void> _saveReadingPosition() async {
+    _scrollRecordTimer?.cancel();
+    _scrollRecordTimer = null;
     _recordNativePosition();
     await _webViewKey.currentState?.reportReadingPosition();
     await _progressSession.flush();
@@ -472,6 +507,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   void didUpdateWidget(covariant ReaderDetailPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.document.id != widget.document.id) {
+      _scrollRecordTimer?.cancel();
+      _scrollRecordTimer = null;
       _useNativeHtmlForDocument = false;
       _progressSession.dispose();
       _scrollController.cancelRestore();
@@ -491,6 +528,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _scrollHideAnchor = null;
       _chromeVisible.value =
           !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false);
+      _headerBackdropActive = _chromeVisible.value;
+      _toolbarBackdropActive = _chromeVisible.value;
+      _chromeBackdropActive.value = _chromeVisible.value;
       _documentLoadFailed = false;
       _initializeProgress();
       if (!_document.contentLoaded) {
@@ -502,12 +542,15 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _scrollRecordTimer?.cancel();
+    _scrollRecordTimer = null;
     _recordNativePosition();
     _progressSession.dispose();
     MoyueStorageService.instance.removeListener(_reloadDocument);
     _readerMessageTimer?.cancel();
     _readerMenuVisible.dispose();
     _chromeVisible.dispose();
+    _chromeBackdropActive.dispose();
     _scrollProgress.dispose();
     _readerMessage.dispose();
     _scrollController.dispose();
@@ -539,6 +582,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     );
     final mediaQuery = MediaQuery.of(context);
     _usesWebView = useWebView;
+    _inkBookLayout = inkBookLayout;
     _layout = [
       _contentHash,
       useWebView
@@ -745,28 +789,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           body: Stack(
             fit: StackFit.expand,
             children: [
-              Positioned.fill(
-                child: useWebView || inkMode
-                    ? ColoredBox(color: readerSurface, child: readerContent)
-                    : ReaderOverlayToneSampler(
-                        backgroundColor: readerSurface,
-                        enabledListenable: _chromeVisible,
-                        topSampleY: readerTopInset - 43,
-                        bottomSampleY:
-                            mediaQuery.size.height - readerBottomInset + 48,
-                        topLeadingXRatio: topLeadingXRatio,
-                        topActionXRatio: topActionXRatio,
-                        bottomSlotXRatios: bottomSlotXRatios,
-                        onChanged: _updateOverlayTone,
-                        child: MoyuePaperSurface(
-                          color: readerSurface,
-                          child: readerContent,
-                        ),
-                      ),
-              ),
-              if ((display?.isInkMode ?? false) && !useWebView)
-                const Positioned.fill(child: MoyueInkPaperTexture()),
               if (inkBookLayout) ...[
+                Positioned.fill(
+                  child: ColoredBox(color: readerSurface, child: readerContent),
+                ),
+                if ((display?.isInkMode ?? false) && !useWebView)
+                  const Positioned.fill(child: MoyueInkPaperTexture()),
                 Positioned(
                   left: 0,
                   right: 0,
@@ -836,136 +864,242 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                     },
                   ),
                 ),
-              ] else ...[
-                if (!useWebView && !inkMode)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: ReaderTopEdgeScrim(
-                      surfaceColor: readerSurface,
-                      topPadding: mediaQuery.padding.top,
-                    ),
-                  ),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _chromeVisible,
-                    builder: (context, visible, child) {
-                      final showHeader = useWebView || visible;
-                      return MoyueFloatingGlassMotion(
-                        key: const ValueKey('reader-chrome-header'),
-                        visible: showHeader,
-                        hiddenOffset: const Offset(0, -1.2),
-                        duration: chromeShowDuration,
-                        reverseDuration: chromeHideDuration,
-                        child: child!,
-                      );
-                    },
-                    child: SafeArea(
-                      bottom: false,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                        child: ValueListenableBuilder<ReaderOverlayTone?>(
-                          valueListenable: _overlayTone,
-                          builder: (context, tone, _) {
-                            final titleColor = _overlayForeground(
-                              context,
-                              tone?.topTitle ?? fallbackBrightness,
-                            );
-                            return FloatingDocumentHeader(
-                              title: _document.title,
-                              titleHeroTag: widget.titleHeroTag,
-                              shareBackdrop: true,
-                              onBack: _leaveReader,
-                              actionIcon: Icons.edit_outlined,
-                              actionLabel: context.l10n.editMarkdown,
-                              onAction: _document.kind == DocumentKind.markdown
-                                  ? _editDocument
-                                  : null,
-                              foregroundColor: titleColor,
-                              leadingForegroundColor: _overlayForeground(
-                                context,
-                                tone?.topLeading ?? fallbackBrightness,
-                              ),
-                              titleForegroundColor: titleColor,
-                              actionForegroundColor: _overlayForeground(
-                                context,
-                                tone?.topAction ?? fallbackBrightness,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: MediaQuery.paddingOf(context).bottom + 12,
-                  height: 64,
+              ] else
+                // Single screen-level hoisted backdrop group shared by both the
+                // top header and bottom toolbar: cuts full-screen Impeller blur
+                // captures in half (2 passes total instead of 4) and disables
+                // completely once chrome finishes sliding off-screen.
+                Positioned.fill(
                   child: ListenableBuilder(
                     listenable: Listenable.merge([
                       _chromeVisible,
-                      _readerMenuVisible,
+                      _chromeBackdropActive,
                     ]),
-                    builder: (context, child) {
-                      if (_readerMenuVisible.value) {
-                        return const SizedBox.shrink();
-                      }
-                      final showToolbar = useWebView || _chromeVisible.value;
-                      return MoyueFloatingGlassMotion(
-                        key: const ValueKey('reader-chrome-toolbar'),
-                        visible: showToolbar,
-                        hiddenOffset: const Offset(0, 1.35),
-                        duration: chromeShowDuration,
-                        reverseDuration: chromeHideDuration,
-                        child: child!,
-                      );
-                    },
-                    child: ValueListenableBuilder<ReaderOverlayTone?>(
-                      valueListenable: _overlayTone,
-                      builder: (context, tone, _) {
-                        final shareSlot = useWebView ? 1 : 3;
-                        return _ReaderToolbar(
-                          showTextControls: !useWebView,
-                          textControlsEnabled: true,
-                          onTableOfContents: () =>
-                              _showTableOfContents(ModalRoute.of(context)),
-                          onDecreaseText: () => setState(
-                            () =>
-                                _textScale = (_textScale - 0.1).clamp(0.8, 1.4),
+                    child: Positioned.fill(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Positioned.fill(
+                            child: useWebView || inkMode
+                                ? ColoredBox(
+                                    color: readerSurface,
+                                    child: readerContent,
+                                  )
+                                : ReaderOverlayToneSampler(
+                                    backgroundColor: readerSurface,
+                                    enabledListenable: _chromeVisible,
+                                    topSampleY: readerTopInset - 43,
+                                    bottomSampleY:
+                                        mediaQuery.size.height -
+                                        readerBottomInset +
+                                        48,
+                                    topLeadingXRatio: topLeadingXRatio,
+                                    topActionXRatio: topActionXRatio,
+                                    bottomSlotXRatios: bottomSlotXRatios,
+                                    onChanged: _updateOverlayTone,
+                                    child: MoyuePaperSurface(
+                                      color: readerSurface,
+                                      child: readerContent,
+                                    ),
+                                  ),
                           ),
-                          onIncreaseText: () => setState(
-                            () =>
-                                _textScale = (_textScale + 0.1).clamp(0.8, 1.4),
-                          ),
-                          onShare: _shareDocument,
-                          tocForegroundColor: _overlayForeground(
-                            context,
-                            tone?.bottomAt(0) ?? fallbackBrightness,
-                          ),
-                          decreaseForegroundColor: _overlayForeground(
-                            context,
-                            tone?.bottomAt(1) ?? fallbackBrightness,
-                          ),
-                          increaseForegroundColor: _overlayForeground(
-                            context,
-                            tone?.bottomAt(2) ?? fallbackBrightness,
-                          ),
-                          shareForegroundColor: _overlayForeground(
-                            context,
-                            tone?.bottomAt(shareSlot) ?? fallbackBrightness,
-                          ),
-                        );
-                      },
+                          if (!useWebView && !inkMode)
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              child: ReaderTopEdgeScrim(
+                                surfaceColor: readerSurface,
+                                topPadding: mediaQuery.padding.top,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
+                    builder: (context, backdrop) => GlassBackdropGroup.hoisted(
+                      key: const ValueKey('reader-chrome-backdrop-group'),
+                      enabled:
+                          !inkMode &&
+                          (useWebView ||
+                              _chromeVisible.value ||
+                              _chromeBackdropActive.value),
+                      backdrop: backdrop!,
+                          overlay: Positioned.fill(
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Positioned(
+                                  top: 0,
+                                  left: 0,
+                                  right: 0,
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: _chromeVisible,
+                                    builder: (context, visible, child) {
+                                      final showHeader = useWebView || visible;
+                                      return MoyueFloatingGlassMotion(
+                                        key: const ValueKey(
+                                          'reader-chrome-header',
+                                        ),
+                                        visible: showHeader,
+                                        hiddenOffset: const Offset(0, -1.2),
+                                        duration: chromeShowDuration,
+                                        reverseDuration: chromeHideDuration,
+                                        onBackdropNeededChanged: (needed) =>
+                                            _updateChromeBackdrop(
+                                              header: needed,
+                                            ),
+                                        child: child!,
+                                      );
+                                    },
+                                    child: SafeArea(
+                                      bottom: false,
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          12,
+                                          8,
+                                          12,
+                                          0,
+                                        ),
+                                        child: ValueListenableBuilder<
+                                          ReaderOverlayTone?
+                                        >(
+                                          valueListenable: _overlayTone,
+                                          builder: (context, tone, _) {
+                                            final titleColor =
+                                                _overlayForeground(
+                                                  context,
+                                                  tone?.topTitle ??
+                                                      fallbackBrightness,
+                                                );
+                                            return FloatingDocumentHeader(
+                                              title: _document.title,
+                                              titleHeroTag: widget.titleHeroTag,
+                                              shareBackdrop: false,
+                                              onBack: _leaveReader,
+                                              actionIcon: Icons.edit_outlined,
+                                              actionLabel:
+                                                  context.l10n.editMarkdown,
+                                              onAction:
+                                                  _document.kind ==
+                                                      DocumentKind.markdown
+                                                  ? _editDocument
+                                                  : null,
+                                              foregroundColor: titleColor,
+                                              leadingForegroundColor:
+                                                  _overlayForeground(
+                                                    context,
+                                                    tone?.topLeading ??
+                                                        fallbackBrightness,
+                                                  ),
+                                              titleForegroundColor: titleColor,
+                                              actionForegroundColor:
+                                                  _overlayForeground(
+                                                    context,
+                                                    tone?.topAction ??
+                                                        fallbackBrightness,
+                                                  ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 12,
+                                  right: 12,
+                                  bottom:
+                                      MediaQuery.paddingOf(context).bottom + 12,
+                                  height: 64,
+                                  child: ListenableBuilder(
+                                    listenable: Listenable.merge([
+                                      _chromeVisible,
+                                      _readerMenuVisible,
+                                    ]),
+                                    builder: (context, child) {
+                                      if (_readerMenuVisible.value) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      final showToolbar =
+                                          useWebView || _chromeVisible.value;
+                                      return MoyueFloatingGlassMotion(
+                                        key: const ValueKey(
+                                          'reader-chrome-toolbar',
+                                        ),
+                                        visible: showToolbar,
+                                        hiddenOffset: const Offset(0, 1.35),
+                                        duration: chromeShowDuration,
+                                        reverseDuration: chromeHideDuration,
+                                        onBackdropNeededChanged: (needed) =>
+                                            _updateChromeBackdrop(
+                                              toolbar: needed,
+                                            ),
+                                        child: child!,
+                                      );
+                                    },
+                                    child: ValueListenableBuilder<
+                                      ReaderOverlayTone?
+                                    >(
+                                      valueListenable: _overlayTone,
+                                      builder: (context, tone, _) {
+                                        final shareSlot = useWebView ? 1 : 3;
+                                        return _ReaderToolbar(
+                                          showTextControls: !useWebView,
+                                          textControlsEnabled: true,
+                                          onTableOfContents: () =>
+                                              _showTableOfContents(
+                                                ModalRoute.of(context),
+                                              ),
+                                          onDecreaseText: () => setState(
+                                            () => _textScale =
+                                                (_textScale - 0.1).clamp(
+                                                  0.8,
+                                                  1.4,
+                                                ),
+                                          ),
+                                          onIncreaseText: () => setState(
+                                            () => _textScale =
+                                                (_textScale + 0.1).clamp(
+                                                  0.8,
+                                                  1.4,
+                                                ),
+                                          ),
+                                          onShare: _shareDocument,
+                                          tocForegroundColor:
+                                              _overlayForeground(
+                                                context,
+                                                tone?.bottomAt(0) ??
+                                                    fallbackBrightness,
+                                              ),
+                                          decreaseForegroundColor:
+                                              _overlayForeground(
+                                                context,
+                                                tone?.bottomAt(1) ??
+                                                    fallbackBrightness,
+                                              ),
+                                          increaseForegroundColor:
+                                              _overlayForeground(
+                                                context,
+                                                tone?.bottomAt(2) ??
+                                                    fallbackBrightness,
+                                              ),
+                                          shareForegroundColor:
+                                              _overlayForeground(
+                                                context,
+                                                tone?.bottomAt(shareSlot) ??
+                                                    fallbackBrightness,
+                                              ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                   ),
                 ),
-              ],
               Positioned.fill(
                 child: ValueListenableBuilder<String?>(
                   valueListenable: _readerMessage,
@@ -982,6 +1116,15 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         ),
       ),
     );
+  }
+
+  void _updateChromeBackdrop({bool? header, bool? toolbar}) {
+    if (header != null) _headerBackdropActive = header;
+    if (toolbar != null) _toolbarBackdropActive = toolbar;
+    final next = _headerBackdropActive || _toolbarBackdropActive;
+    if (_chromeBackdropActive.value != next) {
+      _chromeBackdropActive.value = next;
+    }
   }
 
   Color _overlayForeground(BuildContext context, Brightness background) {
@@ -1936,12 +2079,7 @@ class _ReaderToolbar extends StatelessWidget {
     ];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      // The group lives below the chrome fade, within a single render pass.
-      child: GlassBackdropGroup.hoisted(
-        enabled: MoyueFloatingGlassMotion.canShareBackdropOf(context),
-        backdrop: const SizedBox.shrink(),
-        overlay: Row(mainAxisSize: MainAxisSize.min, children: controls),
-      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: controls),
     );
   }
 
