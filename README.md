@@ -11,6 +11,7 @@
   <a href="https://github.com/ouyangyanhuo/moyue/actions/workflows/build_apk.yml"><img src="https://github.com/ouyangyanhuo/moyue/actions/workflows/build_apk.yml/badge.svg" alt="Android APK 构建状态"></a>
   <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 7.0 及以上">
   <img src="https://img.shields.io/badge/Flutter-02569B?logo=flutter&amp;logoColor=white" alt="Flutter">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0 许可证"></a>
 </p>
 
 <p align="center">
@@ -119,4 +120,4 @@ APK 输出到 `build/app/outputs/flutter-apk/`。本地可通过 `KEYSTORE_PATH`
 
 ## 许可
 
-作者为 **Magneto**。仓库当前未附带开源许可证。转载、二次分发或商用前，请先向作者取得授权。
+墨阅由 **Magneto** 开发，采用 **GNU General Public License v3.0（GPL-3.0）** 开源。完整条款见 [LICENSE](LICENSE)。
