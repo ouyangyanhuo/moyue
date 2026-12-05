@@ -22,13 +22,74 @@ import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
+  });
+
+  testWidgets('嵌套目录里创建和导入时间独立显示，按文档 ID 更新进度', (tester) async {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1, 12);
+    final created = ReadingDocument(
+      id: 'nested-reading-created', title: '同名', content: '',
+      kind: DocumentKind.markdown, updatedAt: now, createdAt: yesterday,
+      origin: DocumentOrigin.created, logicalPath: '子文件夹/同名.md',
+    );
+    final imported = ReadingDocument(
+      id: 'nested-reading-imported', title: '同名', content: '',
+      kind: DocumentKind.markdown, updatedAt: now, createdAt: yesterday,
+      origin: DocumentOrigin.imported, logicalPath: '子文件夹/同名.md',
+    );
+    final progress = ReadingProgressService.instance;
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    await progress.save(created.id, const ReadingProgress(offset: 36, extent: 100, layout: '', textScale: 1));
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: LibraryPage(
+              documents: const [],
+              loading: false,
+              folders: [
+                LibraryFolder(
+                  id: 'activity-folder',
+                  name: '书库文件夹',
+                  documents: [created, imported],
+                  updatedAt: now,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('书库文件夹'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('子文件夹'));
+    await tester.pumpAndSettle();
+
+    Finder row(String id) => find.byKey(ValueKey('folder-doc-row-$id'));
+    expect(find.descendant(of: row(created.id), matching: find.text('昨天创建')), findsOneWidget);
+    expect(find.descendant(of: row(imported.id), matching: find.text('昨天导入')), findsOneWidget);
+    expect(find.descendant(of: row(created.id), matching: find.text('阅读 36%')), findsOneWidget);
+    expect(find.descendant(of: row(imported.id), matching: find.text('阅读 36%')), findsNothing);
+
+    await progress.save(imported.id, const ReadingProgress(offset: 72, extent: 100, layout: '', textScale: 1));
+    await tester.pump();
+    expect(find.descendant(of: row(imported.id), matching: find.text('阅读 72%')), findsOneWidget);
+    expect(find.descendant(of: row(created.id), matching: find.text('阅读 36%')), findsOneWidget);
   });
 
   testWidgets('空书库提供一键打开示例文档入口，并去掉旧版标语副标题', (tester) async {

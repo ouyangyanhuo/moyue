@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
+import 'package:moyue_application/features/reader/markdown_chunk_preparation.dart';
 import 'package:moyue_application/features/reader/markdown_chunker.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -45,6 +46,24 @@ void main() {
     layout: 'old',
     textScale: 1.2,
   );
+
+  test('长 Markdown 后台分段保留标题定位并复用同一份结果', () async {
+    final text = List.generate(
+      600,
+      (index) => '# Section $index\n\n${'Paragraph for reading. ' * 6}',
+    ).join('\n\n');
+    final expected = splitMarkdownIntoChunks(text);
+    final pending = prepareMarkdownChunks('worker-test', text);
+    expect(prepareMarkdownChunks('worker-test', text), same(pending));
+    final prepared = await pending;
+    final headingOffset = text.indexOf('# Section 420');
+    expect(prepared.isMultiChunk, isTrue);
+    expect(
+      prepared.chunkIndexForCharOffset(headingOffset),
+      expected.chunkIndexForCharOffset(headingOffset),
+    );
+    expect(await prepareMarkdownChunks('worker-test', text), same(prepared));
+  });
 
   test('书库进度合并为一次读取并忽略损坏与缺少的记录', () async {
     final platform = _CountingPreferences();

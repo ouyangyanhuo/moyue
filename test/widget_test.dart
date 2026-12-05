@@ -1259,12 +1259,15 @@ void main() {
   });
 
   testWidgets('文档显示修改时间并提供拖动到文件夹的交互', (tester) async {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1, 12);
     final document = ReadingDocument(
       id: 'drag-doc',
       title: '可移动文档',
       content: '# 内容',
       kind: DocumentKind.markdown,
-      updatedAt: DateTime(2026, 8, 23, 18, 30),
+      updatedAt: now,
+      editedAt: yesterday,
       folderId: 'source-folder',
       relativePath: 'markdown/source/note.md',
       logicalPath: 'note.md',
@@ -1289,10 +1292,15 @@ void main() {
 
     final title = find.text('可移动文档');
     final kind = find.text('MD');
+    final edited = find.text('昨天修改');
     expect(find.byIcon(Icons.calendar_today_outlined), findsNothing);
     expect(find.textContaining('修改于'), findsNothing);
     expect(kind, findsOneWidget);
-    expect(tester.getCenter(kind).dy, greaterThan(tester.getCenter(title).dy));
+    expect(tester.getCenter(kind).dy, closeTo(tester.getCenter(title).dy, 1));
+    expect(tester.getCenter(kind).dx, greaterThan(tester.getCenter(title).dx));
+    expect(edited, findsOneWidget);
+    expect(tester.getCenter(edited).dy, greaterThan(tester.getCenter(title).dy));
+    expect(tester.getTopLeft(edited).dx, tester.getTopLeft(title).dx);
     expect(
       find.ancestor(
         of: title,

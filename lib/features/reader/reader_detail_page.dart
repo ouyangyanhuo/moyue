@@ -18,6 +18,7 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
+import 'package:moyue_application/features/reader/markdown_chunk_preparation.dart';
 import 'package:moyue_application/features/reader/markdown_chunker.dart';
 import 'package:moyue_application/features/reader/markdown_math.dart';
 import 'package:moyue_application/features/reader/native_html_view.dart';
@@ -71,7 +72,10 @@ Route<void> readerDetailRoute(
 }) {
   // Prefetch reading progress and document bytes in parallel before the first
   // frame of the route builds.
-  final progress = ReadingProgressService.instance.read(document.id);
+  final progress = ReadingProgressService.instance.read(
+    document.id,
+    reuseRecent: true,
+  );
   final loadedDocument = document.contentLoaded
       ? null
       : MoyueStorageService.instance.readDocument(document);
@@ -101,6 +105,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   final Map<int, GlobalKey> _markdownHeadingKeys = {};
   String? _chunkedContent;
   MarkdownChunkDocument? _chunkDocument;
+  bool _chunksPending = false;
   int _initialChunkIndex = 0;
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final _readerMenuVisible = ValueNotifier<bool>(false);
@@ -145,15 +150,45 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   int _contentLoadGeneration = 0;
   bool _inkMode = false;
 
-  MarkdownChunkDocument? _ensureMarkdownChunks() {
-    if (_document.kind != DocumentKind.markdown || !_document.contentLoaded) {
-      return null;
+  void _prepareMarkdownChunks() {
+    final renderingMode = DisplayPreferencesScope.maybeOf(
+      context,
+    )?.markdownRenderingMode;
+    final document = _document;
+    final content = document.content;
+    if (_expandedMarkdownSelection ||
+        renderingMode == MarkdownRenderingMode.wholeDocument ||
+        document.kind != DocumentKind.markdown ||
+        !document.contentLoaded ||
+        content.length < markdownChunkMinimumLength ||
+        _chunkedContent == content) {
+      return;
     }
-    if (_chunkDocument == null || _chunkedContent != _document.content) {
-      _chunkedContent = _document.content;
-      _chunkDocument = splitMarkdownIntoChunks(_document.content);
+    _chunkedContent = content;
+    if (content.length < backgroundDocumentTextThreshold) {
+      _chunkDocument = splitMarkdownIntoChunks(content);
+      return;
     }
-    return _chunkDocument;
+    _chunksPending = true;
+    final pending = prepareMarkdownChunks(_contentHash, content);
+    bool isCurrent() =>
+        mounted && document.id == _document.id && _chunkedContent == content;
+    unawaited(
+      pending.then<void>(
+        (chunks) {
+          if (!isCurrent()) return;
+          setState(() {
+            _chunksPending = false;
+            _chunkDocument = chunks;
+          });
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!isCurrent()) return;
+          logMoyueFailure('Prepare Markdown chunks', error, stack);
+          setState(() => _chunksPending = false);
+        },
+      ),
+    );
   }
 
   @override
@@ -187,8 +222,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         _document = loaded;
         _documentLoadFailed = false;
         _contentHash = nextHash;
-        _chunkedContent = null;
-        _chunkDocument = null;
+        _resetMarkdownChunks();
+        _prepareMarkdownChunks();
       });
     } on Object {
       if (!mounted || generation != _contentLoadGeneration) return;
@@ -200,6 +235,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    _prepareMarkdownChunks();
     if (!_chromeInitialized) {
       _chromeInitialized = true;
       if (_inkMode) _chromeVisible.value = false;
@@ -519,8 +555,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _textScale = 1;
       _imageCache.clear();
       _markdownHeadingKeys.clear();
-      _chunkedContent = null;
-      _chunkDocument = null;
+      _resetMarkdownChunks();
       _initialChunkIndex = 0;
       _scrollProgress.value = 0;
       _userScrolling = false;
@@ -533,6 +568,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _chromeBackdropActive.value = _chromeVisible.value;
       _documentLoadFailed = false;
       _initializeProgress();
+      _prepareMarkdownChunks();
       if (!_document.contentLoaded) {
         unawaited(_loadDocumentContent(prefetched: widget.initialDocument));
       }
@@ -620,10 +656,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final renderingMode = _expandedMarkdownSelection
         ? MarkdownRenderingMode.wholeDocument
         : display?.markdownRenderingMode ?? MarkdownRenderingMode.segmented;
-    final bodyReady = _document.contentLoaded && _progressReady;
-    final chunkDoc = bodyReady && _document.kind == DocumentKind.markdown
-        ? _ensureMarkdownChunks()
-        : null;
+    final bodyReady = _document.contentLoaded &&
+        _progressReady &&
+        (renderingMode == MarkdownRenderingMode.wholeDocument || !_chunksPending);
+    final chunkDoc = bodyReady ? _chunkDocument : null;
     final useChunkedMarkdown =
         renderingMode == MarkdownRenderingMode.segmented &&
         chunkDoc != null &&
@@ -1282,6 +1318,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   void _applyUpdatedDocument(ReadingDocument next) {
+    final contentChanged =
+        next.content != _document.content || next.kind != _document.kind;
     if (next.content != _document.content ||
         next.updatedAt != _document.updatedAt) {
       _imageCache.clear();
@@ -1293,9 +1331,15 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     setState(() {
       _document = next;
       _expandedMarkdownSelection = false;
-      _chunkedContent = null;
-      _chunkDocument = null;
+      if (contentChanged) _resetMarkdownChunks();
+      _prepareMarkdownChunks();
     });
+  }
+
+  void _resetMarkdownChunks() {
+    _chunkedContent = null;
+    _chunkDocument = null;
+    _chunksPending = false;
   }
 
   Future<List<_ReaderHeading>> get _headings {

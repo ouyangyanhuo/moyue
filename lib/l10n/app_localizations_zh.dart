@@ -1052,6 +1052,31 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String documentReadingProgress(int percent) {
+    return '阅读 $percent%';
+  }
+
+  @override
+  String documentCreatedAt(String time) {
+    return '$time创建';
+  }
+
+  @override
+  String documentImportedAt(String time) {
+    return '$time导入';
+  }
+
+  @override
+  String documentAddedAt(String time) {
+    return '$time加入';
+  }
+
+  @override
+  String documentEditedAt(String time) {
+    return '$time修改';
+  }
+
+  @override
   String get readingCompleted => '已读完';
 
   @override

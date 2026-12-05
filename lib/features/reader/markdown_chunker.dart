@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+const markdownChunkMinimumLength = 1800;
+
 /// A top-level semantic slice of a Markdown document that can be parsed and
 /// rendered independently on demand.
 class MarkdownChunk {
@@ -99,7 +101,7 @@ class MarkdownChunkDocument {
 MarkdownChunkDocument splitMarkdownIntoChunks(
   String source, {
   int targetChunkChars = 480,
-  int minSplitChars = 1800,
+  int minSplitChars = markdownChunkMinimumLength,
 }) {
   if (source.isEmpty || source.length < minSplitChars) {
     return MarkdownChunkDocument(

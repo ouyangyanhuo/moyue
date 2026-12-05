@@ -73,6 +73,72 @@ void main() {
     sqflite.databaseFactory = databaseFactoryFfi;
   });
 
+  test('记录创建、导入和实际正文编辑，移动和原样保存保留历史', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-activity-');
+    final service = DocumentPackageService(store: _IndexedMemoryStore(root));
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+    final created = await service.saveMarkdown(title: '新建', content: '初稿');
+    final imported = await service.importFile('旧文.md', utf8.encode('外部正文'));
+    expect(created.origin, DocumentOrigin.created);
+    expect(imported.origin, DocumentOrigin.imported);
+    expect(created.editedAt, isNull);
+    expect(imported.editedAt, isNull);
+
+    final edited = await service.saveMarkdown(title: '新建', content: '修改正文', existing: created);
+    final renamed = await service.saveMarkdown(title: '改名', content: '修改正文', existing: edited);
+    expect(edited.editedAt, isNotNull);
+    expect(renamed.editedAt?.millisecondsSinceEpoch, edited.editedAt?.millisecondsSinceEpoch);
+
+    await service.createFolder('目标');
+    final folder = (await service.loadFolders(includeContent: false)).single;
+    await service.moveDocument(document: renamed, target: folder);
+    await service.moveDocument(document: imported, target: folder);
+    final moved = (await service.loadFolders(includeContent: false)).single.documents;
+    final movedEdited = moved.singleWhere((document) => document.id == created.id);
+    final movedImported = moved.singleWhere((document) => document.id == imported.id);
+    expect(movedEdited.origin, DocumentOrigin.created);
+    expect(movedEdited.createdAt?.millisecondsSinceEpoch, created.createdAt?.millisecondsSinceEpoch);
+    expect(movedEdited.editedAt?.millisecondsSinceEpoch, edited.editedAt?.millisecondsSinceEpoch);
+    expect(movedImported.origin, DocumentOrigin.imported);
+    expect(movedImported.editedAt, isNull);
+  });
+
+  test('v5 文档升级后保留加入时间，首次实际编辑才记录修改时间', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-activity-v5-');
+    final store = _IndexedMemoryStore(root);
+    final service = DocumentPackageService(store: store);
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+    final original = await service.saveMarkdown(title: '旧文档', content: '正文');
+    await service.close();
+    final v5 = await databaseFactoryFfi.openDatabase(await store.databasePath());
+    try {
+      await v5.execute('ALTER TABLE documents DROP COLUMN origin');
+      await v5.execute('ALTER TABLE documents DROP COLUMN edited_at');
+      await v5.setVersion(5);
+    } finally {
+      await v5.close();
+    }
+
+    final migrated = (await service.loadDocuments()).single;
+    expect(migrated.id, original.id);
+    expect(migrated.createdAt?.millisecondsSinceEpoch, original.createdAt?.millisecondsSinceEpoch);
+    expect(migrated.origin, isNull);
+    expect(migrated.editedAt, isNull);
+    final edited = await service.saveMarkdown(
+      title: migrated.title,
+      content: '实际修改',
+      existing: migrated,
+    );
+    expect(edited.editedAt, isNotNull);
+    expect(edited.origin, isNull);
+  });
+
   test('大篇幅 Markdown 新建和更新保存相同的字节和索引哈希', () async {
     final root = await Directory.systemTemp.createTemp('moyue-large-save-');
     final store = _IndexedMemoryStore(root);

@@ -44,6 +44,64 @@ Future<void> _showUnsupportedImportDialog(
   );
 }
 
+class _DocumentListProgress {
+  _DocumentListProgress() {
+    _service.updates.addListener(_onProgressSaved);
+  }
+
+  final _service = ReadingProgressService.instance;
+  final _values = <String, ReadingProgress>{};
+  final _rows = <String, ValueNotifier<ReadingProgress?>>{};
+  Set<String> _ids = const {};
+  Set<String>? _updatedWhileLoading;
+  int _generation = 0;
+
+  ValueNotifier<ReadingProgress?> watch(String id) =>
+      _rows.putIfAbsent(id, () => ValueNotifier(_values[id]));
+
+  Future<void> load(Iterable<ReadingDocument> documents) async {
+    final ids = documents.map((document) => document.id).toSet();
+    if (ids.length == _ids.length && _ids.containsAll(ids)) return;
+    _ids = ids;
+    final generation = ++_generation;
+    final updatedWhileLoading = _updatedWhileLoading = <String>{};
+    _values.removeWhere((id, _) => !ids.contains(id));
+    for (final id in _rows.keys.where((id) => !ids.contains(id)).toList()) {
+      _rows.remove(id)?.dispose();
+    }
+    final values = await _service.readMany(ids);
+    if (_generation != generation) return;
+    for (final id in ids) {
+      if (!updatedWhileLoading.contains(id)) _set(id, values[id]);
+    }
+    _updatedWhileLoading = null;
+  }
+
+  void _onProgressSaved() {
+    final change = _service.updates.value;
+    if (change == null || !_ids.contains(change.id)) return;
+    _updatedWhileLoading?.add(change.id);
+    _set(change.id, change.progress);
+  }
+
+  void _set(String id, ReadingProgress? progress) {
+    if (progress == null) {
+      _values.remove(id);
+    } else {
+      _values[id] = progress;
+    }
+    _rows[id]?.value = progress;
+  }
+
+  void dispose() {
+    _generation++;
+    _service.updates.removeListener(_onProgressSaved);
+    for (final row in _rows.values) {
+      row.dispose();
+    }
+  }
+}
+
 class LibraryPage extends StatefulWidget {
   const LibraryPage({
     required this.documents,
@@ -68,14 +126,13 @@ class LibraryPageState extends State<LibraryPage>
   String _query = '';
   final Set<String> _selectedIds = {};
   final Set<String> _selectedFolderIds = {};
-  Map<String, ReadingProgress> _progress = const {};
+  final _progress = _DocumentListProgress();
   bool _creatingSample = false;
   bool _deleting = false;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
   String? _visibleQuery;
   late List<ReadingDocument> _visibleDocuments;
   late List<LibraryFolder> _visibleFolders;
-  int _progressRequest = 0;
   static const int _maxEntranceAnimatedItems = 8;
   static const Duration _entranceDuration = Duration(milliseconds: 380);
   late final _initialReveal = AnimationController(
@@ -97,8 +154,7 @@ class LibraryPageState extends State<LibraryPage>
   @override
   void initState() {
     super.initState();
-    ReadingProgressService.instance.updates.addListener(_loadProgress);
-    unawaited(_loadProgress());
+    unawaited(_progress.load(widget.documents));
   }
 
   @override
@@ -113,7 +169,7 @@ class LibraryPageState extends State<LibraryPage>
     _visibleQuery = null;
     _maybeStartInitialReveal();
     if (oldWidget.documents != widget.documents) {
-      unawaited(_loadProgress());
+      unawaited(_progress.load(widget.documents));
     }
   }
 
@@ -149,23 +205,10 @@ class LibraryPageState extends State<LibraryPage>
 
   @override
   void dispose() {
-    ReadingProgressService.instance.updates.removeListener(_loadProgress);
+    _progress.dispose();
     _initialReveal.removeStatusListener(_onInitialRevealStatus);
     _initialReveal.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadProgress() async {
-    final request = ++_progressRequest;
-    final ids = widget.documents.map((doc) => doc.id).toList(growable: false);
-    if (ids.isEmpty) {
-      if (mounted && _progress.isNotEmpty) setState(() => _progress = const {});
-      return;
-    }
-    final next = await ReadingProgressService.instance.readMany(ids);
-    if (mounted && request == _progressRequest) {
-      setState(() => _progress = next);
-    }
   }
 
   String? _librarySubtitle(BuildContext context) {
@@ -405,7 +448,7 @@ class LibraryPageState extends State<LibraryPage>
                   final docTile = _DraggableDocumentTile(
                     document: document,
                     titleHeroTag: docHeroTag,
-                    progress: _progress[document.id],
+                    progress: _progress.watch(document.id),
                     dragData: () => _dragSelection(document: document),
                     selected: selected,
                     selecting: _selecting,
@@ -908,6 +951,7 @@ class _FolderPage extends StatefulWidget {
 
 class _FolderPageState extends State<_FolderPage> {
   late LibraryFolder _folder;
+  final _progress = _DocumentListProgress();
   int _reloadGeneration = 0;
   bool _indexReloading = false;
   bool _deleting = false;
@@ -947,6 +991,7 @@ class _FolderPageState extends State<_FolderPage> {
   void initState() {
     super.initState();
     _folder = widget.folder;
+    unawaited(_progress.load(_childrenOf(_folder.documents).docs));
     _dropTargets = _buildMoveDestinations([
       _folder,
       ...widget.initialDestinations.where((folder) => folder.id != _folder.id),
@@ -958,6 +1003,7 @@ class _FolderPageState extends State<_FolderPage> {
   void dispose() {
     _collapseExpandedTimer?.cancel();
     _expandSheetProgress.dispose();
+    _progress.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
     super.dispose();
   }
@@ -1071,6 +1117,7 @@ class _FolderPageState extends State<_FolderPage> {
                 tracker: _reorderTracker,
                 child: _DraggableDocumentTile(
                   document: document,
+                  progress: _progress.watch(document.id),
                   titleHeroTag: docHeroTag,
                   dragData: () => _dragSelection(document: document),
                   selected: selected,
@@ -1638,6 +1685,7 @@ class _FolderPageState extends State<_FolderPage> {
     if (changed != null && !_indexReloading) {
       if (mounted && changed.folderId == _folder.id) {
         setState(() => _folder = _folder.updateDocument(changed));
+        unawaited(_progress.load(_childrenOf(_folder.documents).docs));
       }
       return;
     }
@@ -1647,6 +1695,7 @@ class _FolderPageState extends State<_FolderPage> {
       final matches = folders.where((folder) => folder.id == _folder.id);
       if (mounted && generation == _reloadGeneration && matches.isNotEmpty) {
         setState(() => _folder = matches.first);
+        unawaited(_progress.load(_childrenOf(_folder.documents).docs));
       }
     } on Object catch (error, stack) {
       logMoyueFailure('Load folder', error, stack);
@@ -2038,8 +2087,8 @@ String _formatDocumentTime(BuildContext context, DateTime updatedAt) {
   final now = DateTime.now();
   final diff = now.difference(local);
   if (diff.inSeconds >= 0 && diff.inMinutes < 1) return l10n.justNow;
-  final today = DateTime(now.year, now.month, now.day);
-  final day = DateTime(local.year, local.month, local.day);
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final day = DateTime.utc(local.year, local.month, local.day);
   final dayDiff = today.difference(day).inDays;
   if (dayDiff == 0) {
     return l10n.todayAt(DateFormat('HH:mm').format(local));
@@ -2053,6 +2102,22 @@ String _formatDocumentTime(BuildContext context, DateTime updatedAt) {
   return DateFormat('yyyy-MM-dd').format(local);
 }
 
+String _documentActivityLabel(BuildContext context, ReadingDocument document) {
+  final l10n = context.l10n;
+  if (document.editedAt case final edited?) {
+    return l10n.documentEditedAt(_formatDocumentTime(context, edited));
+  }
+  if (document.createdAt case final added?) {
+    final time = _formatDocumentTime(context, added);
+    return switch (document.origin) {
+      DocumentOrigin.created => l10n.documentCreatedAt(time),
+      DocumentOrigin.imported => l10n.documentImportedAt(time),
+      null => l10n.documentAddedAt(time),
+    };
+  }
+  return _formatDocumentTime(context, document.updatedAt);
+}
+
 class _DocumentTile extends StatelessWidget {
   const _DocumentTile({
     required this.document,
@@ -2060,7 +2125,7 @@ class _DocumentTile extends StatelessWidget {
     this.onLongPress,
     required this.selected,
     this.selecting = false,
-    this.progress,
+    required this.progress,
     this.elevated = false,
     this.titleHeroTag,
   });
@@ -2069,7 +2134,7 @@ class _DocumentTile extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool selected;
   final bool selecting;
-  final ReadingProgress? progress;
+  final ValueNotifier<ReadingProgress?> progress;
   final bool elevated;
   final Object? titleHeroTag;
 
@@ -2079,18 +2144,9 @@ class _DocumentTile extends StatelessWidget {
     final colors = theme.colorScheme;
     final l10n = context.l10n;
     final formatTag = document.kind == DocumentKind.markdown ? 'MD' : 'HTML';
-    final percent = progress != null && progress!.extent > 0
-        ? (progress!.fraction * 100).round().clamp(0, 100)
-        : null;
-    final progressLabel = percent == null || percent == 0
-        ? null
-        : percent >= 98
-        ? l10n.readingCompleted
-        : l10n.readingProgressPercent(percent);
-    final metaText = [
-      _formatDocumentTime(context, document.updatedAt),
-      ?progressLabel,
-    ].join(' · ');
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
     final showMark = selecting || selected;
 
     return PaperSelectableRow(
@@ -2108,18 +2164,20 @@ class _DocumentTile extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  MoyueTitleHero(
-                    tag: elevated ? null : titleHeroTag,
-                    title: document.title,
-                    style: theme.textTheme.titleMedium,
-                    child: ScrollingTitle(
-                      document.title,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
                   Row(
                     children: [
+                      Expanded(
+                        child: MoyueTitleHero(
+                          tag: elevated ? null : titleHeroTag,
+                          title: document.title,
+                          style: theme.textTheme.titleMedium,
+                          child: ScrollingTitle(
+                            document.title,
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 5.5,
@@ -2141,16 +2199,34 @@ class _DocumentTile extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
                       Expanded(
                         child: Text(
-                          metaText,
+                          _documentActivityLabel(context, document),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
+                          style: metaStyle,
                         ),
+                      ),
+                      ValueListenableBuilder<ReadingProgress?>(
+                        valueListenable: progress,
+                        builder: (context, saved, _) {
+                          final fraction = saved?.fraction ?? 0;
+                          if (fraction <= 0) return const SizedBox.shrink();
+                          final label = fraction >= 1
+                              ? l10n.readingCompleted
+                              : l10n.documentReadingProgress(
+                                  (fraction * 100).round().clamp(1, 99),
+                                );
+                          return Padding(
+                            padding: const EdgeInsetsDirectional.only(start: 8),
+                            child: Text(label, style: metaStyle),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -2176,7 +2252,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
     required this.onDragStarted,
     required this.selected,
     this.selecting = false,
-    this.progress,
+    required this.progress,
     this.onDragUpdate,
     this.onDragEnd,
     this.titleHeroTag,
@@ -2190,7 +2266,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
   final VoidCallback? onDragEnd;
   final bool selected;
   final bool selecting;
-  final ReadingProgress? progress;
+  final ValueNotifier<ReadingProgress?> progress;
   final Object? titleHeroTag;
 
   @override

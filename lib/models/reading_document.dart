@@ -7,6 +7,8 @@ enum DocumentKind {
   final String extension;
 }
 
+enum DocumentOrigin { created, imported }
+
 class ReadingDocument {
   const ReadingDocument({
     required this.id,
@@ -14,6 +16,9 @@ class ReadingDocument {
     required this.content,
     required this.kind,
     required this.updatedAt,
+    this.createdAt,
+    this.editedAt,
+    this.origin,
     this.contentLoaded = true,
     this.contentFingerprint,
     this.sourceLabel = '本地文件',
@@ -34,6 +39,9 @@ class ReadingDocument {
   final String? contentFingerprint;
   final DocumentKind kind;
   final DateTime updatedAt;
+  final DateTime? createdAt;
+  final DateTime? editedAt;
+  final DocumentOrigin? origin;
   final String sourceLabel;
   final String? filePath;
   final String? folderId;
@@ -50,6 +58,9 @@ class ReadingDocument {
     String? contentFingerprint,
     DocumentKind? kind,
     DateTime? updatedAt,
+    DateTime? createdAt,
+    DateTime? editedAt,
+    DocumentOrigin? origin,
     String? sourceLabel,
     String? filePath,
     String? folderId,
@@ -66,6 +77,9 @@ class ReadingDocument {
         (content == null ? this.contentFingerprint : null),
     kind: kind ?? this.kind,
     updatedAt: updatedAt ?? this.updatedAt,
+    createdAt: createdAt ?? this.createdAt,
+    editedAt: editedAt ?? this.editedAt,
+    origin: origin ?? this.origin,
     sourceLabel: sourceLabel ?? this.sourceLabel,
     filePath: filePath ?? this.filePath,
     folderId: folderId ?? this.folderId,

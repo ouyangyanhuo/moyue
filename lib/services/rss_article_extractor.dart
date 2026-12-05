@@ -1,11 +1,23 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/rss_reader_models.dart';
 import 'package:moyue_application/services/text_decoder.dart';
+
+typedef PreparedFeedContent = ({RssReaderArticle? article, bool substantial});
+
+PreparedFeedContent _prepareEmbeddedInBackground(FeedArticle article) {
+  final extractor = RssArticleExtractor();
+  try {
+    return extractor._prepareEmbedded(article);
+  } finally {
+    extractor.dispose();
+  }
+}
 
 /// Pure-Dart Readability-style extractor for RSS articles and web pages.
 ///
@@ -101,8 +113,26 @@ class RssArticleExtractor {
   /// Attempts to build a full [RssReaderArticle] from the RSS feed's embedded
   /// HTML when it already looks like a complete article rather than a teaser.
   RssReaderArticle? extractSubstantialFeedContent(FeedArticle article) {
+    final prepared = _prepareEmbedded(article);
+    return prepared.substantial ? prepared.article : null;
+  }
+
+  Future<PreparedFeedContent> prepareEmbedded(FeedArticle article) async {
+    if ((article.contentHtml?.length ?? 0) < backgroundDocumentTextThreshold) {
+      return _prepareEmbedded(article);
+    }
+    return compute(
+      _prepareEmbeddedInBackground,
+      article,
+      debugLabel: 'Prepare RSS article',
+    );
+  }
+
+  PreparedFeedContent _prepareEmbedded(FeedArticle article) {
     final extracted = extractFeedContent(article);
-    if (extracted == null || extracted.blocks.isEmpty) return null;
+    if (extracted == null || extracted.blocks.isEmpty) {
+      return (article: null, substantial: false);
+    }
     final textLength = extracted.textLength;
     final cjkCount = RegExp(r'[\u4e00-\u9fff]').allMatches(
       extracted.blocks.where((b) => !b.isImage).map((b) => b.text).join(),
@@ -125,10 +155,10 @@ class RssArticleExtractor {
         raw.contains('<h2') ||
         raw.contains('<blockquote') ||
         raw.contains('<pre');
-    if (effectiveLength >= 300 && hasStructure && !looksTruncated) {
-      return extracted;
-    }
-    return null;
+    return (
+      article: extracted,
+      substantial: effectiveLength >= 300 && hasStructure && !looksTruncated,
+    );
   }
 
   /// Parses whatever embedded HTML the feed provides, even when short, so L4

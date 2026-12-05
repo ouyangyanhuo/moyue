@@ -1134,6 +1134,31 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String documentReadingProgress(int percent) {
+    return '$percent% read';
+  }
+
+  @override
+  String documentCreatedAt(String time) {
+    return 'Created $time';
+  }
+
+  @override
+  String documentImportedAt(String time) {
+    return 'Imported $time';
+  }
+
+  @override
+  String documentAddedAt(String time) {
+    return 'Added $time';
+  }
+
+  @override
+  String documentEditedAt(String time) {
+    return 'Edited $time';
+  }
+
+  @override
   String get readingCompleted => 'Finished';
 
   @override

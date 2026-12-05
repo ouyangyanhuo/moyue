@@ -257,6 +257,9 @@ class DocumentPackageService {
                 ? decodeImportedText(await _files.readBytes(relativePath))
                 : '',
             contentLoaded: includeContent,
+            createdAt: row.documentDate('created_at'),
+            editedAt: row.documentDate('edited_at'),
+            origin: row.documentOrigin,
             kind: row['kind'] == 'html'
                 ? DocumentKind.html
                 : DocumentKind.markdown,
@@ -296,7 +299,8 @@ class DocumentPackageService {
     for (final folderRow in indexRows.folders) {
       final folderId = folderRow['id']! as String;
       final documents = <ReadingDocument>[];
-      for (final row in documentsByFolder[folderId] ?? const []) {
+      final rows = documentsByFolder[folderId] ?? const <Map<String, Object?>>[];
+      for (final row in rows) {
         final relativePath = row['relative_path']! as String;
         try {
           documents.add(
@@ -307,6 +311,9 @@ class DocumentPackageService {
                   ? decodeImportedText(await _files.readBytes(relativePath))
                   : '',
               contentLoaded: includeContent,
+              createdAt: row.documentDate('created_at'),
+              editedAt: row.documentDate('edited_at'),
+              origin: row.documentOrigin,
               kind: row['kind'] == 'html'
                   ? DocumentKind.html
                   : DocumentKind.markdown,
@@ -451,6 +458,7 @@ class DocumentPackageService {
     required String fileName,
     required Uint8List bytes,
     String logicalDirectory = '',
+    DocumentOrigin origin = DocumentOrigin.imported,
   }) async {
     final extension = _extension(fileName);
     if (!DocumentImportPolicy.textExtensions.contains(extension)) {
@@ -497,6 +505,7 @@ class DocumentPackageService {
       contentHash: sha256.convert(bytes).toString(),
       createdAt: now,
       updatedAt: now,
+      origin: origin,
     );
     await (await index).insertDocument(
       document: record,
@@ -510,6 +519,8 @@ class DocumentPackageService {
           ? DocumentKind.html
           : DocumentKind.markdown,
       updatedAt: now,
+      createdAt: now,
+      origin: origin,
       sourceLabel: '文件夹',
       filePath: relativePath,
       folderId: folder.id,
@@ -526,6 +537,8 @@ class DocumentPackageService {
     Uint8List bytes, {
     String? contentHash,
     String? decodedContent,
+    DocumentOrigin? origin = DocumentOrigin.imported,
+    DateTime? editedAt,
   }) async {
     final extension = _extension(fileName);
     if (DocumentImportPolicy.textExtensions.contains(extension)) {
@@ -534,6 +547,8 @@ class DocumentPackageService {
         sourceName: fileName,
         entries: {path: bytes},
         single: true,
+        origin: origin,
+        editedAt: editedAt,
         contentHashes: contentHash == null ? const {} : {path: contentHash},
         decodedPrimaryContent: decodedContent,
       );
@@ -647,6 +662,8 @@ class DocumentPackageService {
     bool requireMoyueMeta = false,
     Map<String, String> contentHashes = const {},
     String? decodedPrimaryContent,
+    DocumentOrigin? origin = DocumentOrigin.imported,
+    DateTime? editedAt,
   }) async {
     final metaBytes = entries['meta.json'];
     if (requireMoyueMeta && metaBytes == null) {
@@ -791,6 +808,8 @@ class DocumentPackageService {
             await PackageArchiveCodec.hash(data),
         createdAt: now,
         updatedAt: now,
+        origin: origin,
+        editedAt: editedAt,
       );
       documents.add(record);
       sourceDocumentIds[entry.sourceId] = record;
@@ -904,6 +923,9 @@ class DocumentPackageService {
           decodeImportedText(entries[primaryEntry.archivePath]!),
       kind: kind,
       updatedAt: now,
+      createdAt: primary.createdAt,
+      origin: primary.origin,
+      editedAt: primary.editedAt,
       sourceLabel: single ? '本地文件' : '文档包',
       filePath: primary.relativePath,
       folderId: folderId,
@@ -936,6 +958,12 @@ class DocumentPackageService {
         payload.bytes,
         contentHash: payload.hash,
         decodedContent: payload.importedContent,
+        origin: existing == null ? DocumentOrigin.created : existing.origin,
+        editedAt: existing != null &&
+                existing.contentLoaded &&
+                existing.content != content
+            ? DateTime.now()
+            : existing?.editedAt,
       );
       return imported.copyWith(
         contentFingerprint: imported.content == content ? payload.hash : null,
@@ -944,6 +972,20 @@ class DocumentPackageService {
     final now = DateTime.now();
     final db = await index;
     final currentRow = await db.packageDocument(folderId, existing.id);
+    if (currentRow == null) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '源文档索引不存在',
+      );
+    }
+    final sameDecodedText =
+        existing.contentLoaded &&
+        existing.updatedAt.millisecondsSinceEpoch == currentRow['updated_at'] &&
+        existing.content == content;
+    final bodyEdited =
+        currentRow['content_hash'] != payload.hash && !sameDecodedText;
+    final editedAt = bodyEdited ? now : currentRow.documentDate('edited_at');
+    final createdAt = currentRow.documentDate('created_at')!;
     final updated = DocumentRecord(
       id: existing.id,
       folderId: folderId,
@@ -951,22 +993,26 @@ class DocumentPackageService {
       kind: 'markdown',
       relativePath: relativePath,
       logicalPath: _renamedLogicalPath(existing, title, 'md'),
-      isPrimary: currentRow?['is_primary'] == 1,
+      isPrimary: currentRow['is_primary'] == 1,
       contentHash: payload.hash,
-      createdAt: currentRow == null
-          ? existing.updatedAt
-          : DateTime.fromMillisecondsSinceEpoch(
-              currentRow['created_at']! as int,
-            ),
+      createdAt: createdAt,
       updatedAt: now,
+      editedAt: editedAt,
+      origin: currentRow.documentOrigin,
+      sourceUrl: currentRow['source_url'] as String?,
     );
-    await db.updateDocument(updated);
-    await _files.writeFiles({updated.relativePath: payload.bytes});
+    await db.updateDocument(
+      updated,
+      writeFile: () => _files.writeFiles({updated.relativePath: payload.bytes}),
+    );
     return existing.copyWith(
       title: title,
       content: content,
       contentFingerprint: payload.hash,
       updatedAt: now,
+      createdAt: createdAt,
+      editedAt: editedAt,
+      origin: updated.origin,
       logicalPath: updated.logicalPath,
     );
   }
@@ -1031,11 +1077,16 @@ class DocumentPackageService {
         ),
         updatedAt: now,
         sourceUrl: currentRow['source_url'] as String?,
+        origin: currentRow.documentOrigin,
+        editedAt: currentRow.documentDate('edited_at'),
       );
       await db.updateDocument(record);
       return document.copyWith(
         logicalPath: requestedLogicalPath,
         updatedAt: now,
+        createdAt: record.createdAt,
+        origin: record.origin,
+        editedAt: record.editedAt,
       );
     }
     final visibleName = p.posix.basename(requestedLogicalPath);
@@ -1141,6 +1192,8 @@ class DocumentPackageService {
       ),
       updatedAt: now,
       sourceUrl: currentRow['source_url'] as String?,
+      origin: currentRow.documentOrigin,
+      editedAt: currentRow.documentDate('edited_at'),
     );
     await db.moveDocument(
       document: record,
@@ -1172,6 +1225,9 @@ class DocumentPackageService {
       logicalPath: requestedLogicalPath,
       sourceLabel: '文件夹',
       updatedAt: now,
+      createdAt: record.createdAt,
+      origin: record.origin,
+      editedAt: record.editedAt,
     );
   }
 

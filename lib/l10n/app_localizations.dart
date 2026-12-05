@@ -2030,6 +2030,36 @@ abstract class AppLocalizations {
   /// **'{percent}% read'**
   String readingProgressPercent(int percent);
 
+  /// No description provided for @documentReadingProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% read'**
+  String documentReadingProgress(int percent);
+
+  /// No description provided for @documentCreatedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Created {time}'**
+  String documentCreatedAt(String time);
+
+  /// No description provided for @documentImportedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {time}'**
+  String documentImportedAt(String time);
+
+  /// No description provided for @documentAddedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Added {time}'**
+  String documentAddedAt(String time);
+
+  /// No description provided for @documentEditedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Edited {time}'**
+  String documentEditedAt(String time);
+
   /// No description provided for @readingCompleted.
   ///
   /// In en, this message translates to:

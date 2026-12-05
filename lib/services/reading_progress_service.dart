@@ -77,8 +77,7 @@ class ReadingProgress {
         return null;
       }
       final rawSectionIndex = data['sectionIndex'];
-      final int? sectionIndex =
-          rawSectionIndex is int && rawSectionIndex >= 0
+      final int? sectionIndex = rawSectionIndex is int && rawSectionIndex >= 0
           ? rawSectionIndex
           : null;
       final rawSectionOffset = data['sectionOffset'];
@@ -116,14 +115,24 @@ class ReadingProgressService {
   static final instance = ReadingProgressService();
   SharedPreferencesAsync get _store => SharedPreferencesAsync();
   Future<void>? _writes;
+  final _recent = <String, ReadingProgress?>{};
+  final _pending = <String, ({ReadingProgress progress, Object token})>{};
+  int _writeRevision = 0;
 
-  /// Increments whenever a progress write finishes so library tiles can refresh.
-  final ValueNotifier<int> updates = ValueNotifier<int>(0);
+  final updates = ValueNotifier<({String id, ReadingProgress progress})?>(null);
 
   static String keyFor(String documentId) =>
       'reader.progress.v1.${Uri.encodeComponent(documentId)}';
 
-  Future<ReadingProgress?> read(String documentId) async {
+  Future<ReadingProgress?> read(
+    String documentId, {
+    bool reuseRecent = false,
+  }) async {
+    if (reuseRecent) {
+      final pending = _pending[documentId]?.progress;
+      if (pending != null) return pending;
+      if (_recent.containsKey(documentId)) return _recent[documentId];
+    }
     // Opening immediately after closing must see the final pending write.
     await _writes;
     try {
@@ -139,12 +148,14 @@ class ReadingProgressService {
     await _writes;
     final keys = {for (final id in documentIds) keyFor(id): id};
     if (keys.isEmpty) return const {};
+    final revision = _writeRevision;
     try {
       final values = await _store.getAll(allowList: keys.keys.toSet());
       final result = <String, ReadingProgress>{};
       for (final entry in keys.entries) {
         final value = values[entry.key];
         final progress = value is String ? ReadingProgress.decode(value) : null;
+        if (revision == _writeRevision) _remember(entry.value, progress);
         if (progress != null) result[entry.value] = progress;
       }
       return result;
@@ -153,12 +164,22 @@ class ReadingProgressService {
     }
   }
 
+  void _remember(String id, ReadingProgress? progress) {
+    _recent.remove(id);
+    _recent[id] = progress;
+    if (_recent.length > 512) _recent.remove(_recent.keys.first);
+  }
+
   Future<void> save(String documentId, ReadingProgress progress) {
     final value = progress.encode();
+    final token = Object();
+    _pending[documentId] = (progress: progress, token: token);
     final write = (_writes ?? Future<void>.value()).then((_) async {
       try {
         await _store.setString(keyFor(documentId), value);
-        updates.value++;
+        _writeRevision++;
+        _remember(documentId, progress);
+        updates.value = (id: documentId, progress: progress);
       } on Object {
         // A temporarily unavailable preference store must not stop reading.
       }
@@ -166,6 +187,9 @@ class ReadingProgressService {
     _writes = write;
     return write.whenComplete(() {
       if (identical(_writes, write)) _writes = null;
+      if (identical(_pending[documentId]?.token, token)) {
+        _pending.remove(documentId);
+      }
     });
   }
 }

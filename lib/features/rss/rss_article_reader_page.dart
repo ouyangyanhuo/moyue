@@ -155,10 +155,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     _cache = widget.cache ?? RssArticleCacheService.instance;
     _storage = widget.storage ?? MoyueStorageService.instance;
 
-    // Show embedded full-text or summary immediately so the page never flashes blank.
-    _readerArticle =
-        _extractor.extractSubstantialFeedContent(widget.article) ??
-        RssReaderArticle.fromSummaryFallback(widget.article);
+    _readerArticle = RssReaderArticle.fromSummaryFallback(widget.article);
 
     _scrollController.addListener(_onScrollChanged);
     unawaited(_initPreferencesAndLoad());
@@ -208,15 +205,27 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     link: widget.article.link,
   );
 
-  Future<void> _initPreferencesAndLoad() async {
+  Future<void> _initPreferencesAndLoad() => Future.wait<void>([
+    _loadReaderPreferences(),
+    _loadArticle(forceRefresh: false, preferDeepExtract: false),
+  ]);
+
+  Future<void> _loadReaderPreferences() async {
     final textOnly = await _cache.readTextOnlyMode();
     if (!mounted) return;
     if (textOnly != _textOnly) {
       setState(() => _textOnly = textOnly);
     }
     unawaited(_refreshSavedDocumentLink());
-    await _loadArticle(forceRefresh: false, preferDeepExtract: false);
   }
+
+  Future<PreparedFeedContent>? _embeddedContent;
+
+  Future<PreparedFeedContent> _prepareEmbedded() => _embeddedContent ??=
+      _extractor.prepareEmbedded(widget.article).onError((error, stack) {
+        logMoyueFailure('Prepare embedded RSS article', error!, stack);
+        return (article: null, substantial: false);
+      });
 
   Future<ReadingDocument?> _findLibraryDocumentById(String documentId) async {
     try {
@@ -286,8 +295,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
       }
 
       // L1: RSS/Atom embedded full text.
-      final embedded = _extractor.extractSubstantialFeedContent(widget.article);
-      if (embedded != null) {
+      final prepared = await _prepareEmbedded();
+      if (!mounted || generation != _extractGeneration) return;
+      if (prepared.article case final embedded? when prepared.substantial) {
         setState(() {
           _readerArticle = embedded;
           _stage = _ExtractionStage.idle;
@@ -300,8 +310,15 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
 
     final link = widget.article.link;
     if (link == null) {
+      final fallback = (await _prepareEmbedded()).article;
       if (mounted && generation == _extractGeneration) {
         setState(() {
+          if (fallback != null &&
+              (fallback.blocks.length > 1 || fallback.imageCount > 0)) {
+            _readerArticle = fallback.copyWith(
+              origin: RssContentOrigin.summaryFallback,
+            );
+          }
           _stage = _ExtractionStage.idle;
           _extractionFailed = _readerArticle.blocks.isEmpty;
         });
@@ -373,7 +390,8 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     // L4: Keep the best non-empty extraction if it beats the feed summary;
     // otherwise gracefully fall back to the RSS structured content or summary.
     if (!mounted || generation != _extractGeneration) return;
-    final embeddedFallback = _extractor.extractFeedContent(widget.article);
+    final embeddedFallback = (await _prepareEmbedded()).article;
+    if (!mounted || generation != _extractGeneration) return;
     final summaryFallback =
         (embeddedFallback != null &&
             (embeddedFallback.blocks.length > 1 ||

@@ -14,6 +14,7 @@ import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('背景取色仅更新浮动控件，不重建 Markdown 正文', (tester) async {
@@ -293,6 +294,7 @@ void main() {
   });
 
   testWidgets('长 RSS 文章按视口懒加载，首帧不提前构建末尾段落', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final longHtml = List.generate(
@@ -318,7 +320,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.textContaining('RSS 懒加载验证段落 #0'), findsOneWidget);
     expect(find.textContaining('RSS 懒加载验证段落 #89'), findsNothing);

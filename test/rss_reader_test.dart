@@ -124,6 +124,30 @@ void main() {
     RssArticleCacheService.instance.clearMemoryCache();
   });
 
+  test('长 RSS 内嵌稿在后台提取并保留相对图片地址', () async {
+    final extractor = RssArticleExtractor();
+    addTearDown(extractor.dispose);
+    final paragraphs = List.generate(
+      600,
+      (index) => '<p>第 $index 段 ${'一段完整的订阅正文。' * 14}</p>',
+    ).join();
+    final article = FeedArticle(
+      id: 'long-embedded-article',
+      sourceId: 'feed',
+      sourceTitle: '订阅',
+      title: '长篇正文',
+      summary: '摘要',
+      contentHtml: '$paragraphs<img src="/photo.png" alt="插图">',
+      link: Uri.parse('https://example.com/article'),
+      publishedAt: DateTime(2026),
+    );
+    final prepared = await extractor.prepareEmbedded(article);
+    expect(prepared.substantial, isTrue);
+    final blocks = prepared.article!.blocks;
+    expect(blocks.first.text, startsWith('第 0 段'));
+    expect(blocks.last.imageUrl.toString(), 'https://example.com/photo.png');
+  });
+
   group('RssService full content & metadata parsing', () {
     test('preserves RSS content:encoded HTML, author, and RFC-822 pubDate', () {
       const xml = '''

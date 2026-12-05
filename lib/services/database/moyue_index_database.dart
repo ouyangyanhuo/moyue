@@ -10,7 +10,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 5,
+      version: 6,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -45,7 +45,9 @@ class MoyueIndexDatabase {
         content_hash TEXT NOT NULL,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        source_url TEXT
+        source_url TEXT,
+        origin TEXT,
+        edited_at INTEGER
       )
     ''');
     await db.execute('''
@@ -118,6 +120,10 @@ class MoyueIndexDatabase {
       await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders(parent_id)',
       );
+    }
+    if (oldVersion < 6) {
+      await db.execute('ALTER TABLE documents ADD COLUMN origin TEXT');
+      await db.execute('ALTER TABLE documents ADD COLUMN edited_at INTEGER');
     }
   }
 
@@ -397,23 +403,30 @@ class MoyueIndexDatabase {
     return rows.isEmpty ? null : rows.first;
   }
 
-  Future<void> updateDocument(DocumentRecord document) async {
+  Future<void> updateDocument(
+    DocumentRecord document, {
+    Future<void> Function()? writeFile,
+  }) async {
     final db = await _db;
-    await db.update(
-      'documents',
-      document.toMap(),
-      where: 'id = ?',
-      whereArgs: [document.id],
-    );
-    await db.update(
-      'folders',
-      {
-        'name': document.name,
-        'updated_at': document.updatedAt.millisecondsSinceEpoch,
-      },
-      where: 'id = ? AND single = 1',
-      whereArgs: [document.folderId],
-    );
+    await db.transaction((transaction) async {
+      final count = await transaction.update(
+        'documents',
+        document.toMap(),
+        where: 'id = ? AND folder_id = ?',
+        whereArgs: [document.id, document.folderId],
+      );
+      if (count != 1) throw StateError('Document index no longer exists');
+      await transaction.update(
+        'folders',
+        {
+          'name': document.name,
+          'updated_at': document.updatedAt.millisecondsSinceEpoch,
+        },
+        where: 'id = ? AND single = 1',
+        whereArgs: [document.folderId],
+      );
+      if (writeFile != null) await writeFile();
+    });
   }
 
   /// 将文档索引切换到另一个文件夹。文件写入在同一事务回调中执行，

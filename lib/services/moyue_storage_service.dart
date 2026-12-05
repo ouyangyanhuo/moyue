@@ -153,17 +153,20 @@ class MoyueStorageService extends ChangeNotifier {
     required LibraryFolder folder,
     required String title,
     String logicalDirectory = '',
-  }) {
+  }) async {
     final trimmed = title.trim();
     final fileName = trimmed.toLowerCase().endsWith('.md')
         ? trimmed
         : '$trimmed.md';
-    return importIntoFolder(
+    final document = await _packages.importIntoFolder(
       folder: folder,
       fileName: fileName,
       bytes: Uint8List(0),
       logicalDirectory: logicalDirectory,
+      origin: DocumentOrigin.created,
     );
+    notifyListeners();
+    return document;
   }
 
   Future<ReadingDocument> saveDocument({

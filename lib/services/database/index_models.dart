@@ -1,3 +1,5 @@
+import 'package:moyue_application/models/reading_document.dart';
+
 class FolderRecord {
   const FolderRecord({
     required this.id,
@@ -57,6 +59,8 @@ class DocumentRecord {
     required this.createdAt,
     required this.updatedAt,
     this.sourceUrl,
+    this.origin,
+    this.editedAt,
   });
 
   final String id;
@@ -70,6 +74,8 @@ class DocumentRecord {
   final DateTime createdAt;
   final DateTime updatedAt;
   final String? sourceUrl;
+  final DocumentOrigin? origin;
+  final DateTime? editedAt;
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -83,6 +89,21 @@ class DocumentRecord {
     'created_at': createdAt.millisecondsSinceEpoch,
     'updated_at': updatedAt.millisecondsSinceEpoch,
     'source_url': sourceUrl,
+    'origin': origin?.name,
+    'edited_at': editedAt?.millisecondsSinceEpoch,
+  };
+}
+
+extension DocumentIndexMetadata on Map<String, Object?> {
+  DateTime? documentDate(String column) => switch (this[column]) {
+    final int milliseconds => DateTime.fromMillisecondsSinceEpoch(milliseconds),
+    _ => null,
+  };
+
+  DocumentOrigin? get documentOrigin => switch (this['origin']) {
+    'created' => DocumentOrigin.created,
+    'imported' => DocumentOrigin.imported,
+    _ => null,
   };
 }
 
