@@ -1179,50 +1179,75 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                   topPadding: mediaQuery.padding.top,
                 ),
               ),
-            Positioned(
-              left: 16,
-              right: 16,
-              top: mediaQuery.padding.top + 8,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: _chromeVisible,
-                builder: (context, visible, child) => MoyueFloatingGlassMotion(
-                  key: const ValueKey('rss-reader-chrome-header'),
-                  visible: visible,
-                  hiddenOffset: const Offset(0, -1.2),
-                  duration: inkMode ? Duration.zero : chromeShowDuration,
-                  reverseDuration: inkMode ? Duration.zero : chromeHideDuration,
-                  child: child!,
-                ),
-                child: ValueListenableBuilder<ReaderOverlayTone?>(
-                  valueListenable: _overlayTone,
-                  builder: (context, tone, _) {
-                    final titleColor = _overlayForeground(
-                      context,
-                      tone?.topTitle ?? fallbackBrightness,
-                    );
-                    return FloatingDocumentHeader(
+            if (inkMode)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _chromeVisible,
+                  builder: (context, visible, _) {
+                    if (!visible) return const SizedBox.shrink();
+                    return _RssInkReaderHeader(
+                      key: const ValueKey('rss-ink-reader-header'),
                       title: headerTitle,
-                      titleHeroTag: widget.titleHeroTag,
-                      shareBackdrop: !inkMode,
                       onBack: () => Navigator.of(context).maybePop(),
-                      actionIcon: Icons.more_horiz_rounded,
-                      actionLabel: l10n.rssReaderTitle,
                       onAction: _showReaderMenu,
-                      foregroundColor: titleColor,
-                      leadingForegroundColor: _overlayForeground(
-                        context,
-                        tone?.topLeading ?? fallbackBrightness,
-                      ),
-                      titleForegroundColor: titleColor,
-                      actionForegroundColor: _overlayForeground(
-                        context,
-                        tone?.topAction ?? fallbackBrightness,
-                      ),
                     );
                   },
                 ),
+              )
+            else
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _chromeVisible,
+                  builder: (context, visible, child) => MoyueFloatingGlassMotion(
+                    key: const ValueKey('rss-reader-chrome-header'),
+                    visible: visible,
+                    hiddenOffset: const Offset(0, -1.2),
+                    duration: chromeShowDuration,
+                    reverseDuration: chromeHideDuration,
+                    child: child!,
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: ValueListenableBuilder<ReaderOverlayTone?>(
+                        valueListenable: _overlayTone,
+                        builder: (context, tone, _) {
+                          final titleColor = _overlayForeground(
+                            context,
+                            tone?.topTitle ?? fallbackBrightness,
+                          );
+                          return FloatingDocumentHeader(
+                            title: headerTitle,
+                            titleHeroTag: widget.titleHeroTag,
+                            shareBackdrop: true,
+                            onBack: () => Navigator.of(context).maybePop(),
+                            actionIcon: Icons.more_horiz_rounded,
+                            actionLabel: l10n.rssReaderTitle,
+                            onAction: _showReaderMenu,
+                            foregroundColor: titleColor,
+                            leadingForegroundColor: _overlayForeground(
+                              context,
+                              tone?.topLeading ?? fallbackBrightness,
+                            ),
+                            titleForegroundColor: titleColor,
+                            actionForegroundColor: _overlayForeground(
+                              context,
+                              tone?.topAction ?? fallbackBrightness,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
             if (_activeWebViewUrl case final url?)
               Positioned(
                 left: 0,
@@ -1810,6 +1835,72 @@ class _QuietFooterAction extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RssInkReaderHeader extends StatelessWidget {
+  const _RssInkReaderHeader({
+    required this.title,
+    required this.onBack,
+    required this.onAction,
+    super.key,
+  });
+
+  final String title;
+  final VoidCallback onBack;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    return Material(
+      color: colors.surface,
+      elevation: 0,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.onSurface, width: 1)),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: 52,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left_rounded, size: 24),
+                    tooltip: l10n.back,
+                    color: colors.onSurface,
+                    onPressed: onBack,
+                  ),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.more_horiz_rounded, size: 22),
+                    tooltip: l10n.rssReaderTitle,
+                    color: colors.onSurface,
+                    onPressed: onAction,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

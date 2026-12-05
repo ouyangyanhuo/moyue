@@ -25,6 +25,7 @@ import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
+import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
@@ -489,6 +490,21 @@ void main() {
 
       expect(find.textContaining('在墨水屏模式下'), findsOneWidget);
       expect(find.text('已读 0%'), findsOneWidget);
+      // Ink Mode starts immersive without floating pill chrome overlapping the status bar.
+      expect(find.byType(FloatingDocumentHeader), findsNothing);
+      expect(find.byKey(const ValueKey('rss-ink-reader-header')), findsNothing);
+
+      // Tapping the middle zone toggles the flat full-width ink header matching Markdown reader.
+      final size = tester.getSize(find.byType(RssArticleReaderPage));
+      await tester.tapAt(Offset(size.width / 2, size.height / 2));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('rss-ink-reader-header')), findsOneWidget);
+      expect(find.byType(FloatingDocumentHeader), findsNothing);
+
+      // Tapping again hides it cleanly.
+      await tester.tapAt(Offset(size.width / 2, size.height / 2));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('rss-ink-reader-header')), findsNothing);
     });
 
     test('extracts KaTeX, MathJax script, Zhihu data-tex, MathML alttext, and raw TeX delimiters', () {
