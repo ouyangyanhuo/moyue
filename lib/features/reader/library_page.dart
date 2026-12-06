@@ -840,7 +840,7 @@ class _FolderTile extends StatelessWidget {
     final subtitle = [
       context.l10n.documentCount(folder.documents.length),
       if (latest != null) _formatDocumentTime(context, latest),
-    ].join(' · ');
+    ].join('  ');
     return _LibraryFolderRow(
       selected: selected,
       selecting: selecting,
@@ -1924,7 +1924,7 @@ class _SubDirTile extends StatelessWidget {
       context.l10n.documentCount(docCount),
       if (latestUpdatedAt != null)
         _formatDocumentTime(context, latestUpdatedAt!),
-    ].join(' · ');
+    ].join('  ');
     return _LibraryFolderRow(
       selected: selected,
       selecting: selecting,

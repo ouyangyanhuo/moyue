@@ -977,10 +977,13 @@ class _EmptySources extends StatelessWidget {
     final colors = theme.colorScheme;
     final l10n = context.l10n;
     if (hasQuery) {
+      final separator = Localizations.localeOf(context).languageCode == 'zh'
+          ? '，'
+          : ', ';
       return Padding(
         padding: const EdgeInsets.fromLTRB(6, 12, 6, 18),
         child: Text(
-          '${l10n.noMatchingSubscriptions} · ${l10n.subscriptionsTryAnotherKeyword}',
+          '${l10n.noMatchingSubscriptions}$separator${l10n.subscriptionsTryAnotherKeyword}',
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -1057,14 +1060,29 @@ class _ArticleCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '${article.sourceTitle} · ${_relativeTime(context, article.publishedAt)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  letterSpacing: 0.2,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      article.sourceTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    _relativeTime(context, article.publishedAt),
+                    maxLines: 1,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 6),
               MoyueTitleHero(

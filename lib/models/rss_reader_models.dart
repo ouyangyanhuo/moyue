@@ -144,7 +144,7 @@ class RssReaderArticle {
     }
     if (meta.isNotEmpty || link != null) {
       if (meta.isNotEmpty) {
-        buffer.writeln('> ${meta.join(' · ')}');
+        buffer.writeln('> ${meta.join('  ')}');
       }
       if (link != null) {
         buffer.writeln('> 原文链接：<$link>');

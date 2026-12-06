@@ -17,7 +17,6 @@ import 'package:moyue_application/services/app_storage_maintenance_service.dart'
 import 'package:moyue_application/services/app_version_service.dart';
 import 'package:moyue_application/services/debug_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
-import 'package:moyue_application/widgets/moyue_author_avatar.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/section_label.dart';
@@ -940,11 +939,7 @@ class _AboutSheet extends StatelessWidget {
           const SizedBox(height: 22),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const MoyueAuthorAvatar(
-              key: ValueKey('about-author-avatar'),
-              size: 32,
-              showHalo: false,
-            ),
+            leading: const Icon(Icons.person_outline_rounded),
             title: Text(l10n.author),
             subtitle: const Text(moyueAuthor),
           ),

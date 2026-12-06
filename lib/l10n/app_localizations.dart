@@ -1487,7 +1487,7 @@ abstract class AppLocalizations {
   /// No description provided for @subscriptionCountRefresh.
   ///
   /// In en, this message translates to:
-  /// **'{count} sources · pull to refresh'**
+  /// **'{count} sources, pull to refresh'**
   String subscriptionCountRefresh(int count);
 
   /// No description provided for @sourcesSection.

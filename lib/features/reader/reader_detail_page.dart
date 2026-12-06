@@ -49,12 +49,14 @@ class ReaderDetailPage extends StatefulWidget {
     this.titleHeroTag,
     this.initialProgress,
     this.initialDocument,
+    this.readOnly = false,
     super.key,
   });
   final ReadingDocument document;
   final Object? titleHeroTag;
   final Future<ReadingProgress?>? initialProgress;
   final Future<ReadingDocument>? initialDocument;
+  final bool readOnly;
 
   @override
   State<ReaderDetailPage> createState() => _ReaderDetailPageState();
@@ -69,13 +71,16 @@ Route<void> readerDetailRoute(
   BuildContext context,
   ReadingDocument document, {
   Object? titleHeroTag,
+  bool readOnly = false,
 }) {
   // Prefetch reading progress and document bytes in parallel before the first
   // frame of the route builds.
-  final progress = ReadingProgressService.instance.read(
-    document.id,
-    reuseRecent: true,
-  );
+  final progress = readOnly
+      ? null
+      : ReadingProgressService.instance.read(
+          document.id,
+          reuseRecent: true,
+        );
   final loadedDocument = document.contentLoaded
       ? null
       : MoyueStorageService.instance.readDocument(document);
@@ -87,6 +92,7 @@ Route<void> readerDetailRoute(
       titleHeroTag: titleHeroTag,
       initialProgress: progress,
       initialDocument: loadedDocument,
+      readOnly: readOnly,
     ),
   );
 }
@@ -250,6 +256,11 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _document.id,
       ReadingProgressService.instance,
     );
+    if (widget.readOnly) {
+      _progressReady = true;
+      _progressFuture = Future<ReadingProgress?>.value(null);
+      return;
+    }
     _progressFuture = _loadProgress(
       widget.initialProgress ??
           ReadingProgressService.instance.read(_document.id),
@@ -392,7 +403,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   void _recordNativePosition({MarkdownReadingAnchor? anchor}) {
-    if (!_progressReady ||
+    if (widget.readOnly ||
+        !_progressReady ||
         !_userNavigated ||
         _usesWebView ||
         !_scrollController.hasClients) {
@@ -517,6 +529,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   Future<void> _saveReadingPosition() async {
     _scrollRecordTimer?.cancel();
     _scrollRecordTimer = null;
+    if (widget.readOnly) return;
     _recordNativePosition();
     await _webViewKey.currentState?.reportReadingPosition();
     await _progressSession.flush();
@@ -864,7 +877,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                         key: const ValueKey('ink-reader-header'),
                         title: _document.title,
                         onBack: _leaveReader,
-                        onEdit: _document.kind == DocumentKind.markdown
+                        onEdit:
+                            !widget.readOnly &&
+                                _document.kind == DocumentKind.markdown
                             ? _editDocument
                             : null,
                       );
@@ -1016,8 +1031,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                               actionLabel:
                                                   context.l10n.editMarkdown,
                                               onAction:
-                                                  _document.kind ==
-                                                      DocumentKind.markdown
+                                                  !widget.readOnly &&
+                                                      _document.kind ==
+                                                          DocumentKind.markdown
                                                   ? _editDocument
                                                   : null,
                                               foregroundColor: titleColor,

@@ -1310,12 +1310,19 @@ class _ArticleEditorialHeader extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (metaParts.isNotEmpty)
-          Text(
-            metaParts.join(' · '),
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: palette.mutedForeground,
-              letterSpacing: 0.2,
-            ),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              for (final part in metaParts)
+                Text(
+                  part,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: palette.mutedForeground,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+            ],
           ),
         const SizedBox(height: 8),
         MoyueRichMathText(

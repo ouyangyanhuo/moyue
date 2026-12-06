@@ -1,13 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/settings/bundled_licenses_page.dart';
 import 'package:moyue_application/features/settings/open_source_licenses_page.dart';
 import 'package:moyue_application/features/settings/settings_page.dart';
 import 'package:moyue_application/services/app_version_service.dart';
+import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_author_avatar.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -116,9 +120,17 @@ void main() {
     expect(find.text('开源协议'), findsNothing);
   });
 
-  testWidgets('开源协议页与关于弹层展示作者头像、Liquid Glass 顶栏、协议筛选与墨模式适配', (
+  testWidgets('关于弹层作者用图标，开源协议页与许可证原文页使用 Liquid Glass 且通过阅读器阅读许可', (
     tester,
   ) async {
+    LicenseRegistry.addLicense(
+      () => Stream<LicenseEntry>.value(
+        const LicenseEntryWithLineBreaks(
+          ['moyue_sample_pkg'],
+          'MIT License\n\nPermission is hereby granted, free of charge.',
+        ),
+      ),
+    );
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final key = GlobalKey<SettingsPageState>();
@@ -132,30 +144,53 @@ void main() {
 
     unawaited(key.currentState!.showAbout());
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('about-author-avatar')), findsOneWidget);
-    expect(find.byType(MoyueAuthorAvatar), findsWidgets);
+    // About sheet uses a plain icon for author (no avatar).
+    expect(find.byIcon(Icons.person_outline_rounded), findsOneWidget);
+    expect(find.byType(MoyueAuthorAvatar), findsNothing);
 
     await tester.tap(find.text('开源协议'));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('licenses-author-avatar')), findsOneWidget);
-    expect(find.byKey(const ValueKey('licenses-chrome-backdrop-group')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('licenses-chrome-backdrop-group')),
+      findsOneWidget,
+    );
     expect(find.byType(MoyueGlassTitlePill), findsOneWidget);
     expect(find.byType(GlassBackdropGroup), findsOneWidget);
 
-    // Filter by MIT -> Flutter (BSD-3-Clause) is filtered out while MIT libs remain.
-    await tester.tap(find.text('MIT').first);
+    // Open Liquid Glass BundledLicensesPage instead of stock LicensePage.
+    await tester.tap(find.text('许可证原文'));
     await tester.pumpAndSettle();
-    expect(find.text('Flutter'), findsNothing);
-    expect(find.text('liquid_glass_widgets'), findsOneWidget);
+    expect(find.byType(BundledLicensesPage), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('bundled-licenses-backdrop-group')),
+      findsOneWidget,
+    );
 
-    // Toggle search and narrow down to KaTeX.
-    await tester.tap(find.byKey(const ValueKey('licenses-search-toggle')));
+    // Filter bundled packages and open in ReaderDetailPage (read-only).
+    await tester.tap(find.byKey(const ValueKey('bundled-licenses-search-toggle')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(EditableText), 'KaTeX');
+    await tester.enterText(find.byType(EditableText), 'moyue_sample_pkg');
     await tester.pumpAndSettle();
-    expect(find.text('https://github.com/KaTeX/KaTeX'), findsOneWidget);
-    expect(find.text('liquid_glass_widgets'), findsNothing);
+
+    final pkgTile = find.descendant(
+      of: find.byType(InkWell),
+      matching: find.text('moyue_sample_pkg'),
+    );
+    expect(pkgTile, findsOneWidget);
+    await tester.tap(pkgTile);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReaderDetailPage), findsOneWidget);
+    final header = tester.widget<FloatingDocumentHeader>(
+      find.byType(FloatingDocumentHeader),
+    );
+    expect(header.onAction, isNull);
+    expect(
+      find.textContaining('Permission is hereby granted'),
+      findsOneWidget,
+    );
 
     // Ink Mode uses flat header without glass backdrop group.
     await display.setMode(ReadingDisplayMode.ink);
@@ -163,6 +198,7 @@ void main() {
       DisplayPreferencesScope(
         controller: display,
         child: MaterialApp(
+          key: const ValueKey('ink-licenses-app'),
           theme: buildMoyueTheme(
             inkMode: true,
             brightness: Brightness.light,

@@ -255,7 +255,7 @@
   "searchSubscriptions": "搜索订阅或文章",
   "deleteSelectedSubscriptions": "删除所选订阅",
   "subscriptionsTitle": "订阅",
-  "subscriptionCountRefresh": "{count} 个订阅源 · 下拉即可刷新",
+  "subscriptionCountRefresh": "{count} 个订阅源，下拉刷新",
   "@subscriptionCountRefresh": {"placeholders": {"count": {"type": "int"}}},
   "sourcesSection": "订阅源",
   "tapToRefresh": "点按单独刷新",

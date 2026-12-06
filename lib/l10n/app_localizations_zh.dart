@@ -747,7 +747,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String subscriptionCountRefresh(int count) {
-    return '$count 个订阅源 · 下拉即可刷新';
+    return '$count 个订阅源，下拉刷新';
   }
 
   @override

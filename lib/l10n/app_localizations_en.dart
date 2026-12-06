@@ -813,7 +813,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String subscriptionCountRefresh(int count) {
-    return '$count sources · pull to refresh';
+    return '$count sources, pull to refresh';
   }
 
   @override

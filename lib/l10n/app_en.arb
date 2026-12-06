@@ -256,7 +256,7 @@
   "searchSubscriptions": "Search subscriptions or articles",
   "deleteSelectedSubscriptions": "Delete selected subscriptions",
   "subscriptionsTitle": "Subscriptions",
-  "subscriptionCountRefresh": "{count} sources · pull to refresh",
+  "subscriptionCountRefresh": "{count} sources, pull to refresh",
   "@subscriptionCountRefresh": {"placeholders": {"count": {"type": "int"}}},
   "sourcesSection": "Sources",
   "tapToRefresh": "Tap to refresh one source",

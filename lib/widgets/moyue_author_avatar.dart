@@ -3,14 +3,10 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Circular author avatar rendered from the bundled WebP asset.
 ///
-/// Uses a luminous Liquid Glass halo ring in standard/dark paper modes and
-/// switches to a crisp high-contrast monochrome ink treatment in Ink Mode.
+/// Uses a restrained paper-thin border in standard/dark modes and applies a
+/// crisp monochrome ink filter in Ink Mode.
 class MoyueAuthorAvatar extends StatelessWidget {
-  const MoyueAuthorAvatar({
-    this.size = 56,
-    this.showHalo = true,
-    super.key,
-  });
+  const MoyueAuthorAvatar({this.size = 52, super.key});
 
   static const String assetPath = 'assets/images/author_avatar.webp';
 
@@ -22,13 +18,11 @@ class MoyueAuthorAvatar extends StatelessWidget {
   ]);
 
   final double size;
-  final bool showHalo;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final decodeWidth = (size * dpr).round().clamp(64, 512);
@@ -41,13 +35,13 @@ class MoyueAuthorAvatar extends StatelessWidget {
       cacheWidth: decodeWidth,
       filterQuality: FilterQuality.medium,
       errorBuilder: (context, error, stackTrace) => ColoredBox(
-        color: colors.primaryContainer,
+        color: colors.surfaceContainerHighest,
         child: Center(
           child: Text(
             'M',
             style: theme.textTheme.titleMedium?.copyWith(
-              color: colors.onPrimaryContainer,
-              fontWeight: FontWeight.w700,
+              color: colors.onSurface,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
@@ -58,76 +52,31 @@ class MoyueAuthorAvatar extends StatelessWidget {
       image = ColorFiltered(colorFilter: _inkGrayscaleFilter, child: image);
     }
 
-    final clipped = ClipOval(
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: ColoredBox(
-          color: inkMode
-              ? colors.surface
-              : colors.surfaceContainerHighest.withValues(alpha: 0.65),
-          child: image,
-        ),
-      ),
-    );
-
-    if (!showHalo) {
-      return Container(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: inkMode
-                ? colors.onSurface
-                : colors.outlineVariant.withValues(alpha: 0.65),
-            width: inkMode ? 1.0 : 0.9,
-          ),
-        ),
-        child: clipped,
-      );
-    }
-
-    if (inkMode) {
-      return Container(
-        padding: const EdgeInsets.all(1.5),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: colors.onSurface,
-        ),
-        child: clipped,
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(2.5),
+    return DecoratedBox(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: dark
-              ? [
-                  Colors.white.withValues(alpha: 0.34),
-                  colors.primary.withValues(alpha: 0.44),
-                  Colors.white.withValues(alpha: 0.12),
-                ]
-              : [
-                  Colors.white.withValues(alpha: 0.96),
-                  colors.primary.withValues(alpha: 0.36),
-                  Colors.white.withValues(alpha: 0.72),
-                ],
+        border: Border.all(
+          color: inkMode
+              ? colors.onSurface
+              : colors.outlineVariant.withValues(alpha: 0.7),
+          width: inkMode ? 1.0 : 0.8,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: (dark ? Colors.black : colors.primary).withValues(
-              alpha: dark ? 0.55 : 0.22,
-            ),
-            blurRadius: 18,
-            spreadRadius: -4,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
-      child: clipped,
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: ClipOval(
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: ColoredBox(
+              color: inkMode
+                  ? colors.surface
+                  : colors.surfaceContainerHighest.withValues(alpha: 0.5),
+              child: image,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
