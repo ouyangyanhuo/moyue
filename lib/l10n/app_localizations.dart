@@ -1436,41 +1436,29 @@ abstract class AppLocalizations {
   /// **'Move selected items'**
   String get moveSelectedItems;
 
-  /// No description provided for @moveToReadingHome.
+  /// No description provided for @moveHere.
   ///
   /// In en, this message translates to:
-  /// **'Move to Reading home'**
-  String get moveToReadingHome;
+  /// **'Move here'**
+  String get moveHere;
 
-  /// No description provided for @moveToNamedFolder.
+  /// No description provided for @dragHomeShort.
   ///
   /// In en, this message translates to:
-  /// **'Move to \"{name}\"'**
-  String moveToNamedFolder(String name);
+  /// **'Home'**
+  String get dragHomeShort;
 
-  /// No description provided for @alreadyInThisLocation.
+  /// No description provided for @dragParentShort.
   ///
   /// In en, this message translates to:
-  /// **'Already here'**
-  String get alreadyInThisLocation;
+  /// **'Up'**
+  String get dragParentShort;
 
-  /// No description provided for @moveToParentFolder.
+  /// No description provided for @moreLocations.
   ///
   /// In en, this message translates to:
-  /// **'Parent folder'**
-  String get moveToParentFolder;
-
-  /// No description provided for @chooseOtherLocation.
-  ///
-  /// In en, this message translates to:
-  /// **'Other location'**
-  String get chooseOtherLocation;
-
-  /// No description provided for @chooseTargetFolder.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose destination'**
-  String get chooseTargetFolder;
+  /// **'More'**
+  String get moreLocations;
 
   /// No description provided for @noSubfoldersHere.
   ///

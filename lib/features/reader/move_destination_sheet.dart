@@ -347,73 +347,112 @@ class _MoveDestinationSheetBodyState extends State<_MoveDestinationSheetBody> {
       }
     }
 
-    final confirmLabel = !canMoveHere
-        ? l10n.alreadyInThisLocation
-        : destination.isLibrary
-        ? l10n.moveToReadingHome
-        : l10n.moveToNamedFolder(_currentTitle(context));
-
     return Column(
       key: const ValueKey('move-destination-sheet'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(
-            currentRoot != null ? 8 : 20,
-            widget.showCloseButton ? 14 : 2,
+            currentRoot != null ? 8 : 10,
+            widget.showCloseButton ? 10 : 0,
             10,
-            12,
+            0,
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (currentRoot != null)
-                IconButton(
-                  key: const ValueKey('move-picker-back'),
-                  onPressed: _goUp,
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
-                  visualDensity: VisualDensity.compact,
-                ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _currentTitle(context),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+          child: SizedBox(
+            height: 42,
+            child: Row(
+              children: [
+                if (currentRoot != null)
+                  IconButton(
+                    key: const ValueKey('move-picker-back'),
+                    onPressed: _goUp,
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).backButtonTooltip,
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 18,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  )
+                else
+                  TextButton(
+                    onPressed: () => moyuePopCurrentRoute(context),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      minimumSize: const Size(0, 38),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: colors.onSurfaceVariant,
+                    ),
+                    child: Text(
+                      l10n.cancel,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
-                    if (breadcrumb != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        breadcrumb,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              IconButton(
-                key: const ValueKey('move-picker-new-folder'),
-                onPressed: _creatingFolder ? null : _createFolderHere,
-                tooltip: l10n.newFolder,
-                icon: const Icon(Icons.create_new_folder_outlined, size: 21),
-              ),
-              if (widget.showCloseButton)
+                  ),
+                const Spacer(),
                 IconButton(
-                  onPressed: () => moyuePopCurrentRoute(context),
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  icon: const Icon(Icons.close_rounded, size: 20),
+                  key: const ValueKey('move-picker-new-folder'),
+                  onPressed: _creatingFolder ? null : _createFolderHere,
+                  tooltip: l10n.newFolder,
+                  icon: const Icon(Icons.create_new_folder_outlined, size: 20),
+                  visualDensity: VisualDensity.compact,
                 ),
+                const SizedBox(width: 2),
+                TextButton(
+                  key: const ValueKey('move-picker-confirm'),
+                  onPressed: canMoveHere
+                      ? () => moyuePopCurrentRoute(context, destination)
+                      : null,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 38),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    l10n.moveHere,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: canMoveHere
+                          ? (inkMode ? colors.onSurface : colors.primary)
+                          : colors.onSurface.withValues(alpha: 0.34),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (breadcrumb != null) ...[
+                Text(
+                  breadcrumb,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 12,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 2),
+              ],
+              Text(
+                _currentTitle(context),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  height: 1.25,
+                ),
+              ),
             ],
           ),
         ),
@@ -434,7 +473,7 @@ class _MoveDestinationSheetBodyState extends State<_MoveDestinationSheetBody> {
                 )
               : ListView.separated(
                   key: const ValueKey('move-picker-list'),
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  padding: const EdgeInsets.fromLTRB(0, 4, 0, 20),
                   itemCount: rows.length,
                   separatorBuilder: (_, _) => Divider(
                     height: 1,
@@ -448,33 +487,6 @@ class _MoveDestinationSheetBodyState extends State<_MoveDestinationSheetBody> {
                     inkMode: inkMode,
                   ),
                 ),
-        ),
-        Divider(height: 1, thickness: 0.6, color: dividerColor),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-          child: SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: FilledButton(
-              key: const ValueKey('move-picker-confirm'),
-              onPressed: canMoveHere
-                  ? () => moyuePopCurrentRoute(context, destination)
-                  : null,
-              style: FilledButton.styleFrom(
-                elevation: 0,
-                backgroundColor: inkMode ? colors.onSurface : null,
-                foregroundColor: inkMode ? colors.surface : null,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(inkMode ? 2 : 12),
-                ),
-              ),
-              child: Text(
-                confirmLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
         ),
       ],
     );

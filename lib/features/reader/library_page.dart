@@ -491,28 +491,28 @@ class LibraryPageState extends State<LibraryPage>
             left: 16,
             right: 16,
             bottom: MediaQuery.paddingOf(context).bottom + 88,
-            child: _DragBarReveal(
-              inkMode: inkMode,
-              reduced: reduced,
-              child: _DragActionBar(
+            child: Center(
+              child: _DragBarReveal(
                 inkMode: inkMode,
-                children: [
-                  Expanded(
-                    child: DragTarget<_LibraryMovePayload>(
+                reduced: reduced,
+                child: _DragGlassPill(
+                  inkMode: inkMode,
+                  children: [
+                    DragTarget<_LibraryMovePayload>(
                       key: const ValueKey('library-drag-choose-target'),
                       onWillAcceptWithDetails: (details) =>
                           details.data.documents.isNotEmpty ||
                           details.data.folders.isNotEmpty,
                       onAcceptWithDetails: (details) =>
                           unawaited(_chooseLibraryDestination(details.data)),
-                      builder: (context, candidates, _) => _MoveTargetSurface(
+                      builder: (context, candidates, _) => _DragPillSegment(
                         icon: Icons.folder_open_outlined,
-                        label: l10n.chooseTargetFolder,
+                        label: l10n.moveTo,
                         active: candidates.isNotEmpty,
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -1220,17 +1220,17 @@ class _FolderPageState extends State<_FolderPage> {
           Positioned.fill(child: listContent),
           if (_dragging)
             Positioned(
-              left: 12,
-              right: 12,
-              bottom: MediaQuery.paddingOf(context).bottom + 12,
-              child: _DragBarReveal(
-                inkMode: inkMode,
-                reduced: reduced,
-                child: _DragActionBar(
+              left: 16,
+              right: 16,
+              bottom: MediaQuery.paddingOf(context).bottom + 14,
+              child: Center(
+                child: _DragBarReveal(
                   inkMode: inkMode,
-                  children: [
-                    Expanded(
-                      child: DragTarget<_FolderMovePayload>(
+                  reduced: reduced,
+                  child: _DragGlassPill(
+                    inkMode: inkMode,
+                    children: [
+                      DragTarget<_FolderMovePayload>(
                         key: const ValueKey('folder-drag-to-home'),
                         onWillAcceptWithDetails: (details) =>
                             details.data.canMoveTo(
@@ -1240,48 +1240,42 @@ class _FolderPageState extends State<_FolderPage> {
                           details.data,
                           const MoveDestination.library(),
                         ),
-                        builder: (context, candidates, _) => _MoveTargetSurface(
+                        builder: (context, candidates, _) => _DragPillSegment(
                           icon: Icons.home_outlined,
-                          label: l10n.readingHome,
+                          label: parentDestination == null
+                              ? l10n.readingHome
+                              : l10n.dragHomeShort,
                           active: candidates.isNotEmpty,
                         ),
                       ),
-                    ),
-                    if (parentDestination != null) ...[
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DragTarget<_FolderMovePayload>(
+                      if (parentDestination != null)
+                        DragTarget<_FolderMovePayload>(
                           key: const ValueKey('folder-drag-to-parent'),
                           onWillAcceptWithDetails: (details) =>
                               details.data.canMoveTo(parentDestination),
                           onAcceptWithDetails: (details) =>
                               _moveItems(details.data, parentDestination),
-                          builder: (context, candidates, _) =>
-                              _MoveTargetSurface(
-                                icon: Icons.drive_folder_upload_outlined,
-                                label: l10n.moveToParentFolder,
-                                active: candidates.isNotEmpty,
-                              ),
+                          builder: (context, candidates, _) => _DragPillSegment(
+                            icon: Icons.drive_folder_upload_outlined,
+                            label: l10n.dragParentShort,
+                            active: candidates.isNotEmpty,
+                          ),
                         ),
-                      ),
-                    ],
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DragTarget<_FolderMovePayload>(
+                      DragTarget<_FolderMovePayload>(
                         key: const ValueKey('folder-drag-choose-other'),
                         onWillAcceptWithDetails: (details) =>
                             details.data.documents.isNotEmpty ||
                             details.data.directories.isNotEmpty,
                         onAcceptWithDetails: (details) =>
                             unawaited(_chooseMoveDestination(details.data)),
-                        builder: (context, candidates, _) => _MoveTargetSurface(
+                        builder: (context, candidates, _) => _DragPillSegment(
                           icon: Icons.folder_open_outlined,
-                          label: l10n.chooseOtherLocation,
+                          label: l10n.moreLocations,
                           active: candidates.isNotEmpty,
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -2309,8 +2303,8 @@ class _DragBarReveal extends StatelessWidget {
   }
 }
 
-class _DragActionBar extends StatelessWidget {
-  const _DragActionBar({required this.inkMode, required this.children});
+class _DragGlassPill extends StatelessWidget {
+  const _DragGlassPill({required this.inkMode, required this.children});
 
   final bool inkMode;
   final List<Widget> children;
@@ -2318,34 +2312,55 @@ class _DragActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final row = Row(children: children);
+    final dividerColor = inkMode
+        ? colors.onSurface.withValues(alpha: 0.35)
+        : colors.outlineVariant.withValues(alpha: 0.65);
+
+    final rowChildren = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) {
+        rowChildren.add(
+          Center(child: Container(width: 0.6, height: 18, color: dividerColor)),
+        );
+      }
+      rowChildren.add(children[i]);
+    }
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rowChildren,
+    );
+
     if (inkMode) {
       return Container(
-        height: 68,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        height: 44,
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: colors.surface,
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(color: colors.onSurface, width: 1.0),
         ),
-        child: row,
+        child: content,
       );
     }
+
     return GlassContainer(
-      height: 70,
-      width: double.infinity,
+      height: 46,
       useOwnLayer: true,
       quality: GlassQuality.premium,
       settings: moyueGlassSettings(context),
-      shape: const LiquidRoundedSuperellipse(borderRadius: 18),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      child: row,
+      shape: const LiquidRoundedSuperellipse(borderRadius: 23),
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(23),
+        child: content,
+      ),
     );
   }
 }
 
-class _MoveTargetSurface extends StatelessWidget {
-  const _MoveTargetSurface({
+class _DragPillSegment extends StatelessWidget {
+  const _DragPillSegment({
     required this.icon,
     required this.label,
     required this.active,
@@ -2357,43 +2372,34 @@ class _MoveTargetSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
     return AnimatedContainer(
       duration: inkMode
           ? Duration.zero
-          : moyueMotionDuration(context, const Duration(milliseconds: 140)),
-      constraints: const BoxConstraints(minHeight: 48),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: active
-            ? colors.onSurface.withValues(alpha: inkMode ? 0.14 : 0.12)
-            : inkMode
-            ? colors.surface
-            : colors.surface.withValues(alpha: 0.32),
-        borderRadius: BorderRadius.circular(inkMode ? 2 : 11),
-        border: Border.all(
-          color: active
-              ? colors.onSurface.withValues(alpha: inkMode ? 0.9 : 0.45)
-              : inkMode
-              ? colors.onSurface.withValues(alpha: 0.45)
-              : colors.outlineVariant,
-          width: inkMode ? 0.9 : 0.8,
-        ),
-      ),
+          : moyueMotionDuration(context, const Duration(milliseconds: 120)),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      color: active
+          ? colors.onSurface.withValues(alpha: inkMode ? 0.14 : 0.09)
+          : Colors.transparent,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 18),
+          Icon(
+            icon,
+            size: 17,
+            color: active ? colors.onSurface : colors.onSurfaceVariant,
+          ),
           const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w500),
+          Text(
+            label,
+            maxLines: 1,
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontSize: 13.5,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: colors.onSurface,
             ),
           ),
         ],

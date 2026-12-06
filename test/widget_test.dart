@@ -1010,17 +1010,21 @@ void main() {
 
     final sheet = find.byKey(const ValueKey('move-destination-sheet'));
     expect(sheet, findsOneWidget);
-    // 右上角具备「新建文件夹」图标按钮。
+    // 右上角具备「新建文件夹」图标按钮和轻量纯文字「移到此处」按钮（无底部实心按钮）。
     expect(
       find.byKey(const ValueKey('move-picker-new-folder')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: sheet, matching: find.byType(FilledButton)),
+      findsNothing,
+    );
     // 默认停在「阅读首页」，且子文件夹也允许移回阅读首页。
     expect(
-      find.descendant(of: sheet, matching: find.text('移到阅读首页')),
+      find.descendant(of: sheet, matching: find.text('移到此处')),
       findsOneWidget,
     );
-    final confirmButton = tester.widget<FilledButton>(
+    final confirmButton = tester.widget<TextButton>(
       find.byKey(const ValueKey('move-picker-confirm')),
     );
     expect(confirmButton.onPressed, isNotNull);
@@ -1031,13 +1035,13 @@ void main() {
       findsNothing,
     );
 
-    // 点击进入长名称文件夹，展示其下一层「一级子目录」和返回按钮。
+    // 点击进入长名称文件夹，展示其下一层「一级子目录」、全宽标题与返回按钮。
     await tester.tap(find.text(longFolderName));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('move-picker-back')), findsOneWidget);
     expect(find.text('一级子目录'), findsOneWidget);
     expect(
-      find.descendant(of: sheet, matching: find.text('移到「$longFolderName」')),
+      find.descendant(of: sheet, matching: find.text(longFolderName)),
       findsOneWidget,
     );
 
@@ -1045,35 +1049,26 @@ void main() {
     await tester.tap(find.text('一级子目录'));
     await tester.pumpAndSettle();
     expect(find.text('二级子目录'), findsOneWidget);
-    expect(
-      find.descendant(of: sheet, matching: find.text('移到「一级子目录」')),
-      findsOneWidget,
-    );
 
     await tester.tap(find.byKey(const ValueKey('move-picker-back')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('move-picker-back')));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: sheet, matching: find.text('移到阅读首页')),
-      findsOneWidget,
+      tester
+          .widget<TextButton>(find.byKey(const ValueKey('move-picker-confirm')))
+          .onPressed,
+      isNotNull,
     );
 
-    // 钻入源文件夹「来源」时，正在移动的子文件夹本身不可再钻入。
+    // 钻入源文件夹「来源」时，正在移动的子文件夹本身不可再钻入，且「移到此处」禁用。
     await tester.tap(find.descendant(of: sheet, matching: find.text('来源')));
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: sheet, matching: find.text('可回首页子目录')));
     await tester.pumpAndSettle();
-    // 仍停留在「来源」，底部按钮因“已在此位置”禁用。
-    expect(
-      find.descendant(of: sheet, matching: find.text('已在此位置')),
-      findsOneWidget,
-    );
     expect(
       tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('move-picker-confirm')),
-          )
+          .widget<TextButton>(find.byKey(const ValueKey('move-picker-confirm')))
           .onPressed,
       isNull,
     );
@@ -1124,30 +1119,18 @@ void main() {
 
     final sheet = find.byKey(const ValueKey('move-destination-sheet'));
     expect(sheet, findsOneWidget);
-    // 首页文档在阅读首页层级时底部提示「已在此位置」并禁用；进入文件夹后可用。
-    expect(
-      find.descendant(of: sheet, matching: find.text('已在此位置')),
-      findsOneWidget,
-    );
+    // 首页文档在阅读首页层级时「移到此处」禁用；进入文件夹后可用。
     expect(
       tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('move-picker-confirm')),
-          )
+          .widget<TextButton>(find.byKey(const ValueKey('move-picker-confirm')))
           .onPressed,
       isNull,
     );
     await tester.tap(find.descendant(of: sheet, matching: find.text('读书笔记')));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: sheet, matching: find.text('移到「读书笔记」')),
-      findsOneWidget,
-    );
-    expect(
       tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('move-picker-confirm')),
-          )
+          .widget<TextButton>(find.byKey(const ValueKey('move-picker-confirm')))
           .onPressed,
       isNotNull,
     );
