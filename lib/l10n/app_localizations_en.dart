@@ -632,9 +632,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get tapToContinueSelection => 'Tap items to select or deselect them';
-
-  @override
   String get searchDocuments => 'Search documents';
 
   @override

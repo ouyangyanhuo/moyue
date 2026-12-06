@@ -197,7 +197,6 @@
   "gotIt": "知道了",
   "selectedItems": "已选择 {count} 项",
   "@selectedItems": {"placeholders": {"count": {"type": "int"}}},
-  "tapToContinueSelection": "轻点条目可继续选择或取消",
   "searchDocuments": "搜索文档",
   "shareSelectedItems": "分享所选项目",
   "deleteSelectedItems": "删除所选项目",

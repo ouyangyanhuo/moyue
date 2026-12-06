@@ -186,7 +186,6 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     ]);
 
     final selectingTitle = l10n.selectedItems(_selectedSourceIds.length);
-    final selectingSubtitle = l10n.tapToContinueSelection;
 
     // 标题随列表滚动正常收起；玻璃按钮固定在视口之外的浮层里
     // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
@@ -218,9 +217,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
             SliverToBoxAdapter(
               child: FloatingPageTitle(
                 title: _selecting ? selectingTitle : l10n.subscriptionsTitle,
-                subtitle: _selecting
-                    ? selectingSubtitle
-                    : _sources.isEmpty
+                subtitle: _sources.isEmpty
                     ? null
                     : l10n.subscriptionCountRefresh(_sources.length),
               ),

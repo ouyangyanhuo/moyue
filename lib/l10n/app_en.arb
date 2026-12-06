@@ -198,7 +198,6 @@
   "gotIt": "Got it",
   "selectedItems": "{count} selected",
   "@selectedItems": {"placeholders": {"count": {"type": "int"}}},
-  "tapToContinueSelection": "Tap items to select or deselect them",
   "searchDocuments": "Search documents",
   "shareSelectedItems": "Share selected items",
   "deleteSelectedItems": "Delete selected items",

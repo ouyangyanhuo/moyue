@@ -258,7 +258,6 @@ class LibraryPageState extends State<LibraryPage>
     final filteredFolders = _visibleFolders;
 
     final selectingTitle = l10n.selectedItems(_selectionCount);
-    final selectingSubtitle = l10n.tapToContinueSelection;
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
 
@@ -314,7 +313,6 @@ class LibraryPageState extends State<LibraryPage>
           SliverToBoxAdapter(
             child: FloatingPageTitle(
               title: _selecting ? selectingTitle : l10n.libraryTitle,
-              subtitle: _selecting ? selectingSubtitle : null,
             ),
           ),
           if (widget.loadFailed)

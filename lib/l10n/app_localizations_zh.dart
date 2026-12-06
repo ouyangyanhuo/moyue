@@ -579,9 +579,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get tapToContinueSelection => '轻点条目可继续选择或取消';
-
-  @override
   String get searchDocuments => '搜索文档';
 
   @override

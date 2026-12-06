@@ -1178,12 +1178,6 @@ abstract class AppLocalizations {
   /// **'{count} selected'**
   String selectedItems(int count);
 
-  /// No description provided for @tapToContinueSelection.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap items to select or deselect them'**
-  String get tapToContinueSelection;
-
   /// No description provided for @searchDocuments.
   ///
   /// In en, this message translates to:

@@ -316,9 +316,13 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
+    final beforeY = tester.getTopLeft(find.text('第一篇')).dy;
     await tester.longPress(find.text('第一篇'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('已选择 1 项'), findsOneWidget);
+    expect(find.text('轻点条目可继续选择或取消'), findsNothing);
+    expect(tester.getTopLeft(find.text('第一篇')).dy, beforeY);
     expect(find.byKey(const ValueKey('round-search-button')), findsNothing);
     expect(find.bySemanticsLabel('新建或导入'), findsNothing);
     expect(find.bySemanticsLabel('分享所选项目'), findsOneWidget);
