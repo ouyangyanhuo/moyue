@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:moyue_application/widgets/moyue_bottom_reveal.dart';
 import 'package:intl/intl.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -17,6 +16,7 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
+import 'package:moyue_application/features/reader/move_destination_sheet.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -129,6 +129,7 @@ class LibraryPageState extends State<LibraryPage>
   final _progress = _DocumentListProgress();
   bool _creatingSample = false;
   bool _deleting = false;
+  bool _dragging = false;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
   String? _visibleQuery;
   late List<ReadingDocument> _visibleDocuments;
@@ -258,43 +259,56 @@ class LibraryPageState extends State<LibraryPage>
 
     final selectingTitle = l10n.selectedItems(_selectionCount);
     final selectingSubtitle = l10n.tapToContinueSelection;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
 
     // 标题随页面滚动正常收起；玻璃按钮固定在视口之外的浮层里
     // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
-    return FloatingPageShell(
-      searchHint: l10n.searchDocuments,
-      onSearch: (value) => setState(() => _query = value),
-      showSearch: !_selecting,
-      trailing: _selecting
-          ? Builder(
-              builder: (context) => Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  MoyueGlassIconButton(
-                    icon: const Icon(Icons.ios_share_rounded),
-                    onPressed: _shareSelected,
-                    semanticLabel: l10n.shareSelectedItems,
-                    size: 44,
-                    useOwnLayer: true,
-                    settings: moyueGlassSettings(context),
+    return Stack(
+      children: [
+        FloatingPageShell(
+          searchHint: l10n.searchDocuments,
+          onSearch: (value) => setState(() => _query = value),
+          showSearch: !_selecting,
+          trailing: _selecting
+              ? Builder(
+                  builder: (context) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MoyueGlassIconButton(
+                        icon: const Icon(Icons.drive_file_move_outline),
+                        onPressed: _moveSelected,
+                        semanticLabel: l10n.moveSelectedItems,
+                        size: 44,
+                        useOwnLayer: true,
+                        settings: moyueGlassSettings(context),
+                      ),
+                      const SizedBox(width: 8),
+                      MoyueGlassIconButton(
+                        icon: const Icon(Icons.ios_share_rounded),
+                        onPressed: _shareSelected,
+                        semanticLabel: l10n.shareSelectedItems,
+                        size: 44,
+                        useOwnLayer: true,
+                        settings: moyueGlassSettings(context),
+                      ),
+                      const SizedBox(width: 8),
+                      MoyueGlassIconButton(
+                        icon: Icon(
+                          Icons.delete_rounded,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        onPressed: _deleteSelected,
+                        semanticLabel: l10n.deleteSelectedItems,
+                        size: 44,
+                        useOwnLayer: true,
+                        settings: moyueGlassSettings(context),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  MoyueGlassIconButton(
-                    icon: Icon(
-                      Icons.delete_rounded,
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                    onPressed: _deleteSelected,
-                    semanticLabel: l10n.deleteSelectedItems,
-                    size: 44,
-                    useOwnLayer: true,
-                    settings: moyueGlassSettings(context),
-                  ),
-                ],
-              ),
-            )
-          : null,
-      child: CustomScrollView(
+                )
+              : null,
+          child: CustomScrollView(
         key: const PageStorageKey('library-scroll'),
         slivers: [
           SliverToBoxAdapter(
@@ -393,6 +407,7 @@ class LibraryPageState extends State<LibraryPage>
                         selecting: _selecting,
                         dropTarget: candidates.isNotEmpty,
                         onDragStarted: () => _selectFolderForDrag(folder),
+                        onDragEnd: _finishDrag,
                         onTap: () {
                           if (_selecting) {
                             _toggleFolderSelection(folder);
@@ -438,6 +453,7 @@ class LibraryPageState extends State<LibraryPage>
                     selected: selected,
                     selecting: _selecting,
                     onDragStarted: () => _selectForDrag(document),
+                    onDragEnd: _finishDrag,
                     onTap: () {
                       if (_selecting) {
                         _toggleSelection(document);
@@ -471,14 +487,48 @@ class LibraryPageState extends State<LibraryPage>
             ),
         ],
       ),
+        ),
+        if (_dragging)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: MediaQuery.paddingOf(context).bottom + 88,
+            child: _DragBarReveal(
+              inkMode: inkMode,
+              reduced: reduced,
+              child: _DragActionBar(
+                inkMode: inkMode,
+                children: [
+                  Expanded(
+                    child: DragTarget<_LibraryMovePayload>(
+                      key: const ValueKey('library-drag-choose-target'),
+                      onWillAcceptWithDetails: (details) =>
+                          details.data.documents.isNotEmpty ||
+                          details.data.folders.isNotEmpty,
+                      onAcceptWithDetails: (details) =>
+                          unawaited(_chooseLibraryDestination(details.data)),
+                      builder: (context, candidates, _) => _MoveTargetSurface(
+                        icon: Icons.folder_open_outlined,
+                        label: l10n.chooseTargetFolder,
+                        active: candidates.isNotEmpty,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 
   Future<void> showAddMenu() => _showAddMenu();
 
   void _selectForDrag(ReadingDocument document) {
-    if (_selectedIds.contains(document.id)) return;
-    setState(() => _selectedIds.add(document.id));
+    setState(() {
+      _selectedIds.add(document.id);
+      _dragging = true;
+    });
   }
 
   void _toggleSelection(ReadingDocument document) {
@@ -496,8 +546,37 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   void _selectFolderForDrag(LibraryFolder folder) {
-    if (_selectedFolderIds.contains(folder.id)) return;
-    setState(() => _selectedFolderIds.add(folder.id));
+    setState(() {
+      _selectedFolderIds.add(folder.id);
+      _dragging = true;
+    });
+  }
+
+  void _finishDrag() {
+    if (!mounted || !_dragging) return;
+    setState(() => _dragging = false);
+  }
+
+  Future<void> _moveSelected() async {
+    final payload = _dragSelection();
+    if (payload.documents.isEmpty && payload.folders.isEmpty) return;
+    await _chooseLibraryDestination(payload);
+  }
+
+  Future<void> _chooseLibraryDestination(_LibraryMovePayload payload) async {
+    if (!mounted) return;
+    final destination = await showMoveDestinationSheet(
+      context: context,
+      initialFolders: widget.folders,
+      canMoveTo: payload.canMoveTo,
+      isBlockedSubtree: payload.isBlockedSubtree,
+    );
+    if (!mounted || destination == null || destination.folder == null) return;
+    await _moveLibraryItems(
+      payload,
+      destination.folder!,
+      targetParentPath: destination.logicalPath,
+    );
   }
 
   Future<void> _shareSelected() async {
@@ -512,13 +591,15 @@ class LibraryPageState extends State<LibraryPage>
 
   Future<void> _moveLibraryItems(
     _LibraryMovePayload payload,
-    LibraryFolder target,
-  ) async {
+    LibraryFolder target, {
+    String targetParentPath = '',
+  }) async {
     try {
       await MoyueStorageService.instance.moveLibraryItems(
         documents: payload.documents,
         folders: payload.folders,
         target: target,
+        targetParentPath: targetParentPath,
       );
       if (mounted) {
         setState(() {
@@ -869,6 +950,7 @@ class _DraggableFolderTile extends StatelessWidget {
     required this.dropTarget,
     required this.onTap,
     required this.onDragStarted,
+    this.onDragEnd,
     this.titleHeroTag,
   });
 
@@ -879,6 +961,7 @@ class _DraggableFolderTile extends StatelessWidget {
   final bool dropTarget;
   final VoidCallback onTap;
   final VoidCallback onDragStarted;
+  final VoidCallback? onDragEnd;
   final Object? titleHeroTag;
 
   @override
@@ -897,6 +980,7 @@ class _DraggableFolderTile extends StatelessWidget {
       buildData: dragData,
       hapticFeedbackOnStart: true,
       onDragStarted: onDragStarted,
+      onDragEnd: (_) => onDragEnd?.call(),
       feedback: _DragFeedbackScale(
         child: SizedBox(
           width: width,
@@ -942,15 +1026,7 @@ class _FolderPageState extends State<_FolderPage> {
   bool _deleting = false;
   final Set<String> _selectedIds = {};
   final Set<String> _selectedDirectories = {};
-  final GlobalKey _expandedDropAreaKey = GlobalKey(
-    debugLabel: 'expanded-folder-drop-area',
-  );
-  List<_MoveDestination> _dropTargets = const [];
   bool _dragging = false;
-  _FolderMovePayload? _expandedDropSelection;
-  Timer? _collapseExpandedTimer;
-  Offset? _lastDragGlobalPosition;
-  final ValueNotifier<double> _expandSheetProgress = ValueNotifier<double>(0);
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
 
   bool get _selecting =>
@@ -972,22 +1048,21 @@ class _FolderPageState extends State<_FolderPage> {
   );
   int get _selectionCount => _selectedIds.length + _selectedDirectories.length;
 
+  String get _parentSubPath {
+    final slash = widget.subPath.lastIndexOf('/');
+    return slash < 0 ? '' : widget.subPath.substring(0, slash);
+  }
+
   @override
   void initState() {
     super.initState();
     _folder = widget.folder;
     unawaited(_progress.load(_childrenOf(_folder.documents).docs));
-    _dropTargets = _buildMoveDestinations([
-      _folder,
-      ...widget.initialDestinations.where((folder) => folder.id != _folder.id),
-    ]);
     MoyueStorageService.instance.addListener(_reloadFolder);
   }
 
   @override
   void dispose() {
-    _collapseExpandedTimer?.cancel();
-    _expandSheetProgress.dispose();
     _progress.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
     super.dispose();
@@ -1057,38 +1132,48 @@ class _FolderPageState extends State<_FolderPage> {
                     : '${widget.subPath}/$name';
                 final selected = _selectedDirectories.contains(childPath);
                 final subDirHeroTag = 'folder-title:${_folder.id}:$childPath';
+                final subDirDestination = MoveDestination.folder(
+                  _folder,
+                  logicalPath: childPath,
+                );
                 return MoyueAnimatedListItem(
                   key: ValueKey('sub-dir-row-$childPath'),
                   itemId: 'dir:$name',
                   tracker: _reorderTracker,
-                  child: _DraggableSubDirTile(
-                    name: name,
-                    titleHeroTag: subDirHeroTag,
-                    docCount: children.dirDocCounts[name] ?? 0,
-                    latestUpdatedAt: children.dirLatestUpdated[name],
-                    selected: selected,
-                    selecting: _selecting,
-                    dragData: () => _dragSelection(directory: childPath),
-                    onDragStarted: () => _selectDirectoryForDrag(childPath),
-                    onDragUpdate: _handleFolderDragUpdate,
-                    onDragEnd: _finishDrag,
-                    onTap: () {
-                      if (_selecting) {
-                        _toggleDirectorySelection(childPath);
-                      } else {
-                        Navigator.of(context).push(
-                          moyuePageRoute<void>(
-                            context: context,
-                            builder: (_) => _FolderPage(
-                              folder: _folder,
-                              subPath: childPath,
-                              initialDestinations: widget.initialDestinations,
-                              titleHeroTag: subDirHeroTag,
+                  child: DragTarget<_FolderMovePayload>(
+                    onWillAcceptWithDetails: (details) =>
+                        details.data.canMoveTo(subDirDestination),
+                    onAcceptWithDetails: (details) =>
+                        _moveItems(details.data, subDirDestination),
+                    builder: (context, candidates, _) => _DraggableSubDirTile(
+                      name: name,
+                      titleHeroTag: subDirHeroTag,
+                      docCount: children.dirDocCounts[name] ?? 0,
+                      latestUpdatedAt: children.dirLatestUpdated[name],
+                      selected: selected,
+                      selecting: _selecting,
+                      dropTarget: candidates.isNotEmpty,
+                      dragData: () => _dragSelection(directory: childPath),
+                      onDragStarted: () => _selectDirectoryForDrag(childPath),
+                      onDragEnd: _finishDrag,
+                      onTap: () {
+                        if (_selecting) {
+                          _toggleDirectorySelection(childPath);
+                        } else {
+                          Navigator.of(context).push(
+                            moyuePageRoute<void>(
+                              context: context,
+                              builder: (_) => _FolderPage(
+                                folder: _folder,
+                                subPath: childPath,
+                                initialDestinations: widget.initialDestinations,
+                                titleHeroTag: subDirHeroTag,
+                              ),
                             ),
-                          ),
-                        );
-                      }
-                    },
+                          );
+                        }
+                      },
+                    ),
                   ),
                 );
               }
@@ -1108,7 +1193,6 @@ class _FolderPageState extends State<_FolderPage> {
                   selected: selected,
                   selecting: _selecting,
                   onDragStarted: () => _selectForDrag(document),
-                  onDragUpdate: _handleFolderDragUpdate,
                   onDragEnd: _finishDrag,
                   onTap: () {
                     if (_selecting) {
@@ -1127,62 +1211,79 @@ class _FolderPageState extends State<_FolderPage> {
               );
             },
           );
+    final parentDestination = widget.subPath.isNotEmpty
+        ? MoveDestination.folder(_folder, logicalPath: _parentSubPath)
+        : null;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
           const Positioned.fill(child: MoyueBackdrop()),
-          Positioned.fill(
-            child: ValueListenableBuilder<double>(
-              valueListenable: _expandSheetProgress,
-              child: listContent,
-              builder: (context, progress, child) {
-                final scale = inkMode || reduced ? 1.0 : 1.0 - 0.06 * progress;
-                final dimAlpha = inkMode ? 0.0 : 0.30 * progress;
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Transform.scale(scale: scale, child: child),
-                    IgnorePointer(
-                      child: ColoredBox(
-                        color: Colors.black.withValues(alpha: dimAlpha),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
+          Positioned.fill(child: listContent),
           if (_dragging)
             Positioned(
               left: 12,
               right: 12,
               bottom: MediaQuery.paddingOf(context).bottom + 12,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(begin: 0, end: 1),
-                duration: inkMode
-                    ? Duration.zero
-                    : reduced
-                    ? MoyueMotion.reducedFade
-                    : MoyueMotion.duration(
-                        context,
-                        const Duration(milliseconds: 240),
-                      ),
-                curve: MoyueMotion.continuityCurve,
-                builder: (context, t, child) => Opacity(
-                  opacity: t.clamp(0.0, 1.0),
-                  alwaysIncludeSemantics: true,
-                  child: inkMode || reduced
-                      ? child
-                      : Transform.translate(
-                          offset: Offset(0, (1.0 - t) * 16.0),
-                          child: child,
+              child: _DragBarReveal(
+                inkMode: inkMode,
+                reduced: reduced,
+                child: _DragActionBar(
+                  inkMode: inkMode,
+                  children: [
+                    Expanded(
+                      child: DragTarget<_FolderMovePayload>(
+                        key: const ValueKey('folder-drag-to-home'),
+                        onWillAcceptWithDetails: (details) =>
+                            details.data.canMoveTo(
+                              const MoveDestination.library(),
+                            ),
+                        onAcceptWithDetails: (details) => _moveItems(
+                          details.data,
+                          const MoveDestination.library(),
                         ),
-                ),
-                child: _FolderDropTray(
-                  targets: _dropTargets,
-                  onMove: _moveItems,
-                  onExpand: _showExpandedDropTargets,
+                        builder: (context, candidates, _) => _MoveTargetSurface(
+                          icon: Icons.home_outlined,
+                          label: l10n.readingHome,
+                          active: candidates.isNotEmpty,
+                        ),
+                      ),
+                    ),
+                    if (parentDestination != null) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DragTarget<_FolderMovePayload>(
+                          key: const ValueKey('folder-drag-to-parent'),
+                          onWillAcceptWithDetails: (details) =>
+                              details.data.canMoveTo(parentDestination),
+                          onAcceptWithDetails: (details) =>
+                              _moveItems(details.data, parentDestination),
+                          builder: (context, candidates, _) =>
+                              _MoveTargetSurface(
+                                icon: Icons.drive_folder_upload_outlined,
+                                label: l10n.moveToParentFolder,
+                                active: candidates.isNotEmpty,
+                              ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DragTarget<_FolderMovePayload>(
+                        key: const ValueKey('folder-drag-choose-other'),
+                        onWillAcceptWithDetails: (details) =>
+                            details.data.documents.isNotEmpty ||
+                            details.data.directories.isNotEmpty,
+                        onAcceptWithDetails: (details) =>
+                            unawaited(_chooseMoveDestination(details.data)),
+                        builder: (context, candidates, _) => _MoveTargetSurface(
+                          icon: Icons.folder_open_outlined,
+                          label: l10n.chooseOtherLocation,
+                          active: candidates.isNotEmpty,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1211,32 +1312,6 @@ class _FolderPageState extends State<_FolderPage> {
                   onTitleTap: _selecting || widget.subPath.isNotEmpty
                       ? null
                       : _renameFolder,
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: MediaQuery.sizeOf(context).height * 0.68,
-            child: SizedBox(
-              key: _expandedDropAreaKey,
-              child: IgnorePointer(
-                ignoring: _expandedDropSelection == null,
-                child: MoyueBottomReveal(
-                  visible: _expandedDropSelection != null,
-                  progressNotifier: _expandSheetProgress,
-                  child: BottomSheet(
-                    key: const ValueKey('expanded-folder-drop-sheet'),
-                    enableDrag: false,
-                    backgroundColor: Colors.transparent,
-                    onClosing: () {},
-                    builder: (_) => _ExpandedFolderDropSheet(
-                      targets: _dropTargets,
-                      onAccept: _acceptExpandedDestination,
-                    ),
-                  ),
                 ),
               ),
             ),
@@ -1338,7 +1413,6 @@ class _FolderPageState extends State<_FolderPage> {
       _selectedIds.add(document.id);
       _dragging = true;
     });
-    unawaited(_loadDropTargets());
   }
 
   void _selectDirectoryForDrag(String logicalPath) {
@@ -1346,128 +1420,11 @@ class _FolderPageState extends State<_FolderPage> {
       _selectedDirectories.add(logicalPath);
       _dragging = true;
     });
-    unawaited(_loadDropTargets());
   }
 
   void _finishDrag() {
-    if (!mounted) return;
-    _cancelExpandedDropCollapse();
-    _lastDragGlobalPosition = null;
-    setState(() {
-      _dragging = false;
-      _expandedDropSelection = null;
-    });
-  }
-
-  Future<void> _loadDropTargets() async {
-    try {
-      final folders = await MoyueStorageService.instance.loadFolders();
-      if (!mounted) return;
-      final destinations = folders.isEmpty
-          ? widget.initialDestinations
-          : folders;
-      final currentMatches = destinations.where(
-        (folder) => folder.id == _folder.id,
-      );
-      if (currentMatches.isNotEmpty) _folder = currentMatches.first;
-      setState(
-        () => _dropTargets = _buildMoveDestinations([
-          _folder,
-          ...destinations.where((folder) => folder.id != _folder.id),
-        ]),
-      );
-    } on Object {
-      // “阅读首页”目标不依赖数据库，即使其他文件夹加载失败，
-      // 文档仍然可以从当前文件夹拖回首页。
-    }
-  }
-
-  List<_MoveDestination> _buildMoveDestinations(List<LibraryFolder> folders) {
-    final uniqueFolders = <String, LibraryFolder>{
-      for (final folder in folders) folder.id: folder,
-    }.values.toList(growable: false);
-    return [
-      const _MoveDestination.library(),
-      for (final folder in uniqueFolders.skip(1))
-        _MoveDestination.folder(folder),
-      if (uniqueFolders.isNotEmpty)
-        _MoveDestination.folder(uniqueFolders.first),
-      for (final folder in uniqueFolders)
-        for (final path in _logicalDirectoryPaths(folder))
-          _MoveDestination.folder(folder, logicalPath: path),
-    ];
-  }
-
-  List<String> _logicalDirectoryPaths(LibraryFolder folder) {
-    final paths = <String>{...folder.subfolderPaths};
-    void addParents(String value) {
-      var current = value;
-      while (current.isNotEmpty && current != '.') {
-        paths.add(current);
-        final slash = current.lastIndexOf('/');
-        current = slash < 0 ? '' : current.substring(0, slash);
-      }
-    }
-
-    for (final document in folder.documents) {
-      final logicalPath = document.logicalPath;
-      if (logicalPath == null || !logicalPath.contains('/')) continue;
-      addParents(logicalPath.substring(0, logicalPath.lastIndexOf('/')));
-    }
-    return paths.toList()..sort();
-  }
-
-  Future<void> _showExpandedDropTargets(_FolderMovePayload selection) async {
-    if (!mounted || !_dragging || _expandedDropSelection != null) return;
-    _cancelExpandedDropCollapse();
-    setState(() => _expandedDropSelection = selection);
-  }
-
-  Future<void> _acceptExpandedDestination(_MoveDestination target) async {
-    final selection = _expandedDropSelection;
-    if (selection == null) return;
-    _cancelExpandedDropCollapse();
-    if (mounted) setState(() => _expandedDropSelection = null);
-    await _moveItems(selection, target);
-  }
-
-  void _handleFolderDragUpdate(DragUpdateDetails details) {
-    _lastDragGlobalPosition = details.globalPosition;
-    if (_expandedDropSelection == null) {
-      _cancelExpandedDropCollapse();
-      return;
-    }
-    final bounds = _expandedDropBounds;
-    if (bounds == null) return;
-    if (bounds.inflate(8).contains(details.globalPosition)) {
-      _cancelExpandedDropCollapse();
-      return;
-    }
-    if (_collapseExpandedTimer?.isActive ?? false) return;
-    _collapseExpandedTimer = Timer(const Duration(milliseconds: 90), () {
-      _collapseExpandedTimer = null;
-      if (!mounted || !_dragging || _expandedDropSelection == null) return;
-      final position = _lastDragGlobalPosition;
-      final currentBounds = _expandedDropBounds;
-      if (position == null ||
-          currentBounds == null ||
-          currentBounds.inflate(8).contains(position)) {
-        return;
-      }
-      setState(() => _expandedDropSelection = null);
-    });
-  }
-
-  Rect? get _expandedDropBounds {
-    final renderObject = _expandedDropAreaKey.currentContext
-        ?.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
-    return renderObject.localToGlobal(Offset.zero) & renderObject.size;
-  }
-
-  void _cancelExpandedDropCollapse() {
-    _collapseExpandedTimer?.cancel();
-    _collapseExpandedTimer = null;
+    if (!mounted || !_dragging) return;
+    setState(() => _dragging = false);
   }
 
   Future<void> _showSelectionActions() async {
@@ -1525,40 +1482,15 @@ class _FolderPageState extends State<_FolderPage> {
 
   Future<void> _chooseMoveDestination(_FolderMovePayload selection) async {
     if (!mounted) return;
-    final List<LibraryFolder> folders;
-    try {
-      folders = await MoyueStorageService.instance.loadFolders();
-    } on Object catch (error, stack) {
-      logMoyueFailure('Load move destinations', error, stack);
-      if (mounted) showMoyueSnackBar(context, context.l10n.libraryLoadFailed);
-      return;
-    }
-    final currentMatches = folders.where((folder) => folder.id == _folder.id);
-    if (currentMatches.isNotEmpty) _folder = currentMatches.first;
-    final targets = _buildMoveDestinations([
+    final folders = <LibraryFolder>[
       _folder,
-      ...folders.where((folder) => folder.id != _folder.id),
-    ]).where(selection.canMoveTo).toList(growable: false);
-    if (!mounted) return;
-    if (targets.isEmpty) {
-      await _showNotice(
-        context,
-        context.l10n.noAvailableLocation,
-        context.l10n.noAvailableLocationDescription,
-      );
-      return;
-    }
-    final target = await showMoyueActionMenu<_MoveDestination>(
+      ...widget.initialDestinations.where((folder) => folder.id != _folder.id),
+    ];
+    final target = await showMoveDestinationSheet(
       context: context,
-      title: context.l10n.moveToTitle,
-      actions: [
-        for (final target in targets)
-          MoyueMenuAction(
-            value: target,
-            label: target.label(context),
-            icon: target.isLibrary ? Icons.home_outlined : Icons.folder_rounded,
-          ),
-      ],
+      initialFolders: folders,
+      canMoveTo: selection.canMoveTo,
+      isBlockedSubtree: selection.isBlockedSubtree,
     );
     if (target != null && mounted) await _moveItems(selection, target);
   }
@@ -1627,7 +1559,7 @@ class _FolderPageState extends State<_FolderPage> {
 
   Future<void> _moveItems(
     _FolderMovePayload selection,
-    _MoveDestination target,
+    MoveDestination target,
   ) async {
     try {
       await MoyueStorageService.instance.moveFolderItems(
@@ -1642,7 +1574,6 @@ class _FolderPageState extends State<_FolderPage> {
         _selectedIds.clear();
         _selectedDirectories.clear();
         _dragging = false;
-        _expandedDropSelection = null;
       });
       final folders = await MoyueStorageService.instance.loadFolders();
       if (!mounted) return;
@@ -1904,6 +1835,7 @@ class _SubDirTile extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.selecting = false,
+    this.dropTarget = false,
     this.elevated = false,
     this.titleHeroTag,
   });
@@ -1914,12 +1846,14 @@ class _SubDirTile extends StatelessWidget {
   final bool selected;
   final bool selecting;
   final VoidCallback onTap;
+  final bool dropTarget;
   final bool elevated;
   final Object? titleHeroTag;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final emphasized = dropTarget || selected;
     final subtitle = [
       context.l10n.documentCount(docCount),
       if (latestUpdatedAt != null)
@@ -1928,15 +1862,16 @@ class _SubDirTile extends StatelessWidget {
     return _LibraryFolderRow(
       selected: selected,
       selecting: selecting,
+      dropTarget: dropTarget,
       elevated: elevated,
       titleHeroTag: titleHeroTag,
       onTap: onTap,
       title: name,
       subtitle: subtitle,
       icon: Icon(
-        selected ? Icons.folder_rounded : Icons.folder_outlined,
+        emphasized ? Icons.folder_rounded : Icons.folder_outlined,
         size: 22,
-        color: selected ? colors.onSurface : colors.onSurfaceVariant,
+        color: emphasized ? colors.onSurface : colors.onSurfaceVariant,
       ),
     );
   }
@@ -1949,10 +1884,10 @@ class _DraggableSubDirTile extends StatelessWidget {
     this.latestUpdatedAt,
     required this.selected,
     this.selecting = false,
+    this.dropTarget = false,
     required this.dragData,
     required this.onTap,
     required this.onDragStarted,
-    required this.onDragUpdate,
     required this.onDragEnd,
     this.titleHeroTag,
   });
@@ -1962,10 +1897,10 @@ class _DraggableSubDirTile extends StatelessWidget {
   final DateTime? latestUpdatedAt;
   final bool selected;
   final bool selecting;
+  final bool dropTarget;
   final _FolderMovePayload Function() dragData;
   final VoidCallback onTap;
   final VoidCallback onDragStarted;
-  final ValueChanged<DragUpdateDetails> onDragUpdate;
   final VoidCallback onDragEnd;
   final Object? titleHeroTag;
 
@@ -1978,6 +1913,7 @@ class _DraggableSubDirTile extends StatelessWidget {
       latestUpdatedAt: latestUpdatedAt,
       selected: selected,
       selecting: selecting,
+      dropTarget: dropTarget,
       titleHeroTag: titleHeroTag,
       onTap: onTap,
     );
@@ -1985,7 +1921,6 @@ class _DraggableSubDirTile extends StatelessWidget {
       buildData: dragData,
       hapticFeedbackOnStart: true,
       onDragStarted: onDragStarted,
-      onDragUpdate: onDragUpdate,
       onDragEnd: (_) => onDragEnd(),
       feedback: _DragFeedbackScale(
         child: SizedBox(
@@ -2341,145 +2276,74 @@ class _DragFeedbackScale extends StatelessWidget {
   }
 }
 
-class _FolderDropTray extends StatefulWidget {
-  const _FolderDropTray({
-    required this.targets,
-    required this.onMove,
-    required this.onExpand,
+class _DragBarReveal extends StatelessWidget {
+  const _DragBarReveal({
+    required this.inkMode,
+    required this.reduced,
+    required this.child,
   });
 
-  final List<_MoveDestination> targets;
-  final Future<void> Function(
-    _FolderMovePayload selection,
-    _MoveDestination target,
-  )
-  onMove;
-  final Future<void> Function(_FolderMovePayload selection) onExpand;
+  final bool inkMode;
+  final bool reduced;
+  final Widget child;
 
   @override
-  State<_FolderDropTray> createState() => _FolderDropTrayState();
-}
-
-class _FolderDropTrayState extends State<_FolderDropTray> {
-  Timer? _expandTimer;
-
-  @override
-  void dispose() {
-    _expandTimer?.cancel();
-    super.dispose();
-  }
-
-  void _scheduleExpand(_FolderMovePayload selection) {
-    if (_expandTimer?.isActive ?? false) return;
-    _expandTimer = Timer(
-      const Duration(milliseconds: 320),
-      () => unawaited(widget.onExpand(selection)),
+  Widget build(BuildContext context) {
+    if (inkMode) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: reduced
+          ? MoyueMotion.reducedFade
+          : MoyueMotion.duration(context, const Duration(milliseconds: 220)),
+      curve: MoyueMotion.continuityCurve,
+      builder: (context, t, builtChild) => Opacity(
+        opacity: t.clamp(0.0, 1.0),
+        alwaysIncludeSemantics: true,
+        child: reduced
+            ? builtChild
+            : Transform.translate(
+                offset: Offset(0, (1.0 - t) * 14.0),
+                child: builtChild,
+              ),
+      ),
+      child: child,
     );
   }
-
-  void _cancelExpand() {
-    _expandTimer?.cancel();
-    _expandTimer = null;
-  }
-
-  @override
-  Widget build(BuildContext context) => GlassContainer(
-    height: 76,
-    width: double.infinity,
-    useOwnLayer: true,
-    quality: GlassQuality.premium,
-    settings: moyueGlassSettings(context),
-    shape: const LiquidRoundedSuperellipse(borderRadius: 18),
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    child: Row(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.drive_file_move_outline, size: 20),
-              const SizedBox(height: 2),
-              Text(
-                context.l10n.moveToTitle,
-                style: const TextStyle(fontSize: 11),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              const estimatedTargetWidth = 108.0;
-              final capacity = (constraints.maxWidth / estimatedTargetWidth)
-                  .floor()
-                  .clamp(1, widget.targets.length);
-              final overflow = widget.targets.length > capacity;
-              final visibleCount = overflow
-                  ? (capacity - 1).clamp(0, widget.targets.length)
-                  : capacity;
-              final visible = widget.targets.take(visibleCount).toList();
-              return Row(
-                children: [
-                  for (var index = 0; index < visible.length; index++) ...[
-                    Flexible(
-                      child: _MoveTargetChip(
-                        target: visible[index],
-                        onAccept: widget.onMove,
-                      ),
-                    ),
-                    if (index != visible.length - 1 || overflow)
-                      const SizedBox(width: 8),
-                  ],
-                  if (overflow)
-                    Expanded(
-                      child: DragTarget<_FolderMovePayload>(
-                        onWillAcceptWithDetails: (details) =>
-                            widget.targets.any(details.data.canMoveTo),
-                        onMove: (details) => _scheduleExpand(details.data),
-                        onLeave: (_) => _cancelExpand(),
-                        onAcceptWithDetails: (details) {
-                          _cancelExpand();
-                          unawaited(widget.onExpand(details.data));
-                        },
-                        builder: (context, candidates, _) => _MoveTargetSurface(
-                          icon: Icons.more_horiz_rounded,
-                          label: context.l10n.moreFolders,
-                          active: candidates.isNotEmpty,
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
-class _MoveTargetChip extends StatelessWidget {
-  const _MoveTargetChip({required this.target, required this.onAccept});
+class _DragActionBar extends StatelessWidget {
+  const _DragActionBar({required this.inkMode, required this.children});
 
-  final _MoveDestination target;
-  final Future<void> Function(
-    _FolderMovePayload selection,
-    _MoveDestination target,
-  )
-  onAccept;
+  final bool inkMode;
+  final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => DragTarget<_FolderMovePayload>(
-    onWillAcceptWithDetails: (details) => details.data.canMoveTo(target),
-    onAcceptWithDetails: (details) => onAccept(details.data, target),
-    builder: (context, candidates, _) => _MoveTargetSurface(
-      icon: target.isLibrary ? Icons.home_outlined : Icons.folder_rounded,
-      label: target.label(context),
-      active: candidates.isNotEmpty,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final row = Row(children: children);
+    if (inkMode) {
+      return Container(
+        height: 68,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(2),
+          border: Border.all(color: colors.onSurface, width: 1.0),
+        ),
+        child: row,
+      );
+    }
+    return GlassContainer(
+      height: 70,
+      width: double.infinity,
+      useOwnLayer: true,
+      quality: GlassQuality.premium,
+      settings: moyueGlassSettings(context),
+      shape: const LiquidRoundedSuperellipse(borderRadius: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      child: row,
+    );
+  }
 }
 
 class _MoveTargetSurface extends StatelessWidget {
@@ -2496,187 +2360,47 @@ class _MoveTargetSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final inkMode = MoyueMotion.isInkModeOf(context);
     return AnimatedContainer(
-      duration: moyueMotionDuration(context, const Duration(milliseconds: 140)),
-      constraints: const BoxConstraints(minWidth: 88, minHeight: 48),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      duration: inkMode
+          ? Duration.zero
+          : moyueMotionDuration(context, const Duration(milliseconds: 140)),
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: active
-            ? colors.onSurface.withValues(alpha: 0.12)
-            : colors.surface.withValues(alpha: 0.28),
-        borderRadius: BorderRadius.circular(10),
+            ? colors.onSurface.withValues(alpha: inkMode ? 0.14 : 0.12)
+            : inkMode
+            ? colors.surface
+            : colors.surface.withValues(alpha: 0.32),
+        borderRadius: BorderRadius.circular(inkMode ? 2 : 11),
         border: Border.all(
           color: active
+              ? colors.onSurface.withValues(alpha: inkMode ? 0.9 : 0.45)
+              : inkMode
               ? colors.onSurface.withValues(alpha: 0.45)
               : colors.outlineVariant,
+          width: inkMode ? 0.9 : 0.8,
         ),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 18),
-          const SizedBox(width: 7),
+          const SizedBox(width: 6),
           Flexible(
-            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w500),
+            ),
           ),
         ],
       ),
     );
-  }
-}
-
-class _ExpandedFolderDropSheet extends StatefulWidget {
-  const _ExpandedFolderDropSheet({
-    required this.targets,
-    required this.onAccept,
-  });
-
-  final List<_MoveDestination> targets;
-  final Future<void> Function(_MoveDestination target) onAccept;
-
-  @override
-  State<_ExpandedFolderDropSheet> createState() =>
-      _ExpandedFolderDropSheetState();
-}
-
-class _ExpandedFolderDropSheetState extends State<_ExpandedFolderDropSheet> {
-  final ScrollController _scrollController = ScrollController();
-  Timer? _autoScrollTimer;
-
-  @override
-  void dispose() {
-    _autoScrollTimer?.cancel();
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  void _handleDragMove(DragTargetDetails<_FolderMovePayload> details) {
-    final screenHeight = MediaQuery.sizeOf(context).height;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final nearBottom = details.offset.dy > screenHeight - bottomInset - 92;
-    if (!nearBottom) {
-      _stopAutoScroll();
-      return;
-    }
-    _startAutoScroll();
-  }
-
-  void _startAutoScroll() {
-    if (_autoScrollTimer?.isActive ?? false) return;
-    _autoScrollTimer = Timer.periodic(const Duration(milliseconds: 32), (_) {
-      if (!_scrollController.hasClients) return;
-      final position = _scrollController.position;
-      final next = (position.pixels + 14).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
-      );
-      if (next == position.pixels) {
-        _stopAutoScroll();
-      } else {
-        _scrollController.jumpTo(next);
-      }
-    });
-  }
-
-  void _stopAutoScroll() {
-    _autoScrollTimer?.cancel();
-    _autoScrollTimer = null;
-  }
-
-  @override
-  Widget build(BuildContext context) => MoyueMaterialSheet(
-    expand: true,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              context.l10n.dragToDestination,
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: GridView.builder(
-              key: const ValueKey('expanded-folder-target-grid'),
-              controller: _scrollController,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8,
-                mainAxisExtent: 56,
-              ),
-              itemCount: widget.targets.length,
-              itemBuilder: (context, index) {
-                final target = widget.targets[index];
-                return DragTarget<_FolderMovePayload>(
-                  onWillAcceptWithDetails: (details) =>
-                      details.data.canMoveTo(target),
-                  onMove: _handleDragMove,
-                  onAcceptWithDetails: (_) =>
-                      unawaited(widget.onAccept(target)),
-                  builder: (context, candidates, _) => _MoveTargetSurface(
-                    icon: target.isLibrary
-                        ? Icons.home_outlined
-                        : Icons.folder_rounded,
-                    label: target.label(context),
-                    active: candidates.isNotEmpty,
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 56,
-            width: double.infinity,
-            child: DragTarget<_FolderMovePayload>(
-              key: const ValueKey('expanded-folder-auto-scroll-target'),
-              onWillAcceptWithDetails: (_) {
-                _startAutoScroll();
-                return true;
-              },
-              onMove: (_) => _startAutoScroll(),
-              onLeave: (_) => _stopAutoScroll(),
-              builder: (context, candidates, _) => AnimatedContainer(
-                duration: moyueMotionDuration(
-                  context,
-                  const Duration(milliseconds: 120),
-                ),
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: candidates.isEmpty
-                      ? Colors.transparent
-                      : Theme.of(context).colorScheme.primary
-                            .withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Text(context.l10n.dragToScroll),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _MoveDestination {
-  const _MoveDestination.library() : folder = null, logicalPath = '';
-  const _MoveDestination.folder(this.folder, {this.logicalPath = ''});
-
-  final LibraryFolder? folder;
-  final String logicalPath;
-  bool get isLibrary => folder == null;
-  String label(BuildContext context) {
-    if (isLibrary) return context.l10n.readingHome;
-    if (logicalPath.isEmpty) return folder!.name;
-    return '${folder!.name} / ${logicalPath.replaceAll('/', ' / ')}';
   }
 }
 
@@ -2691,22 +2415,25 @@ class _FolderMovePayload {
   final List<ReadingDocument> documents;
   final List<String> directories;
 
-  bool canMoveTo(_MoveDestination target) {
+  bool isBlockedSubtree(LibraryFolder root, String logicalPath) {
+    if (root.id != sourceRoot.id) return false;
+    for (final directory in directories) {
+      if (logicalPath == directory || logicalPath.startsWith('$directory/')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool canMoveTo(MoveDestination target) {
     if (target.isLibrary) {
-      // 子目录不能被拆散成首页单文档；若未来支持“提升为根文件夹”，
-      // 应在存储层增加独立事务后再开放此目标。
-      return directories.isEmpty && documents.isNotEmpty;
+      return documents.isNotEmpty || directories.isNotEmpty;
     }
     final targetFolder = target.folder!;
     if (targetFolder.id != sourceRoot.id) {
       return documents.isNotEmpty || directories.isNotEmpty;
     }
-    for (final directory in directories) {
-      if (target.logicalPath == directory ||
-          target.logicalPath.startsWith('$directory/')) {
-        return false;
-      }
-    }
+    if (isBlockedSubtree(targetFolder, target.logicalPath)) return false;
     final hasMovableDirectory = directories.any((directory) {
       final slash = directory.lastIndexOf('/');
       final parent = slash < 0 ? '' : directory.substring(0, slash);
@@ -2728,6 +2455,16 @@ class _LibraryMovePayload {
 
   final List<ReadingDocument> documents;
   final List<LibraryFolder> folders;
+
+  bool isBlockedSubtree(LibraryFolder root, String logicalPath) =>
+      folders.any((folder) => folder.id == root.id);
+
+  bool canMoveTo(MoveDestination target) {
+    if (target.isLibrary) return false;
+    final targetFolder = target.folder!;
+    if (isBlockedSubtree(targetFolder, target.logicalPath)) return false;
+    return documents.isNotEmpty || folders.isNotEmpty;
+  }
 }
 
 Future<void> _deleteLibraryItems(

@@ -935,4 +935,174 @@ void main() {
     expect(folders, hasLength(1));
     expect(folders.single.documents, hasLength(2));
   });
+
+  test('子文件夹可提升回阅读首页成为独立根文件夹并保留嵌套结构与资源', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-promote-folder-');
+    final store = _IndexedMemoryStore(root);
+    final service = DocumentPackageService(store: store);
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+
+    await service.createFolder('资料库');
+    await service.createFolder('项目A');
+    var folders = await service.loadFolders();
+    final target = folders.singleWhere((f) => f.name == '资料库');
+    var source = folders.singleWhere((f) => f.name == '项目A');
+
+    await service.createSubfolder(
+      rootFolder: source,
+      parentPath: '',
+      name: '空子目录',
+    );
+    await service.createSubfolder(
+      rootFolder: source,
+      parentPath: '章节',
+      name: '深层空目录',
+    );
+    source = (await service.loadFolders()).singleWhere(
+      (f) => f.id == source.id,
+    );
+    var doc = await service.importIntoFolder(
+      folder: source,
+      fileName: '概览.md',
+      bytes: Uint8List.fromList(utf8.encode('# 概览')),
+    );
+    await service.importIntoFolder(
+      folder: source,
+      fileName: '细节.html',
+      bytes: Uint8List.fromList(utf8.encode('<h1>细节</h1>')),
+      logicalDirectory: '章节',
+    );
+    final imageLink = await service.saveImageResource(
+      document: doc,
+      fileName: '配图.png',
+      bytes: Uint8List.fromList([2, 4, 6, 8]),
+    );
+    doc = await service.saveMarkdown(
+      title: doc.title,
+      content: '# 概览\n\n![]($imageLink)',
+      existing: doc,
+    );
+
+    // 先把根文件夹“项目A”移入“资料库”
+    await service.moveRootFolder(sourceRoot: source, targetRoot: target);
+    final refreshedTarget = (await service.loadFolders()).singleWhere(
+      (f) => f.id == target.id,
+    );
+    expect(refreshedTarget.subfolderPaths, contains('项目A'));
+
+    // 再把“资料库/项目A”提升回阅读首页
+    final promoted = await service.moveSubfolderToLibrary(
+      sourceRoot: refreshedTarget,
+      logicalPath: '项目A',
+    );
+
+    expect(promoted.name, '项目A');
+    final afterFolders = await service.loadFolders();
+    expect(afterFolders.map((f) => f.name), containsAll(['资料库', '项目A']));
+    final afterSource = afterFolders.singleWhere((f) => f.id == target.id);
+    expect(afterSource.subfolderPaths, isEmpty);
+    expect(afterSource.documents, isEmpty);
+
+    final afterPromoted = afterFolders.singleWhere((f) => f.id == promoted.id);
+    expect(
+      afterPromoted.subfolderPaths,
+      containsAll(<String>['空子目录', '章节', '章节/深层空目录']),
+    );
+    expect(
+      afterPromoted.documents.map((d) => d.logicalPath).toSet(),
+      {'概览.md', '章节/细节.html'},
+    );
+    final restoredDoc = afterPromoted.documents.singleWhere(
+      (d) => d.title == doc.title,
+    );
+    expect(
+      await service.readLinkedResource(restoredDoc, imageLink!),
+      Uint8List.fromList([2, 4, 6, 8]),
+    );
+    final audit = await (await service.index).audit();
+    expect(audit['mismatches'], 0);
+  });
+
+  test('子目录文档移回阅读首页后清空旧子目录路径', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-detach-clean-');
+    final store = _IndexedMemoryStore(root);
+    final service = DocumentPackageService(store: store);
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+
+    await service.createFolder('文件夹一');
+    await service.createFolder('文件夹二');
+    final folders = await service.loadFolders();
+    final first = folders.singleWhere((f) => f.name == '文件夹一');
+    final second = folders.singleWhere((f) => f.name == '文件夹二');
+
+    final doc = await service.importIntoFolder(
+      folder: first,
+      fileName: '笔记.md',
+      bytes: Uint8List.fromList(utf8.encode('# 笔记')),
+      logicalDirectory: '旧分组/二级',
+    );
+    final detached = await service.moveDocumentToLibrary(doc);
+    expect(detached.logicalPath, '笔记.md');
+
+    final movedToSecond = await service.moveDocument(
+      document: detached,
+      target: second,
+    );
+    expect(movedToSecond.logicalPath, '笔记.md');
+    final refreshedSecond = (await service.loadFolders()).singleWhere(
+      (f) => f.id == second.id,
+    );
+    expect(refreshedSecond.subfolderPaths, isEmpty);
+  });
+
+  test('首页根文件夹可直接移入目标文件夹的深层子目录', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-root-to-sub-');
+    final store = _IndexedMemoryStore(root);
+    final service = DocumentPackageService(store: store);
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+
+    await service.createFolder('归档');
+    await service.createFolder('待归档');
+    var folders = await service.loadFolders();
+    var archive = folders.singleWhere((f) => f.name == '归档');
+    var pending = folders.singleWhere((f) => f.name == '待归档');
+
+    await service.createSubfolder(
+      rootFolder: archive,
+      parentPath: '',
+      name: '2026',
+    );
+    await service.importIntoFolder(
+      folder: pending,
+      fileName: '总结.md',
+      bytes: Uint8List.fromList(utf8.encode('# 总结')),
+    );
+    folders = await service.loadFolders();
+    archive = folders.singleWhere((f) => f.id == archive.id);
+    pending = folders.singleWhere((f) => f.id == pending.id);
+
+    final movedPath = await service.moveRootFolder(
+      sourceRoot: pending,
+      targetRoot: archive,
+      targetParentPath: '2026',
+    );
+
+    expect(movedPath, '2026/待归档');
+    final refreshedArchive = (await service.loadFolders()).singleWhere(
+      (f) => f.id == archive.id,
+    );
+    expect(
+      refreshedArchive.documents.map((d) => d.logicalPath),
+      contains('2026/待归档/总结.md'),
+    );
+  });
 }

@@ -787,6 +787,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readingHome => 'Reading home';
 
   @override
+  String get moveSelectedItems => 'Move selected items';
+
+  @override
+  String get moveToReadingHome => 'Move to Reading home';
+
+  @override
+  String moveToNamedFolder(String name) {
+    return 'Move to \"$name\"';
+  }
+
+  @override
+  String get alreadyInThisLocation => 'Already here';
+
+  @override
+  String get moveToParentFolder => 'Parent folder';
+
+  @override
+  String get chooseOtherLocation => 'Other location';
+
+  @override
+  String get chooseTargetFolder => 'Choose destination';
+
+  @override
+  String get noSubfoldersHere => 'No subfolders here';
+
+  @override
   String get noMatchingDocuments => 'No matching documents';
 
   @override

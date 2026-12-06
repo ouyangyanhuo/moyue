@@ -1264,6 +1264,10 @@ class DocumentPackageService {
       writeFiles: () => _files.createFolder(relativePath),
     );
     try {
+      final visibleName =
+          document.logicalPath == null || document.logicalPath!.isEmpty
+          ? '${document.title}.${document.kind.extension}'
+          : p.posix.basename(document.logicalPath!);
       return await moveDocument(
         document: document,
         target: LibraryFolder(
@@ -1272,6 +1276,7 @@ class DocumentPackageService {
           documents: const [],
           updatedAt: now,
         ),
+        targetLogicalPath: visibleName,
       );
     } on Object {
       await db.deleteFolder(folderId);
@@ -1570,11 +1575,284 @@ class DocumentPackageService {
     return movedPath;
   }
 
-  /// 把首页上的根文件夹整体收进另一个根文件夹，目标中会创建一个同名
+  /// 将文件夹内的逻辑子目录提升为阅读首页上的独立根文件夹。
+  /// 后代文档、关联资源、游离资源和显式空子目录都会保留原有层级一并迁移。
+  Future<LibraryFolder> moveSubfolderToLibrary({
+    required LibraryFolder sourceRoot,
+    required String logicalPath,
+  }) async {
+    final sourcePath = _safeArchivePath(logicalPath.trim());
+    final db = await index;
+    final sourceRootRow = await db.folder(sourceRoot.id);
+    if (sourceRootRow == null || sourceRootRow['parent_id'] != null) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '源根文件夹不存在',
+      );
+    }
+
+    final sourceBase = sourceRootRow['relative_path']! as String;
+    final sourceDocumentRows = await db.packageDocuments(sourceRoot.id);
+    final sourceNestedRows = await db.nestedFolders(sourceRoot.id);
+    final sourceDirectories = _logicalDirectories(
+      documentRows: sourceDocumentRows,
+      nestedRows: sourceNestedRows,
+      rootPath: sourceBase,
+    );
+    if (!sourceDirectories.contains(sourcePath)) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '要移动的文件夹不存在',
+      );
+    }
+
+    final existingRootIndex = await db.libraryFolderIndex();
+    final occupiedRootNames = {
+      for (final row in existingRootIndex.folders)
+        (row['name']! as String).trim().toLowerCase(),
+    };
+    final baseName = p.posix.basename(sourcePath);
+    var folderName = baseName;
+    for (
+      var suffix = 2;
+      occupiedRootNames.contains(folderName.toLowerCase());
+      suffix++
+    ) {
+      folderName = '$baseName ($suffix)';
+    }
+
+    final now = DateTime.now();
+    final category = sourceRootRow['category']! as String;
+    final digest = sha256
+        .convert(
+          utf8.encode(
+            '${sourceRoot.id}:$sourcePath:${now.microsecondsSinceEpoch}',
+          ),
+        )
+        .toString()
+        .substring(0, 10);
+    final newFolderId = '${now.microsecondsSinceEpoch}-$digest-folder';
+    final newRootPath = '$category/$newFolderId';
+
+    final descendantRows = sourceDocumentRows
+        .where((row) {
+          final path = _logicalPath(row, folderPath: sourceBase);
+          return p.posix.isWithin(sourcePath, path);
+        })
+        .toList(growable: false);
+
+    final detachedResources =
+        <({Map<String, Object?> row, String targetPath, Uint8List bytes})>[];
+    for (final row in await db.packageResources(sourceRoot.id)) {
+      if (row['document_id'] != null) continue;
+      final relativePath = row['relative_path']! as String;
+      final logicalResourcePath = p.posix.relative(
+        relativePath,
+        from: sourceBase,
+      );
+      if (!_pathContains(sourcePath, logicalResourcePath)) continue;
+      final relativeInSubfolder = p.posix.relative(
+        logicalResourcePath,
+        from: sourcePath,
+      );
+      detachedResources.add((
+        row: row,
+        targetPath: p.posix.join(newRootPath, relativeInSubfolder),
+        bytes: await _files.readBytes(relativePath),
+      ));
+    }
+
+    await db.insertPackage(
+      folder: FolderRecord(
+        id: newFolderId,
+        category: category,
+        name: folderName,
+        single: false,
+        marker: 'user-folder',
+        relativePath: newRootPath,
+        entryCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      ),
+      documents: const [],
+      resources: const [],
+      writeFiles: () => _files.createFolder(newRootPath),
+    );
+
+    final newRootFolder = LibraryFolder(
+      id: newFolderId,
+      name: folderName,
+      documents: const [],
+      updatedAt: now,
+    );
+
+    var migratedAny = false;
+    try {
+      for (final row in descendantRows) {
+        final relativePath = row['relative_path']! as String;
+        final oldLogicalPath = _logicalPath(row, folderPath: sourceBase);
+        final newLogicalPath = p.posix.relative(
+          oldLogicalPath,
+          from: sourcePath,
+        );
+        await moveDocument(
+          document: ReadingDocument(
+            id: row['id']! as String,
+            title: row['name']! as String,
+            content: decodeImportedText(await _files.readBytes(relativePath)),
+            kind: row['kind'] == 'html'
+                ? DocumentKind.html
+                : DocumentKind.markdown,
+            updatedAt: DateTime.fromMillisecondsSinceEpoch(
+              row['updated_at']! as int,
+            ),
+            sourceLabel: '文件夹',
+            filePath: relativePath,
+            folderId: sourceRoot.id,
+            relativePath: relativePath,
+            logicalPath: oldLogicalPath,
+          ),
+          target: newRootFolder,
+          targetLogicalPath: newLogicalPath,
+          preserveSourceFolder: true,
+        );
+        migratedAny = true;
+      }
+
+      for (final resource in detachedResources) {
+        final row = resource.row;
+        final oldPath = row['relative_path']! as String;
+        await db.moveResource(
+          resource: ResourceRecord(
+            id: row['id']! as String,
+            folderId: newFolderId,
+            documentId: null,
+            name: row['name']! as String,
+            mimeType: row['mime_type']! as String,
+            relativePath: resource.targetPath,
+            contentHash: row['content_hash']! as String,
+            sizeBytes: row['size_bytes']! as int,
+          ),
+          sourceFolderId: sourceRoot.id,
+          writeFile: () =>
+              _files.writeFiles({resource.targetPath: resource.bytes}),
+        );
+        migratedAny = true;
+        try {
+          await _files.deleteFile(oldPath);
+        } on Object {
+          // 新资源与索引已提交；旧副本可由后续存储审计回收。
+        }
+      }
+
+      final explicitDescendants = sourceNestedRows
+          .where(
+            (row) => _pathContains(sourcePath, row['logical_path']! as String),
+          )
+          .toList(growable: false);
+      final explicitTopRows = explicitDescendants
+          .where((row) => row['logical_path'] == sourcePath)
+          .toList(growable: false);
+      final explicitChildRows = explicitDescendants
+          .where(
+            (row) => p.posix.isWithin(
+              sourcePath,
+              row['logical_path']! as String,
+            ),
+          )
+          .toList(growable: false);
+
+      if (explicitChildRows.isNotEmpty) {
+        final idByNewPath = <String, String>{
+          for (final row in explicitChildRows)
+            p.posix.relative(row['logical_path']! as String, from: sourcePath):
+                row['id']! as String,
+        };
+        final childRecords = <FolderRecord>[];
+        for (final row in explicitChildRows) {
+          final oldLogicalPath = row['logical_path']! as String;
+          final newLogicalPath = p.posix.relative(
+            oldLogicalPath,
+            from: sourcePath,
+          );
+          final parentRel = p.posix.dirname(newLogicalPath);
+          final newParentId = parentRel == '.'
+              ? newFolderId
+              : (idByNewPath[parentRel] ?? newFolderId);
+          final id = row['id']! as String;
+          childRecords.add(
+            FolderRecord(
+              id: id,
+              category: category,
+              name: p.posix.basename(newLogicalPath),
+              single: false,
+              marker: row['marker']! as String,
+              relativePath: p.posix.join(newRootPath, '.folders', id),
+              entryCount: row['entry_count']! as int,
+              createdAt: DateTime.fromMillisecondsSinceEpoch(
+                row['created_at']! as int,
+              ),
+              updatedAt: now,
+              parentId: newParentId,
+              logicalPath: newLogicalPath,
+            ),
+          );
+        }
+        childRecords.sort(
+          (a, b) => a.logicalPath
+              .split('/')
+              .length
+              .compareTo(b.logicalPath.split('/').length),
+        );
+        // 先将所有子目录重挂到新根文件夹，避免删除原顶层目录行时被
+        // ON DELETE CASCADE 级联删掉。
+        await db.upsertNestedFolders(
+          folders: childRecords,
+          writeFolders: () async {
+            for (final folder in childRecords) {
+              await _files.createFolder(folder.relativePath);
+            }
+          },
+        );
+        migratedAny = true;
+      }
+
+      for (final row in explicitTopRows) {
+        await db.deleteFolder(row['id']! as String);
+      }
+      for (final row in explicitDescendants) {
+        try {
+          await _files.deleteFolder(row['relative_path']! as String);
+        } on Object {
+          // 新目录已落盘，旧空目录可由后续存储审计回收。
+        }
+      }
+
+      final remainingDocuments = await db.packageDocuments(sourceRoot.id);
+      final remainingDirectories = await db.nestedFolders(sourceRoot.id);
+      if (remainingDocuments.isEmpty &&
+          remainingDirectories.isEmpty &&
+          sourceRootRow['marker'] != 'user-folder') {
+        await db.deleteFolder(sourceRoot.id);
+        await _files.deleteFolder(sourceBase);
+      }
+    } on Object {
+      if (!migratedAny) {
+        await db.deleteFolder(newFolderId);
+        await _files.deleteFolder(newRootPath);
+      }
+      rethrow;
+    }
+
+    return newRootFolder;
+  }
+
+  /// 把首页上的根文件夹整体收进另一个根文件夹的指定目录，目标中会创建一个同名
   /// 逻辑子目录。文档、关联资源、游离资源和显式空目录都会一起移动。
   Future<String> moveRootFolder({
     required LibraryFolder sourceRoot,
     required LibraryFolder targetRoot,
+    String targetParentPath = '',
   }) async {
     if (sourceRoot.id == targetRoot.id) {
       throw const DocumentFailure(
@@ -1582,6 +1860,7 @@ class DocumentPackageService {
         '不能把文件夹移入自身',
       );
     }
+    final targetParent = _normalizeLogicalDirectory(targetParentPath);
     final db = await index;
     final sourceRow = await db.folder(sourceRoot.id);
     final targetRow = await db.folder(targetRoot.id);
@@ -1600,18 +1879,32 @@ class DocumentPackageService {
 
     final targetDocumentRows = await db.packageDocuments(targetRoot.id);
     final targetNestedRows = await db.nestedFolders(targetRoot.id);
-    final occupied = _logicalDirectories(
+    final targetDirectories = _logicalDirectories(
       documentRows: targetDocumentRows,
       nestedRows: targetNestedRows,
       rootPath: targetRow['relative_path']! as String,
-    ).map((path) => path.toLowerCase()).toSet();
+    );
+    if (targetParent.isNotEmpty && !targetDirectories.contains(targetParent)) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '目标子文件夹不存在',
+      );
+    }
+    final occupied = targetDirectories
+        .map((path) => path.toLowerCase())
+        .toSet();
     final rawName = sourceRoot.name.trim().isEmpty
         ? 'Folder'
         : sourceRoot.name.trim();
     final baseName = p.posix.basename(rawName.replaceAll('\\', '/'));
-    var movedPath = baseName;
+    var movedPath = targetParent.isEmpty
+        ? baseName
+        : p.posix.join(targetParent, baseName);
     for (var suffix = 2; occupied.contains(movedPath.toLowerCase()); suffix++) {
-      movedPath = '$baseName ($suffix)';
+      final suffixed = '$baseName ($suffix)';
+      movedPath = targetParent.isEmpty
+          ? suffixed
+          : p.posix.join(targetParent, suffixed);
     }
     await _ensureNestedFolderPath(
       db: db,

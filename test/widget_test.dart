@@ -928,17 +928,21 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('文件夹目标过多时拖到更多会展开两列 Material 目标面板', (tester) async {
+  testWidgets('文件夹拖到选择其他位置可打开可钻取层级选择器并支持长名称与子文件夹回首页', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
+    const longFolderName = '这是一个非常非常长且不应该被截断的跨年度研究资料归档文件夹';
     final source = LibraryFolder(
       id: 'overflow-source',
       name: '来源',
       updatedAt: DateTime(2026),
+      subfolderPaths: const ['可回首页子目录'],
       documents: [
         ReadingDocument(
           id: 'overflow-doc',
@@ -948,19 +952,18 @@ void main() {
           updatedAt: DateTime(2026),
           folderId: 'overflow-source',
           relativePath: 'markdown/overflow-source/doc.md',
+          logicalPath: 'doc.md',
         ),
       ],
     );
-    final folders = [
-      source,
-      for (var index = 0; index < 20; index++)
-        LibraryFolder(
-          id: 'destination-$index',
-          name: '目标文件夹 $index',
-          documents: const [],
-          updatedAt: DateTime(2026),
-        ),
-    ];
+    final targetWithSub = LibraryFolder(
+      id: 'destination-long',
+      name: longFolderName,
+      updatedAt: DateTime(2026),
+      subfolderPaths: const ['一级子目录', '一级子目录/二级子目录'],
+      documents: const [],
+    );
+    final folders = [source, targetWithSub];
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
@@ -976,111 +979,161 @@ void main() {
     await tester.tap(find.text('来源'));
     await tester.pumpAndSettle();
 
+    // 长按子文件夹并拖到「选择其他位置」松手，弹出可钻取层级选择器。
     final gesture = await tester.startGesture(
-      tester.getCenter(find.text('待移动文档')),
+      tester.getCenter(find.text('可回首页子目录')),
     );
     await tester.pump(const Duration(milliseconds: 650));
-    await gesture.moveTo(tester.getCenter(find.text('更多文件夹')));
-    await tester.pump(const Duration(milliseconds: 380));
-    // 上一帧触发延时展开；再推进一段时间让从底部展开的动画完成。
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(find.text('拖到目标文件夹'), findsOneWidget);
-    expect(find.text('目标文件夹 0'), findsWidgets);
-    expect(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.byType(GlassContainer),
-      ),
-      findsNothing,
-    );
-    final targetList = find.byKey(
-      const ValueKey('expanded-folder-target-grid'),
-    );
-    final grid = tester.widget<GridView>(targetList);
-    expect(
-      (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
-          .crossAxisCount,
-      2,
-    );
-    final sheet = find.byType(BottomSheet);
-    final sheetSlide = find.ancestor(
-      of: sheet,
-      matching: find.byType(SlideTransition),
-    );
-    expect(sheetSlide, findsWidgets);
-    expect(
-      tester.widget<SlideTransition>(sheetSlide.first).position.value.dy,
-      closeTo(0, 0.001),
-    );
-    expect(
-      find.ancestor(of: sheet, matching: find.byType(SizeTransition)),
-      findsNothing,
-    );
-    final homeTarget = find
-        .descendant(of: sheet, matching: find.text('阅读首页'))
-        .first;
-    final firstFolderTarget = find
-        .descendant(of: sheet, matching: find.text('目标文件夹 0'))
-        .first;
-    expect(
-      tester.getCenter(homeTarget).dy,
-      closeTo(tester.getCenter(firstFolderTarget).dy, 1),
-    );
-    final scrollable = tester.state<ScrollableState>(
-      find.descendant(of: targetList, matching: find.byType(Scrollable)).first,
-    );
-    expect(scrollable.position.pixels, 0);
-    expect(scrollable.position.maxScrollExtent, greaterThan(0));
     await gesture.moveTo(
-      tester.getCenter(
-        find.byKey(const ValueKey('expanded-folder-auto-scroll-target')),
-      ),
+      tester.getCenter(find.byKey(const ValueKey('folder-drag-choose-other'))),
     );
-    await gesture.moveBy(const Offset(0, -1));
-    await tester.pump(const Duration(milliseconds: 260));
-    expect(scrollable.position.pixels, greaterThan(0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
 
-    // 拖出“更多文件夹”面板后先经过短暂的边缘缓冲，再播放反向收起动画。
-    await gesture.moveTo(const Offset(24, 24));
-    await tester.pump(const Duration(milliseconds: 110));
-    expect(find.byType(BottomSheet), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 120));
-    final exitingSlide = find.ancestor(
-      of: find.byType(BottomSheet),
-      matching: find.byType(SlideTransition),
+    final sheet = find.byKey(const ValueKey('move-destination-sheet'));
+    expect(sheet, findsOneWidget);
+    // 右上角具备「新建文件夹」图标按钮。
+    expect(
+      find.byKey(const ValueKey('move-picker-new-folder')),
+      findsOneWidget,
     );
-    final exitOffset = tester
-        .widget<SlideTransition>(exitingSlide.first)
-        .position
-        .value
-        .dy;
-    expect(exitOffset, greaterThan(0));
-    expect(exitOffset, lessThan(1));
+    // 默认停在「阅读首页」，且子文件夹也允许移回阅读首页。
+    expect(
+      find.descendant(of: sheet, matching: find.text('移到阅读首页')),
+      findsOneWidget,
+    );
+    final confirmButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('move-picker-confirm')),
+    );
+    expect(confirmButton.onPressed, isNotNull);
+    // 长文件夹名完整展示在单列列表中，且不使用两列 GridView。
+    expect(find.text(longFolderName), findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.byType(GridView)),
+      findsNothing,
+    );
+
+    // 点击进入长名称文件夹，展示其下一层「一级子目录」和返回按钮。
+    await tester.tap(find.text(longFolderName));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('move-picker-back')), findsOneWidget);
+    expect(find.text('一级子目录'), findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.text('移到「$longFolderName」')),
+      findsOneWidget,
+    );
+
+    // 继续钻入「一级子目录」，再返回到首页层级。
+    await tester.tap(find.text('一级子目录'));
+    await tester.pumpAndSettle();
+    expect(find.text('二级子目录'), findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.text('移到「一级子目录」')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('move-picker-back')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('move-picker-back')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: sheet, matching: find.text('移到阅读首页')),
+      findsOneWidget,
+    );
+
+    // 钻入源文件夹「来源」时，正在移动的子文件夹本身不可再钻入。
+    await tester.tap(find.descendant(of: sheet, matching: find.text('来源')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: sheet, matching: find.text('可回首页子目录')));
+    await tester.pumpAndSettle();
+    // 仍停留在「来源」，底部按钮因“已在此位置”禁用。
+    expect(
+      find.descendant(of: sheet, matching: find.text('已在此位置')),
+      findsOneWidget,
+    );
     expect(
       tester
-          .widget<IgnorePointer>(
-            find
-                .ancestor(
-                  of: find.byType(BottomSheet),
-                  matching: find.byType(IgnorePointer),
-                )
-                .first,
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('move-picker-confirm')),
           )
-          .ignoring,
-      isTrue,
+          .onPressed,
+      isNull,
     );
-    await tester.pump(const Duration(milliseconds: 160));
-    expect(find.byType(BottomSheet), findsNothing);
+  });
 
-    // 拖拽仍在继续时可以再次悬停展开，不会被上一次的收起计时器干扰。
-    await gesture.moveTo(tester.getCenter(find.text('更多文件夹')));
-    await tester.pump(const Duration(milliseconds: 380));
+  testWidgets('阅读首页多选态提供移动按钮并打开层级选择器', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final doc = ReadingDocument(
+      id: 'home-doc',
+      title: '首页文档',
+      content: '# 首页',
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+    final folder = LibraryFolder(
+      id: 'home-folder',
+      name: '读书笔记',
+      updatedAt: DateTime(2026),
+      subfolderPaths: const ['文学'],
+      documents: const [],
+    );
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Scaffold(
+            body: LibraryPage(
+              documents: [doc],
+              folders: [folder],
+              loading: false,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.longPress(find.text('首页文档'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('拖到目标文件夹'), findsOneWidget);
-    expect(find.byType(BottomSheet), findsOneWidget);
-    await gesture.up();
-    await tester.pump();
+    expect(find.bySemanticsLabel('移动所选项目'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('移动所选项目'));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byKey(const ValueKey('move-destination-sheet'));
+    expect(sheet, findsOneWidget);
+    // 首页文档在阅读首页层级时底部提示「已在此位置」并禁用；进入文件夹后可用。
+    expect(
+      find.descendant(of: sheet, matching: find.text('已在此位置')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('move-picker-confirm')),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.descendant(of: sheet, matching: find.text('读书笔记')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: sheet, matching: find.text('移到「读书笔记」')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('move-picker-confirm')),
+          )
+          .onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('阅读器正文延伸到浮动上下 Dock 后方并移除墨模式', (tester) async {

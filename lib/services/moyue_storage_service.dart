@@ -278,21 +278,37 @@ class MoyueStorageService extends ChangeNotifier {
     return moved;
   }
 
-  /// 首页拖拽只在所有文档和根文件夹移动完成后刷新一次。
+  /// 首页移动只在所有文档和根文件夹移动完成后刷新一次。
   Future<void> moveLibraryItems({
     required List<ReadingDocument> documents,
     required List<LibraryFolder> folders,
     required LibraryFolder target,
+    String targetParentPath = '',
   }) async {
     var changed = false;
     for (final document in documents) {
-      if (document.folderId == target.id) continue;
-      await _packages.moveDocument(document: document, target: target);
+      if (document.folderId == target.id && targetParentPath.isEmpty) continue;
+      final visibleName =
+          document.logicalPath == null || document.logicalPath!.isEmpty
+          ? '${document.title}.${document.kind.extension}'
+          : document.logicalPath!.split('/').last;
+      final targetLogicalPath = targetParentPath.isEmpty
+          ? visibleName
+          : '$targetParentPath/$visibleName';
+      await _packages.moveDocument(
+        document: document,
+        target: target,
+        targetLogicalPath: targetLogicalPath,
+      );
       changed = true;
     }
     for (final folder in folders) {
       if (folder.id == target.id) continue;
-      await _packages.moveRootFolder(sourceRoot: folder, targetRoot: target);
+      await _packages.moveRootFolder(
+        sourceRoot: folder,
+        targetRoot: target,
+        targetParentPath: targetParentPath,
+      );
       changed = true;
     }
     if (changed) notifyListeners();
@@ -314,6 +330,18 @@ class MoyueStorageService extends ChangeNotifier {
     return movedPath;
   }
 
+  Future<LibraryFolder> moveSubfolderToLibrary({
+    required LibraryFolder sourceRoot,
+    required String logicalPath,
+  }) async {
+    final promoted = await _packages.moveSubfolderToLibrary(
+      sourceRoot: sourceRoot,
+      logicalPath: logicalPath,
+    );
+    notifyListeners();
+    return promoted;
+  }
+
   /// 文件夹页的一次移动手势只触发一次刷新，避免目录和文档分批移动时
   /// 页面监听器在中间态反复重建。
   Future<void> moveFolderItems({
@@ -323,9 +351,6 @@ class MoyueStorageService extends ChangeNotifier {
     required LibraryFolder? targetRoot,
     String targetParentPath = '',
   }) async {
-    if (targetRoot == null && subfolderPaths.isNotEmpty) {
-      throw const FormatException('子文件夹不能拆成首页单文档');
-    }
     final topLevelPaths = subfolderPaths
         .where((path) {
           return !subfolderPaths.any(
@@ -334,13 +359,22 @@ class MoyueStorageService extends ChangeNotifier {
           );
         })
         .toList(growable: false);
-    for (final path in topLevelPaths) {
-      await _packages.moveSubfolder(
-        sourceRoot: sourceRoot,
-        logicalPath: path,
-        targetRoot: targetRoot!,
-        targetParentPath: targetParentPath,
-      );
+    if (targetRoot == null) {
+      for (final path in topLevelPaths) {
+        await _packages.moveSubfolderToLibrary(
+          sourceRoot: sourceRoot,
+          logicalPath: path,
+        );
+      }
+    } else {
+      for (final path in topLevelPaths) {
+        await _packages.moveSubfolder(
+          sourceRoot: sourceRoot,
+          logicalPath: path,
+          targetRoot: targetRoot,
+          targetParentPath: targetParentPath,
+        );
+      }
     }
     final movedDirectorySet = topLevelPaths.toSet();
     final standaloneDocuments = documents.where((document) {
@@ -349,7 +383,7 @@ class MoyueStorageService extends ChangeNotifier {
       return !movedDirectorySet.any(
         (directory) => logicalPath.startsWith('$directory/'),
       );
-    });
+    }).toList(growable: false);
     if (targetRoot == null) {
       for (final document in standaloneDocuments) {
         await _packages.moveDocumentToLibrary(document);

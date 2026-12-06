@@ -1436,6 +1436,54 @@ abstract class AppLocalizations {
   /// **'Reading home'**
   String get readingHome;
 
+  /// No description provided for @moveSelectedItems.
+  ///
+  /// In en, this message translates to:
+  /// **'Move selected items'**
+  String get moveSelectedItems;
+
+  /// No description provided for @moveToReadingHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to Reading home'**
+  String get moveToReadingHome;
+
+  /// No description provided for @moveToNamedFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to \"{name}\"'**
+  String moveToNamedFolder(String name);
+
+  /// No description provided for @alreadyInThisLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Already here'**
+  String get alreadyInThisLocation;
+
+  /// No description provided for @moveToParentFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Parent folder'**
+  String get moveToParentFolder;
+
+  /// No description provided for @chooseOtherLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Other location'**
+  String get chooseOtherLocation;
+
+  /// No description provided for @chooseTargetFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose destination'**
+  String get chooseTargetFolder;
+
+  /// No description provided for @noSubfoldersHere.
+  ///
+  /// In en, this message translates to:
+  /// **'No subfolders here'**
+  String get noSubfoldersHere;
+
   /// No description provided for @noMatchingDocuments.
   ///
   /// In en, this message translates to:

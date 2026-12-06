@@ -722,6 +722,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readingHome => '阅读首页';
 
   @override
+  String get moveSelectedItems => '移动所选项目';
+
+  @override
+  String get moveToReadingHome => '移到阅读首页';
+
+  @override
+  String moveToNamedFolder(String name) {
+    return '移到「$name」';
+  }
+
+  @override
+  String get alreadyInThisLocation => '已在此位置';
+
+  @override
+  String get moveToParentFolder => '移到上一级';
+
+  @override
+  String get chooseOtherLocation => '选择其他位置';
+
+  @override
+  String get chooseTargetFolder => '选择目标文件夹';
+
+  @override
+  String get noSubfoldersHere => '此目录下没有子文件夹';
+
+  @override
   String get noMatchingDocuments => '没有匹配的文档';
 
   @override
