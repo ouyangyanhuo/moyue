@@ -335,6 +335,19 @@ void main() {
 
     expect(find.bySemanticsLabel('分享所选项目'), findsOneWidget);
     expect(find.bySemanticsLabel('删除所选项目'), findsOneWidget);
+
+    // 取消全部选中返回常态时，旧操作按钮组立即卸载再让新搜索按钮显影入场，
+    // 任意一帧都不会出现新旧玻璃按钮同时挂载重叠。
+    await tester.tap(find.text('第二篇'));
+    await tester.pump();
+    await tester.tap(find.text('第一篇'));
+    await tester.pump();
+    expect(find.bySemanticsLabel('分享所选项目'), findsNothing);
+    expect(find.byKey(const ValueKey('round-search-button')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.bySemanticsLabel('分享所选项目'), findsNothing);
+    expect(find.byKey(const ValueKey('round-search-button')), findsOneWidget);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('点击新增 RSS 可稳定打开订阅表单', (tester) async {

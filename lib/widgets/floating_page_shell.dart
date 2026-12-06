@@ -72,6 +72,25 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
 
+    final actionsChild = Row(
+      key: ValueKey('${widget.trailing != null}-${widget.showSearch}'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.trailing != null) ...[
+          widget.trailing!,
+          if (widget.showSearch && widget.onSearch != null)
+            const SizedBox(width: 8),
+        ],
+        if (widget.showSearch && widget.onSearch != null)
+          ExpandableGlassSearch(
+            key: widget.searchKey,
+            hintText: widget.searchHint ?? '',
+            onChanged: widget.onSearch!,
+            onProgressChanged: _handleSearchProgress,
+          ),
+      ],
+    );
+
     final actionsOverlay = Positioned(
       top: 0,
       right: 0,
@@ -79,49 +98,10 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
         bottom: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(0, 16, 18, 0),
-          child: AnimatedSwitcher(
-            duration: inkMode
-                ? Duration.zero
-                : reduced
-                ? MoyueMotion.reducedFade
-                : MoyueMotion.duration(
-                    context,
-                    const Duration(milliseconds: 240),
-                  ),
-            switchInCurve: MoyueMotion.continuityCurve,
-            switchOutCurve: Curves.easeOut,
-            transitionBuilder: (child, animation) {
-              if (inkMode) return child;
-              // Use GlassMaterializeTransition instead of Opacity so live
-              // glass buttons remain inside the hoisted GlassBackdropGroup
-              // without opening a separate Impeller OpacityLayer render pass.
-              return GlassMaterializeTransition(
-                animation: animation,
-                scaleFrom: reduced ? 1.0 : 0.88,
-                contentSigma: 0.0,
-                child: child,
-              );
-            },
-            child: Row(
-              key: ValueKey(
-                '${widget.trailing != null}-${widget.showSearch}',
-              ),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.trailing != null) ...[
-                  widget.trailing!,
-                  if (widget.showSearch && widget.onSearch != null)
-                    const SizedBox(width: 8),
-                ],
-                if (widget.showSearch && widget.onSearch != null)
-                  ExpandableGlassSearch(
-                    key: widget.searchKey,
-                    hintText: widget.searchHint ?? '',
-                    onChanged: widget.onSearch!,
-                    onProgressChanged: _handleSearchProgress,
-                  ),
-              ],
-            ),
+          child: _MaterializeGlassActionSwitcher(
+            inkMode: inkMode,
+            reduced: reduced,
+            child: actionsChild,
           ),
         ),
       ),
@@ -160,6 +140,79 @@ class _FloatingShellMetricsScope extends InheritedWidget {
   @override
   bool updateShouldNotify(covariant _FloatingShellMetricsScope oldWidget) =>
       oldWidget.searchProgress != searchProgress;
+}
+
+/// Replaces floating glass action rows without overlapping old and new
+/// [GlassQuality.premium] surfaces inside the same [GlassBackdropGroup.hoisted],
+/// then materializes the incoming row smoothly into place.
+class _MaterializeGlassActionSwitcher extends StatefulWidget {
+  const _MaterializeGlassActionSwitcher({
+    required this.child,
+    required this.inkMode,
+    required this.reduced,
+  });
+
+  final Widget child;
+  final bool inkMode;
+  final bool reduced;
+
+  @override
+  State<_MaterializeGlassActionSwitcher> createState() =>
+      _MaterializeGlassActionSwitcherState();
+}
+
+class _MaterializeGlassActionSwitcherState
+    extends State<_MaterializeGlassActionSwitcher>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: 1.0,
+  );
+  late final CurvedAnimation _curved = CurvedAnimation(
+    parent: _controller,
+    curve: MoyueMotion.continuityCurve,
+  );
+  late Widget _displayed = widget.child;
+
+  Duration _enterDuration(BuildContext context) {
+    if (widget.inkMode) return Duration.zero;
+    if (widget.reduced) return MoyueMotion.reducedFade;
+    return MoyueMotion.duration(context, const Duration(milliseconds: 200));
+  }
+
+  @override
+  void didUpdateWidget(covariant _MaterializeGlassActionSwitcher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final keyChanged = _displayed.key != widget.child.key;
+    _displayed = widget.child;
+    if (widget.inkMode) {
+      _controller.value = 1.0;
+      return;
+    }
+    if (keyChanged) {
+      _controller.duration = _enterDuration(context);
+      _controller.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.inkMode) return _displayed;
+    return GlassMaterializeTransition(
+      animation: _curved,
+      alignment: Alignment.centerRight,
+      scaleFrom: widget.reduced ? 1.0 : 0.90,
+      contentSigma: 0.0,
+      child: _displayed,
+    );
+  }
 }
 
 /// 滚动区顶部的标题块：原始 PageHeading 几何，随页面滚动自然收起，
