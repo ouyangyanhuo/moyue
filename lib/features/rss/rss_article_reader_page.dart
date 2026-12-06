@@ -24,6 +24,7 @@ import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
+import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
@@ -116,6 +117,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final ValueNotifier<bool> _chromeVisible = ValueNotifier<bool>(true);
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
+  final InkPageTurnGuideController _inkPageGuide = InkPageTurnGuideController();
   final ValueNotifier<ReaderOverlayTone?> _overlayTone =
       ValueNotifier<ReaderOverlayTone?>(null);
 
@@ -179,6 +181,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     _scrollController.dispose();
     _chromeVisible.dispose();
     _scrollProgress.dispose();
+    _inkPageGuide.dispose();
     _overlayTone.dispose();
     _imageCache.clear();
     if (_ownsExtractor) _extractor.dispose();
@@ -701,14 +704,22 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
   void _stepInkPage(int direction) {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
-    final step = math.max(120.0, position.viewportDimension * 0.86);
-    final target = (position.pixels + direction * step).clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
+    if (!position.hasContentDimensions) return;
+    final padding = MediaQuery.paddingOf(context);
+    final plan = computeInkPageTurnPlan(
+      currentPixels: position.pixels,
+      minScrollExtent: position.minScrollExtent,
+      maxScrollExtent: position.maxScrollExtent,
+      viewportDimension: position.viewportDimension,
+      topObstacle: padding.top,
+      // _RssInkFooter is ~36px + bottom safe area.
+      bottomObstacle: 36.0 + padding.bottom,
+      textScale: _textScale,
+      direction: direction,
     );
-    if ((target - position.pixels).abs() >= 1) {
-      _scrollController.jumpTo(target);
-    }
+    if (plan == null) return;
+    _scrollController.jumpTo(plan.targetPixels);
+    _inkPageGuide.show(plan);
   }
 
   void _handleBodyTap(Offset position, Size viewport, bool inkMode) {
@@ -730,6 +741,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
         _stepInkPage(1);
         return;
       }
+      _inkPageGuide.clear();
     }
     _chromeVisible.value = !_chromeVisible.value;
   }
@@ -777,6 +789,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
+      _inkPageGuide.clear();
       _userScrolling = true;
       _scrollHideAnchor = notification.metrics.pixels;
     } else if (notification is UserScrollNotification &&
@@ -1149,6 +1162,12 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
           if (inkMode && display != null) ...[
             const Positioned.fill(child: MoyueBackdrop()),
             Positioned.fill(child: readerScrollBody),
+            Positioned.fill(
+              child: InkPageTurnGuideOverlay(
+                controller: _inkPageGuide,
+                horizontalInset: 26,
+              ),
+            ),
           ] else
             Positioned.fill(
               child: ReaderOverlayToneSampler(

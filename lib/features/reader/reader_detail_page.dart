@@ -34,6 +34,7 @@ import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
+import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
@@ -120,6 +121,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   bool _headerBackdropActive = true;
   bool _toolbarBackdropActive = true;
   final _scrollProgress = ValueNotifier<double>(0);
+  final _inkPageGuide = InkPageTurnGuideController();
   final _readerMessage = ValueNotifier<String?>(null);
   bool _chromeInitialized = false;
   int? _tapPointerId;
@@ -380,14 +382,21 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
     _takeOverReading();
-    // Leave ~52px (~1.5 lines) overlap so the eye never loses its place.
-    final step = math.max(120.0, position.viewportDimension - 52.0);
-    final target = (position.pixels + direction * step).clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
+    final padding = MediaQuery.paddingOf(context);
+    final plan = computeInkPageTurnPlan(
+      currentPixels: position.pixels,
+      minScrollExtent: position.minScrollExtent,
+      maxScrollExtent: position.maxScrollExtent,
+      viewportDimension: position.viewportDimension,
+      topObstacle: padding.top,
+      // _InkBookFooter is 30px + hairline border + bottom safe area.
+      bottomObstacle: 31.0 + padding.bottom,
+      textScale: _textScale,
+      direction: direction,
     );
-    if ((target - position.pixels).abs() < 0.5) return;
-    _scrollController.jumpTo(target);
+    if (plan == null) return;
+    _scrollController.jumpTo(plan.targetPixels);
+    _inkPageGuide.show(plan);
     _scrollRecordTimer?.cancel();
     _scrollRecordTimer = null;
     final anchor = _chunkedMarkdownKey.currentState?.captureAnchor();
@@ -458,6 +467,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
+      _inkPageGuide.clear();
       _takeOverReading();
       _userScrolling = true;
       _scrollHideAnchor = notification.metrics.pixels;
@@ -571,6 +581,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _resetMarkdownChunks();
       _initialChunkIndex = 0;
       _scrollProgress.value = 0;
+      _inkPageGuide.clear();
       _userScrolling = false;
       _scrolledPastTop = false;
       _scrollHideAnchor = null;
@@ -601,6 +612,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _chromeVisible.dispose();
     _chromeBackdropActive.dispose();
     _scrollProgress.dispose();
+    _inkPageGuide.dispose();
     _readerMessage.dispose();
     _scrollController.dispose();
     _overlayTone.dispose();
@@ -844,6 +856,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                 ),
                 if ((display?.isInkMode ?? false) && !useWebView)
                   const Positioned.fill(child: MoyueInkPaperTexture()),
+                Positioned.fill(
+                  child: InkPageTurnGuideOverlay(
+                    controller: _inkPageGuide,
+                    horizontalInset: horizontalInset,
+                  ),
+                ),
                 Positioned(
                   left: 0,
                   right: 0,
@@ -1263,6 +1281,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
 
   void _toggleChrome() {
     if (_readerMenuVisible.value) return;
+    _inkPageGuide.clear();
     _chromeVisible.value = !_chromeVisible.value;
   }
 

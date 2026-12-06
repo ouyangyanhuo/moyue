@@ -1,0 +1,200 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+/// Calculated result for a single Ink Mode page turn.
+typedef InkPageTurnPlan = ({
+  double targetPixels,
+  double guideY,
+  int direction,
+});
+
+/// Visual anchor state rendered by [InkPageTurnGuideOverlay].
+typedef InkPageTurnGuide = ({double y, int direction});
+
+/// Computes a viewport-aware Ink Mode page step that excludes top/bottom chrome
+/// obstacles, preserves ~2.5 lines of reading overlap scaled by [textScale],
+/// and returns the exact screen Y coordinate where the previous page's edge
+/// landed after jumping.
+///
+/// Returns `null` when the scroll position is already at the boundary.
+InkPageTurnPlan? computeInkPageTurnPlan({
+  required double currentPixels,
+  required double minScrollExtent,
+  required double maxScrollExtent,
+  required double viewportDimension,
+  required double topObstacle,
+  required double bottomObstacle,
+  required double textScale,
+  required int direction,
+}) {
+  if (direction == 0 || viewportDimension <= 0) return null;
+  final dir = direction > 0 ? 1 : -1;
+  final visibleTop = topObstacle.clamp(0.0, viewportDimension).toDouble();
+  final visibleBottom = math.max(
+    visibleTop + 120.0,
+    viewportDimension - math.max(0.0, bottomObstacle),
+  );
+  final usableHeight = math.max(120.0, visibleBottom - visibleTop);
+  // Keep ~2.5–3 lines (~78dp at 1.0x text scale) of overlap so the reader
+  // never misses lines or gets cut mid-line across page turns.
+  final overlap = (78.0 * textScale.clamp(0.8, 1.6))
+      .clamp(64.0, usableHeight * 0.35)
+      .toDouble();
+  final desiredStep = math.max(96.0, usableHeight - overlap);
+  final target = (currentPixels + dir * desiredStep)
+      .clamp(minScrollExtent, maxScrollExtent)
+      .toDouble();
+  final actualDelta = (target - currentPixels).abs();
+  if (actualDelta < 1.0) return null;
+
+  // Map the exact pixel that was at the previous screen's trailing edge
+  // (bottom edge when paging forward, top edge when paging backward) into the
+  // new viewport coordinates. Works accurately even on clamped final pages.
+  final rawGuideY = dir > 0
+      ? visibleBottom - actualDelta
+      : visibleTop + actualDelta;
+  final guideY = rawGuideY
+      .clamp(visibleTop + 4.0, visibleBottom - 4.0)
+      .toDouble();
+  return (targetPixels: target, guideY: guideY, direction: dir);
+}
+
+/// Manages the transient, zero-animation reading continuation line for Ink Mode.
+class InkPageTurnGuideController extends ValueNotifier<InkPageTurnGuide?> {
+  InkPageTurnGuideController({
+    this.displayDuration = const Duration(milliseconds: 1400),
+  }) : super(null);
+
+  final Duration displayDuration;
+  Timer? _hideTimer;
+
+  void show(InkPageTurnPlan plan) {
+    _hideTimer?.cancel();
+    value = (y: plan.guideY, direction: plan.direction);
+    _hideTimer = Timer(displayDuration, () {
+      _hideTimer = null;
+      value = null;
+    });
+  }
+
+  void clear() {
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    if (value != null) value = null;
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    super.dispose();
+  }
+}
+
+/// Zero-animation e-ink reading continuation hairline drawn at the exact Y
+/// where the previous screen's content boundary moved after a page turn.
+class InkPageTurnGuideOverlay extends StatelessWidget {
+  const InkPageTurnGuideOverlay({
+    required this.controller,
+    this.horizontalInset = 26,
+    super.key,
+  });
+
+  final InkPageTurnGuideController controller;
+  final double horizontalInset;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurface;
+    return IgnorePointer(
+      child: ValueListenableBuilder<InkPageTurnGuide?>(
+        valueListenable: controller,
+        builder: (context, guide, _) {
+          if (guide == null) return const SizedBox.shrink();
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned(
+                key: const ValueKey('ink-page-turn-guide'),
+                left: 0,
+                right: 0,
+                top: guide.y - 6,
+                height: 12,
+                child: CustomPaint(
+                  painter: _InkPageTurnGuidePainter(
+                    color: color,
+                    horizontalInset: horizontalInset,
+                    direction: guide.direction,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _InkPageTurnGuidePainter extends CustomPainter {
+  const _InkPageTurnGuidePainter({
+    required this.color,
+    required this.horizontalInset,
+    required this.direction,
+  });
+
+  final Color color;
+  final double horizontalInset;
+  final int direction;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centerY = size.height / 2;
+    final startX = horizontalInset.clamp(12.0, size.width / 3);
+    final endX = math.max(startX, size.width - startX);
+
+    // Crisp dashed ink hairline across the reading column.
+    final linePaint = Paint()
+      ..color = color.withValues(alpha: 0.42)
+      ..strokeWidth = 1.0
+      ..style = PaintingStyle.stroke;
+    const dash = 4.0;
+    const gap = 4.0;
+    var x = startX;
+    while (x < endX) {
+      final nextX = math.min(x + dash, endX);
+      canvas.drawLine(Offset(x, centerY), Offset(nextX, centerY), linePaint);
+      x += dash + gap;
+    }
+
+    // Small directional pointer on the left margin showing where unread text
+    // continues (downward for next page, upward for previous page).
+    final markerPaint = Paint()
+      ..color = color.withValues(alpha: 0.78)
+      ..style = PaintingStyle.fill;
+    final tipX = math.max(6.0, startX - 9.0);
+    final marker = Path();
+    if (direction > 0) {
+      marker
+        ..moveTo(tipX - 3.5, centerY - 2.5)
+        ..lineTo(tipX + 3.5, centerY - 2.5)
+        ..lineTo(tipX, centerY + 3.0)
+        ..close();
+    } else {
+      marker
+        ..moveTo(tipX - 3.5, centerY + 2.5)
+        ..lineTo(tipX + 3.5, centerY + 2.5)
+        ..lineTo(tipX, centerY - 3.0)
+        ..close();
+    }
+    canvas.drawPath(marker, markerPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _InkPageTurnGuidePainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.horizontalInset != horizontalInset ||
+      oldDelegate.direction != direction;
+}

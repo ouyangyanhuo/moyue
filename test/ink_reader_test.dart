@@ -4,6 +4,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 
 void main() {
   ReadingDocument longDocument() => ReadingDocument(
@@ -52,19 +53,26 @@ void main() {
     expect(find.text('第1节'), findsOneWidget);
     expect(find.text('第40节'), findsNothing);
 
-    // 点按屏幕右侧区域向前翻一整屏（瞬切无动画）。
+    // 点按屏幕右侧区域向前翻一屏：保留重叠上下文并显示零动画续接标线。
     await tester.tapAt(const Offset(390, 450));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.text('第1节'), findsNothing);
+    expect(find.byKey(const ValueKey('ink-page-turn-guide')), findsOneWidget);
 
-    // 点按屏幕左侧区域回到上一屏。
+    // 停留 1.4 秒后续接标线自动消失。
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(find.byKey(const ValueKey('ink-page-turn-guide')), findsNothing);
+
+    // 点按屏幕左侧区域回到上一屏并显示向上续接标线。
     await tester.tapAt(const Offset(36, 450));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.text('第1节'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ink-page-turn-guide')), findsOneWidget);
 
-    // 点按屏幕中央呼出不透明纸面顶栏与底栏，再次点按收起。
+    // 点按屏幕中央呼出不透明纸面顶栏与底栏时立即清除续接标线，再次点按收起。
     await tester.tapAt(const Offset(215, 450));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ink-page-turn-guide')), findsNothing);
     expect(find.byKey(const ValueKey('ink-reader-header')), findsOneWidget);
     expect(find.byKey(const ValueKey('ink-reader-toolbar')), findsOneWidget);
     await tester.tapAt(const Offset(215, 450));
@@ -126,5 +134,84 @@ void main() {
       );
       expect(channel(color, 1) - channel(color, 2), inInclusiveRange(0, 10));
     }
+  });
+
+  test('墨模式翻页步长扣除顶部和底部障碍并精确映射续接标线坐标', () {
+    // 典型手机视口 840dp，顶部状态栏 40dp，底部页脚+手势区 60dp -> 可视正文 740dp。
+    final forward = computeInkPageTurnPlan(
+      currentPixels: 0,
+      minScrollExtent: 0,
+      maxScrollExtent: 3000,
+      viewportDimension: 840,
+      topObstacle: 40,
+      bottomObstacle: 60,
+      textScale: 1.0,
+      direction: 1,
+    );
+    expect(forward, isNotNull);
+    // 重叠区为 78dp -> 步长 740 - 78 = 662dp，标线精准落在 40 + 78 = 118dp。
+    expect(forward!.targetPixels, closeTo(662, 0.01));
+    expect(forward.guideY, closeTo(118, 0.01));
+    expect(forward.direction, 1);
+
+    // 末页触底截断：仅滚动 200dp 即到底，标线精确落在 visibleBottom(780) - 200 = 580dp。
+    final clampedEnd = computeInkPageTurnPlan(
+      currentPixels: 2800,
+      minScrollExtent: 0,
+      maxScrollExtent: 3000,
+      viewportDimension: 840,
+      topObstacle: 40,
+      bottomObstacle: 60,
+      textScale: 1.0,
+      direction: 1,
+    );
+    expect(clampedEnd, isNotNull);
+    expect(clampedEnd!.targetPixels, closeTo(3000, 0.01));
+    expect(clampedEnd.guideY, closeTo(580, 0.01));
+
+    // 向上翻页：步长同样 662dp，标线精确落在 visibleTop(40) + 662 = 702dp（底部重叠区上沿）。
+    final backward = computeInkPageTurnPlan(
+      currentPixels: 1500,
+      minScrollExtent: 0,
+      maxScrollExtent: 3000,
+      viewportDimension: 840,
+      topObstacle: 40,
+      bottomObstacle: 60,
+      textScale: 1.0,
+      direction: -1,
+    );
+    expect(backward, isNotNull);
+    expect(backward!.targetPixels, closeTo(838, 0.01));
+    expect(backward.guideY, closeTo(702, 0.01));
+    expect(backward.direction, -1);
+
+    // 放大字号时重叠区随之增大，避免大字号翻页丢行。
+    final largeText = computeInkPageTurnPlan(
+      currentPixels: 0,
+      minScrollExtent: 0,
+      maxScrollExtent: 3000,
+      viewportDimension: 840,
+      topObstacle: 40,
+      bottomObstacle: 60,
+      textScale: 1.4,
+      direction: 1,
+    );
+    expect(largeText!.targetPixels, lessThan(forward.targetPixels));
+    expect(largeText.guideY, greaterThan(forward.guideY));
+
+    // 已在顶部再向上翻页返回 null。
+    expect(
+      computeInkPageTurnPlan(
+        currentPixels: 0,
+        minScrollExtent: 0,
+        maxScrollExtent: 3000,
+        viewportDimension: 840,
+        topObstacle: 40,
+        bottomObstacle: 60,
+        textScale: 1.0,
+        direction: -1,
+      ),
+      isNull,
+    );
   });
 }
