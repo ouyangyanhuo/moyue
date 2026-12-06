@@ -1748,7 +1748,7 @@ void main() {
     );
     expect(codeBlock.palette.background, isNot(const Color(0xFF0D1117)));
     expect(find.text('Dart'), findsOneWidget);
-    expect(find.text('1 行'), findsNWidgets(2));
+    expect(find.text('1 行'), findsNothing);
     expect(find.byTooltip('复制代码'), findsNWidgets(2));
     await tester.tap(find.byIcon(Icons.content_copy_rounded).first);
     await tester.pump(const Duration(milliseconds: 20));
@@ -1760,8 +1760,9 @@ void main() {
       find.byKey(const ValueKey('moyue-code-block')).first,
     );
     final cardDecoration = codeCard.decoration as BoxDecoration;
-    expect(cardDecoration.gradient, isNotNull);
-    expect(cardDecoration.borderRadius, BorderRadius.circular(16));
+    expect(cardDecoration.gradient, isNull);
+    expect(cardDecoration.color, codeBlock.palette.background);
+    expect(cardDecoration.borderRadius, BorderRadius.circular(8));
     expect(
       tester
           .widgetList<MoyueGlassIconButton>(find.byType(MoyueGlassIconButton))

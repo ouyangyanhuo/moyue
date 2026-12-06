@@ -536,130 +536,93 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
   Widget build(BuildContext context) {
     final palette = widget.palette;
     final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
-    final isDark =
-        ThemeData.estimateBrightnessForColor(palette.background) ==
-        Brightness.dark;
+    final borderColor = inkMode
+        ? palette.foreground.withValues(alpha: 0.72)
+        : palette.outline.withValues(alpha: 0.72);
     return Container(
       key: const ValueKey('moyue-code-block'),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: inkMode ? palette.background : null,
-        gradient: inkMode
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  palette.background,
-                  Color.alphaBlend(
-                    palette.accent.withValues(alpha: isDark ? 0.025 : 0.018),
-                    palette.background,
-                  ),
-                ],
-              ),
-        borderRadius: BorderRadius.circular(inkMode ? 4 : 16),
+        color: palette.background,
+        borderRadius: BorderRadius.circular(inkMode ? 2 : 8),
         border: Border.all(
-          color: inkMode ? palette.foreground : palette.outline,
-          width: inkMode ? 1.0 : 0.8,
+          color: borderColor,
+          width: inkMode ? 0.9 : 0.6,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeader(context, inkMode: inkMode),
-          Container(
-            height: inkMode ? 1.0 : 0.8,
-            color: inkMode ? palette.foreground : palette.outline,
-          ),
-          _buildCode(context),
+          _buildTopStrip(context, inkMode: inkMode),
+          _buildCode(context, inkMode: inkMode),
         ],
       ),
     );
   }
 
-  Widget _buildHeader(BuildContext context, {required bool inkMode}) {
+  Widget _buildTopStrip(BuildContext context, {required bool inkMode}) {
     final palette = widget.palette;
+    final languageLabel = _displayLanguage(widget.language);
     return SelectionContainer.disabled(
-      child: ColoredBox(
-        color: palette.headerBackground,
-        child: SizedBox(
-          height: inkMode ? 38 : 44,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 14, right: 4),
-            child: Row(
-              children: [
-                if (!inkMode) ...[
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: palette.accent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                ],
-                Expanded(
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          _displayLanguage(context, widget.language),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: palette.foreground,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.22,
-                              ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        context.l10n.codeLineCount(_lineCount),
+      child: SizedBox(
+        height: 30,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 16, right: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: languageLabel == null
+                    ? const SizedBox.shrink()
+                    : Text(
+                        languageLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: palette.mutedForeground,
+                          fontSize: 11,
+                          color: palette.mutedForeground.withValues(
+                            alpha: inkMode ? 0.85 : 0.78,
+                          ),
                           fontWeight: FontWeight.w500,
+                          letterSpacing: 0.25,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                Material(
-                  type: MaterialType.transparency,
-                  child: Tooltip(
-                    message: _copied
+              ),
+              Material(
+                type: MaterialType.transparency,
+                child: Tooltip(
+                  message: _copied
+                      ? context.l10n.codeCopied
+                      : context.l10n.copyCode,
+                  child: Semantics(
+                    button: true,
+                    label: _copied
                         ? context.l10n.codeCopied
                         : context.l10n.copyCode,
-                    child: Semantics(
-                      button: true,
-                      label: _copied
-                          ? context.l10n.codeCopied
-                          : context.l10n.copyCode,
-                      child: InkResponse(
-                        onTap: _copy,
-                        radius: 23,
-                        containedInkWell: true,
-                        highlightShape: BoxShape.circle,
-                        child: SizedBox.square(
-                          dimension: 44,
-                          child: Center(
-                            child: AnimatedSwitcher(
-                              duration: moyueMotionDuration(
-                                context,
-                                const Duration(milliseconds: 150),
-                              ),
-                              child: Icon(
-                                _copied
-                                    ? Icons.check_rounded
-                                    : Icons.content_copy_rounded,
-                                key: ValueKey(_copied),
-                                size: 17,
-                                color: _copied
-                                    ? palette.accent
-                                    : palette.mutedForeground,
-                              ),
+                    child: InkResponse(
+                      onTap: _copy,
+                      radius: 18,
+                      containedInkWell: true,
+                      highlightShape: BoxShape.circle,
+                      child: SizedBox(
+                        width: 34,
+                        height: 30,
+                        child: Center(
+                          child: AnimatedSwitcher(
+                            duration: moyueMotionDuration(
+                              context,
+                              const Duration(milliseconds: 150),
+                            ),
+                            child: Icon(
+                              _copied
+                                  ? Icons.check_rounded
+                                  : Icons.content_copy_rounded,
+                              key: ValueKey(_copied),
+                              size: 15,
+                              color: _copied
+                                  ? palette.accent
+                                  : palette.mutedForeground.withValues(
+                                      alpha: inkMode ? 0.85 : 0.75,
+                                    ),
                             ),
                           ),
                         ),
@@ -667,20 +630,30 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildCode(BuildContext context) {
+  Widget _buildCode(BuildContext context, {required bool inkMode}) {
     final palette = widget.palette;
-    final showLineNumbers = _lineCount > 1;
-    final lineNumberText = [
-      for (var line = 1; line <= _lineCount; line++) '$line',
-    ].join('\n');
+    // Only show subtle line numbers on longer snippets (>= 4 lines) so short
+    // 1–3 line commands stay clean and uncluttered.
+    final showLineNumbers = _lineCount >= 4;
+    final lineNumberText = showLineNumbers
+        ? [for (var line = 1; line <= _lineCount; line++) '$line'].join('\n')
+        : '';
+    const codeFontSize = 13.0;
+    const codeLineHeight = 1.65;
+    const strutStyle = StrutStyle(
+      fontFamily: 'monospace',
+      fontSize: codeFontSize,
+      height: codeLineHeight,
+      forceStrutHeight: true,
+    );
     final textStyle = TextStyle(
       fontFamily: 'monospace',
       fontFamilyFallback: const [
@@ -688,8 +661,8 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
         'JetBrains Mono',
         'Courier New',
       ],
-      fontSize: 13.2,
-      height: 1.62,
+      fontSize: codeFontSize,
+      height: codeLineHeight,
       letterSpacing: 0.05,
       color: palette.foreground,
     );
@@ -700,10 +673,10 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
         child: SingleChildScrollView(
           controller: _horizontalController,
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(14, 14, 16, 15),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minWidth: math.max(0, constraints.maxWidth - 30),
+              minWidth: math.max(0, constraints.maxWidth - 32),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -715,8 +688,13 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
                       child: Text(
                         lineNumberText,
                         textAlign: TextAlign.right,
+                        strutStyle: strutStyle,
                         style: textStyle.copyWith(
-                          color: palette.mutedForeground,
+                          fontSize: 11.5,
+                          height: (codeFontSize * codeLineHeight) / 11.5,
+                          color: palette.mutedForeground.withValues(
+                            alpha: inkMode ? 0.52 : 0.42,
+                          ),
                           backgroundColor: Colors.transparent,
                           decoration: TextDecoration.none,
                           fontWeight: FontWeight.w400,
@@ -725,18 +703,13 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Container(
-                    width: 0.8,
-                    height: _lineCount * 13.2 * 1.62,
-                    color: palette.outline,
-                  ),
-                  const SizedBox(width: 13),
+                  const SizedBox(width: 14),
                 ],
                 RichText(
                   selectionRegistrar: SelectionContainer.maybeOf(context),
                   selectionColor: widget.selectionColor,
                   softWrap: false,
+                  strutStyle: strutStyle,
                   text: TextSpan(
                     style: textStyle,
                     children: _spans.isEmpty
@@ -752,22 +725,21 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
     );
   }
 
-  String _displayLanguage(BuildContext context, String language) =>
-      switch (language) {
-        'plaintext' => context.l10n.plainTextCode,
-        'javascript' => 'JavaScript',
-        'typescript' => 'TypeScript',
-        'xml' => 'HTML / XML',
-        'css' => 'CSS',
-        'json' => 'JSON',
-        'bash' => 'Shell',
-        'dart' => 'Dart',
-        'kotlin' => 'Kotlin',
-        'swift' => 'Swift',
-        'python' => 'Python',
-        'ruby' => 'Ruby',
-        'csharp' => 'C#',
-        'cpp' => 'C++',
-        final value => value.toUpperCase(),
-      };
+  String? _displayLanguage(String language) => switch (language) {
+    'plaintext' || '' => null,
+    'javascript' => 'JavaScript',
+    'typescript' => 'TypeScript',
+    'xml' => 'HTML / XML',
+    'css' => 'CSS',
+    'json' => 'JSON',
+    'bash' => 'Shell',
+    'dart' => 'Dart',
+    'kotlin' => 'Kotlin',
+    'swift' => 'Swift',
+    'python' => 'Python',
+    'ruby' => 'Ruby',
+    'csharp' => 'C#',
+    'cpp' => 'C++',
+    final value => value.toUpperCase(),
+  };
 }
