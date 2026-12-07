@@ -2395,6 +2395,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This document was saved from an RSS feed. Saving changes will remove its RSS link so future RSS updates won\'t overwrite your edits. Continue editing?'**
   String get rssEditWarningBody;
+
+  /// No description provided for @imageCompression.
+  ///
+  /// In en, this message translates to:
+  /// **'Image compression'**
+  String get imageCompression;
+
+  /// No description provided for @imageCompressionOriginal.
+  ///
+  /// In en, this message translates to:
+  /// **'Original (no compression)'**
+  String get imageCompressionOriginal;
+
+  /// No description provided for @imageCompressionOriginalDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep original bytes and format for imports, inserted images, and offline RSS images'**
+  String get imageCompressionOriginalDescription;
+
+  /// No description provided for @imageCompressionHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'High quality (90%)'**
+  String get imageCompressionHigh;
+
+  /// No description provided for @imageCompressionHighDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Max 2560px longest edge, near-lossless with smaller size'**
+  String get imageCompressionHighDescription;
+
+  /// No description provided for @imageCompressionBalanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Balanced (75%)'**
+  String get imageCompressionBalanced;
+
+  /// No description provided for @imageCompressionBalancedDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Max 1920px longest edge, balanced clarity and storage (recommended)'**
+  String get imageCompressionBalancedDescription;
+
+  /// No description provided for @imageCompressionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact (60%)'**
+  String get imageCompressionCompact;
+
+  /// No description provided for @imageCompressionCompactDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Max 1280px longest edge for maximum savings; GIFs and small images stay untouched'**
+  String get imageCompressionCompactDescription;
 }
 
 class _AppLocalizationsDelegate

@@ -1333,4 +1333,35 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get rssEditWarningBody =>
       'This document was saved from an RSS feed. Saving changes will remove its RSS link so future RSS updates won\'t overwrite your edits. Continue editing?';
+
+  @override
+  String get imageCompression => 'Image compression';
+
+  @override
+  String get imageCompressionOriginal => 'Original (no compression)';
+
+  @override
+  String get imageCompressionOriginalDescription =>
+      'Keep original bytes and format for imports, inserted images, and offline RSS images';
+
+  @override
+  String get imageCompressionHigh => 'High quality (90%)';
+
+  @override
+  String get imageCompressionHighDescription =>
+      'Max 2560px longest edge, near-lossless with smaller size';
+
+  @override
+  String get imageCompressionBalanced => 'Balanced (75%)';
+
+  @override
+  String get imageCompressionBalancedDescription =>
+      'Max 1920px longest edge, balanced clarity and storage (recommended)';
+
+  @override
+  String get imageCompressionCompact => 'Compact (60%)';
+
+  @override
+  String get imageCompressionCompactDescription =>
+      'Max 1280px longest edge for maximum savings; GIFs and small images stay untouched';
 }

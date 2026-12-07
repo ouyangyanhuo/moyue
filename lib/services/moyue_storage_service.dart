@@ -176,6 +176,7 @@ class MoyueStorageService extends ChangeNotifier {
     ReadingDocument? existingDocument,
     Map<String, Uint8List> attachedImages = const {},
     bool cleanupUnusedImages = false,
+    bool compressAttachedImages = true,
   }) async {
     final result = kind == DocumentKind.markdown
         ? await _packages.saveMarkdown(
@@ -184,6 +185,7 @@ class MoyueStorageService extends ChangeNotifier {
             existing: existingDocument,
             attachedImages: attachedImages,
             cleanupUnusedImages: cleanupUnusedImages,
+            compressAttachedImages: compressAttachedImages,
           )
         : await _packages.importFile(
             '$title.html',
@@ -454,6 +456,9 @@ class MoyueStorageService extends ChangeNotifier {
       pendingContent: pendingContent,
     );
   }
+
+  /// 清理 `blobs/` 中不再被任何文档引用的孤儿图片文件。
+  Future<int> sweepOrphanBlobs() => _packages.sweepOrphanBlobs();
 
   Future<void> deleteDocument(ReadingDocument document) async {
     try {

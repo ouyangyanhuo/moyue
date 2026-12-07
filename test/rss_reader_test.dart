@@ -78,6 +78,7 @@ class _FakeStorage implements MoyueStorageService {
     ReadingDocument? existingDocument,
     Map<String, Uint8List> attachedImages = const {},
     bool cleanupUnusedImages = false,
+    bool compressAttachedImages = true,
   }) async {
     savedDocs.add((
       title: title,

@@ -433,5 +433,14 @@
   "rssLibraryCopyUpdated": "Library copy updated",
   "rssEditWarningTitle": "Edit RSS-linked document?",
   "rssEditWarningBody": "This document was saved from an RSS feed. Saving changes will remove its RSS link so future RSS updates won't overwrite your edits. Continue editing?",
-  "continueEditing": "Continue editing"
+  "continueEditing": "Continue editing",
+  "imageCompression": "Image compression",
+  "imageCompressionOriginal": "Original (no compression)",
+  "imageCompressionOriginalDescription": "Keep original bytes and format for imports, inserted images, and offline RSS images",
+  "imageCompressionHigh": "High quality (90%)",
+  "imageCompressionHighDescription": "Max 2560px longest edge, near-lossless with smaller size",
+  "imageCompressionBalanced": "Balanced (75%)",
+  "imageCompressionBalancedDescription": "Max 1920px longest edge, balanced clarity and storage (recommended)",
+  "imageCompressionCompact": "Compact (60%)",
+  "imageCompressionCompactDescription": "Max 1280px longest edge for maximum savings; GIFs and small images stay untouched"
 }

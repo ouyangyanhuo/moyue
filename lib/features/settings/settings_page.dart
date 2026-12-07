@@ -16,6 +16,7 @@ import 'package:moyue_application/services/app_restart_service.dart';
 import 'package:moyue_application/services/app_storage_maintenance_service.dart';
 import 'package:moyue_application/services/app_version_service.dart';
 import 'package:moyue_application/services/debug_service.dart';
+import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
@@ -301,6 +302,48 @@ class SettingsPageState extends State<SettingsPage> {
     if (selected != null) display.setLocalePreference(selected);
   }
 
+  Future<void> _chooseImageCompression(DisplayModeController display) async {
+    final l10n = context.l10n;
+    final selected = await showModalBottomSheet<MoyueImageCompressionPreset>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      sheetAnimationStyle: _sheetAnimationStyle,
+      builder: (sheetContext) => _OptionPickerSheet<MoyueImageCompressionPreset>(
+        title: l10n.imageCompression,
+        selected: display.imageCompressionPreset,
+        options: [
+          _PickerOption(
+            value: MoyueImageCompressionPreset.original,
+            icon: Icons.photo_size_select_actual_outlined,
+            title: l10n.imageCompressionOriginal,
+            subtitle: l10n.imageCompressionOriginalDescription,
+          ),
+          _PickerOption(
+            value: MoyueImageCompressionPreset.high,
+            icon: Icons.hd_outlined,
+            title: l10n.imageCompressionHigh,
+            subtitle: l10n.imageCompressionHighDescription,
+          ),
+          _PickerOption(
+            value: MoyueImageCompressionPreset.balanced,
+            icon: Icons.compress_rounded,
+            title: l10n.imageCompressionBalanced,
+            subtitle: l10n.imageCompressionBalancedDescription,
+          ),
+          _PickerOption(
+            value: MoyueImageCompressionPreset.compact,
+            icon: Icons.photo_size_select_large_outlined,
+            title: l10n.imageCompressionCompact,
+            subtitle: l10n.imageCompressionCompactDescription,
+          ),
+        ],
+      ),
+    );
+    if (selected != null) display.setImageCompressionPreset(selected);
+  }
+
   Future<void> _chooseFontFamily(DisplayModeController display) async {
     final l10n = context.l10n;
     final selected = await showModalBottomSheet<MoyueFontFamily>(
@@ -543,6 +586,9 @@ class SettingsPageState extends State<SettingsPage> {
     );
     if (!confirmed || !mounted) return;
     final cleared = await AppStorageMaintenanceService.clearCache();
+    unawaited(
+      MoyueStorageService.instance.sweepOrphanBlobs().catchError((_) => 0),
+    );
     if (!mounted) return;
     await _showStorageResult(
       succeeded: cleared,
@@ -607,6 +653,18 @@ class SettingsPageState extends State<SettingsPage> {
     MoyueLocalePreference.system => context.l10n.followSystem,
     MoyueLocalePreference.chinese => context.l10n.chinese,
     MoyueLocalePreference.english => context.l10n.english,
+  };
+
+  String _imageCompressionLabel(
+    BuildContext context,
+    MoyueImageCompressionPreset value,
+  ) => switch (value) {
+    MoyueImageCompressionPreset.original =>
+      context.l10n.imageCompressionOriginal,
+    MoyueImageCompressionPreset.high => context.l10n.imageCompressionHigh,
+    MoyueImageCompressionPreset.balanced =>
+      context.l10n.imageCompressionBalanced,
+    MoyueImageCompressionPreset.compact => context.l10n.imageCompressionCompact,
   };
 
   String _fontFamilyLabel(BuildContext context, MoyueFontFamily value) =>
@@ -893,6 +951,16 @@ class SettingsPageState extends State<SettingsPage> {
             SliverToBoxAdapter(
               child: _SettingsCard(
                 children: [
+                  _SettingSummaryTile(
+                    icon: Icons.compress_rounded,
+                    title: l10n.imageCompression,
+                    status: _imageCompressionLabel(
+                      context,
+                      display.imageCompressionPreset,
+                    ),
+                    onTap: () => _chooseImageCompression(display),
+                  ),
+                  const Divider(indent: 56),
                   _SettingSummaryTile(
                     icon: Icons.cleaning_services_outlined,
                     title: l10n.clearCache,

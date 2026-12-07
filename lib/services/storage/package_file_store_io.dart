@@ -69,6 +69,10 @@ class _IoPackageFileStore implements PackageFileStore {
       utf8.decode(await readBytes(relativePath), allowMalformed: true);
 
   @override
+  Future<bool> exists(String relativePath) async =>
+      _safeTarget((await _root()).path, relativePath).exists();
+
+  @override
   Future<void> deleteFile(String relativePath) async {
     final file = _safeTarget((await _root()).path, relativePath);
     if (await file.exists()) await file.delete();

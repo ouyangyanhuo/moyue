@@ -20,6 +20,7 @@ import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
@@ -2080,6 +2081,55 @@ void main() {
     await tester.tap(switchFinder);
     await tester.pumpAndSettle();
     expect(display.saveRssImagesLocally, isFalse);
+  });
+
+  testWidgets('设置页存储区提供图片压缩固定档位并默认均衡 75%', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(() {
+      ImageCompressionService.instance.updatePreset(
+        MoyueImageCompressionPreset.balanced,
+      );
+      display.dispose();
+    });
+    expect(display.imageCompressionPreset, MoyueImageCompressionPreset.balanced);
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _scrollSettingsUntilVisible(tester, find.text('图片压缩'));
+    expect(find.text('图片压缩'), findsOneWidget);
+    expect(find.text('均衡（75%）'), findsOneWidget);
+
+    await tester.tap(find.text('图片压缩'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('不压缩（原图）'), findsOneWidget);
+    expect(find.text('高画质（90%）'), findsOneWidget);
+    expect(find.text('省空间（60%）'), findsOneWidget);
+
+    await tester.tap(find.text('省空间（60%）'));
+    await tester.pumpAndSettle();
+    expect(display.imageCompressionPreset, MoyueImageCompressionPreset.compact);
+    expect(
+      ImageCompressionService.instance.preset,
+      MoyueImageCompressionPreset.compact,
+    );
+    expect(find.text('省空间（60%）'), findsOneWidget);
+
+    await tester.tap(find.text('图片压缩'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不压缩（原图）'));
+    await tester.pumpAndSettle();
+    expect(display.imageCompressionPreset, MoyueImageCompressionPreset.original);
+    expect(
+      ImageCompressionService.instance.preset,
+      MoyueImageCompressionPreset.original,
+    );
   });
 }
 

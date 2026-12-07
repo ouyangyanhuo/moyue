@@ -33,6 +33,10 @@ class _MemoryStore implements PackageFileStore {
       String.fromCharCodes(await readBytes(relativePath));
 
   @override
+  Future<bool> exists(String relativePath) async =>
+      files.containsKey(relativePath);
+
+  @override
   Future<void> deleteFile(String relativePath) async =>
       files.remove(relativePath);
 

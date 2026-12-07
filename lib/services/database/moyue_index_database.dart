@@ -10,7 +10,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 6,
+      version: 7,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -59,7 +59,8 @@ class MoyueIndexDatabase {
         mime_type TEXT NOT NULL,
         relative_path TEXT NOT NULL UNIQUE,
         content_hash TEXT NOT NULL,
-        size_bytes INTEGER NOT NULL
+        size_bytes INTEGER NOT NULL,
+        blob_path TEXT
       )
     ''');
     await db.execute(
@@ -67,6 +68,9 @@ class MoyueIndexDatabase {
     );
     await db.execute(
       'CREATE INDEX idx_resources_folder ON resources(folder_id)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_resources_blob_path ON resources(blob_path)',
     );
     await db.execute('CREATE INDEX idx_folders_category ON folders(category)');
     await db.execute('CREATE INDEX idx_folders_parent ON folders(parent_id)');
@@ -124,6 +128,15 @@ class MoyueIndexDatabase {
     if (oldVersion < 6) {
       await db.execute('ALTER TABLE documents ADD COLUMN origin TEXT');
       await db.execute('ALTER TABLE documents ADD COLUMN edited_at INTEGER');
+    }
+    if (oldVersion < 7) {
+      final columns = await db.rawQuery('PRAGMA table_info(resources)');
+      if (!columns.any((column) => column['name'] == 'blob_path')) {
+        await db.execute('ALTER TABLE resources ADD COLUMN blob_path TEXT');
+      }
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_resources_blob_path ON resources(blob_path)',
+      );
     }
   }
 
@@ -359,6 +372,65 @@ class MoyueIndexDatabase {
     return db.query('resources', where: 'folder_id = ?', whereArgs: [folderId]);
   }
 
+  Future<Map<String, Object?>?> resourceByRelativePath(
+    String relativePath,
+  ) async {
+    final db = await _db;
+    final rows = await db.query(
+      'resources',
+      where: 'relative_path = ?',
+      whereArgs: [relativePath],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<List<String>> resourceBlobPathsForFolder(String folderId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT DISTINCT blob_path
+      FROM resources
+      WHERE folder_id = ? AND blob_path IS NOT NULL
+      ''',
+      [folderId],
+    );
+    return [for (final row in rows) row['blob_path']! as String];
+  }
+
+  Future<List<String>> resourceBlobPathsForDocument(String documentId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT DISTINCT blob_path
+      FROM resources
+      WHERE document_id = ? AND blob_path IS NOT NULL
+      ''',
+      [documentId],
+    );
+    return [for (final row in rows) row['blob_path']! as String];
+  }
+
+  Future<bool> isBlobReferenced(String blobPath) async {
+    final db = await _db;
+    final rows = await db.query(
+      'resources',
+      columns: const ['id'],
+      where: 'blob_path = ?',
+      whereArgs: [blobPath],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<Set<String>> referencedBlobPaths() async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      'SELECT DISTINCT blob_path FROM resources WHERE blob_path IS NOT NULL',
+    );
+    return {for (final row in rows) row['blob_path']! as String};
+  }
+
   Future<List<Map<String, Object?>>> rssDocuments() async {
     final db = await _db;
     return db.rawQuery('''
@@ -526,16 +598,21 @@ class MoyueIndexDatabase {
     });
   }
 
-  Future<void> upsertResource(ResourceRecord resource) async {
+  /// 插入或更新单条资源记录；若覆盖的旧记录指向不同的 CAS [blob_path]，
+  /// 返回该旧路径供调用方按引用计数清理。
+  Future<String?> upsertResource(ResourceRecord resource) async {
     final db = await _db;
-    await db.transaction((transaction) async {
+    return db.transaction((transaction) async {
       final previous = await transaction.query(
         'resources',
-        columns: const ['id'],
+        columns: const ['id', 'blob_path'],
         where: 'relative_path = ?',
         whereArgs: [resource.relativePath],
         limit: 1,
       );
+      final oldBlob = previous.isEmpty
+          ? null
+          : previous.first['blob_path'] as String?;
       await transaction.insert(
         'resources',
         resource.toMap(),
@@ -547,6 +624,36 @@ class MoyueIndexDatabase {
           [resource.folderId],
         );
       }
+      return oldBlob != null && oldBlob != resource.blobPath ? oldBlob : null;
+    });
+  }
+
+  Future<String?> deleteResourceByRelativePath(String relativePath) async {
+    final db = await _db;
+    return db.transaction((transaction) async {
+      final rows = await transaction.query(
+        'resources',
+        columns: const ['id', 'folder_id', 'blob_path'],
+        where: 'relative_path = ?',
+        whereArgs: [relativePath],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      final row = rows.first;
+      await transaction.delete(
+        'resources',
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+      await transaction.rawUpdate(
+        '''
+        UPDATE folders
+        SET entry_count = MAX(0, entry_count - 1)
+        WHERE id = ?
+        ''',
+        [row['folder_id']],
+      );
+      return row['blob_path'] as String?;
     });
   }
 

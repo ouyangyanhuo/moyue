@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
+import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
 
@@ -132,7 +133,10 @@ img, video { max-width: 100%; }
         if (source == null || !_isLocal(source)) continue;
         final bytes = await loadResource(source);
         if (bytes != null) {
-          element.attributes[attribute] = _dataUri(bytes, _mimeType(source));
+          element.attributes[attribute] = _dataUri(
+            bytes,
+            _mimeType(source, bytes: bytes),
+          );
         } else if (element.localName == 'img' &&
             !element.attributes.containsKey('srcset') &&
             element.parent?.localName != 'picture') {
@@ -213,7 +217,9 @@ img, video { max-width: 100%; }
         if (bytes == null) {
           buffer.write('url("${_missingImageUri(missingResourceLabel)}")');
         } else {
-          buffer.write('url("${_dataUri(bytes, _mimeType(resolved))}")');
+          buffer.write(
+            'url("${_dataUri(bytes, _mimeType(resolved, bytes: bytes))}")',
+          );
         }
       }
       offset = match.end;
@@ -249,7 +255,11 @@ img, video { max-width: 100%; }
     'image/svg+xml',
   );
 
-  static String _mimeType(String source) {
+  static String _mimeType(String source, {Uint8List? bytes}) {
+    if (bytes != null) {
+      final sniffed = ImageCompressionService.sniffImageMimeType(bytes);
+      if (sniffed != null) return sniffed;
+    }
     final extension = p
         .extension(Uri.tryParse(source)?.path ?? source)
         .toLowerCase();

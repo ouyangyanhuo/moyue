@@ -12,6 +12,7 @@ import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
+import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/storage/package_file_store.dart';
 import 'package:moyue_application/services/storage/package_file_store_base.dart';
 import 'package:moyue_application/services/text_decoder.dart';
@@ -46,11 +47,13 @@ class DocumentPackageService {
     PackageFileStore? store,
     Future<List<ReadingDocument>> Function()? documentsLoader,
     http.Client? httpClient,
+    ImageCompressionService? imageCompressor,
   }) : _files = store ?? createPackageFileStore(),
        // ignore: prefer_initializing_formals
        _documentsLoader = documentsLoader,
        // ignore: prefer_initializing_formals
-       _httpClient = httpClient;
+       _httpClient = httpClient,
+       _imageCompressor = imageCompressor ?? ImageCompressionService.instance;
 
   /// Optional test hook for intercepting remote `http://` / `https://`
   /// Markdown image fetches in widget tests without real network I/O.
@@ -62,6 +65,7 @@ class DocumentPackageService {
   final PackageFileStore _files;
   final Future<List<ReadingDocument>> Function()? _documentsLoader;
   final http.Client? _httpClient;
+  final ImageCompressionService _imageCompressor;
   http.Client? _ownedHttpClient;
   MoyueIndexDatabase? _index;
 
@@ -73,10 +77,16 @@ class DocumentPackageService {
     'gif',
     'webp',
     'bmp',
+    'avif',
+    'heic',
+    'heif',
   };
 
   /// 编辑器插入图片统一存放的子目录（相对文档所在目录）。
   static const String imageDirName = 'images';
+
+  /// 全局内容寻址（CAS）图片共享池根目录。
+  static const String blobDirName = 'blobs';
 
   Future<MoyueIndexDatabase> get index async =>
       _index ??= MoyueIndexDatabase(await _files.databasePath());
@@ -88,8 +98,115 @@ class DocumentPackageService {
     _ownedHttpClient = null;
   }
 
-  /// 把编辑器选中的图片写入文档所在目录的 images/ 子目录，
-  /// 返回可直接用于 Markdown 的相对链接（如 `images/xxx.png`）。
+  static bool _isImageFileName(String path) {
+    final ext = p.posix.extension(path).toLowerCase().replaceFirst('.', '');
+    return imageExtensions.contains(ext);
+  }
+
+  static String _blobPathFor(String sha256Hex, String extension) {
+    final ext = extension.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return ext.isEmpty
+        ? '$blobDirName/$sha256Hex'
+        : '$blobDirName/$sha256Hex.$ext';
+  }
+
+  Future<
+    ({
+      Uint8List bytes,
+      String extension,
+      String mimeType,
+      String hash,
+      String blobPath,
+      bool needsWrite,
+      bool compressed,
+    })
+  >
+  _prepareImageBlob({
+    required String fileName,
+    required Uint8List bytes,
+    bool compress = true,
+    Set<String>? pendingBlobWrites,
+  }) async {
+    final originalExt = fileName.contains('.')
+        ? fileName.split('.').last.toLowerCase()
+        : 'png';
+    final result = compress
+        ? await _imageCompressor.compress(bytes: bytes, extension: originalExt)
+        : CompressedImageResult(
+            bytes: bytes,
+            extension: originalExt,
+            compressed: false,
+          );
+    final hash = await PackageArchiveCodec.hash(result.bytes);
+    final blobExtension =
+        ImageCompressionService.sniffImageExtension(result.bytes) ??
+        result.extension;
+    final blobPath = _blobPathFor(hash, blobExtension);
+    final alreadyQueued = pendingBlobWrites?.contains(blobPath) ?? false;
+    final needsWrite = !alreadyQueued && !(await _files.exists(blobPath));
+    if (needsWrite) {
+      pendingBlobWrites?.add(blobPath);
+    }
+    return (
+      bytes: result.bytes,
+      extension: result.extension,
+      mimeType: _mimeType('image.$blobExtension'),
+      hash: hash,
+      blobPath: blobPath,
+      needsWrite: needsWrite,
+      compressed: result.compressed,
+    );
+  }
+
+  Future<void> _releaseUnusedBlobs(
+    MoyueIndexDatabase db,
+    Iterable<String> candidateBlobPaths,
+  ) async {
+    for (final blobPath in candidateBlobPaths.toSet()) {
+      if (blobPath.isEmpty) continue;
+      try {
+        if (!await db.isBlobReferenced(blobPath)) {
+          await _files.deleteFile(blobPath);
+        }
+      } on Object {
+        // 孤儿 blob 清理失败不阻断主操作，可由后续 sweepOrphanBlobs 兜底回收。
+      }
+    }
+  }
+
+  Future<Uint8List> _readResourceRowBytes(Map<String, Object?> row) async {
+    final blobPath = row['blob_path'] as String?;
+    if (blobPath != null && blobPath.isNotEmpty) {
+      try {
+        return await _files.readBytes(blobPath);
+      } on Object {
+        // 兼容异常场景下回退按逻辑路径读取。
+      }
+    }
+    return _files.readBytes(row['relative_path']! as String);
+  }
+
+  /// 扫描 `blobs/` 共享池，删除不再被任何文档资源引用的孤儿文件。
+  Future<int> sweepOrphanBlobs() async {
+    final stored = await _files.listFiles(blobDirName);
+    if (stored.isEmpty) return 0;
+    final db = await index;
+    final referenced = await db.referencedBlobPaths();
+    var removed = 0;
+    for (final path in stored) {
+      if (referenced.contains(path)) continue;
+      try {
+        await _files.deleteFile(path);
+        removed++;
+      } on Object {
+        // 单个文件删除失败不中断其余清理。
+      }
+    }
+    return removed;
+  }
+
+  /// 把编辑器选中的图片经压缩与全局内容哈希去重后存入 CAS 池，
+  /// 返回可直接用于 Markdown 的相对链接（如 `images/xxx.webp`）。
   /// 文档缺少目录信息（folderId / relativePath）时返回 null。
   Future<String?> saveImageResource({
     required ReadingDocument document,
@@ -103,51 +220,64 @@ class DocumentPackageService {
         ? fileName.split('.').last.toLowerCase()
         : 'png';
     if (!imageExtensions.contains(extension)) return null;
+    final prepared = await _prepareImageBlob(
+      fileName: fileName,
+      bytes: bytes,
+    );
     final baseName = fileName
         .split('.')
         .first
         .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '')
         .replaceAll(RegExp(r'^-+|-+$'), '');
     final stamp = DateTime.now().millisecondsSinceEpoch;
+    final finalExtension = prepared.extension;
     final name = baseName.isEmpty
-        ? 'img_$stamp.$extension'
-        : 'img_${stamp}_$baseName.$extension';
+        ? 'img_$stamp.$finalExtension'
+        : 'img_${stamp}_$baseName.$finalExtension';
     final documentDir = p.posix.dirname(documentPath);
     final resourcePath = p.posix.join(documentDir, imageDirName, name);
-    await _files.writeFiles({resourcePath: bytes});
     try {
-      await (await index).upsertResource(
+      final db = await index;
+      if (prepared.needsWrite) {
+        await _files.writeFiles({prepared.blobPath: prepared.bytes});
+      }
+      final replacedBlob = await db.upsertResource(
         ResourceRecord(
           id: '$folderId-res-${sha256.convert(utf8.encode(resourcePath)).toString().substring(0, 16)}',
           folderId: folderId,
           documentId: document.id,
           name: name,
-          mimeType: _mimeType(name),
+          mimeType: prepared.mimeType,
           relativePath: resourcePath,
-          contentHash: sha256.convert(bytes).toString(),
-          sizeBytes: bytes.length,
+          contentHash: prepared.hash,
+          sizeBytes: prepared.bytes.length,
+          blobPath: prepared.blobPath,
         ),
       );
+      if (replacedBlob != null) {
+        await _releaseUnusedBlobs(db, [replacedBlob]);
+      }
     } on Object {
-      // 资源索引可由导出时的正文引用重新构建；索引暂不可用不应让编辑器
-      // 已成功写入的图片丢失。
+      // 索引暂不可用时平滑回退到文档旁 images/ 目录，确保编辑器图片不丢失。
+      await _files.writeFiles({resourcePath: prepared.bytes});
     }
     return '$imageDirName/$name';
   }
 
-  /// 清理文档所在目录 images/ 下未被引用的图片。
+  /// 清理文档所在目录 images/ 下未被引用的图片（同时覆盖传统目录文件与 CAS 索引资源）。
   ///
   /// 「被引用」以同一目录内所有文档（Markdown/HTML）的图片链接为准，
   /// 避免误删同文件夹其他文档正在使用的资源。[pendingContent] 是编辑器
   /// 中尚未落盘的正文快照：退出编辑器时若未保存，磁盘正文还不含新插入
   /// 的链接，必须把它并入引用判定，否则刚插入的图片会被误删。
-  /// 返回删除的文件数。
+  /// 返回删除的资源数。
   Future<int> cleanupUnreferencedImages(
     ReadingDocument document, {
     String? pendingContent,
   }) async {
     final documentPath = document.relativePath;
-    if (documentPath == null || document.folderId == null) return 0;
+    final folderId = document.folderId;
+    if (documentPath == null || folderId == null) return 0;
     final documentDir = p.posix.dirname(documentPath);
     final imagesDir = p.posix.join(documentDir, imageDirName);
 
@@ -157,7 +287,7 @@ class DocumentPackageService {
     }
     final siblings =
         await (_documentsLoader?.call() ??
-            _loadImageCleanupSiblings(document.folderId!, documentDir));
+            _loadImageCleanupSiblings(folderId, documentDir));
     for (final sibling in siblings) {
       final siblingPath = sibling.relativePath;
       if (siblingPath == null) continue;
@@ -165,15 +295,59 @@ class DocumentPackageService {
       referenced.addAll(extractImageReferences(sibling.content));
     }
 
+    final deletedLogicalPaths = <String>{};
+    final candidateBlobs = <String>[];
+    MoyueIndexDatabase? db;
+    try {
+      db = await index;
+    } on Object {
+      db = null;
+    }
+
     final stored = await _files.listFiles(imagesDir);
-    var deleted = 0;
     for (final path in stored) {
       final link = '$imageDirName/${p.posix.basename(path)}';
       if (referenced.contains(link)) continue;
       await _files.deleteFile(path);
-      deleted++;
+      deletedLogicalPaths.add(path);
+      if (db != null) {
+        try {
+          final removedBlob = await db.deleteResourceByRelativePath(path);
+          if (removedBlob != null) candidateBlobs.add(removedBlob);
+        } on Object {
+          db = null;
+        }
+      }
     }
-    return deleted;
+
+    if (db != null) {
+      try {
+        final indexedRows = await db.packageResources(folderId);
+        for (final row in indexedRows) {
+          final relativePath = row['relative_path']! as String;
+          if (p.posix.dirname(relativePath) != imagesDir) continue;
+          final link = '$imageDirName/${p.posix.basename(relativePath)}';
+          if (referenced.contains(link)) continue;
+          final removedBlob = await db.deleteResourceByRelativePath(
+            relativePath,
+          );
+          if (removedBlob != null) candidateBlobs.add(removedBlob);
+          if (deletedLogicalPaths.add(relativePath)) {
+            try {
+              await _files.deleteFile(relativePath);
+            } on Object {
+              // CAS 资源在 imagesDir 下无物理副本，忽略即可。
+            }
+          }
+        }
+        if (candidateBlobs.isNotEmpty) {
+          await _releaseUnusedBlobs(db, candidateBlobs);
+        }
+      } on Object {
+        // 测试环境或索引暂不可用时，已完成目录内物理文件的清理。
+      }
+    }
+    return deletedLogicalPaths.length;
   }
 
   Future<List<ReadingDocument>> _loadImageCleanupSiblings(
@@ -540,6 +714,7 @@ class DocumentPackageService {
     DocumentOrigin? origin = DocumentOrigin.imported,
     DateTime? editedAt,
     Map<String, Uint8List> attachedImages = const {},
+    bool compressImages = true,
   }) async {
     final extension = _extension(fileName);
     if (DocumentImportPolicy.textExtensions.contains(extension)) {
@@ -555,6 +730,7 @@ class DocumentPackageService {
         entries: entries,
         single: true,
         attachResourcesToPrimary: attachedImages.isNotEmpty,
+        compressImages: compressImages,
         origin: origin,
         editedAt: editedAt,
         contentHashes: contentHash == null ? const {} : {path: contentHash},
@@ -669,6 +845,7 @@ class DocumentPackageService {
     required bool single,
     bool requireMoyueMeta = false,
     bool attachResourcesToPrimary = false,
+    bool compressImages = true,
     Map<String, String> contentHashes = const {},
     String? decodedPrimaryContent,
     DocumentOrigin? origin = DocumentOrigin.imported,
@@ -870,6 +1047,7 @@ class DocumentPackageService {
         ));
       }
     }
+    final newlyWrittenBlobs = <String>{};
     for (final entry in resourceEntries) {
       final attachedDocument = entry.documentId == null
           ? null
@@ -883,21 +1061,46 @@ class DocumentPackageService {
               ),
             );
       final data = entries[entry.archivePath]!;
-      resources.add(
-        ResourceRecord(
-          id: '$folderId-res-${resources.length + 1}',
-          folderId: folderId,
-          documentId: attachedDocument?.id,
-          name: p.posix.basename(entry.logicalPath),
-          mimeType: _mimeType(entry.logicalPath),
-          relativePath: relativePath,
-          contentHash:
-              contentHashes[entry.archivePath] ??
-              await PackageArchiveCodec.hash(data),
-          sizeBytes: data.length,
-        ),
-      );
-      files[relativePath] = data;
+      if (_isImageFileName(entry.logicalPath)) {
+        final prepared = await _prepareImageBlob(
+          fileName: entry.logicalPath,
+          bytes: data,
+          compress: compressImages,
+          pendingBlobWrites: newlyWrittenBlobs,
+        );
+        resources.add(
+          ResourceRecord(
+            id: '$folderId-res-${resources.length + 1}',
+            folderId: folderId,
+            documentId: attachedDocument?.id,
+            name: p.posix.basename(entry.logicalPath),
+            mimeType: prepared.mimeType,
+            relativePath: relativePath,
+            contentHash: prepared.hash,
+            sizeBytes: prepared.bytes.length,
+            blobPath: prepared.blobPath,
+          ),
+        );
+        if (prepared.needsWrite) {
+          files[prepared.blobPath] = prepared.bytes;
+        }
+      } else {
+        resources.add(
+          ResourceRecord(
+            id: '$folderId-res-${resources.length + 1}',
+            folderId: folderId,
+            documentId: attachedDocument?.id,
+            name: p.posix.basename(entry.logicalPath),
+            mimeType: _mimeType(entry.logicalPath),
+            relativePath: relativePath,
+            contentHash:
+                contentHashes[entry.archivePath] ??
+                await PackageArchiveCodec.hash(data),
+            sizeBytes: data.length,
+          ),
+        );
+        files[relativePath] = data;
+      }
       if (resources.length % 64 == 0) await Future<void>.delayed(Duration.zero);
     }
 
@@ -922,6 +1125,13 @@ class DocumentPackageService {
           await _files.writeFiles(files);
         } on Object {
           await _files.deleteFolder(folderPath);
+          for (final blobPath in newlyWrittenBlobs) {
+            try {
+              await _files.deleteFile(blobPath);
+            } on Object {
+              // 忽略单个回滚清理失败。
+            }
+          }
           rethrow;
         }
       },
@@ -952,6 +1162,7 @@ class DocumentPackageService {
     ReadingDocument? existing,
     Map<String, Uint8List> attachedImages = const {},
     bool cleanupUnusedImages = false,
+    bool compressAttachedImages = true,
   }) async {
     final folderId = existing?.folderId;
     final relativePath = existing?.relativePath;
@@ -973,6 +1184,7 @@ class DocumentPackageService {
         contentHash: payload.hash,
         decodedContent: payload.importedContent,
         attachedImages: attachedImages,
+        compressImages: compressAttachedImages,
         origin: existing == null ? DocumentOrigin.created : existing.origin,
         editedAt: existing != null &&
                 existing.contentLoaded &&
@@ -1021,35 +1233,66 @@ class DocumentPackageService {
       updated.relativePath: payload.bytes,
     };
     final resourceRecords = <ResourceRecord>[];
+    final pendingBlobs = <String>{};
     for (final entry in attachedImages.entries) {
       final safeRel = _safeArchivePath(entry.key);
       final resourcePath = p.posix.normalize(
         p.posix.join(documentDir, safeRel),
       );
-      filesToWrite[resourcePath] = entry.value;
-      resourceRecords.add(
-        ResourceRecord(
-          id: '$folderId-res-${sha256.convert(utf8.encode(resourcePath)).toString().substring(0, 16)}',
-          folderId: folderId,
-          documentId: existing.id,
-          name: p.posix.basename(resourcePath),
-          mimeType: _mimeType(resourcePath),
-          relativePath: resourcePath,
-          contentHash: sha256.convert(entry.value).toString(),
-          sizeBytes: entry.value.length,
-        ),
-      );
+      if (_isImageFileName(safeRel)) {
+        final prepared = await _prepareImageBlob(
+          fileName: safeRel,
+          bytes: entry.value,
+          compress: compressAttachedImages,
+          pendingBlobWrites: pendingBlobs,
+        );
+        if (prepared.needsWrite) {
+          filesToWrite[prepared.blobPath] = prepared.bytes;
+        }
+        resourceRecords.add(
+          ResourceRecord(
+            id: '$folderId-res-${sha256.convert(utf8.encode(resourcePath)).toString().substring(0, 16)}',
+            folderId: folderId,
+            documentId: existing.id,
+            name: p.posix.basename(resourcePath),
+            mimeType: prepared.mimeType,
+            relativePath: resourcePath,
+            contentHash: prepared.hash,
+            sizeBytes: prepared.bytes.length,
+            blobPath: prepared.blobPath,
+          ),
+        );
+      } else {
+        filesToWrite[resourcePath] = entry.value;
+        resourceRecords.add(
+          ResourceRecord(
+            id: '$folderId-res-${sha256.convert(utf8.encode(resourcePath)).toString().substring(0, 16)}',
+            folderId: folderId,
+            documentId: existing.id,
+            name: p.posix.basename(resourcePath),
+            mimeType: _mimeType(resourcePath),
+            relativePath: resourcePath,
+            contentHash: sha256.convert(entry.value).toString(),
+            sizeBytes: entry.value.length,
+          ),
+        );
+      }
     }
     await db.updateDocument(
       updated,
       writeFile: () => _files.writeFiles(filesToWrite),
     );
+    final replacedBlobs = <String>[];
     for (final resource in resourceRecords) {
       try {
-        await db.upsertResource(resource);
+        final replaced = await db.upsertResource(resource);
+        if (replaced != null) replacedBlobs.add(replaced);
       } on Object {
         // 资源索引异常不阻断正文和已落盘图片。
       }
+    }
+    if (replacedBlobs.isNotEmpty) {
+      await _releaseUnusedBlobs(db, replacedBlobs);
     }
     final saved = existing.copyWith(
       title: title,
@@ -1154,11 +1397,16 @@ class DocumentPackageService {
       targetPath: await _files.readBytes(sourcePath),
     };
     final resources = <ResourceRecord>[];
+    final handledTargetResources = <String>{};
     final indexedResources = await db.packageResources(sourceFolderId);
+    final indexedByRelativePath = <String, Map<String, Object?>>{
+      for (final row in indexedResources) row['relative_path']! as String: row,
+    };
     for (final row in indexedResources.where(
       (row) => row['document_id'] == document.id,
     )) {
       final sourceResource = row['relative_path']! as String;
+      final blobPath = row['blob_path'] as String?;
       final relativeLink = p.posix.relative(
         sourceResource,
         from: p.posix.dirname(sourcePath),
@@ -1171,9 +1419,28 @@ class DocumentPackageService {
           !p.posix.isWithin(targetBase, targetResource)) {
         continue;
       }
+      if (blobPath != null && blobPath.isNotEmpty) {
+        if (!await _files.exists(blobPath)) continue;
+        handledTargetResources.add(targetResource);
+        resources.add(
+          ResourceRecord(
+            id: row['id']! as String,
+            folderId: target.id,
+            documentId: document.id,
+            name: row['name']! as String,
+            mimeType: row['mime_type']! as String,
+            relativePath: targetResource,
+            contentHash: row['content_hash']! as String,
+            sizeBytes: row['size_bytes']! as int,
+            blobPath: blobPath,
+          ),
+        );
+        continue;
+      }
       try {
         final bytes = await _files.readBytes(sourceResource);
         targetFiles[targetResource] = bytes;
+        handledTargetResources.add(targetResource);
         resources.add(
           ResourceRecord(
             id: row['id']! as String,
@@ -1199,18 +1466,48 @@ class DocumentPackageService {
           !p.posix.isWithin(sourceBase, sourceResource)) {
         continue;
       }
+      final targetResource = p.posix.normalize(
+        p.posix.join(p.posix.dirname(targetPath), link),
+      );
+      final targetBase = targetFolder['relative_path']! as String;
+      if (targetResource != targetBase &&
+          !p.posix.isWithin(targetBase, targetResource)) {
+        continue;
+      }
+      if (handledTargetResources.contains(targetResource) ||
+          targetFiles.containsKey(targetResource)) {
+        continue;
+      }
+      final sourceRow = indexedByRelativePath[sourceResource];
+      final sourceBlobPath = sourceRow?['blob_path'] as String?;
+      if (sourceBlobPath != null && sourceBlobPath.isNotEmpty) {
+        if (!await _files.exists(sourceBlobPath)) continue;
+        handledTargetResources.add(targetResource);
+        final resourceKey = sha256
+            .convert(utf8.encode(targetResource))
+            .toString()
+            .substring(0, 12);
+        resources.add(
+          ResourceRecord(
+            id: '${document.id}-res-$resourceKey',
+            folderId: target.id,
+            documentId: document.id,
+            name: p.posix.basename(targetResource),
+            mimeType:
+                (sourceRow?['mime_type'] as String?) ??
+                _mimeType(targetResource),
+            relativePath: targetResource,
+            contentHash: sourceRow!['content_hash']! as String,
+            sizeBytes: sourceRow['size_bytes']! as int,
+            blobPath: sourceBlobPath,
+          ),
+        );
+        continue;
+      }
       try {
         final bytes = await _files.readBytes(sourceResource);
-        final targetResource = p.posix.normalize(
-          p.posix.join(p.posix.dirname(targetPath), link),
-        );
-        final targetBase = targetFolder['relative_path']! as String;
-        if (targetResource != targetBase &&
-            !p.posix.isWithin(targetBase, targetResource)) {
-          continue;
-        }
-        if (targetFiles.containsKey(targetResource)) continue;
         targetFiles[targetResource] = bytes;
+        handledTargetResources.add(targetResource);
         final resourceKey = sha256
             .convert(utf8.encode(targetResource))
             .toString()
@@ -1261,8 +1558,10 @@ class DocumentPackageService {
       if (!preserveSourceFolder &&
           sourceDocuments.isEmpty &&
           sourceFolder['marker'] != 'user-folder') {
+        final sourceBlobs = await db.resourceBlobPathsForFolder(sourceFolderId);
         await db.deleteFolder(sourceFolderId);
         await _files.deleteFolder(sourceFolder['relative_path']! as String);
+        await _releaseUnusedBlobs(db, sourceBlobs);
       } else if (_isPrivateDocumentPath(sourcePath, document.id)) {
         await _files.deleteFolder(p.posix.dirname(sourcePath));
       } else {
@@ -1444,7 +1743,7 @@ class DocumentPackageService {
         .toList(growable: false);
 
     final detachedResources =
-        <({Map<String, Object?> row, String targetPath, Uint8List bytes})>[];
+        <({Map<String, Object?> row, String targetPath, Uint8List? bytes})>[];
     if (!sameRoot) {
       final sourceBase = sourceRootRow['relative_path']! as String;
       final targetBase = targetRootRow['relative_path']! as String;
@@ -1461,10 +1760,13 @@ class DocumentPackageService {
           sourcePath,
           movedPath,
         );
+        final blobPath = row['blob_path'] as String?;
         detachedResources.add((
           row: row,
           targetPath: p.posix.join(targetBase, movedLogicalPath),
-          bytes: await _files.readBytes(relativePath),
+          bytes: blobPath != null && blobPath.isNotEmpty
+              ? null
+              : await _files.readBytes(relativePath),
         ));
       }
     }
@@ -1505,6 +1807,7 @@ class DocumentPackageService {
     for (final resource in detachedResources) {
       final row = resource.row;
       final oldPath = row['relative_path']! as String;
+      final blobPath = row['blob_path'] as String?;
       await db.moveResource(
         resource: ResourceRecord(
           id: row['id']! as String,
@@ -1515,15 +1818,21 @@ class DocumentPackageService {
           relativePath: resource.targetPath,
           contentHash: row['content_hash']! as String,
           sizeBytes: row['size_bytes']! as int,
+          blobPath: blobPath,
         ),
         sourceFolderId: sourceRoot.id,
-        writeFile: () =>
-            _files.writeFiles({resource.targetPath: resource.bytes}),
+        writeFile: () async {
+          if (resource.bytes case final bytes?) {
+            await _files.writeFiles({resource.targetPath: bytes});
+          }
+        },
       );
-      try {
-        await _files.deleteFile(oldPath);
-      } on Object {
-        // 新资源与索引已经提交；旧资源由后续存储审计回收。
+      if (blobPath == null || blobPath.isEmpty) {
+        try {
+          await _files.deleteFile(oldPath);
+        } on Object {
+          // 新资源与索引已经提交；旧资源由后续存储审计回收。
+        }
       }
     }
 
@@ -1696,7 +2005,7 @@ class DocumentPackageService {
         .toList(growable: false);
 
     final detachedResources =
-        <({Map<String, Object?> row, String targetPath, Uint8List bytes})>[];
+        <({Map<String, Object?> row, String targetPath, Uint8List? bytes})>[];
     for (final row in await db.packageResources(sourceRoot.id)) {
       if (row['document_id'] != null) continue;
       final relativePath = row['relative_path']! as String;
@@ -1709,10 +2018,13 @@ class DocumentPackageService {
         logicalResourcePath,
         from: sourcePath,
       );
+      final blobPath = row['blob_path'] as String?;
       detachedResources.add((
         row: row,
         targetPath: p.posix.join(newRootPath, relativeInSubfolder),
-        bytes: await _files.readBytes(relativePath),
+        bytes: blobPath != null && blobPath.isNotEmpty
+            ? null
+            : await _files.readBytes(relativePath),
       ));
     }
 
@@ -1776,6 +2088,7 @@ class DocumentPackageService {
       for (final resource in detachedResources) {
         final row = resource.row;
         final oldPath = row['relative_path']! as String;
+        final blobPath = row['blob_path'] as String?;
         await db.moveResource(
           resource: ResourceRecord(
             id: row['id']! as String,
@@ -1786,16 +2099,22 @@ class DocumentPackageService {
             relativePath: resource.targetPath,
             contentHash: row['content_hash']! as String,
             sizeBytes: row['size_bytes']! as int,
+            blobPath: blobPath,
           ),
           sourceFolderId: sourceRoot.id,
-          writeFile: () =>
-              _files.writeFiles({resource.targetPath: resource.bytes}),
+          writeFile: () async {
+            if (resource.bytes case final bytes?) {
+              await _files.writeFiles({resource.targetPath: bytes});
+            }
+          },
         );
         migratedAny = true;
-        try {
-          await _files.deleteFile(oldPath);
-        } on Object {
-          // 新资源与索引已提交；旧副本可由后续存储审计回收。
+        if (blobPath == null || blobPath.isEmpty) {
+          try {
+            await _files.deleteFile(oldPath);
+          } on Object {
+            // 新资源与索引已提交；旧副本可由后续存储审计回收。
+          }
         }
       }
 
@@ -2018,9 +2337,11 @@ class DocumentPackageService {
     final targetBase = targetRow['relative_path']! as String;
     for (final row in await db.packageResources(sourceRoot.id)) {
       final oldPath = row['relative_path']! as String;
+      final blobPath = row['blob_path'] as String?;
       final logicalPath = p.posix.relative(oldPath, from: sourceBase);
       final targetPath = p.posix.join(targetBase, movedPath, logicalPath);
-      final bytes = await _files.readBytes(oldPath);
+      final isCas = blobPath != null && blobPath.isNotEmpty;
+      final bytes = isCas ? null : await _files.readBytes(oldPath);
       await db.moveResource(
         resource: ResourceRecord(
           id: row['id']! as String,
@@ -2031,14 +2352,21 @@ class DocumentPackageService {
           relativePath: targetPath,
           contentHash: row['content_hash']! as String,
           sizeBytes: row['size_bytes']! as int,
+          blobPath: blobPath,
         ),
         sourceFolderId: sourceRoot.id,
-        writeFile: () => _files.writeFiles({targetPath: bytes}),
+        writeFile: () async {
+          if (bytes != null) {
+            await _files.writeFiles({targetPath: bytes});
+          }
+        },
       );
-      try {
-        await _files.deleteFile(oldPath);
-      } on Object {
-        // 新文件与索引已提交，旧副本可由后续存储审计清理。
+      if (!isCas) {
+        try {
+          await _files.deleteFile(oldPath);
+        } on Object {
+          // 新文件与索引已提交，旧副本可由后续存储审计清理。
+        }
       }
     }
 
@@ -2050,15 +2378,19 @@ class DocumentPackageService {
   Future<void> deleteDocument(ReadingDocument document) async {
     final folderId = document.folderId;
     if (folderId == null) return;
-    final folder = await (await index).folder(folderId);
+    final db = await index;
+    final folder = await db.folder(folderId);
     if (folder == null) return;
-    final documents = await (await index).packageDocuments(folderId);
+    final documents = await db.packageDocuments(folderId);
     if (documents.length <= 1 && folder['marker'] != 'user-folder') {
-      await (await index).deleteFolder(folderId);
+      final candidateBlobs = await db.resourceBlobPathsForFolder(folderId);
+      await db.deleteFolder(folderId);
       await _files.deleteFolder(folder['relative_path']! as String);
+      await _releaseUnusedBlobs(db, candidateBlobs);
       return;
     }
-    await (await index).deleteDocument(document.id, folderId);
+    final candidateBlobs = await db.resourceBlobPathsForDocument(document.id);
+    await db.deleteDocument(document.id, folderId);
     if (document.relativePath case final path?) {
       if (_isPrivateDocumentPath(path, document.id)) {
         await _files.deleteFolder(p.posix.dirname(path));
@@ -2066,16 +2398,20 @@ class DocumentPackageService {
         await _files.deleteFile(path);
       }
     }
+    await _releaseUnusedBlobs(db, candidateBlobs);
   }
 
   Future<void> renameFolder(String folderId, String name) =>
       index.then((db) => db.renameFolder(folderId, name));
 
   Future<void> deleteFolderById(String folderId) async {
-    final folder = await (await index).folder(folderId);
+    final db = await index;
+    final folder = await db.folder(folderId);
     if (folder == null) return;
-    await (await index).deleteFolder(folderId);
+    final candidateBlobs = await db.resourceBlobPathsForFolder(folderId);
+    await db.deleteFolder(folderId);
     await _files.deleteFolder(folder['relative_path']! as String);
+    await _releaseUnusedBlobs(db, candidateBlobs);
   }
 
   /// 删除根文件夹内指定逻辑子目录，以及该目录下的全部文档和显式子目录。
@@ -2125,6 +2461,29 @@ class DocumentPackageService {
 
     // 最后一个文档可能已经让非用户文档包整体被回收。
     if (await db.folder(rootFolder.id) == null) return;
+    final detachedBlobs = <String>[];
+    for (final row in await db.packageResources(rootFolder.id)) {
+      if (row['document_id'] != null) continue;
+      final relativePath = row['relative_path']! as String;
+      final logicalResourcePath = p.posix.relative(
+        relativePath,
+        from: rootPath,
+      );
+      if (!_pathContains(normalized, logicalResourcePath)) continue;
+      final removedBlob = await db.deleteResourceByRelativePath(relativePath);
+      if (removedBlob != null) {
+        detachedBlobs.add(removedBlob);
+      } else {
+        try {
+          await _files.deleteFile(relativePath);
+        } on Object {
+          // 忽略缺失的旧副本。
+        }
+      }
+    }
+    if (detachedBlobs.isNotEmpty) {
+      await _releaseUnusedBlobs(db, detachedBlobs);
+    }
     final nestedRows = await db.nestedFolders(rootFolder.id);
     final nestedDescendants = nestedRows
         .where((row) {
@@ -2276,7 +2635,7 @@ class DocumentPackageService {
         id,
         p.posix.basename(logicalPath),
       );
-      addExportFile(archivePath, await _files.readBytes(relative));
+      addExportFile(archivePath, await _readResourceRowBytes(row));
       resourceMeta.add({
         'id': id,
         'document_id': documentId,
@@ -2292,6 +2651,9 @@ class DocumentPackageService {
         if (row['document_id'] != null)
           '${row['document_id']}|${row['relative_path']}',
     };
+    final resourcesByRelativePath = <String, Map<String, Object?>>{
+      for (final row in allResources) row['relative_path']! as String: row,
+    };
     for (final document in docs) {
       final documentId = document['id']! as String;
       final documentPath = document['relative_path']! as String;
@@ -2302,9 +2664,12 @@ class DocumentPackageService {
         );
         if (relative != base && !p.posix.isWithin(base, relative)) continue;
         if (!attachedPairs.add('$documentId|$relative')) continue;
+        final indexedRow = resourcesByRelativePath[relative];
         Uint8List bytes;
         try {
-          bytes = await _files.readBytes(relative);
+          bytes = indexedRow != null
+              ? await _readResourceRowBytes(indexedRow)
+              : await _files.readBytes(relative);
         } on Object {
           // 断裂链接保持在正文中，不阻止其余内容导出。
           continue;
@@ -2323,7 +2688,8 @@ class DocumentPackageService {
           'document_id': documentId,
           'path': link,
           'archive_path': archivePath,
-          'mime_type': _mimeType(link),
+          'mime_type':
+              (indexedRow?['mime_type'] as String?) ?? _mimeType(link),
           'sha256': await PackageArchiveCodec.hash(bytes),
           'size': bytes.length,
         });
@@ -2409,6 +2775,15 @@ class DocumentPackageService {
     );
     if (resolved != folderPath && !p.posix.isWithin(folderPath, resolved)) {
       return null;
+    }
+    try {
+      final resourceRow = await (await index).resourceByRelativePath(resolved);
+      final blobPath = resourceRow?['blob_path'] as String?;
+      if (blobPath != null && blobPath.isNotEmpty) {
+        return await _files.readBytes(blobPath);
+      }
+    } on Object {
+      // 索引不可用或 CAS 缺失时回退按逻辑路径直接读盘。
     }
     try {
       return await _files.readBytes(resolved);

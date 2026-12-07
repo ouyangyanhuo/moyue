@@ -117,6 +117,7 @@ class ResourceRecord {
     required this.relativePath,
     required this.contentHash,
     required this.sizeBytes,
+    this.blobPath,
   });
 
   final String id;
@@ -128,6 +129,10 @@ class ResourceRecord {
   final String contentHash;
   final int sizeBytes;
 
+  /// 全局内容寻址（CAS）物理路径（如 `blobs/ab/<sha256>.webp`）。
+  /// 历史资源为 null，按 [relativePath] 直接读取。
+  final String? blobPath;
+
   Map<String, Object?> toMap() => {
     'id': id,
     'folder_id': folderId,
@@ -137,5 +142,6 @@ class ResourceRecord {
     'relative_path': relativePath,
     'content_hash': contentHash,
     'size_bytes': sizeBytes,
+    'blob_path': blobPath,
   };
 }

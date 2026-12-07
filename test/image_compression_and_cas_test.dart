@@ -1,0 +1,489 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/services/database/database_connection.dart';
+import 'package:moyue_application/services/database/moyue_index_database.dart';
+import 'package:moyue_application/services/document_package_service.dart';
+import 'package:moyue_application/services/image_compression_service.dart';
+import 'package:moyue_application/services/storage/package_file_store_base.dart';
+import 'package:moyue_application/services/webview_document_builder.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _TestFileStore implements PackageFileStore {
+  _TestFileStore(this.root);
+
+  final Directory root;
+  final Map<String, Uint8List> files = {};
+  int writeCount = 0;
+
+  @override
+  Future<String> databasePath() async => p.join(root.path, 'index.db');
+
+  @override
+  Future<void> createFolder(String relativePath) async {
+    files['$relativePath/'] = Uint8List(0);
+  }
+
+  @override
+  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
+    writeCount += newFiles.length;
+    files.addAll(newFiles);
+  }
+
+  @override
+  Future<Uint8List> readBytes(String relativePath) async {
+    final bytes = files[relativePath];
+    if (bytes == null) throw StateError('missing $relativePath');
+    return bytes;
+  }
+
+  @override
+  Future<String> readText(String relativePath) async =>
+      utf8.decode(await readBytes(relativePath));
+
+  @override
+  Future<bool> exists(String relativePath) async =>
+      files.containsKey(relativePath);
+
+  @override
+  Future<void> deleteFile(String relativePath) async {
+    files.remove(relativePath);
+  }
+
+  @override
+  Future<void> deleteFolder(String relativePath) async {
+    files.removeWhere(
+      (path, _) => path == relativePath || path.startsWith('$relativePath/'),
+    );
+  }
+
+  @override
+  Future<List<String>> listFiles(String relativeDir) async {
+    final prefix = '$relativeDir/';
+    return files.keys
+        .where((path) => path.startsWith(prefix))
+        .where((path) => !path.substring(prefix.length).contains('/'))
+        .toList()
+      ..sort();
+  }
+}
+
+Uint8List _fakeLargePng(int seed, {int size = 120 * 1024}) {
+  final bytes = Uint8List(size);
+  bytes.setRange(0, 8, const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+  for (var i = 8; i < size; i++) {
+    bytes[i] = (i + seed) & 0xFF;
+  }
+  return bytes;
+}
+
+Uint8List _fakeWebpBytes(int quality, int seed) {
+  final body = Uint8List(4096);
+  // RIFF....WEBP header
+  body.setRange(0, 4, const [0x52, 0x49, 0x46, 0x46]);
+  body.setRange(8, 12, const [0x57, 0x45, 0x42, 0x50]);
+  body[12] = quality;
+  body[13] = seed;
+  return body;
+}
+
+Uint8List _zipBytes(Map<String, List<int>> entries) {
+  final archive = Archive();
+  for (final entry in entries.entries) {
+    archive.addFile(ArchiveFile(entry.key, entry.value.length, entry.value));
+  }
+  return Uint8List.fromList(ZipEncoder().encode(archive));
+}
+
+void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  group('ImageCompressionService', () {
+    test('四档预设参数正确且默认均衡档为 75%', () {
+      final service = ImageCompressionService();
+      expect(service.preset, MoyueImageCompressionPreset.balanced);
+      expect(MoyueImageCompressionPreset.original.enabled, isFalse);
+      expect(MoyueImageCompressionPreset.high.quality, 90);
+      expect(MoyueImageCompressionPreset.high.maxDimension, 2560);
+      expect(MoyueImageCompressionPreset.balanced.quality, 75);
+      expect(MoyueImageCompressionPreset.balanced.maxDimension, 1920);
+      expect(MoyueImageCompressionPreset.compact.quality, 60);
+      expect(MoyueImageCompressionPreset.compact.maxDimension, 1280);
+    });
+
+    test('按档位调用压缩器，跳过原图/小图/GIF/动图WebP/SVG 并防膨胀回退', () async {
+      final calls = <({int quality, int maxDimension})>[];
+      var returnOversized = false;
+      final service = ImageCompressionService(
+        compressor: ({
+          required Uint8List bytes,
+          required int quality,
+          required int maxDimension,
+        }) async {
+          calls.add((quality: quality, maxDimension: maxDimension));
+          if (returnOversized) {
+            return Uint8List(bytes.length + 100);
+          }
+          return _fakeWebpBytes(quality, bytes[8]);
+        },
+      );
+
+      final largePng = _fakeLargePng(7);
+
+      // 默认均衡档（75%, 1920）
+      final balanced = await service.compress(bytes: largePng, extension: 'png');
+      expect(balanced.compressed, isTrue);
+      expect(balanced.extension, 'webp');
+      expect(calls.single, (quality: 75, maxDimension: 1920));
+
+      // 原图档不调用压缩器
+      service.updatePreset(MoyueImageCompressionPreset.original);
+      final original = await service.compress(bytes: largePng, extension: 'png');
+      expect(original.compressed, isFalse);
+      expect(original.extension, 'png');
+      expect(calls.length, 1);
+
+      // 高画质 90% & 省空间 60%
+      service.updatePreset(MoyueImageCompressionPreset.high);
+      await service.compress(bytes: largePng, extension: 'jpg');
+      expect(calls.last, (quality: 90, maxDimension: 2560));
+
+      service.updatePreset(MoyueImageCompressionPreset.compact);
+      await service.compress(bytes: largePng, extension: 'jpg');
+      expect(calls.last, (quality: 60, maxDimension: 1280));
+
+      // 小于 80KB 跳过
+      final smallPng = _fakeLargePng(1, size: 10 * 1024);
+      final smallResult = await service.compress(
+        bytes: smallPng,
+        extension: 'png',
+      );
+      expect(smallResult.compressed, isFalse);
+      expect(calls.length, 3);
+
+      // GIF 跳过
+      final gif = Uint8List(100 * 1024)
+        ..setRange(0, 6, utf8.encode('GIF89a'));
+      final gifResult = await service.compress(bytes: gif, extension: 'gif');
+      expect(gifResult.compressed, isFalse);
+      expect(gifResult.extension, 'gif');
+
+      // 动图 WebP（VP8X + ANIM flag 0x02）跳过
+      final animWebp = Uint8List(100 * 1024)
+        ..setRange(0, 4, utf8.encode('RIFF'))
+        ..setRange(8, 12, utf8.encode('WEBP'))
+        ..setRange(12, 16, utf8.encode('VP8X'))
+        ..[20] = 0x02;
+      final animResult = await service.compress(
+        bytes: animWebp,
+        extension: 'webp',
+      );
+      expect(animResult.compressed, isFalse);
+
+      // 防膨胀回退原图
+      returnOversized = true;
+      final bloated = await service.compress(bytes: largePng, extension: 'png');
+      expect(bloated.compressed, isFalse);
+      expect(bloated.extension, 'png');
+      expect(bloated.bytes.length, largePng.length);
+    });
+  });
+
+  group('Global CAS deduplication & compression pipeline', () {
+    late Directory temp;
+    late _TestFileStore store;
+    late ImageCompressionService compressor;
+    late DocumentPackageService service;
+
+    setUp(() async {
+      temp = await Directory.systemTemp.createTemp('moyue_cas_test_');
+      store = _TestFileStore(temp);
+      compressor = ImageCompressionService(
+        compressor: ({
+          required Uint8List bytes,
+          required int quality,
+          required int maxDimension,
+        }) async => _fakeWebpBytes(quality, bytes[8]),
+      );
+      service = DocumentPackageService(
+        store: store,
+        imageCompressor: compressor,
+      );
+    });
+
+    tearDown(() async {
+      await service.close();
+      if (await temp.exists()) await temp.delete(recursive: true);
+    });
+
+    test('跨文档插图与 RSS 附带图片共享唯一 blob，引用计数归零才物理删盘', () async {
+      final rawPhoto = _fakeLargePng(42);
+      final expectedCompressed = _fakeWebpBytes(75, rawPhoto[8]);
+
+      final docA = await service.saveMarkdown(title: '笔记A', content: '# A');
+      final docB = await service.saveMarkdown(
+        title: 'RSS文章B',
+        content: '# B\n![cover](images/rss_1234.png)',
+        attachedImages: {'images/rss_1234.png': rawPhoto},
+      );
+
+      final linkA = await service.saveImageResource(
+        document: docA,
+        fileName: 'photo.png',
+        bytes: rawPhoto,
+      );
+      expect(linkA, isNotNull);
+      expect(linkA!.endsWith('.webp'), isTrue);
+
+      // 物理存储里 blobs/ 下只有 1 份文件，且内容为压缩后的 WebP
+      final blobs = await store.listFiles('blobs');
+      expect(blobs.length, 1);
+      expect(store.files[blobs.single], expectedCompressed);
+      expect(
+        store.files.keys.where((k) => k.contains('/images/')),
+        isEmpty,
+      );
+
+      // 两篇文档都能通过各自的相对链接读到同一份图片字节
+      expect(await service.readLinkedResource(docA, linkA), expectedCompressed);
+      expect(
+        await service.readLinkedResource(docB, 'images/rss_1234.png'),
+        expectedCompressed,
+      );
+
+      // 删除文档 A 后，文档 B 仍引用该 blob，物理文件必须保留
+      await service.deleteDocument(docA);
+      expect(await store.listFiles('blobs'), hasLength(1));
+      expect(
+        await service.readLinkedResource(docB, 'images/rss_1234.png'),
+        expectedCompressed,
+      );
+
+      // 删除文档 B 后，引用计数归零，blob 自动物理释放
+      await service.deleteDocument(docB);
+      expect(await store.listFiles('blobs'), isEmpty);
+    });
+
+    test('.zip 与 .moyue 导入自动压缩并全局去重，且移动/导出/WebView 内联均正常', () async {
+      final sharedPhoto = _fakeLargePng(99);
+      final expectedWebp = _fakeWebpBytes(75, sharedPhoto[8]);
+
+      final zipA = _zipBytes({
+        'index.html': utf8.encode(
+          '<html><body><img src="assets/hero.png"><img src="assets/hero_copy.png"></body></html>',
+        ),
+        'assets/hero.png': sharedPhoto,
+        'assets/hero_copy.png': sharedPhoto,
+      });
+
+      final importedA = await service.importFile('article.zip', zipA);
+
+      // 同一压缩包内重复图片也去重，blobs/ 只有 1 份
+      expect(await store.listFiles('blobs'), hasLength(1));
+      expect(
+        await service.readLinkedResource(importedA, 'assets/hero.png'),
+        expectedWebp,
+      );
+      expect(
+        await service.readLinkedResource(importedA, 'assets/hero_copy.png'),
+        expectedWebp,
+      );
+
+      // WebViewDocumentBuilder 嗅探字节头，即使 HTML 仍写 .png 后缀也生成 data:image/webp
+      final builtHtml = await WebViewDocumentBuilder.build(
+        html: importedA.content,
+        resourceLoader: (src) => service.readLinkedResource(importedA, src),
+        topInset: 0,
+        bottomInset: 0,
+      );
+      expect(builtHtml, contains('data:image/webp;base64,'));
+
+      // 导出为 .moyue 再重新导入，依然全局去重且保持唯一 blob
+      final exported = await service.exportMoyue(importedA);
+      final importedB = await service.importFile(
+        exported.fileName,
+        exported.bytes,
+      );
+      expect(await store.listFiles('blobs'), hasLength(1));
+      expect(
+        await service.readLinkedResource(importedB, 'assets/hero.png'),
+        expectedWebp,
+      );
+
+      // 移动到用户文件夹后仍可读取，且不额外复制图片字节
+      await service.createFolder('归档');
+      final folder = (await service.loadFolders()).single;
+      final moved = await service.moveDocument(
+        document: importedA,
+        target: folder,
+      );
+      expect(
+        await service.readLinkedResource(moved, 'assets/hero.png'),
+        expectedWebp,
+      );
+      expect(await store.listFiles('blobs'), hasLength(1));
+
+      // 删掉 importedB 与文件夹后，blob 彻底释放
+      await service.deleteDocument(importedB);
+      expect(await store.listFiles('blobs'), hasLength(1));
+      await service.deleteFolderById(folder.id);
+      expect(await store.listFiles('blobs'), isEmpty);
+    });
+
+    test('cleanupUnreferencedImages 清理未引用的 CAS 图片并释放 blob，sweepOrphanBlobs 清理孤儿', () async {
+      final img1 = _fakeLargePng(11);
+      final img2 = _fakeLargePng(22);
+      final doc = await service.saveMarkdown(title: '草稿', content: '# 草稿');
+      final link1 = (await service.saveImageResource(
+        document: doc,
+        fileName: 'keep.png',
+        bytes: img1,
+      ))!;
+      final link2 = (await service.saveImageResource(
+        document: doc,
+        fileName: 'drop.png',
+        bytes: img2,
+      ))!;
+      expect(await store.listFiles('blobs'), hasLength(2));
+
+      final deleted = await service.cleanupUnreferencedImages(
+        doc,
+        pendingContent: '# 草稿\n![keep]($link1)',
+      );
+      expect(deleted, 1);
+      expect(await store.listFiles('blobs'), hasLength(1));
+      expect(await service.readLinkedResource(doc, link1), isNotNull);
+      expect(await service.readLinkedResource(doc, link2), isNull);
+
+      // 注入一个孤儿 blob 文件，sweepOrphanBlobs 仅删除孤儿而保留有效 blob
+      await store.writeFiles({
+        'blobs/deadbeef.webp': Uint8List.fromList([1, 2, 3]),
+      });
+      expect(await store.listFiles('blobs'), hasLength(2));
+      final swept = await service.sweepOrphanBlobs();
+      expect(swept, 1);
+      expect(await store.listFiles('blobs'), hasLength(1));
+    });
+
+    test('数据库 v6 升级到 v7 保留历史资源且可正常读取', () async {
+      final dbPath = await store.databasePath();
+      final legacyDb = await openIndexDatabase(
+        dbPath,
+        OpenDatabaseOptions(
+          version: 6,
+          onCreate: (db, _) async {
+            await db.execute('''
+              CREATE TABLE folders (
+                id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                name TEXT NOT NULL,
+                single INTEGER NOT NULL,
+                marker TEXT NOT NULL,
+                relative_path TEXT NOT NULL UNIQUE,
+                entry_count INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                parent_id TEXT,
+                logical_path TEXT NOT NULL DEFAULT ''
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE documents (
+                id TEXT PRIMARY KEY,
+                folder_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                relative_path TEXT NOT NULL UNIQUE,
+                logical_path TEXT NOT NULL,
+                is_primary INTEGER NOT NULL DEFAULT 0,
+                content_hash TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                source_url TEXT,
+                origin TEXT,
+                edited_at INTEGER
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE resources (
+                id TEXT PRIMARY KEY,
+                folder_id TEXT NOT NULL,
+                document_id TEXT,
+                name TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                relative_path TEXT NOT NULL UNIQUE,
+                content_hash TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL
+              )
+            ''');
+            final now = DateTime(2026).millisecondsSinceEpoch;
+            await db.insert('folders', {
+              'id': 'f-old',
+              'category': 'markdown',
+              'name': '旧笔记',
+              'single': 1,
+              'marker': 'imported',
+              'relative_path': 'markdown/f-old',
+              'entry_count': 2,
+              'created_at': now,
+              'updated_at': now,
+            });
+            await db.insert('documents', {
+              'id': 'd-old',
+              'folder_id': 'f-old',
+              'name': '旧笔记',
+              'kind': 'markdown',
+              'relative_path': 'markdown/f-old/note.md',
+              'logical_path': 'note.md',
+              'is_primary': 1,
+              'content_hash': 'abc',
+              'created_at': now,
+              'updated_at': now,
+            });
+            await db.insert('resources', {
+              'id': 'r-old',
+              'folder_id': 'f-old',
+              'document_id': 'd-old',
+              'name': 'old.png',
+              'mime_type': 'image/png',
+              'relative_path': 'markdown/f-old/images/old.png',
+              'content_hash': 'xyz',
+              'size_bytes': 4,
+            });
+          },
+        ),
+      );
+      await legacyDb.close();
+
+      await store.writeFiles({
+        'markdown/f-old/note.md': Uint8List.fromList(
+          utf8.encode('# 旧笔记\n![](images/old.png)'),
+        ),
+        'markdown/f-old/images/old.png': Uint8List.fromList([1, 2, 3, 4]),
+      });
+
+      final migratedDb = MoyueIndexDatabase(dbPath);
+      final row = await migratedDb.resourceByRelativePath(
+        'markdown/f-old/images/old.png',
+      );
+      expect(row, isNotNull);
+      expect(row!['blob_path'], isNull);
+      await migratedDb.close();
+
+      final docs = await service.loadDocuments();
+      expect(docs.single.id, 'd-old');
+      expect(
+        await service.readLinkedResource(docs.single, 'images/old.png'),
+        Uint8List.fromList([1, 2, 3, 4]),
+      );
+    });
+  });
+}

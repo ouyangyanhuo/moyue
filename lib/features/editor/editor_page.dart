@@ -14,6 +14,7 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
@@ -622,7 +623,10 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       if (file == null) return;
       final bytes = await file.readAsBytes();
       if (!mounted) return;
-      if (bytes.length > 8 * 1024 * 1024) {
+      final maxRawBytes = ImageCompressionService.instance.preset.enabled
+          ? 25 * 1024 * 1024
+          : 8 * 1024 * 1024;
+      if (bytes.length > maxRawBytes) {
         _message(context.l10n.editorImageTooLarge);
         return;
       }

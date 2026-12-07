@@ -3,6 +3,10 @@ package com.moyue.application
 import android.app.WallpaperManager
 import android.app.ActivityManager
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,16 +17,20 @@ import android.view.View
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.Executors
+import kotlin.math.max
 
 class MainActivity : FlutterActivity() {
     private var editorKeyboardObserver: EditorKeyboardObserver? = null
     private var incomingFilesChannel: MethodChannel? = null
     private val pendingIncomingFiles = mutableListOf<Map<String, String>>()
     private val incomingFilesExecutor = Executors.newSingleThreadExecutor()
+    private val imageCompressionExecutor = Executors.newFixedThreadPool(2)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,6 +53,7 @@ class MainActivity : FlutterActivity() {
         editorKeyboardObserver?.dispose()
         incomingFilesChannel?.setMethodCallHandler(null)
         incomingFilesExecutor.shutdownNow()
+        imageCompressionExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -142,6 +151,19 @@ class MainActivity : FlutterActivity() {
                         (getSystemService(ACTIVITY_SERVICE) as ActivityManager)
                             .clearApplicationUserData()
                     }, 220)
+                }
+                "compressImage" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val quality = (call.argument<Int>("quality") ?: 75).coerceIn(1, 100)
+                    val maxDimension = call.argument<Int>("maxDimension") ?: 1920
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    imageCompressionExecutor.execute {
+                        val compressed = compressImageToWebp(bytes, quality, maxDimension)
+                        runOnUiThread { result.success(compressed) }
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -282,6 +304,123 @@ class MainActivity : FlutterActivity() {
         "application/zip", "application/x-zip-compressed" -> "zip"
         "application/x-moyue" -> "moyue"
         else -> null
+    }
+
+    private fun compressImageToWebp(
+        bytes: ByteArray,
+        quality: Int,
+        maxDimension: Int
+    ): ByteArray? {
+        var decoded: Bitmap? = null
+        var transformed: Bitmap? = null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val rawWidth = bounds.outWidth
+            val rawHeight = bounds.outHeight
+            if (rawWidth <= 0 || rawHeight <= 0) return null
+
+            var sampleSize = 1
+            if (maxDimension > 0) {
+                val halfWidth = rawWidth / 2
+                val halfHeight = rawHeight / 2
+                while (halfWidth / sampleSize >= maxDimension &&
+                    halfHeight / sampleSize >= maxDimension
+                ) {
+                    sampleSize *= 2
+                }
+            }
+
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+                ?: return null
+
+            val orientation = readExifOrientation(bytes)
+            val matrix = Matrix()
+            var swapsAxes = false
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> {
+                    matrix.postRotate(90f)
+                    swapsAxes = true
+                }
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> {
+                    matrix.postRotate(270f)
+                    swapsAxes = true
+                }
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.postRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                    swapsAxes = true
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.postRotate(270f)
+                    matrix.postScale(-1f, 1f)
+                    swapsAxes = true
+                }
+            }
+
+            val orientedWidth = if (swapsAxes) decoded.height else decoded.width
+            val orientedHeight = if (swapsAxes) decoded.width else decoded.height
+            val longestEdge = max(orientedWidth, orientedHeight)
+            if (maxDimension > 0 && longestEdge > maxDimension) {
+                val scale = maxDimension.toFloat() / longestEdge.toFloat()
+                matrix.postScale(scale, scale)
+            }
+
+            val outputBitmap = if (!matrix.isIdentity) {
+                transformed = Bitmap.createBitmap(
+                    decoded,
+                    0,
+                    0,
+                    decoded.width,
+                    decoded.height,
+                    matrix,
+                    true
+                )
+                transformed
+            } else {
+                decoded
+            }
+
+            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
+            val output = ByteArrayOutputStream()
+            if (!outputBitmap.compress(format, quality, output)) return null
+            output.toByteArray()
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: Exception) {
+            null
+        } finally {
+            if (transformed != null && transformed !== decoded) {
+                transformed.recycle()
+            }
+            decoded?.recycle()
+        }
+    }
+
+    private fun readExifOrientation(bytes: ByteArray): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            return ExifInterface.ORIENTATION_NORMAL
+        }
+        return try {
+            ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
     }
 
     companion object {

@@ -46,6 +46,10 @@ class _IndexedMemoryStore implements PackageFileStore {
       utf8.decode(await readBytes(relativePath));
 
   @override
+  Future<bool> exists(String relativePath) async =>
+      files.containsKey(relativePath);
+
+  @override
   Future<void> deleteFile(String relativePath) async {
     files.remove(relativePath);
   }
@@ -926,7 +930,13 @@ void main() {
       p.posix.dirname(html.relativePath!),
       '插图.png',
     );
-    expect(store.files.keys, contains(movedImagePath));
+    final movedResource = await (await service.index).resourceByRelativePath(
+      movedImagePath,
+    );
+    expect(movedResource, isNotNull);
+    final blobPath = movedResource!['blob_path'] as String?;
+    expect(blobPath, isNotNull);
+    expect(store.files.keys, contains(blobPath));
     expect(
       await service.readLinkedResource(html, '插图.png'),
       Uint8List.fromList([1, 2, 3, 4]),

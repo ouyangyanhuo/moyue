@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:moyue_application/core/display/moyue_code_theme_registry.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
+import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/system_appearance_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +18,23 @@ enum MoyueFontFamily { system, claude, rounded, ink }
 
 enum MarkdownRenderingMode { segmented, wholeDocument }
 
+enum MoyueImageCompressionPreset {
+  original(quality: 100, maxDimension: 0),
+  high(quality: 90, maxDimension: 2560),
+  balanced(quality: 75, maxDimension: 1920),
+  compact(quality: 60, maxDimension: 1280);
+
+  const MoyueImageCompressionPreset({
+    required this.quality,
+    required this.maxDimension,
+  });
+
+  final int quality;
+  final int maxDimension;
+
+  bool get enabled => this != original;
+}
+
 /// A small boundary that can later be backed by platform e-ink controls.
 abstract interface class DisplayModeController implements Listenable {
   ReadingDisplayMode get mode;
@@ -29,6 +47,7 @@ abstract interface class DisplayModeController implements Listenable {
   ValueListenable<double> get glassOpacityChanges;
   bool get htmlWebViewEnabled;
   bool get saveRssImagesLocally;
+  MoyueImageCompressionPreset get imageCompressionPreset;
   double get appFontScale;
   MoyueThemePreference get themePreference;
   MoyueLocalePreference get localePreference;
@@ -55,6 +74,7 @@ abstract interface class DisplayModeController implements Listenable {
   void setReduceMotion(bool value);
   void setHtmlWebViewEnabled(bool value);
   void setSaveRssImagesLocally(bool value);
+  void setImageCompressionPreset(MoyueImageCompressionPreset value);
   Future<void> setAppFontScale(double value);
   void setGlassOpacity(double value);
   Future<void> saveGlassOpacity();
@@ -77,6 +97,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
   bool _reduceMotion = false;
   bool _htmlWebViewEnabled = false;
   bool _saveRssImagesLocally = true;
+  MoyueImageCompressionPreset _imageCompressionPreset =
+      MoyueImageCompressionPreset.balanced;
   double _appFontScale = 1;
   final _glassOpacity = ValueNotifier<double>(0);
   bool _glassOpacityEdited = false;
@@ -98,6 +120,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   static const _htmlWebViewKey = 'reader.html_webview_enabled';
   static const _saveRssImagesLocallyKey = 'rss.save_images_locally';
+  static const _imageCompressionPresetKey = 'storage.image_compression';
   static const _displayModeKey = 'display.reading_mode';
   static const _reduceMotionKey = 'display.reduce_motion';
   static const _appFontScaleKey = 'display.app_font_scale';
@@ -114,6 +137,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const _preferenceKeys = {
     _htmlWebViewKey,
     _saveRssImagesLocallyKey,
+    _imageCompressionPresetKey,
     _displayModeKey,
     _reduceMotionKey,
     _appFontScaleKey,
@@ -145,6 +169,9 @@ class MoyueDisplayPreferences extends ChangeNotifier
   bool get htmlWebViewEnabled => _htmlWebViewEnabled;
   @override
   bool get saveRssImagesLocally => _saveRssImagesLocally;
+  @override
+  MoyueImageCompressionPreset get imageCompressionPreset =>
+      _imageCompressionPreset;
   @override
   double get appFontScale => _appFontScale;
   @override
@@ -212,6 +239,11 @@ class MoyueDisplayPreferences extends ChangeNotifier
       );
       final htmlValue = read<bool>(_htmlWebViewKey) ?? false;
       final saveRssImagesValue = read<bool>(_saveRssImagesLocallyKey) ?? true;
+      final imageCompressionValue = _enumByName(
+        MoyueImageCompressionPreset.values,
+        read<String>(_imageCompressionPresetKey),
+        MoyueImageCompressionPreset.balanced,
+      );
       final reduceMotionValue = read<bool>(_reduceMotionKey) ?? false;
       final fontValue = read<num>(_appFontScaleKey)?.toDouble() ?? 1.0;
       final storedOpacity = read<num>(_glassOpacityKey)?.toDouble() ?? 0.0;
@@ -270,6 +302,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
           _mode != modeValue ||
           _htmlWebViewEnabled != htmlValue ||
           _saveRssImagesLocally != saveRssImagesValue ||
+          _imageCompressionPreset != imageCompressionValue ||
           _reduceMotion != reduceMotionValue ||
           _appFontScale != nextFont ||
           _themePreference != themeValue ||
@@ -285,6 +318,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _mode = modeValue;
       _htmlWebViewEnabled = htmlValue;
       _saveRssImagesLocally = saveRssImagesValue;
+      _imageCompressionPreset = imageCompressionValue;
+      ImageCompressionService.instance.updatePreset(imageCompressionValue);
       _reduceMotion = reduceMotionValue;
       _appFontScale = nextFont;
       _themePreference = themeValue;
@@ -363,6 +398,15 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _saveRssImagesLocally = value;
     notifyListeners();
     unawaited(_saveBool(_saveRssImagesLocallyKey, value));
+  }
+
+  @override
+  void setImageCompressionPreset(MoyueImageCompressionPreset value) {
+    if (_imageCompressionPreset == value) return;
+    _imageCompressionPreset = value;
+    ImageCompressionService.instance.updatePreset(value);
+    notifyListeners();
+    unawaited(_saveString(_imageCompressionPresetKey, value.name));
   }
 
   @override

@@ -22,6 +22,7 @@ import 'package:moyue_application/features/rss/rss_webview_extractor.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/models/rss_reader_models.dart';
+import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
@@ -557,6 +558,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
         existingDocument: existing,
         attachedImages: attachedImages,
         cleanupUnusedImages: existing != null,
+        compressAttachedImages: false,
       );
       await _cache.linkSavedDocument(
         articleKey: _articleIndexKey,
@@ -637,13 +639,17 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
           failedCount++;
           continue;
         }
+        final compressed = await ImageCompressionService.instance.compress(
+          bytes: result.bytes,
+          extension: result.extension,
+        );
         final digest = sha256
             .convert(utf8.encode(url))
             .toString()
             .substring(0, 10);
-        final localPath = 'images/rss_$digest.${result.extension}';
+        final localPath = 'images/rss_$digest.${compressed.extension}';
         overrides[url] = localPath;
-        files[localPath] = result.bytes;
+        files[localPath] = compressed.bytes;
       }
     }
 

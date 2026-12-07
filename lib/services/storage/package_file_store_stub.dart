@@ -30,6 +30,10 @@ class _WebPackageFileStore implements PackageFileStore {
       utf8.decode(await readBytes(relativePath), allowMalformed: true);
 
   @override
+  Future<bool> exists(String relativePath) async =>
+      _files.containsKey(relativePath);
+
+  @override
   Future<void> deleteFile(String relativePath) async {
     _files.remove(relativePath);
   }
