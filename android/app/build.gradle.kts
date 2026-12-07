@@ -8,9 +8,9 @@ plugins {
 // 未配置时回退到 debug 签名，便于本地运行与未签名构建。
 val keystorePath = providers.environmentVariable("KEYSTORE_PATH").orNull
 val keystorePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
-val keyAlias = providers.environmentVariable("KEY_ALIAS").orNull
-val keyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
-val hasReleaseSigning = listOf(keystorePath, keystorePassword, keyAlias, keyPassword)
+val releaseKeyAlias = providers.environmentVariable("KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
+val hasReleaseSigning = listOf(keystorePath, keystorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() }
 
 android {
@@ -44,8 +44,8 @@ android {
             create("release") {
                 storeFile = file(keystorePath!!)
                 storePassword = keystorePassword
-                keyAlias = keyAlias
-                keyPassword = keyPassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
