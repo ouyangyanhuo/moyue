@@ -761,7 +761,7 @@ abstract class AppLocalizations {
   /// No description provided for @webReaderDescription.
   ///
   /// In en, this message translates to:
-  /// **'Use system WebView for HTML with complex styling or scripts. Turn off for native layout. Markdown always uses the native renderer.'**
+  /// **'By default, the native layout engine renders both Markdown and HTML for lighter performance and Ink Mode support. Turn on to use the system WebView for HTML with complex styling or scripts; Markdown always uses the native renderer.'**
   String get webReaderDescription;
 
   /// No description provided for @nativeLayoutEngine.
@@ -2081,7 +2081,7 @@ abstract class AppLocalizations {
   /// No description provided for @webReaderShort.
   ///
   /// In en, this message translates to:
-  /// **'Use system WebView for complex HTML'**
+  /// **'Native layout when off; WebView for HTML when on'**
   String get webReaderShort;
 
   /// No description provided for @readingProgressPercent.

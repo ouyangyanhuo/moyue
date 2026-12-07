@@ -355,7 +355,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get webReaderDescription =>
-      '开启后使用系统 WebView，适合包含复杂样式或脚本的 HTML。关闭后使用原生排版；Markdown 始终原生渲染。';
+      '默认由原生排版引擎渲染 Markdown 与 HTML，更轻量且支持墨模式。开启后将使用系统 WebView 渲染包含复杂样式或脚本的 HTML，Markdown 仍始终原生渲染。';
 
   @override
   String get nativeLayoutEngine => '原生排版引擎';
@@ -1072,7 +1072,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get inkModeShort => '黑白灰界面，点按翻页';
 
   @override
-  String get webReaderShort => '用系统 WebView 渲染复杂 HTML';
+  String get webReaderShort => '关闭用原生排版，开启用 WebView 渲染 HTML';
 
   @override
   String readingProgressPercent(int percent) {

@@ -115,23 +115,6 @@ class SettingsPageState extends State<SettingsPage> {
     },
   );
 
-  Future<void> _showNativeEngineDetail(DisplayModeController display) =>
-      _showSettingDetail(
-        listenable: display,
-        contentBuilder: (context) {
-          final l10n = context.l10n;
-          final htmlUsesWebView = display.htmlWebViewEnabled;
-          return _SettingDetailSheet(
-            key: const ValueKey('原生排版引擎-setting-detail'),
-            icon: Icons.auto_awesome_motion_outlined,
-            title: l10n.nativeLayoutEngine,
-            description: htmlUsesWebView
-                ? l10n.nativeEngineWebViewDescription
-                : l10n.nativeEngineAllDescription,
-          );
-        },
-      );
-
   Future<void> _showInkManagedDetail({
     required IconData icon,
     required String title,
@@ -726,6 +709,16 @@ class SettingsPageState extends State<SettingsPage> {
               child: _SettingsCard(
                 children: [
                   _SettingSummaryTile(
+                    icon: Icons.dark_mode_outlined,
+                    title: l10n.nightMode,
+                    status: _themePreferenceLabel(
+                      context,
+                      display.themePreference,
+                    ),
+                    onTap: () => _chooseThemePreference(display),
+                  ),
+                  const Divider(indent: 56),
+                  _SettingSummaryTile(
                     icon: Icons.palette_outlined,
                     title: l10n.appColors,
                     status: display.isInkMode
@@ -744,13 +737,18 @@ class SettingsPageState extends State<SettingsPage> {
                   ),
                   const Divider(indent: 56),
                   _SettingSummaryTile(
-                    icon: Icons.dark_mode_outlined,
-                    title: l10n.nightMode,
-                    status: _themePreferenceLabel(
-                      context,
-                      display.themePreference,
-                    ),
-                    onTap: () => _chooseThemePreference(display),
+                    icon: Icons.opacity_rounded,
+                    title: l10n.glassOpacity,
+                    status: display.isInkMode
+                        ? l10n.managedByInkMode
+                        : l10n.glassOpacityDescription,
+                    managed: display.isInkMode,
+                    onTap: () => display.isInkMode
+                        ? _showInkManagedDetail(
+                            icon: Icons.opacity_rounded,
+                            title: l10n.glassOpacity,
+                          )
+                        : _showGlassOpacitySheet(display),
                   ),
                   const Divider(indent: 56),
                   _SettingSwitchTile(
@@ -768,21 +766,6 @@ class SettingsPageState extends State<SettingsPage> {
                       onChanged: (value) =>
                           _requestInkModeChange(display, value),
                     ),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSummaryTile(
-                    icon: Icons.opacity_rounded,
-                    title: l10n.glassOpacity,
-                    status: display.isInkMode
-                        ? l10n.managedByInkMode
-                        : l10n.glassOpacityDescription,
-                    managed: display.isInkMode,
-                    onTap: () => display.isInkMode
-                        ? _showInkManagedDetail(
-                            icon: Icons.opacity_rounded,
-                            title: l10n.glassOpacity,
-                          )
-                        : _showGlassOpacitySheet(display),
                   ),
                 ],
               ),
@@ -828,16 +811,6 @@ class SettingsPageState extends State<SettingsPage> {
               child: _SettingsCard(
                 children: [
                   _SettingSummaryTile(
-                    icon: Icons.view_stream_outlined,
-                    title: l10n.markdownRenderingMode,
-                    status: _markdownRenderingModeLabel(
-                      context,
-                      display.markdownRenderingMode,
-                    ),
-                    onTap: () => _chooseMarkdownRenderingMode(display),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSummaryTile(
                     icon: Icons.auto_stories_rounded,
                     title: l10n.markdownRenderingStyle,
                     status: display.isInkMode
@@ -867,6 +840,16 @@ class SettingsPageState extends State<SettingsPage> {
                         : _chooseCodeBlockStyle(display),
                   ),
                   const Divider(indent: 56),
+                  _SettingSummaryTile(
+                    icon: Icons.view_stream_outlined,
+                    title: l10n.markdownRenderingMode,
+                    status: _markdownRenderingModeLabel(
+                      context,
+                      display.markdownRenderingMode,
+                    ),
+                    onTap: () => _chooseMarkdownRenderingMode(display),
+                  ),
+                  const Divider(indent: 56),
                   _SettingSwitchTile(
                     value: display.htmlWebViewEnabled,
                     onChanged: display.setHtmlWebViewEnabled,
@@ -880,31 +863,6 @@ class SettingsPageState extends State<SettingsPage> {
                       description: l10n.webReaderDescription,
                       value: () => display.htmlWebViewEnabled,
                       onChanged: display.setHtmlWebViewEnabled,
-                    ),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSummaryTile(
-                    icon: Icons.auto_awesome_motion_outlined,
-                    title: l10n.nativeLayoutEngine,
-                    status: display.htmlWebViewEnabled
-                        ? l10n.markdownOnly
-                        : l10n.markdownAndHtml,
-                    onTap: () => _showNativeEngineDetail(display),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSwitchTile(
-                    value: display.saveRssImagesLocally,
-                    onChanged: display.setSaveRssImagesLocally,
-                    icon: Icons.image_outlined,
-                    title: l10n.rssSaveImagesLocally,
-                    subtitle: l10n.rssSaveImagesLocallyShort,
-                    onDetails: () => _showSwitchDetail(
-                      listenable: display,
-                      icon: Icons.image_outlined,
-                      title: l10n.rssSaveImagesLocally,
-                      description: l10n.rssSaveImagesLocallyDescription,
-                      value: () => display.saveRssImagesLocally,
-                      onChanged: display.setSaveRssImagesLocally,
                     ),
                   ),
                 ],
@@ -959,6 +917,22 @@ class SettingsPageState extends State<SettingsPage> {
                       display.imageCompressionPreset,
                     ),
                     onTap: () => _chooseImageCompression(display),
+                  ),
+                  const Divider(indent: 56),
+                  _SettingSwitchTile(
+                    value: display.saveRssImagesLocally,
+                    onChanged: display.setSaveRssImagesLocally,
+                    icon: Icons.image_outlined,
+                    title: l10n.rssSaveImagesLocally,
+                    subtitle: l10n.rssSaveImagesLocallyShort,
+                    onDetails: () => _showSwitchDetail(
+                      listenable: display,
+                      icon: Icons.image_outlined,
+                      title: l10n.rssSaveImagesLocally,
+                      description: l10n.rssSaveImagesLocallyDescription,
+                      value: () => display.saveRssImagesLocally,
+                      onChanged: display.setSaveRssImagesLocally,
+                    ),
                   ),
                   const Divider(indent: 56),
                   _SettingSummaryTile(

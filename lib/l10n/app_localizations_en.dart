@@ -384,7 +384,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get webReaderDescription =>
-      'Use system WebView for HTML with complex styling or scripts. Turn off for native layout. Markdown always uses the native renderer.';
+      'By default, the native layout engine renders both Markdown and HTML for lighter performance and Ink Mode support. Turn on to use the system WebView for HTML with complex styling or scripts; Markdown always uses the native renderer.';
 
   @override
   String get nativeLayoutEngine => 'Native layout engine';
@@ -1149,7 +1149,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get inkModeShort => 'Grayscale display with tap-to-turn pages';
 
   @override
-  String get webReaderShort => 'Use system WebView for complex HTML';
+  String get webReaderShort =>
+      'Native layout when off; WebView for HTML when on';
 
   @override
   String readingProgressPercent(int percent) {
