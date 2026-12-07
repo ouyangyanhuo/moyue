@@ -2080,6 +2080,9 @@ class _SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 18),
-    child: Card(child: Column(children: children)),
+    child: Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    ),
   );
 }

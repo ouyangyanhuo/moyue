@@ -307,6 +307,7 @@ ThemeData buildMoyueTheme({
     ),
     cardTheme: CardThemeData(
       elevation: 0,
+      clipBehavior: Clip.antiAlias,
       color: inkMode ? scheme.surface : scheme.surfaceContainer,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
