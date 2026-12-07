@@ -1150,6 +1150,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rssSavedToLibrary => '已保存到书库';
 
   @override
+  String rssSavedToLibraryPartialImages(int count) {
+    return '已保存到书库，$count 张图片未能离线保存';
+  }
+
+  @override
+  String rssLibraryCopyUpdatedPartialImages(int count) {
+    return '已更新书库副本，$count 张图片未能离线保存';
+  }
+
+  @override
+  String get rssSaveImagesLocally => '保存 RSS 图片到本地';
+
+  @override
+  String get rssSaveImagesLocallyShort => '保存到书库时离线下载文章插图';
+
+  @override
+  String get rssSaveImagesLocallyDescription =>
+      '开启后，将 RSS 文章保存到本地书库时会自动把正文图片一并下载进文档包，彻底离线时也能正常查看插图。关闭后仅保留原图片链接，节省存储空间与流量。';
+
+  @override
   String get rssSaveToLibraryFailed => '保存到书库失败';
 
   @override

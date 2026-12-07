@@ -1105,4 +1105,63 @@ void main() {
       contains('2026/待归档/总结.md'),
     );
   });
+
+  test('saveMarkdown 支持原子附带离线图片，彻底离线可读、移动保留且更新自动清理旧图', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-rss-img-save-');
+    final store = _IndexedMemoryStore(root);
+    final service = DocumentPackageService(store: store);
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+
+    final img1 = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4]);
+    final img2 = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 5, 6, 7, 8]);
+
+    final saved = await service.saveMarkdown(
+      title: '离线图文文章',
+      content: '# 离线图文文章\n\n![图1](images/rss_img1.png)',
+      attachedImages: {'images/rss_img1.png': img1},
+    );
+
+    expect(saved.editedAt, isNull);
+    expect(
+      await service.readLinkedResource(saved, 'images/rss_img1.png'),
+      img1,
+    );
+
+    // 移动进文件夹后再移回首页，离线图片完整随行
+    await service.createFolder('离线归档');
+    final archive = (await service.loadFolders()).single;
+    final movedIn = await service.moveDocument(
+      document: saved,
+      target: archive,
+    );
+    expect(
+      await service.readLinkedResource(movedIn, 'images/rss_img1.png'),
+      img1,
+    );
+    final movedBack = await service.moveDocumentToLibrary(movedIn);
+    expect(
+      await service.readLinkedResource(movedBack, 'images/rss_img1.png'),
+      img1,
+    );
+
+    // 更新副本换图并开启清理：新图可读，旧图自动删除
+    final updated = await service.saveMarkdown(
+      title: movedBack.title,
+      content: '# 离线图文文章\n\n![图2](images/rss_img2.jpg)',
+      existing: movedBack,
+      attachedImages: {'images/rss_img2.jpg': img2},
+      cleanupUnusedImages: true,
+    );
+    expect(
+      await service.readLinkedResource(updated, 'images/rss_img2.jpg'),
+      img2,
+    );
+    expect(
+      await service.readLinkedResource(updated, 'images/rss_img1.png'),
+      isNull,
+    );
+  });
 }

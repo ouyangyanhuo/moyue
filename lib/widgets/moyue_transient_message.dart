@@ -5,6 +5,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 OverlayEntry? _activeFloatingToastEntry;
+Object? _activeFloatingToastOwner;
 
 /// Shows a non-blocking floating overlay toast safely in both Material
 /// [Scaffold] routes and non-Scaffold shells (such as `GlassScaffold` in
@@ -15,6 +16,7 @@ void showMoyueSnackBar(
   String message, {
   String? title,
   Duration? duration,
+  Object? owner,
 }) {
   if (!context.mounted) return;
   final effectiveDuration =
@@ -26,6 +28,7 @@ void showMoyueSnackBar(
       message,
       title: title,
       duration: effectiveDuration,
+      owner: owner,
     );
     return;
   }
@@ -47,9 +50,10 @@ void showMoyueOverlayMessage(
   String message, {
   String? title,
   Duration duration = const Duration(seconds: 3),
+  Object? owner,
 }) {
   if (!overlay.mounted) return;
-  _dismissActiveFloatingToast();
+  dismissMoyueOverlayMessage();
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (context) => _FloatingToastPill(
@@ -59,6 +63,7 @@ void showMoyueOverlayMessage(
       onFinished: () {
         if (identical(_activeFloatingToastEntry, entry)) {
           _activeFloatingToastEntry = null;
+          _activeFloatingToastOwner = null;
         }
         if (entry.mounted) {
           entry.remove();
@@ -67,14 +72,93 @@ void showMoyueOverlayMessage(
     ),
   );
   _activeFloatingToastEntry = entry;
+  _activeFloatingToastOwner = owner;
   overlay.insert(entry);
 }
 
-void _dismissActiveFloatingToast() {
+/// Dismisses the active floating overlay toast. When [owner] is provided,
+/// only dismisses the toast if it was posted by that same [owner].
+void dismissMoyueOverlayMessage({Object? owner}) {
+  if (owner != null && !identical(_activeFloatingToastOwner, owner)) {
+    return;
+  }
   final previous = _activeFloatingToastEntry;
   _activeFloatingToastEntry = null;
+  _activeFloatingToastOwner = null;
   if (previous != null && previous.mounted) {
     previous.remove();
+  }
+}
+
+/// Shared floating status pill used by both transient overlay messages and the
+/// double-back exit confirmation toast so visual tone stays consistent.
+class MoyueFloatingPill extends StatelessWidget {
+  const MoyueFloatingPill({
+    required this.message,
+    this.title,
+    super.key,
+  });
+
+  final String? title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: Material(
+        key: const ValueKey('moyue-floating-toast'),
+        color: theme.colorScheme.inverseSurface.withValues(
+          alpha: inkMode ? 1 : 0.9,
+        ),
+        elevation: inkMode ? 0 : 2,
+        shadowColor: Colors.black.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 22),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          child: title == null
+              ? Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.onInverseSurface,
+                  ),
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title!,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onInverseSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onInverseSurface.withValues(
+                          alpha: 0.9,
+                        ),
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
   }
 }
 
@@ -165,61 +249,9 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
                 begin: const Offset(0, 0.12),
                 end: Offset.zero,
               ).animate(_curved),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
-                child: Material(
-                  key: const ValueKey('moyue-floating-toast'),
-                  color: theme.colorScheme.inverseSurface.withValues(
-                    alpha: inkMode ? 1 : 0.92,
-                  ),
-                  elevation: inkMode ? 0 : 3,
-                  shadowColor: Colors.black.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(inkMode ? 4 : 18),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    child: widget.title == null
-                        ? Text(
-                            widget.message,
-                            textAlign: TextAlign.center,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onInverseSurface,
-                              height: 1.35,
-                            ),
-                          )
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                widget.title!,
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: theme.colorScheme.onInverseSurface,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                widget.message,
-                                textAlign: TextAlign.center,
-                                maxLines: 4,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onInverseSurface
-                                      .withValues(alpha: 0.9),
-                                  height: 1.35,
-                                ),
-                              ),
-                            ],
-                          ),
-                  ),
-                ),
+              child: MoyueFloatingPill(
+                title: widget.title,
+                message: widget.message,
               ),
             ),
           ),

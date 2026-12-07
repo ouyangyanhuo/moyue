@@ -1227,6 +1227,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rssSavedToLibrary => 'Saved to library';
 
   @override
+  String rssSavedToLibraryPartialImages(int count) {
+    return 'Saved to library; $count image(s) could not be saved offline';
+  }
+
+  @override
+  String rssLibraryCopyUpdatedPartialImages(int count) {
+    return 'Library copy updated; $count image(s) could not be saved offline';
+  }
+
+  @override
+  String get rssSaveImagesLocally => 'Save RSS images locally';
+
+  @override
+  String get rssSaveImagesLocallyShort =>
+      'Download article images for offline reading';
+
+  @override
+  String get rssSaveImagesLocallyDescription =>
+      'When enabled, saving an RSS article to your library downloads its images into the local document package so they remain viewable completely offline. Turn off to keep remote links and save storage.';
+
+  @override
   String get rssSaveToLibraryFailed => 'Failed to save to library';
 
   @override

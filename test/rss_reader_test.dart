@@ -27,6 +27,7 @@ import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
+import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,8 +42,16 @@ final Uint8List _samplePng = base64Decode(
 class _FakeStorage implements MoyueStorageService {
   final List<FeedSource> sources;
   final Map<String, String> feedXmlById;
-  final List<({String title, String content, DocumentKind kind})> savedDocs =
-      [];
+  final List<
+    ({
+      String title,
+      String content,
+      DocumentKind kind,
+      Map<String, Uint8List> attachedImages,
+      bool cleanupUnusedImages,
+    })
+  >
+  savedDocs = [];
   final List<ReadingDocument> storedDocs = [];
 
   _FakeStorage({this.sources = const [], this.feedXmlById = const {}});
@@ -67,8 +76,16 @@ class _FakeStorage implements MoyueStorageService {
     required String content,
     required DocumentKind kind,
     ReadingDocument? existingDocument,
+    Map<String, Uint8List> attachedImages = const {},
+    bool cleanupUnusedImages = false,
   }) async {
-    savedDocs.add((title: title, content: content, kind: kind));
+    savedDocs.add((
+      title: title,
+      content: content,
+      kind: kind,
+      attachedImages: Map<String, Uint8List>.of(attachedImages),
+      cleanupUnusedImages: cleanupUnusedImages,
+    ));
     if (existingDocument != null) {
       final updated = ReadingDocument(
         id: existingDocument.id,
@@ -1399,5 +1416,164 @@ void main() {
       expect(find.byType(MissingResourcePlaceholder), findsNothing);
       expect(find.byType(StableReaderImage), findsNWidgets(2));
     });
+
+    testWidgets(
+      'saving RSS article downloads images locally when enabled, uses floating pill toast, and dismisses on pop',
+      (tester) async {
+        const goodUrl = 'https://img.example.com/photo?id=42';
+        const brokenUrl = 'https://img.example.com/missing';
+        final article = FeedArticle(
+          id: 'rss-offline-img-1',
+          sourceId: 's1',
+          sourceTitle: '图文周刊',
+          title: '离线图片保存验证',
+          summary: '包含图片的文章。',
+          contentHtml: '''
+            <p>第一段：这是一篇用于验证 RSS 图片离线保存功能的完整文章正文，包含两张远程图片链接，其中第一张没有文件扩展名，用来验证魔数嗅探识别图片格式并落盘。</p>
+            <p><img src="$goodUrl" alt="第一张图" /></p>
+            <p>第二段：文章中的第二张图片模拟防盗链或失效链接返回 404，应当容错降级保留原链接而不阻断整篇文章保存，同时给出清晰的浮层胶囊提示。</p>
+            <p><img src="$brokenUrl" alt="失效图" /></p>
+            <p>第三段：补充更多正文文字，确保文章提取器直接将其识别为订阅源自带的完整全文，避免触发网络抓取回退为纯摘要模式。</p>
+          ''',
+          link: Uri.parse('https://example.com/offline-img-1'),
+          publishedAt: DateTime(2026, 12, 7),
+        );
+        final storage = _FakeStorage();
+        final mockClient = MockClient((request) async {
+          if (request.url.toString() == goodUrl) {
+            return http.Response.bytes(_samplePng, 200);
+          }
+          return http.Response('not found', 404);
+        });
+        addTearDown(mockClient.close);
+
+        final display = MoyueDisplayPreferences();
+        addTearDown(display.dispose);
+        expect(display.saveRssImagesLocally, isTrue);
+
+        await tester.pumpWidget(
+          DisplayPreferencesScope(
+            controller: display,
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: Center(
+                    child: TextButton(
+                      onPressed: () => Navigator.of(context).push(
+                        rssArticleReaderRoute(
+                          context,
+                          article,
+                          storage: storage,
+                          imageClient: mockClient,
+                        ),
+                      ),
+                      child: const Text('打开RSS'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('打开RSS'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ListTile, '保存到本地书库'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        // 验证已用本地相对路径重写成功图片，保留失败图片的原链接。
+        expect(storage.savedDocs, hasLength(1));
+        final saved = storage.savedDocs.single;
+        expect(saved.attachedImages, hasLength(1));
+        final localImagePath = saved.attachedImages.keys.single;
+        expect(localImagePath, startsWith('images/rss_'));
+        expect(localImagePath, endsWith('.png'));
+        expect(saved.attachedImages[localImagePath], _samplePng);
+        expect(saved.content, contains('![第一张图]($localImagePath)'));
+        expect(saved.content, contains('![失效图]($brokenUrl)'));
+
+        // 使用与退出提示统一的浮层胶囊 MoyueFloatingPill，而不是原生 SnackBar。
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.byType(MoyueFloatingPill), findsOneWidget);
+        expect(find.text('已保存到书库，1 张图片未能离线保存'), findsOneWidget);
+
+        // 立刻关闭阅读页返回上层页面时，提示必须同步消失不残留。
+        Navigator.of(
+          tester.element(find.byType(RssArticleReaderPage)),
+        ).pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(MoyueFloatingPill), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'saving RSS article keeps remote links when saveRssImagesLocally is disabled and auto-dismisses toast',
+      (tester) async {
+        const imgUrl = 'https://img.example.com/remote-only.png';
+        var fetchedForSave = 0;
+        final article = FeedArticle(
+          id: 'rss-offline-img-off',
+          sourceId: 's1',
+          sourceTitle: '轻阅读',
+          title: '关闭离线图片保存',
+          summary: '摘要',
+          contentHtml: '''
+            <p>第一段：这是一篇用于验证关闭“保存 RSS 图片到本地”开关后的完整测试文章，包含足够丰富的段落文本以确保直接识别为订阅源全文。</p>
+            <p><img src="$imgUrl" alt="远程图" /></p>
+            <p>第二段：关闭该开关后，保存到本地书库时不应额外下载图片附件，正文应保留原始远程链接，并弹出可自动消失的浮层提示。</p>
+            <p>第三段：补足第三段说明文字，保证阅读器完整渲染并跳过网络二次抽取，确保测试结果稳定可重复。</p>
+          ''',
+          link: Uri.parse('https://example.com/offline-img-off'),
+          publishedAt: DateTime(2026, 12, 7),
+        );
+        final storage = _FakeStorage();
+        final mockClient = MockClient((request) async {
+          fetchedForSave++;
+          return http.Response.bytes(_samplePng, 200);
+        });
+        addTearDown(mockClient.close);
+
+        final display = MoyueDisplayPreferences()
+          ..setSaveRssImagesLocally(false);
+        addTearDown(display.dispose);
+
+        await tester.pumpWidget(
+          DisplayPreferencesScope(
+            controller: display,
+            child: MaterialApp(
+              home: RssArticleReaderPage(
+                article: article,
+                storage: storage,
+                imageClient: mockClient,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final fetchesBeforeSave = fetchedForSave;
+        await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ListTile, '保存到本地书库'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 220));
+
+        expect(fetchedForSave, fetchesBeforeSave);
+        expect(storage.savedDocs, hasLength(1));
+        expect(storage.savedDocs.single.attachedImages, isEmpty);
+        expect(storage.savedDocs.single.content, contains('![远程图]($imgUrl)'));
+        expect(find.byType(MoyueFloatingPill), findsOneWidget);
+        expect(find.text('已保存到书库'), findsOneWidget);
+
+        // 等待 2 秒自动淡出，不应常驻。
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(find.byType(MoyueFloatingPill), findsNothing);
+      },
+    );
   });
 }

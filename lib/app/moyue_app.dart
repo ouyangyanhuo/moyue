@@ -579,27 +579,12 @@ class _MoyueShellState extends State<MoyueShell> {
           Positioned.fill(child: shellBody),
           if (_exitArmed)
             Positioned(
-              left: 0,
-              right: 0,
+              left: 20,
+              right: 20,
               bottom: inkMode ? 84 : 106,
-              child: Center(
-                child: Material(
-                  color: theme.colorScheme.inverseSurface.withValues(
-                    alpha: inkMode ? 1 : 0.9,
-                  ),
-                  borderRadius: BorderRadius.circular(inkMode ? 4 : 22),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 10,
-                    ),
-                    child: Text(
-                      l10n.pressBackAgain,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.onInverseSurface,
-                      ),
-                    ),
-                  ),
+              child: IgnorePointer(
+                child: Center(
+                  child: MoyueFloatingPill(message: l10n.pressBackAgain),
                 ),
               ),
             ),

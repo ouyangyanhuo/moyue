@@ -28,6 +28,7 @@ abstract interface class DisplayModeController implements Listenable {
   double get glassOpacity;
   ValueListenable<double> get glassOpacityChanges;
   bool get htmlWebViewEnabled;
+  bool get saveRssImagesLocally;
   double get appFontScale;
   MoyueThemePreference get themePreference;
   MoyueLocalePreference get localePreference;
@@ -53,6 +54,7 @@ abstract interface class DisplayModeController implements Listenable {
   Future<void> saveModePreference(ReadingDisplayMode mode);
   void setReduceMotion(bool value);
   void setHtmlWebViewEnabled(bool value);
+  void setSaveRssImagesLocally(bool value);
   Future<void> setAppFontScale(double value);
   void setGlassOpacity(double value);
   Future<void> saveGlassOpacity();
@@ -74,6 +76,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   ReadingDisplayMode _mode = ReadingDisplayMode.paper;
   bool _reduceMotion = false;
   bool _htmlWebViewEnabled = false;
+  bool _saveRssImagesLocally = true;
   double _appFontScale = 1;
   final _glassOpacity = ValueNotifier<double>(0);
   bool _glassOpacityEdited = false;
@@ -94,6 +97,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   int _customSeedArgb = _defaultCustomSeedArgb;
 
   static const _htmlWebViewKey = 'reader.html_webview_enabled';
+  static const _saveRssImagesLocallyKey = 'rss.save_images_locally';
   static const _displayModeKey = 'display.reading_mode';
   static const _reduceMotionKey = 'display.reduce_motion';
   static const _appFontScaleKey = 'display.app_font_scale';
@@ -109,6 +113,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const _cachedDynamicSeedArgbKey = 'display.cached_dynamic_seed_argb';
   static const _preferenceKeys = {
     _htmlWebViewKey,
+    _saveRssImagesLocallyKey,
     _displayModeKey,
     _reduceMotionKey,
     _appFontScaleKey,
@@ -138,6 +143,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
   ValueListenable<double> get glassOpacityChanges => _glassOpacity;
   @override
   bool get htmlWebViewEnabled => _htmlWebViewEnabled;
+  @override
+  bool get saveRssImagesLocally => _saveRssImagesLocally;
   @override
   double get appFontScale => _appFontScale;
   @override
@@ -204,6 +211,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
         ReadingDisplayMode.paper,
       );
       final htmlValue = read<bool>(_htmlWebViewKey) ?? false;
+      final saveRssImagesValue = read<bool>(_saveRssImagesLocallyKey) ?? true;
       final reduceMotionValue = read<bool>(_reduceMotionKey) ?? false;
       final fontValue = read<num>(_appFontScaleKey)?.toDouble() ?? 1.0;
       final storedOpacity = read<num>(_glassOpacityKey)?.toDouble() ?? 0.0;
@@ -261,6 +269,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       final changed =
           _mode != modeValue ||
           _htmlWebViewEnabled != htmlValue ||
+          _saveRssImagesLocally != saveRssImagesValue ||
           _reduceMotion != reduceMotionValue ||
           _appFontScale != nextFont ||
           _themePreference != themeValue ||
@@ -275,6 +284,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
           _dynamicSeedArgb != nextDynamicSeed;
       _mode = modeValue;
       _htmlWebViewEnabled = htmlValue;
+      _saveRssImagesLocally = saveRssImagesValue;
       _reduceMotion = reduceMotionValue;
       _appFontScale = nextFont;
       _themePreference = themeValue;
@@ -345,6 +355,14 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _htmlWebViewEnabled = value;
     notifyListeners();
     unawaited(_saveHtmlWebViewEnabled(value));
+  }
+
+  @override
+  void setSaveRssImagesLocally(bool value) {
+    if (_saveRssImagesLocally == value) return;
+    _saveRssImagesLocally = value;
+    notifyListeners();
+    unawaited(_saveBool(_saveRssImagesLocallyKey, value));
   }
 
   @override

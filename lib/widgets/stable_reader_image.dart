@@ -44,6 +44,9 @@ class ReaderImageSessionCache {
   _ReaderImageData? _dataFor(Object key) => _entries[key]?.data;
   Future<_ReaderImageData?>? _futureFor(Object key) => _entries[key]?.future;
 
+  /// Returns already-downloaded encoded image bytes for [key], if available.
+  Uint8List? cachedBytesFor(Object key) => _entries[key]?.data?.bytes;
+
   Future<_ReaderImageData?> _load(
     Object key,
     Future<_ReaderImageData?> Function() loader,

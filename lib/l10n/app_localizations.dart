@@ -2210,6 +2210,36 @@ abstract class AppLocalizations {
   /// **'Saved to library'**
   String get rssSavedToLibrary;
 
+  /// No description provided for @rssSavedToLibraryPartialImages.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to library; {count} image(s) could not be saved offline'**
+  String rssSavedToLibraryPartialImages(int count);
+
+  /// No description provided for @rssLibraryCopyUpdatedPartialImages.
+  ///
+  /// In en, this message translates to:
+  /// **'Library copy updated; {count} image(s) could not be saved offline'**
+  String rssLibraryCopyUpdatedPartialImages(int count);
+
+  /// No description provided for @rssSaveImagesLocally.
+  ///
+  /// In en, this message translates to:
+  /// **'Save RSS images locally'**
+  String get rssSaveImagesLocally;
+
+  /// No description provided for @rssSaveImagesLocallyShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Download article images for offline reading'**
+  String get rssSaveImagesLocallyShort;
+
+  /// No description provided for @rssSaveImagesLocallyDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'When enabled, saving an RSS article to your library downloads its images into the local document package so they remain viewable completely offline. Turn off to keep remote links and save storage.'**
+  String get rssSaveImagesLocallyDescription;
+
   /// No description provided for @rssSaveToLibraryFailed.
   ///
   /// In en, this message translates to:

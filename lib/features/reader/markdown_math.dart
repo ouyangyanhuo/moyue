@@ -48,7 +48,11 @@ class MoyueLatexRenderCache {
     final cached = _entries.remove(key);
     if (cached != null) {
       _entries[key] = cached;
-      return _IsolatedMath(template: cached);
+      return _IsolatedMath(
+        template: cached,
+        expression: expression,
+        display: display,
+      );
     }
 
     _parseCount++;
@@ -69,7 +73,11 @@ class MoyueLatexRenderCache {
     while (_entries.length > maximumEntries) {
       _entries.remove(_entries.keys.first);
     }
-    return _IsolatedMath(template: parsed);
+    return _IsolatedMath(
+      template: parsed,
+      expression: expression,
+      display: display,
+    );
   }
 
   @visibleForTesting
@@ -88,9 +96,15 @@ class MoyueLatexRenderCache {
 /// flutter_math's AST caches widgets containing GlobalKeys. Each mounted
 /// occurrence needs its own row/branch nodes, even for identical source TeX.
 class _IsolatedMath extends StatefulWidget {
-  const _IsolatedMath({required this.template});
+  const _IsolatedMath({
+    required this.template,
+    required this.expression,
+    required this.display,
+  });
 
   final Math template;
+  final String expression;
+  final bool display;
 
   @override
   State<_IsolatedMath> createState() => _IsolatedMathState();
@@ -102,19 +116,31 @@ class _IsolatedMathState extends State<_IsolatedMath> {
   Math _instantiate() {
     final template = widget.template;
     final ast = template.ast;
-    return Math(
-      ast: ast == null
-          ? null
-          : math_ast.SyntaxTree(
-              greenRoot:
-                  _copyMathNode(ast.greenRoot) as math_ast.EquationRowNode,
-            ),
-      parseError: template.parseError,
-      mathStyle: template.mathStyle,
-      textStyle: template.textStyle,
-      textScaleFactor: template.textScaleFactor,
-      onErrorFallback: template.onErrorFallback,
-    );
+    try {
+      return Math(
+        ast: ast == null
+            ? null
+            : math_ast.SyntaxTree(
+                greenRoot:
+                    _copyMathNode(ast.greenRoot) as math_ast.EquationRowNode,
+              ),
+        parseError: template.parseError,
+        mathStyle: template.mathStyle,
+        textStyle: template.textStyle,
+        textScaleFactor: template.textScaleFactor,
+        onErrorFallback: template.onErrorFallback,
+      );
+    } on Object {
+      // Defensive fallback: if any flutter_math_fork AST node cannot be cloned,
+      // re-parse an isolated instance directly instead of throwing in build().
+      return Math.tex(
+        widget.expression,
+        mathStyle: widget.display ? MathStyle.display : MathStyle.text,
+        textStyle: template.textStyle,
+        textScaleFactor: template.textScaleFactor,
+        onErrorFallback: template.onErrorFallback,
+      );
+    }
   }
 
   @override
@@ -169,6 +195,27 @@ math_ast.GreenNode _copyMathNode(math_ast.GreenNode node) {
         for (final row in node.body)
           _copyMathNode(row) as math_ast.EquationRowNode,
       ],
+    );
+  }
+  // UnderNode (\lim_, \underset) and StretchyOpNode (\xrightarrow, \xleftarrow)
+  // in flutter_math_fork 0.7.x extend SlotableNode<EquationRowNode?> while
+  // declaring updateChildren(List<EquationRowNode>), which throws a covariant
+  // TypeError if called via SlotableNode<EquationRowNode?>. Copy explicitly.
+  if (node is math_ast.UnderNode) {
+    return node.copyWith(
+      base: _copyMathNode(node.base) as math_ast.EquationRowNode,
+      below: _copyMathNode(node.below) as math_ast.EquationRowNode,
+    );
+  }
+  if (node is math_ast.StretchyOpNode) {
+    return math_ast.StretchyOpNode(
+      above: node.above == null
+          ? null
+          : _copyMathNode(node.above!) as math_ast.EquationRowNode,
+      below: node.below == null
+          ? null
+          : _copyMathNode(node.below!) as math_ast.EquationRowNode,
+      symbol: node.symbol,
     );
   }
   final children = node.children.map(
@@ -531,7 +578,10 @@ class MoyueLatexBuilder extends MarkdownElementBuilder {
               alignment: PlaceholderAlignment.middle,
               child: KeyedSubtree(
                 key: const ValueKey('markdown-latex-inline'),
-                child: formula,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: formula,
+                ),
               ),
             ),
           ],
@@ -728,32 +778,35 @@ class MoyueRichMathText extends StatelessWidget {
                 key: const ValueKey('rss-latex-inline'),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Semantics(
-                        label: 'LaTeX: $expression',
-                        child: _MoyueLazyMath(
-                          expression: expression,
-                          display: false,
-                          style: formulaStyle,
-                          errorColor: palette.mutedForeground,
-                          fallbackText: fallback,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Semantics(
+                          label: 'LaTeX: $expression',
+                          child: _MoyueLazyMath(
+                            expression: expression,
+                            display: false,
+                            style: formulaStyle,
+                            errorColor: palette.mutedForeground,
+                            fallbackText: fallback,
+                          ),
                         ),
-                      ),
-                      ExcludeSemantics(
-                        child: Opacity(
-                          opacity: 0,
-                          child: Text(
-                            fallback,
-                            style: formulaStyle.copyWith(
-                              fontSize: 1,
-                              height: 1,
+                        ExcludeSemantics(
+                          child: Opacity(
+                            opacity: 0,
+                            child: Text(
+                              fallback,
+                              style: formulaStyle.copyWith(
+                                fontSize: 1,
+                                height: 1,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

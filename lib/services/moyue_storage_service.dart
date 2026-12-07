@@ -174,12 +174,16 @@ class MoyueStorageService extends ChangeNotifier {
     required String content,
     required DocumentKind kind,
     ReadingDocument? existingDocument,
+    Map<String, Uint8List> attachedImages = const {},
+    bool cleanupUnusedImages = false,
   }) async {
     final result = kind == DocumentKind.markdown
         ? await _packages.saveMarkdown(
             title: title,
             content: content,
             existing: existingDocument,
+            attachedImages: attachedImages,
+            cleanupUnusedImages: cleanupUnusedImages,
           )
         : await _packages.importFile(
             '$title.html',

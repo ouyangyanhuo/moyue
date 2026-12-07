@@ -124,8 +124,13 @@ class RssReaderArticle {
   );
 
   /// Converts the extracted reader article into clean Markdown for saving
-  /// directly into Moyue's local library.
-  String toMarkdown({bool includeImages = true}) {
+  /// directly into Moyue's local library. When [imageUrlOverrides] maps a
+  /// remote image URL to a local relative path (e.g. `images/rss_xxxx.jpg`),
+  /// the local path is written instead.
+  String toMarkdown({
+    bool includeImages = true,
+    Map<String, String> imageUrlOverrides = const {},
+  }) {
     final buffer = StringBuffer();
     final cleanTitle = title.trim().isEmpty ? sourceTitle.trim() : title.trim();
     if (cleanTitle.isNotEmpty) {
@@ -197,7 +202,9 @@ class RssReaderArticle {
               block.imageUrl != null &&
               block.imageUrl!.isNotEmpty) {
             final alt = block.text.trim().replaceAll('[', '').replaceAll(']', '');
-            buffer.writeln('![$alt](${block.imageUrl})');
+            final targetUrl =
+                imageUrlOverrides[block.imageUrl!] ?? block.imageUrl!;
+            buffer.writeln('![$alt]($targetUrl)');
             buffer.writeln();
           }
         case RssBlockType.divider:

@@ -420,4 +420,67 @@ $$
     expect(copiedText, contains('全文末尾标记。'));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('UnderNode 与 StretchyOpNode 重复出现且超宽行内公式不会报错或溢出', (
+    tester,
+  ) async {
+    moyueLatexRenderCache.debugClear();
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final errors = <String>[];
+    final oldOnError = FlutterError.onError;
+    FlutterError.onError = (details) => errors.add(details.exceptionAsString());
+    addTearDown(() => FlutterError.onError = oldOnError);
+
+    final document = ReadingDocument(
+      id: 'math-under-stretchy-overflow',
+      title: '公式兼容性测试',
+      content: r'''
+# 公式兼容性
+
+稳态误差定义为 $e_{\mathrm{ss}}=\lim_{t\rightarrow\infty}e(t)$，再次出现 $e_{\mathrm{ss}}=\lim_{t\rightarrow\infty}e(t)$。
+
+带上下标伸长箭头 $A \xrightarrow{f} B$ 与 $A \xleftarrow[g]{f} B$ 以及 $\underset{x \to 0}{\text{min}} f(x)$。
+
+超宽行内公式：$\boxed{G_\delta(s)=\frac{\Delta(s)}{U_\delta(s)}\frac{K_{t,s}}{L_sJ_\delta s^3+(R_sJ_\delta+L_sB_\delta)s^2+(R_sB_\delta+L_sK_\delta+K_{e,s}K_{t,s})s+R_sK_\delta}}$
+''',
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: ReaderDetailPage(document: document)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(errors, isEmpty);
+    expect(find.byKey(const ValueKey('markdown-latex-error')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('markdown-latex-inline')),
+      findsAtLeastNWidgets(6),
+    );
+
+    // 同步验证 RSS 行内富文本渲染超宽公式和 \lim 也不溢出不报错。
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(16),
+            child: MoyueRichMathText(
+              text:
+                  r'RSS 行内：$e_{\mathrm{ss}}=\lim_{t\rightarrow\infty}e(t)$ 以及超宽公式 $\boxed{G_\delta(s)=\frac{\Delta(s)}{U_\delta(s)}\frac{K_{t,s}}{L_sJ_\delta s^3+(R_sJ_\delta+L_sB_\delta)s^2+(R_sB_\delta+L_sK_\delta+K_{e,s}K_{t,s})s+R_sK_\delta}}$',
+              style: TextStyle(fontSize: 16, color: Colors.black),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(errors, isEmpty);
+    expect(find.byKey(const ValueKey('rss-latex-inline')), findsNWidgets(2));
+  });
 }

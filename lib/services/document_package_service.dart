@@ -539,14 +539,22 @@ class DocumentPackageService {
     String? decodedContent,
     DocumentOrigin? origin = DocumentOrigin.imported,
     DateTime? editedAt,
+    Map<String, Uint8List> attachedImages = const {},
   }) async {
     final extension = _extension(fileName);
     if (DocumentImportPolicy.textExtensions.contains(extension)) {
       final path = _safeArchivePath(fileName);
+      final entries = <String, Uint8List>{path: bytes};
+      for (final entry in attachedImages.entries) {
+        final safePath = _safeArchivePath(entry.key);
+        if (safePath == path) continue;
+        entries[safePath] = entry.value;
+      }
       return _importEntries(
         sourceName: fileName,
-        entries: {path: bytes},
+        entries: entries,
         single: true,
+        attachResourcesToPrimary: attachedImages.isNotEmpty,
         origin: origin,
         editedAt: editedAt,
         contentHashes: contentHash == null ? const {} : {path: contentHash},
@@ -660,6 +668,7 @@ class DocumentPackageService {
     required Map<String, Uint8List> entries,
     required bool single,
     bool requireMoyueMeta = false,
+    bool attachResourcesToPrimary = false,
     Map<String, String> contentHashes = const {},
     String? decodedPrimaryContent,
     DocumentOrigin? origin = DocumentOrigin.imported,
@@ -847,6 +856,9 @@ class DocumentPackageService {
       final documentArchivePaths = documentEntries
           .map((entry) => entry.archivePath)
           .toSet();
+      final primarySourceId = attachResourcesToPrimary
+          ? primaryEntry.sourceId
+          : null;
       for (final path in entries.keys) {
         if (documentArchivePaths.contains(path) || path == 'meta.json') {
           continue;
@@ -854,7 +866,7 @@ class DocumentPackageService {
         resourceEntries.add((
           archivePath: path,
           logicalPath: path,
-          documentId: null,
+          documentId: primarySourceId,
         ));
       }
     }
@@ -938,6 +950,8 @@ class DocumentPackageService {
     required String title,
     required String content,
     ReadingDocument? existing,
+    Map<String, Uint8List> attachedImages = const {},
+    bool cleanupUnusedImages = false,
   }) async {
     final folderId = existing?.folderId;
     final relativePath = existing?.relativePath;
@@ -958,6 +972,7 @@ class DocumentPackageService {
         payload.bytes,
         contentHash: payload.hash,
         decodedContent: payload.importedContent,
+        attachedImages: attachedImages,
         origin: existing == null ? DocumentOrigin.created : existing.origin,
         editedAt: existing != null &&
                 existing.contentLoaded &&
@@ -1001,11 +1016,42 @@ class DocumentPackageService {
       origin: currentRow.documentOrigin,
       sourceUrl: currentRow['source_url'] as String?,
     );
+    final documentDir = p.posix.dirname(relativePath);
+    final filesToWrite = <String, Uint8List>{
+      updated.relativePath: payload.bytes,
+    };
+    final resourceRecords = <ResourceRecord>[];
+    for (final entry in attachedImages.entries) {
+      final safeRel = _safeArchivePath(entry.key);
+      final resourcePath = p.posix.normalize(
+        p.posix.join(documentDir, safeRel),
+      );
+      filesToWrite[resourcePath] = entry.value;
+      resourceRecords.add(
+        ResourceRecord(
+          id: '$folderId-res-${sha256.convert(utf8.encode(resourcePath)).toString().substring(0, 16)}',
+          folderId: folderId,
+          documentId: existing.id,
+          name: p.posix.basename(resourcePath),
+          mimeType: _mimeType(resourcePath),
+          relativePath: resourcePath,
+          contentHash: sha256.convert(entry.value).toString(),
+          sizeBytes: entry.value.length,
+        ),
+      );
+    }
     await db.updateDocument(
       updated,
-      writeFile: () => _files.writeFiles({updated.relativePath: payload.bytes}),
+      writeFile: () => _files.writeFiles(filesToWrite),
     );
-    return existing.copyWith(
+    for (final resource in resourceRecords) {
+      try {
+        await db.upsertResource(resource);
+      } on Object {
+        // 资源索引异常不阻断正文和已落盘图片。
+      }
+    }
+    final saved = existing.copyWith(
       title: title,
       content: content,
       contentFingerprint: payload.hash,
@@ -1015,6 +1061,14 @@ class DocumentPackageService {
       origin: updated.origin,
       logicalPath: updated.logicalPath,
     );
+    if (cleanupUnusedImages) {
+      try {
+        await cleanupUnreferencedImages(saved, pendingContent: content);
+      } on Object {
+        // 清理失败不影响已保存的新内容。
+      }
+    }
+    return saved;
   }
 
   /// 把单个文档移动到另一个用户文件夹。目标中的同名文档不会被覆盖，

@@ -2056,6 +2056,31 @@ void main() {
       everyElement(display.glassOpacity),
     );
   });
+
+  testWidgets('设置页提供保存 RSS 图片到本地开关并可切换', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    expect(display.saveRssImagesLocally, isTrue);
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _scrollSettingsUntilVisible(tester, find.text('保存 RSS 图片到本地'));
+    expect(find.text('保存 RSS 图片到本地'), findsOneWidget);
+    final switchFinder = find.byKey(
+      const ValueKey('保存 RSS 图片到本地-switch-touch-area'),
+    );
+    expect(switchFinder, findsOneWidget);
+
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+    expect(display.saveRssImagesLocally, isFalse);
+  });
 }
 
 Future<void> _pumpIo(WidgetTester tester) async {

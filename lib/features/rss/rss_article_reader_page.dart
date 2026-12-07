@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:http/http.dart' as http;
@@ -182,6 +184,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     _chromeVisible.dispose();
     _scrollProgress.dispose();
     _inkPageGuide.dispose();
+    dismissMoyueOverlayMessage(owner: this);
     _overlayTone.dispose();
     _imageCache.clear();
     if (_ownsExtractor) _extractor.dispose();
@@ -483,14 +486,12 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     unawaited(_cache.writeTextOnlyMode(next));
     if (!mounted) return;
     final l10n = context.l10n;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          duration: const Duration(milliseconds: 1400),
-          content: Text(next ? l10n.rssTextOnlyEnabled : l10n.rssImagesEnabled),
-        ),
-      );
+    showMoyueSnackBar(
+      context,
+      next ? l10n.rssTextOnlyEnabled : l10n.rssImagesEnabled,
+      duration: const Duration(milliseconds: 1600),
+      owner: this,
+    );
   }
 
   Future<void> _openSavedDocument(ReadingDocument document) async {
@@ -518,6 +519,8 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     if (_savingToLibrary) return;
     setState(() => _savingToLibrary = true);
     final l10n = context.l10n;
+    final saveImagesLocally =
+        DisplayPreferencesScope.maybeOf(context)?.saveRssImagesLocally ?? true;
     try {
       ReadingDocument? existing;
       if (updateExisting) {
@@ -532,12 +535,28 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
       final title = _readerArticle.title.trim().isEmpty
           ? _readerArticle.sourceTitle
           : _readerArticle.title.trim();
-      final markdown = _readerArticle.toMarkdown(includeImages: !_textOnly);
+
+      var imageUrlOverrides = const <String, String>{};
+      var attachedImages = const <String, Uint8List>{};
+      var failedImageCount = 0;
+      if (saveImagesLocally && !_textOnly) {
+        final collected = await _collectOfflineImagesForSave();
+        imageUrlOverrides = collected.overrides;
+        attachedImages = collected.files;
+        failedImageCount = collected.failedCount;
+      }
+
+      final markdown = _readerArticle.toMarkdown(
+        includeImages: !_textOnly,
+        imageUrlOverrides: imageUrlOverrides,
+      );
       final saved = await _storage.saveDocument(
         title: title,
         content: markdown,
         kind: DocumentKind.markdown,
         existingDocument: existing,
+        attachedImages: attachedImages,
+        cleanupUnusedImages: existing != null,
       );
       await _cache.linkSavedDocument(
         articleKey: _articleIndexKey,
@@ -545,28 +564,233 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
       );
       if (!mounted) return;
       setState(() => _savedLibraryDocument = saved);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              existing != null
-                  ? l10n.rssLibraryCopyUpdated
-                  : l10n.rssSavedToLibrary,
-            ),
-            action: SnackBarAction(
-              label: l10n.rssOpenSavedDocument,
-              onPressed: () => unawaited(_openSavedDocument(saved)),
-            ),
-          ),
-        );
+      final feedback = existing != null
+          ? (failedImageCount > 0
+                ? l10n.rssLibraryCopyUpdatedPartialImages(failedImageCount)
+                : l10n.rssLibraryCopyUpdated)
+          : (failedImageCount > 0
+                ? l10n.rssSavedToLibraryPartialImages(failedImageCount)
+                : l10n.rssSavedToLibrary);
+      showMoyueSnackBar(
+        context,
+        feedback,
+        duration: const Duration(seconds: 2),
+        owner: this,
+      );
     } on Object catch (error, stack) {
       logMoyueFailure('Save RSS article to library', error, stack);
       if (!mounted) return;
-      showMoyueSnackBar(context, l10n.rssSaveToLibraryFailed);
+      showMoyueSnackBar(
+        context,
+        l10n.rssSaveToLibraryFailed,
+        duration: const Duration(seconds: 2),
+        owner: this,
+      );
     } finally {
       if (mounted) setState(() => _savingToLibrary = false);
     }
+  }
+
+  static const int _maxOfflineImageBytes = 12 * 1024 * 1024;
+  static const int _offlineImageConcurrency = 3;
+
+  Future<
+    ({
+      Map<String, String> overrides,
+      Map<String, Uint8List> files,
+      int failedCount,
+    })
+  >
+  _collectOfflineImagesForSave() async {
+    final urls = <String>[];
+    final seen = <String>{};
+    for (final block in _readerArticle.blocks) {
+      if (block.type != RssBlockType.image) continue;
+      final url = block.imageUrl?.trim();
+      if (url == null || url.isEmpty) continue;
+      final uri = Uri.tryParse(url);
+      if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+        continue;
+      }
+      if (seen.add(url)) urls.add(url);
+    }
+    if (urls.isEmpty) {
+      return (
+        overrides: const <String, String>{},
+        files: const <String, Uint8List>{},
+        failedCount: 0,
+      );
+    }
+
+    final overrides = <String, String>{};
+    final files = <String, Uint8List>{};
+    var failedCount = 0;
+    var nextIndex = 0;
+
+    Future<void> worker() async {
+      while (true) {
+        final index = nextIndex++;
+        if (index >= urls.length) return;
+        final url = urls[index];
+        final result = await _resolveImageForOfflineSave(url);
+        if (result == null) {
+          failedCount++;
+          continue;
+        }
+        final digest = sha256
+            .convert(utf8.encode(url))
+            .toString()
+            .substring(0, 10);
+        final localPath = 'images/rss_$digest.${result.extension}';
+        overrides[url] = localPath;
+        files[localPath] = result.bytes;
+      }
+    }
+
+    final workerCount = math.min(_offlineImageConcurrency, urls.length);
+    await Future.wait([for (var i = 0; i < workerCount; i++) worker()]);
+    return (overrides: overrides, files: files, failedCount: failedCount);
+  }
+
+  Future<({Uint8List bytes, String extension})?> _resolveImageForOfflineSave(
+    String url,
+  ) async {
+    final cached = _imageCache.cachedBytesFor(url);
+    if (cached != null &&
+        cached.isNotEmpty &&
+        cached.length <= _maxOfflineImageBytes) {
+      final ext = _detectImageExtension(cached, url: url, trustedImage: true);
+      if (ext != null) return (bytes: cached, extension: ext);
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return null;
+    }
+    try {
+      final referer = _readerArticle.link?.origin ?? uri.origin;
+      final response = await _imageClient
+          .get(
+            uri,
+            headers: {
+              'user-agent':
+                  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
+              'referer': '$referer/',
+              'accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final bytes = response.bodyBytes;
+      if (bytes.isEmpty || bytes.length > _maxOfflineImageBytes) {
+        return null;
+      }
+      final contentType = response.headers['content-type'];
+      final ext = _detectImageExtension(
+        bytes,
+        contentType: contentType,
+        url: url,
+        trustedImage: false,
+      );
+      if (ext == null) return null;
+      return (bytes: bytes, extension: ext);
+    } on Object {
+      return null;
+    }
+  }
+
+  static String? _detectImageExtension(
+    Uint8List bytes, {
+    String? contentType,
+    String? url,
+    required bool trustedImage,
+  }) {
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A) {
+      return 'png';
+    }
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'jpg';
+    }
+    if (bytes.length >= 6 &&
+        bytes[0] == 0x47 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x38) {
+      return 'gif';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'webp';
+    }
+    if (bytes.length >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4D) {
+      return 'bmp';
+    }
+    if (bytes.length >= 12 &&
+        bytes[4] == 0x66 &&
+        bytes[5] == 0x74 &&
+        bytes[6] == 0x79 &&
+        bytes[7] == 0x70) {
+      final brand = String.fromCharCodes(bytes.sublist(8, 12));
+      if (brand == 'avif' || brand == 'avis') return 'avif';
+    }
+
+    final mime = contentType?.split(';').first.trim().toLowerCase();
+    final fromMime = switch (mime) {
+      'image/png' => 'png',
+      'image/jpeg' || 'image/jpg' => 'jpg',
+      'image/gif' => 'gif',
+      'image/webp' => 'webp',
+      'image/bmp' || 'image/x-ms-bmp' => 'bmp',
+      'image/avif' => 'avif',
+      _ => null,
+    };
+    if (fromMime != null) return fromMime;
+
+    if (mime != null && !mime.startsWith('image/') && !trustedImage) {
+      // Reject non-image HTTP payloads (e.g. HTML anti-hotlink error pages).
+      return null;
+    }
+
+    const supported = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif'};
+    if (url != null) {
+      final uri = Uri.tryParse(url);
+      if (uri != null) {
+        for (final key in const ['wx_fmt', 'format', 'fmt']) {
+          final param = uri.queryParameters[key]?.toLowerCase();
+          if (param != null && supported.contains(param)) {
+            return param == 'jpeg' ? 'jpg' : param;
+          }
+        }
+        final path = uri.path.toLowerCase();
+        final dot = path.lastIndexOf('.');
+        if (dot >= 0 && dot < path.length - 1) {
+          final ext = path.substring(dot + 1);
+          if (supported.contains(ext)) return ext == 'jpeg' ? 'jpg' : ext;
+        }
+      }
+    }
+    return trustedImage || (mime != null && mime.startsWith('image/'))
+        ? 'jpg'
+        : null;
   }
 
   Future<void> _openInBrowser() async {

@@ -70,6 +70,8 @@ class _Packages extends DocumentPackageService {
     required String title,
     required String content,
     ReadingDocument? existing,
+    Map<String, Uint8List> attachedImages = const {},
+    bool cleanupUnusedImages = false,
   }) async {
     saved.add(content);
     if (failSave) throw StateError('private disk path');
