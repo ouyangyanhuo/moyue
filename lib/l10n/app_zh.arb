@@ -435,11 +435,11 @@
   "continueEditing": "继续编辑",
   "imageCompression": "图片压缩",
   "imageCompressionOriginal": "不压缩（原图）",
-  "imageCompressionOriginalDescription": "导入、插图与 RSS 离线图片均完整保留原始字节与格式",
+  "imageCompressionOriginalDescription": "完整保留原始图片，占用空间较大",
   "imageCompressionHigh": "高画质（90%）",
-  "imageCompressionHighDescription": "长边上限 2560px，几乎无画质损失并显著减小体积",
+  "imageCompressionHighDescription": "画质几乎无损，适度减小体积",
   "imageCompressionBalanced": "均衡（75%）",
-  "imageCompressionBalancedDescription": "长边上限 1920px，兼顾阅读清晰度与存储空间（推荐）",
+  "imageCompressionBalancedDescription": "兼顾清晰度与空间占用（推荐）",
   "imageCompressionCompact": "省空间（60%）",
-  "imageCompressionCompactDescription": "长边上限 1280px，大幅缩减空间占用；动图与小图自动保留原样"
+  "imageCompressionCompactDescription": "显著节省空间，适合大量图文收藏"
 }

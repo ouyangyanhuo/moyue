@@ -1261,26 +1261,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get imageCompressionOriginal => '不压缩（原图）';
 
   @override
-  String get imageCompressionOriginalDescription =>
-      '导入、插图与 RSS 离线图片均完整保留原始字节与格式';
+  String get imageCompressionOriginalDescription => '完整保留原始图片，占用空间较大';
 
   @override
   String get imageCompressionHigh => '高画质（90%）';
 
   @override
-  String get imageCompressionHighDescription => '长边上限 2560px，几乎无画质损失并显著减小体积';
+  String get imageCompressionHighDescription => '画质几乎无损，适度减小体积';
 
   @override
   String get imageCompressionBalanced => '均衡（75%）';
 
   @override
-  String get imageCompressionBalancedDescription =>
-      '长边上限 1920px，兼顾阅读清晰度与存储空间（推荐）';
+  String get imageCompressionBalancedDescription => '兼顾清晰度与空间占用（推荐）';
 
   @override
   String get imageCompressionCompact => '省空间（60%）';
 
   @override
-  String get imageCompressionCompactDescription =>
-      '长边上限 1280px，大幅缩减空间占用；动图与小图自动保留原样';
+  String get imageCompressionCompactDescription => '显著节省空间，适合大量图文收藏';
 }

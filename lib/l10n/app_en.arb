@@ -436,11 +436,11 @@
   "continueEditing": "Continue editing",
   "imageCompression": "Image compression",
   "imageCompressionOriginal": "Original (no compression)",
-  "imageCompressionOriginalDescription": "Keep original bytes and format for imports, inserted images, and offline RSS images",
+  "imageCompressionOriginalDescription": "Keep original images untouched; uses more storage",
   "imageCompressionHigh": "High quality (90%)",
-  "imageCompressionHighDescription": "Max 2560px longest edge, near-lossless with smaller size",
+  "imageCompressionHighDescription": "Near-lossless quality with smaller file size",
   "imageCompressionBalanced": "Balanced (75%)",
-  "imageCompressionBalancedDescription": "Max 1920px longest edge, balanced clarity and storage (recommended)",
+  "imageCompressionBalancedDescription": "Balanced clarity and storage (recommended)",
   "imageCompressionCompact": "Compact (60%)",
-  "imageCompressionCompactDescription": "Max 1280px longest edge for maximum savings; GIFs and small images stay untouched"
+  "imageCompressionCompactDescription": "Maximum storage savings for image-heavy libraries"
 }

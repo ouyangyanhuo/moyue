@@ -2411,7 +2411,7 @@ abstract class AppLocalizations {
   /// No description provided for @imageCompressionOriginalDescription.
   ///
   /// In en, this message translates to:
-  /// **'Keep original bytes and format for imports, inserted images, and offline RSS images'**
+  /// **'Keep original images untouched; uses more storage'**
   String get imageCompressionOriginalDescription;
 
   /// No description provided for @imageCompressionHigh.
@@ -2423,7 +2423,7 @@ abstract class AppLocalizations {
   /// No description provided for @imageCompressionHighDescription.
   ///
   /// In en, this message translates to:
-  /// **'Max 2560px longest edge, near-lossless with smaller size'**
+  /// **'Near-lossless quality with smaller file size'**
   String get imageCompressionHighDescription;
 
   /// No description provided for @imageCompressionBalanced.
@@ -2435,7 +2435,7 @@ abstract class AppLocalizations {
   /// No description provided for @imageCompressionBalancedDescription.
   ///
   /// In en, this message translates to:
-  /// **'Max 1920px longest edge, balanced clarity and storage (recommended)'**
+  /// **'Balanced clarity and storage (recommended)'**
   String get imageCompressionBalancedDescription;
 
   /// No description provided for @imageCompressionCompact.
@@ -2447,7 +2447,7 @@ abstract class AppLocalizations {
   /// No description provided for @imageCompressionCompactDescription.
   ///
   /// In en, this message translates to:
-  /// **'Max 1280px longest edge for maximum savings; GIFs and small images stay untouched'**
+  /// **'Maximum storage savings for image-heavy libraries'**
   String get imageCompressionCompactDescription;
 }
 

@@ -1342,26 +1342,26 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get imageCompressionOriginalDescription =>
-      'Keep original bytes and format for imports, inserted images, and offline RSS images';
+      'Keep original images untouched; uses more storage';
 
   @override
   String get imageCompressionHigh => 'High quality (90%)';
 
   @override
   String get imageCompressionHighDescription =>
-      'Max 2560px longest edge, near-lossless with smaller size';
+      'Near-lossless quality with smaller file size';
 
   @override
   String get imageCompressionBalanced => 'Balanced (75%)';
 
   @override
   String get imageCompressionBalancedDescription =>
-      'Max 1920px longest edge, balanced clarity and storage (recommended)';
+      'Balanced clarity and storage (recommended)';
 
   @override
   String get imageCompressionCompact => 'Compact (60%)';
 
   @override
   String get imageCompressionCompactDescription =>
-      'Max 1280px longest edge for maximum savings; GIFs and small images stay untouched';
+      'Maximum storage savings for image-heavy libraries';
 }
