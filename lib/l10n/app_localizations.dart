@@ -2521,6 +2521,174 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Maximum storage savings for image-heavy libraries'**
   String get imageCompressionCompactDescription;
+
+  /// No description provided for @networkPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'Network policy'**
+  String get networkPolicy;
+
+  /// No description provided for @networkPolicyHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Local-first, transparent networking'**
+  String get networkPolicyHeadline;
+
+  /// No description provided for @networkPolicySummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Moyue contains no analytics, ads, or cloud account tracking. Below is every online endpoint the app may contact and why. Outside update checks and actions you trigger, the app does not make background network requests.'**
+  String get networkPolicySummary;
+
+  /// No description provided for @networkBuiltInSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in endpoints'**
+  String get networkBuiltInSection;
+
+  /// No description provided for @networkUserTriggeredSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Triggered by your content & actions'**
+  String get networkUserTriggeredSection;
+
+  /// No description provided for @networkUpdateCheckTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'App update check'**
+  String get networkUpdateCheckTitle;
+
+  /// No description provided for @networkUpdateCheckTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Launch or manual check (Android)'**
+  String get networkUpdateCheckTrigger;
+
+  /// No description provided for @networkUpdateCheckReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetches release metadata to notify you of new or required versions. No device identifiers, account info, or local documents are sent.'**
+  String get networkUpdateCheckReason;
+
+  /// No description provided for @networkRssFeedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'RSS feed fetch'**
+  String get networkRssFeedTitle;
+
+  /// No description provided for @networkRssFeedEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'RSS / Atom feed URLs you add'**
+  String get networkRssFeedEndpoint;
+
+  /// No description provided for @networkRssFeedTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Adding or refreshing feeds'**
+  String get networkRssFeedTrigger;
+
+  /// No description provided for @networkRssFeedReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads feed XML to update your article list and cache entries locally. Only URLs you subscribe to are contacted.'**
+  String get networkRssFeedReason;
+
+  /// No description provided for @networkFeedIconTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Feed site icons'**
+  String get networkFeedIconTitle;
+
+  /// No description provided for @networkFeedIconEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Feed icon URLs, site /favicon.ico, /apple-touch-icon.png, and homepage <head>'**
+  String get networkFeedIconEndpoint;
+
+  /// No description provided for @networkFeedIconTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading feed icons'**
+  String get networkFeedIconTrigger;
+
+  /// No description provided for @networkFeedIconReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetches and caches site icons locally so your subscription list is easier to scan.'**
+  String get networkFeedIconReason;
+
+  /// No description provided for @networkRssExtractTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'RSS full-text extraction'**
+  String get networkRssExtractTitle;
+
+  /// No description provided for @networkRssExtractEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Original article URLs from RSS entries'**
+  String get networkRssExtractEndpoint;
+
+  /// No description provided for @networkRssExtractTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening or deep-extracting articles'**
+  String get networkRssExtractTrigger;
+
+  /// No description provided for @networkRssExtractReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetches the source web page when a feed only includes a summary, extracting readable article content locally.'**
+  String get networkRssExtractReason;
+
+  /// No description provided for @networkRemoteImagesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote images & offline saving'**
+  String get networkRemoteImagesTitle;
+
+  /// No description provided for @networkRemoteImagesEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote http(s):// image URLs referenced in Markdown, HTML, or RSS'**
+  String get networkRemoteImagesEndpoint;
+
+  /// No description provided for @networkRemoteImagesTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Viewing or saving offline'**
+  String get networkRemoteImagesTrigger;
+
+  /// No description provided for @networkRemoteImagesReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Displays linked images while reading or downloads them locally when saving RSS articles to your library.'**
+  String get networkRemoteImagesReason;
+
+  /// No description provided for @networkExternalLinksTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'External links'**
+  String get networkExternalLinksTitle;
+
+  /// No description provided for @networkExternalLinksEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Article links, repository links, and open-source homepages you tap'**
+  String get networkExternalLinksEndpoint;
+
+  /// No description provided for @networkExternalLinksTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'When you tap a link'**
+  String get networkExternalLinksTrigger;
+
+  /// No description provided for @networkExternalLinksReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Hands the URL to your system browser without proxying or tracking.'**
+  String get networkExternalLinksReason;
 }
 
 class _AppLocalizationsDelegate

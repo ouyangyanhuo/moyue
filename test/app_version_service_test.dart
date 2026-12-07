@@ -8,6 +8,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/features/settings/bundled_licenses_page.dart';
+import 'package:moyue_application/features/settings/network_policy_page.dart';
 import 'package:moyue_application/features/settings/open_source_licenses_page.dart';
 import 'package:moyue_application/features/settings/settings_page.dart';
 import 'package:moyue_application/services/app_version_service.dart';
@@ -220,5 +221,67 @@ void main() {
     expect(find.byKey(const ValueKey('ink-licenses-header')), findsOneWidget);
     expect(find.byType(GlassBackdropGroup), findsNothing);
     expect(find.byKey(const ValueKey('licenses-author-avatar')), findsOneWidget);
+  });
+
+  testWidgets('关于弹层提供网络协议入口并打开独立的网络接口清单页', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final key = GlobalKey<SettingsPageState>();
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(home: SettingsPage(key: key)),
+      ),
+    );
+
+    unawaited(key.currentState!.showAbout());
+    await tester.pumpAndSettle();
+
+    expect(find.text('网络协议'), findsOneWidget);
+    await tester.tap(find.text('网络协议'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NetworkPolicyPage), findsOneWidget);
+    expect(find.byType(GlassBackdropGroup), findsOneWidget);
+    expect(find.byType(MoyueGlassTitlePill), findsOneWidget);
+    expect(find.text('应用内置接口'), findsOneWidget);
+    expect(
+      find.text('https://api.fmcf.cc/api/v3/s/build/moyue_update.json'),
+      findsOneWidget,
+    );
+    expect(find.text('用户内容与操作触发'), findsOneWidget);
+    expect(find.text('RSS 订阅源拉取'), findsOneWidget);
+
+    final scroller = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.text('外部链接跳转'),
+      220,
+      scrollable: scroller,
+    );
+    expect(find.text('外部链接跳转'), findsOneWidget);
+
+    await display.setMode(ReadingDisplayMode.ink);
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          key: const ValueKey('ink-network-policy-app'),
+          theme: buildMoyueTheme(
+            inkMode: true,
+            brightness: Brightness.light,
+            seedColor: MoyuePalette.moss,
+            fontFamily: MoyueFontFamily.ink,
+          ),
+          home: const NetworkPolicyPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('ink-network-policy-header')),
+      findsOneWidget,
+    );
+    expect(find.byType(GlassBackdropGroup), findsNothing);
   });
 }

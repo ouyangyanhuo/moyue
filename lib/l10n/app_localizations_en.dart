@@ -1407,4 +1407,100 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get imageCompressionCompactDescription =>
       'Maximum storage savings for image-heavy libraries';
+
+  @override
+  String get networkPolicy => 'Network policy';
+
+  @override
+  String get networkPolicyHeadline => 'Local-first, transparent networking';
+
+  @override
+  String get networkPolicySummary =>
+      'Moyue contains no analytics, ads, or cloud account tracking. Below is every online endpoint the app may contact and why. Outside update checks and actions you trigger, the app does not make background network requests.';
+
+  @override
+  String get networkBuiltInSection => 'Built-in endpoints';
+
+  @override
+  String get networkUserTriggeredSection =>
+      'Triggered by your content & actions';
+
+  @override
+  String get networkUpdateCheckTitle => 'App update check';
+
+  @override
+  String get networkUpdateCheckTrigger => 'Launch or manual check (Android)';
+
+  @override
+  String get networkUpdateCheckReason =>
+      'Fetches release metadata to notify you of new or required versions. No device identifiers, account info, or local documents are sent.';
+
+  @override
+  String get networkRssFeedTitle => 'RSS feed fetch';
+
+  @override
+  String get networkRssFeedEndpoint => 'RSS / Atom feed URLs you add';
+
+  @override
+  String get networkRssFeedTrigger => 'Adding or refreshing feeds';
+
+  @override
+  String get networkRssFeedReason =>
+      'Downloads feed XML to update your article list and cache entries locally. Only URLs you subscribe to are contacted.';
+
+  @override
+  String get networkFeedIconTitle => 'Feed site icons';
+
+  @override
+  String get networkFeedIconEndpoint =>
+      'Feed icon URLs, site /favicon.ico, /apple-touch-icon.png, and homepage <head>';
+
+  @override
+  String get networkFeedIconTrigger => 'Loading feed icons';
+
+  @override
+  String get networkFeedIconReason =>
+      'Fetches and caches site icons locally so your subscription list is easier to scan.';
+
+  @override
+  String get networkRssExtractTitle => 'RSS full-text extraction';
+
+  @override
+  String get networkRssExtractEndpoint =>
+      'Original article URLs from RSS entries';
+
+  @override
+  String get networkRssExtractTrigger => 'Opening or deep-extracting articles';
+
+  @override
+  String get networkRssExtractReason =>
+      'Fetches the source web page when a feed only includes a summary, extracting readable article content locally.';
+
+  @override
+  String get networkRemoteImagesTitle => 'Remote images & offline saving';
+
+  @override
+  String get networkRemoteImagesEndpoint =>
+      'Remote http(s):// image URLs referenced in Markdown, HTML, or RSS';
+
+  @override
+  String get networkRemoteImagesTrigger => 'Viewing or saving offline';
+
+  @override
+  String get networkRemoteImagesReason =>
+      'Displays linked images while reading or downloads them locally when saving RSS articles to your library.';
+
+  @override
+  String get networkExternalLinksTitle => 'External links';
+
+  @override
+  String get networkExternalLinksEndpoint =>
+      'Article links, repository links, and open-source homepages you tap';
+
+  @override
+  String get networkExternalLinksTrigger => 'When you tap a link';
+
+  @override
+  String get networkExternalLinksReason =>
+      'Hands the URL to your system browser without proxying or tracking.';
 }

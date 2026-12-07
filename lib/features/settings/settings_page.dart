@@ -11,6 +11,7 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/settings/app_update_prompt.dart';
+import 'package:moyue_application/features/settings/network_policy_page.dart';
 import 'package:moyue_application/features/settings/open_source_licenses_page.dart';
 import 'package:moyue_application/features/settings/open_source_projects.dart';
 import 'package:moyue_application/services/app_restart_service.dart';
@@ -1054,6 +1055,21 @@ class _AboutSheet extends StatelessWidget {
                 }
               },
             ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.public_outlined),
+            title: Text(l10n.networkPolicy),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () {
+              if (ModalRoute.of(context)?.isCurrent != true) return;
+              Navigator.of(context).pushReplacement<void, bool>(
+                moyuePageRoute<void>(
+                  context: context,
+                  builder: (_) => const NetworkPolicyPage(),
+                ),
+              );
+            },
+          ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.code_rounded),

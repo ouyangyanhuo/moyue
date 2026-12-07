@@ -1320,4 +1320,93 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get imageCompressionCompactDescription => '显著节省空间，适合大量图文收藏';
+
+  @override
+  String get networkPolicy => '网络协议';
+
+  @override
+  String get networkPolicyHeadline => '本地优先，透明联网';
+
+  @override
+  String get networkPolicySummary =>
+      '墨阅不包含统计追踪、广告或云端账号服务。以下完整列出应用可能访问的在线接口与用途，除更新检查与你主动触发的订阅和外链操作外，不会在后台发起网络请求。';
+
+  @override
+  String get networkBuiltInSection => '应用内置接口';
+
+  @override
+  String get networkUserTriggeredSection => '用户内容与操作触发';
+
+  @override
+  String get networkUpdateCheckTitle => '应用版本更新检查';
+
+  @override
+  String get networkUpdateCheckTrigger => '启动或手动检查（Android）';
+
+  @override
+  String get networkUpdateCheckReason =>
+      '读取最新版本元信息以提示更新或必要安全升级，不上传设备标识、账号信息或任何本地文档数据。';
+
+  @override
+  String get networkRssFeedTitle => 'RSS 订阅源拉取';
+
+  @override
+  String get networkRssFeedEndpoint => '用户主动添加的 RSS / Atom 订阅地址';
+
+  @override
+  String get networkRssFeedTrigger => '添加或刷新订阅';
+
+  @override
+  String get networkRssFeedReason => '下载对应站点的订阅 XML 以更新文章列表并缓存在本地，仅访问你添加的订阅地址。';
+
+  @override
+  String get networkFeedIconTitle => '订阅源站点图标';
+
+  @override
+  String get networkFeedIconEndpoint =>
+      '订阅源图标地址、站点 /favicon.ico、/apple-touch-icon.png 及主页头部';
+
+  @override
+  String get networkFeedIconTrigger => '加载订阅图标';
+
+  @override
+  String get networkFeedIconReason => '获取订阅源对应的站点图标并缓存到本地，仅用于列表展示。';
+
+  @override
+  String get networkRssExtractTitle => 'RSS 全文与深度提取';
+
+  @override
+  String get networkRssExtractEndpoint => 'RSS 条目中的原文网页链接';
+
+  @override
+  String get networkRssExtractTrigger => '阅读或手动提取';
+
+  @override
+  String get networkRssExtractReason => '当订阅源仅提供摘要时，拉取原文页面并在本地解析正文，便于沉浸阅读。';
+
+  @override
+  String get networkRemoteImagesTitle => '远程图片加载与离线保存';
+
+  @override
+  String get networkRemoteImagesEndpoint =>
+      'Markdown、HTML 或 RSS 正文中的 http(s):// 外链图片地址';
+
+  @override
+  String get networkRemoteImagesTrigger => '阅读外链图或离线存图';
+
+  @override
+  String get networkRemoteImagesReason =>
+      '用于在阅读时显示远程插图，或在保存 RSS 文章到书库时下载图片到本地实现离线阅读。';
+
+  @override
+  String get networkExternalLinksTitle => '外部链接跳转';
+
+  @override
+  String get networkExternalLinksEndpoint => '用户主动点击的文章外链、项目仓库及开源项目主页';
+
+  @override
+  String get networkExternalLinksTrigger => '点击外部链接';
+
+  @override
+  String get networkExternalLinksReason => '交由系统默认浏览器打开目标网页，墨阅本身不进行后台代理或访问追踪。';
 }
