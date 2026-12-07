@@ -1,6 +1,10 @@
 import 'package:package_info_plus/package_info_plus.dart';
 
-typedef AppBuildVersion = ({String version, String internalVersion});
+typedef AppBuildVersion = ({
+  String version,
+  String internalVersion,
+  int? buildNumber,
+});
 
 class AppVersionService {
   const AppVersionService._();
@@ -15,11 +19,13 @@ class AppVersionService {
 
   static Future<AppBuildVersion> readBuildVersion() async {
     final package = await PackageInfo.fromPlatform();
+    final buildNumber = package.buildNumber.trim();
     return (
       version: package.version.trim(),
       internalVersion: internalVersion.trim().isEmpty
-          ? package.buildNumber.trim()
+          ? buildNumber
           : internalVersion.trim(),
+      buildNumber: int.tryParse(buildNumber),
     );
   }
 

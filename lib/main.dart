@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/features/settings/app_update_prompt.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 
 Future<void> main() async {
@@ -36,7 +38,13 @@ Future<void> main() async {
   runApp(
     LiquidGlassWidgets.wrap(
       brightnessResolver: Theme.maybeBrightnessOf,
-      child: MoyueApp(display: display, initialLibrary: initialLibrary),
+      child: MoyueApp(
+        display: display,
+        initialLibrary: initialLibrary,
+        updatePrompt: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+            ? AppUpdatePrompt()
+            : null,
+      ),
     ),
   );
 }

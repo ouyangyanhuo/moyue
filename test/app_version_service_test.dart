@@ -206,7 +206,11 @@ void main() {
             fontFamily: MoyueFontFamily.ink,
           ),
           home: OpenSourceLicensesPage(
-            version: Future.value((version: '1.0.1', internalVersion: '3')),
+            version: Future.value((
+              version: '1.0.1',
+              internalVersion: '3',
+              buildNumber: 3,
+            )),
           ),
         ),
       ),

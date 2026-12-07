@@ -10,6 +10,7 @@ import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dar
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/features/settings/app_update_prompt.dart';
 import 'package:moyue_application/features/settings/open_source_licenses_page.dart';
 import 'package:moyue_application/features/settings/open_source_projects.dart';
 import 'package:moyue_application/services/app_restart_service.dart';
@@ -23,7 +24,9 @@ import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({this.updatePrompt, super.key});
+
+  final AppUpdatePrompt? updatePrompt;
 
   @override
   State<SettingsPage> createState() => SettingsPageState();
@@ -41,9 +44,10 @@ class SettingsPageState extends State<SettingsPage> {
 
   AnimationStyle get _sheetAnimationStyle => moyueSheetAnimationStyle(context);
 
-  Future<void> showAbout() {
+  Future<void> showAbout() async {
     final version = AppVersionService.readBuildVersion();
-    return showModalBottomSheet<void>(
+    final updatePrompt = widget.updatePrompt;
+    final checkForUpdates = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -51,9 +55,17 @@ class SettingsPageState extends State<SettingsPage> {
       sheetAnimationStyle: _sheetAnimationStyle,
       builder: (sheetContext) => SafeArea(
         top: false,
-        child: SingleChildScrollView(child: _AboutSheet(version: version)),
+        child: SingleChildScrollView(
+          child: _AboutSheet(
+            version: version,
+            showUpdateCheck: updatePrompt != null,
+          ),
+        ),
       ),
     );
+    if (checkForUpdates == true && mounted && updatePrompt != null) {
+      await updatePrompt.showManualCheck(context);
+    }
   }
 
   Future<void> _showSettingDetail({
@@ -983,9 +995,10 @@ class SettingsPageState extends State<SettingsPage> {
 }
 
 class _AboutSheet extends StatelessWidget {
-  const _AboutSheet({required this.version});
+  const _AboutSheet({required this.version, required this.showUpdateCheck});
 
   final Future<AppBuildVersion> version;
+  final bool showUpdateCheck;
 
   @override
   Widget build(BuildContext context) {
@@ -1029,6 +1042,18 @@ class _AboutSheet extends StatelessWidget {
               },
             ),
           ),
+          if (showUpdateCheck)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.system_update_outlined),
+              title: Text(l10n.checkForUpdates),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                if (ModalRoute.of(context)?.isCurrent == true) {
+                  Navigator.of(context).pop(true);
+                }
+              },
+            ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.code_rounded),
@@ -1036,7 +1061,7 @@ class _AboutSheet extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               if (ModalRoute.of(context)?.isCurrent != true) return;
-              Navigator.of(context).pushReplacement<void, void>(
+              Navigator.of(context).pushReplacement<void, bool>(
                 moyuePageRoute<void>(
                   context: context,
                   builder: (_) => OpenSourceLicensesPage(version: version),

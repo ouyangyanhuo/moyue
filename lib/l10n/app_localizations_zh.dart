@@ -31,6 +31,46 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutMoyue => '关于墨阅';
 
   @override
+  String get checkForUpdates => '检查更新';
+
+  @override
+  String get updateChecking => '正在检查更新…';
+
+  @override
+  String get updateCurrentVersion => '当前版本';
+
+  @override
+  String get updateRemoteVersion => '最新版本';
+
+  @override
+  String updateBuildNumber(int buildNumber) {
+    return '构建号 $buildNumber';
+  }
+
+  @override
+  String get updateAlreadyLatest => '已是最新版本';
+
+  @override
+  String get updateAvailable => '发现新版本';
+
+  @override
+  String get updateReleaseUnavailable => '暂无可用的版本信息';
+
+  @override
+  String get updateCheckFailed => '暂时无法检查更新，请重试。';
+
+  @override
+  String get updateRequiredTitle => '需要更新墨阅';
+
+  @override
+  String updateMinimumBuild(int buildNumber) {
+    return '请更新到构建号 $buildNumber 或更高的版本后继续使用墨阅。';
+  }
+
+  @override
+  String get updateDownload => '前往下载';
+
+  @override
   String get pressBackAgain => '再按一次返回桌面';
 
   @override

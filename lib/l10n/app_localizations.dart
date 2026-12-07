@@ -140,6 +140,78 @@ abstract class AppLocalizations {
   /// **'About Moyue'**
   String get aboutMoyue;
 
+  /// No description provided for @checkForUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for updates'**
+  String get checkForUpdates;
+
+  /// No description provided for @updateChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking for updates…'**
+  String get updateChecking;
+
+  /// No description provided for @updateCurrentVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed version'**
+  String get updateCurrentVersion;
+
+  /// No description provided for @updateRemoteVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest published version'**
+  String get updateRemoteVersion;
+
+  /// No description provided for @updateBuildNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Build {buildNumber}'**
+  String updateBuildNumber(int buildNumber);
+
+  /// No description provided for @updateAlreadyLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'You’re on the latest version.'**
+  String get updateAlreadyLatest;
+
+  /// No description provided for @updateAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'A new version is available.'**
+  String get updateAvailable;
+
+  /// No description provided for @updateReleaseUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Release information is currently unavailable.'**
+  String get updateReleaseUnavailable;
+
+  /// No description provided for @updateCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for updates. Please try again.'**
+  String get updateCheckFailed;
+
+  /// No description provided for @updateRequiredTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update required'**
+  String get updateRequiredTitle;
+
+  /// No description provided for @updateMinimumBuild.
+  ///
+  /// In en, this message translates to:
+  /// **'Update to build {buildNumber} or later to continue using Moyue.'**
+  String updateMinimumBuild(int buildNumber);
+
+  /// No description provided for @updateDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to download'**
+  String get updateDownload;
+
   /// No description provided for @pressBackAgain.
   ///
   /// In en, this message translates to:

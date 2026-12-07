@@ -31,6 +31,48 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutMoyue => 'About Moyue';
 
   @override
+  String get checkForUpdates => 'Check for updates';
+
+  @override
+  String get updateChecking => 'Checking for updates…';
+
+  @override
+  String get updateCurrentVersion => 'Installed version';
+
+  @override
+  String get updateRemoteVersion => 'Latest published version';
+
+  @override
+  String updateBuildNumber(int buildNumber) {
+    return 'Build $buildNumber';
+  }
+
+  @override
+  String get updateAlreadyLatest => 'You’re on the latest version.';
+
+  @override
+  String get updateAvailable => 'A new version is available.';
+
+  @override
+  String get updateReleaseUnavailable =>
+      'Release information is currently unavailable.';
+
+  @override
+  String get updateCheckFailed =>
+      'Could not check for updates. Please try again.';
+
+  @override
+  String get updateRequiredTitle => 'Update required';
+
+  @override
+  String updateMinimumBuild(int buildNumber) {
+    return 'Update to build $buildNumber or later to continue using Moyue.';
+  }
+
+  @override
+  String get updateDownload => 'Go to download';
+
+  @override
   String get pressBackAgain => 'Press back again to exit';
 
   @override

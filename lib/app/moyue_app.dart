@@ -12,6 +12,7 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/debug/debug_fps_overlay.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
 import 'package:moyue_application/features/rss/rss_page.dart';
+import 'package:moyue_application/features/settings/app_update_prompt.dart';
 import 'package:moyue_application/features/settings/settings_page.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/library_folder.dart';
@@ -50,10 +51,16 @@ class MoyueLibrarySnapshot {
 }
 
 class MoyueApp extends StatefulWidget {
-  const MoyueApp({this.display, this.initialLibrary, super.key});
+  const MoyueApp({
+    this.display,
+    this.initialLibrary,
+    this.updatePrompt,
+    super.key,
+  });
 
   final MoyueDisplayPreferences? display;
   final MoyueLibrarySnapshot? initialLibrary;
+  final AppUpdatePrompt? updatePrompt;
 
   @override
   State<MoyueApp> createState() => _MoyueAppState();
@@ -80,6 +87,10 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
       if (!mounted) return;
       unawaited(DebugService.instance.refresh());
       unawaited(_incomingFiles.initialize());
+      final navigatorContext = _navigatorKey.currentState?.overlay?.context;
+      if (navigatorContext != null) {
+        unawaited(widget.updatePrompt?.checkAtStartup(navigatorContext));
+      }
       if (widget.display != null) {
         unawaited(_display.refreshSystemAppearance());
       }
@@ -250,7 +261,10 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-              home: MoyueShell(initialLibrary: widget.initialLibrary),
+              home: MoyueShell(
+                initialLibrary: widget.initialLibrary,
+                updatePrompt: widget.updatePrompt,
+              ),
             );
           },
         ),
@@ -322,9 +336,10 @@ class _InkGlassQualityBoundary extends StatelessWidget {
 }
 
 class MoyueShell extends StatefulWidget {
-  const MoyueShell({this.initialLibrary, super.key});
+  const MoyueShell({this.initialLibrary, this.updatePrompt, super.key});
 
   final MoyueLibrarySnapshot? initialLibrary;
+  final AppUpdatePrompt? updatePrompt;
 
   @override
   State<MoyueShell> createState() => _MoyueShellState();
@@ -427,7 +442,10 @@ class _MoyueShellState extends State<MoyueShell> {
       else
         const SizedBox.shrink(),
       if (_mountedTabs.contains(2))
-        _settingsPage ??= SettingsPage(key: _settingsKey)
+        _settingsPage ??= SettingsPage(
+          key: _settingsKey,
+          updatePrompt: widget.updatePrompt,
+        )
       else
         const SizedBox.shrink(),
     ];
