@@ -87,10 +87,6 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
       if (!mounted) return;
       unawaited(DebugService.instance.refresh());
       unawaited(_incomingFiles.initialize());
-      final navigatorContext = _navigatorKey.currentState?.overlay?.context;
-      if (navigatorContext != null) {
-        unawaited(widget.updatePrompt?.checkAtStartup(navigatorContext));
-      }
       if (widget.display != null) {
         unawaited(_display.refreshSystemAppearance());
       }
@@ -368,6 +364,12 @@ class _MoyueShellState extends State<MoyueShell> {
   void initState() {
     super.initState();
     _storage.addListener(_reloadDocuments);
+    final updatePrompt = widget.updatePrompt;
+    if (updatePrompt != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(updatePrompt.checkAtStartup(context));
+      });
+    }
     final initial = widget.initialLibrary;
     if (initial == null) {
       unawaited(_reloadDocuments());
