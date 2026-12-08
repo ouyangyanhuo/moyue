@@ -204,9 +204,14 @@ void main() {
       findsOneWidget,
     );
 
-    // Filter bundled packages and open in ReaderDetailPage (read-only).
+    // Filter bundled packages via the same ExpandableGlassSearch expansion as
+    // the home page, verify the title pill fades away while searching, then
+    // open in ReaderDetailPage (read-only).
+    expect(find.byType(MoyueGlassTitlePill), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('bundled-licenses-search-toggle')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('expanded-search')), findsOneWidget);
+    expect(find.byType(MoyueGlassTitlePill), findsNothing);
     await tester.enterText(find.byType(EditableText), 'moyue_sample_pkg');
     await tester.pumpAndSettle();
 

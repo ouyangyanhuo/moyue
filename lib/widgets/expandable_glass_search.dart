@@ -13,12 +13,22 @@ class ExpandableGlassSearch extends StatefulWidget {
     required this.hintText,
     required this.onChanged,
     this.onProgressChanged,
+    this.expandedWidth,
+    this.triggerKey,
+    this.useOwnLayer = true,
     super.key,
   });
 
   final String hintText;
   final ValueChanged<String> onChanged;
   final ValueChanged<double>? onProgressChanged;
+
+  /// 展开态总宽度（输入框 + 间距 + 关闭按钮）；不传时沿用首页默认宽度计算。
+  final double? expandedWidth;
+
+  /// 收起态搜索触发按钮的 Key；不传时默认 `ValueKey('round-search-button')`。
+  final Key? triggerKey;
+  final bool useOwnLayer;
 
   @override
   State<ExpandableGlassSearch> createState() => ExpandableGlassSearchState();
@@ -121,6 +131,7 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
     final reduced = moyueReduceMotionOf(context);
     final expandedWidth =
+        widget.expandedWidth ??
         (MediaQuery.sizeOf(context).width - 36).clamp(160.0, 268.0);
 
     return AnimatedBuilder(
@@ -135,12 +146,12 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
           return Focus(
             focusNode: _triggerFocusNode,
             child: MoyueGlassIconButton(
-              key: const ValueKey('round-search-button'),
+              key: widget.triggerKey ?? const ValueKey('round-search-button'),
               icon: const Icon(Icons.search_rounded),
               onPressed: open,
               semanticLabel: context.l10n.search,
               size: 44,
-              useOwnLayer: true,
+              useOwnLayer: widget.useOwnLayer,
               settings: moyueGlassSettings(context),
             ),
           );
@@ -191,7 +202,7 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
                         onPressed: null,
                         semanticLabel: context.l10n.search,
                         size: 44,
-                        useOwnLayer: true,
+                        useOwnLayer: widget.useOwnLayer,
                         settings: moyueGlassSettings(context),
                       ),
                     ),
@@ -223,6 +234,7 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
                             onPressed: _close,
                             semanticLabel: context.l10n.closeSearch,
                             size: 44,
+                            useOwnLayer: widget.useOwnLayer,
                             settings: moyueGlassSettings(context),
                           ),
                         ),
@@ -281,7 +293,7 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
           ? null
           : const Icon(Icons.cancel_rounded, size: 18),
       onSuffixTap: _controller.text.isEmpty ? null : _clear,
-      useOwnLayer: true,
+      useOwnLayer: widget.useOwnLayer,
       quality: GlassQuality.standard,
       settings: moyueGlassSettings(context),
       interactionBehavior: GlassInteractionBehavior.scaleOnly,

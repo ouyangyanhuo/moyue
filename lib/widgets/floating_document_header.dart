@@ -2,17 +2,21 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
-import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
-import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/expandable_glass_search.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
+import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 
 /// 二级页面统一浮动顶栏，采用紧凑自适应居中胶囊设计，严格限定为两种状态：
 /// - **状态 A（无右侧操作 / 只读内容）**：左侧返回按钮 + 自适应宽度的居中标题胶囊
 ///   （标题短时紧贴文字居中于屏幕正中；标题超长时向右平滑扩宽至可用上限并滚动）；
-/// - **状态 B（有可用右侧操作）**：左侧返回按钮 + 自适应居中标题胶囊 + 右侧操作按钮。
-class FloatingDocumentHeader extends StatelessWidget {
+/// - **状态 B（有可用右侧操作 / 搜索）**：左侧返回按钮 + 自适应居中标题胶囊 +
+///   右侧操作按钮（或与首页一致的 [ExpandableGlassSearch]，展开时标题淡出让位）。
+class FloatingDocumentHeader extends StatefulWidget {
   const FloatingDocumentHeader({
     required this.title,
     required this.onBack,
@@ -22,6 +26,9 @@ class FloatingDocumentHeader extends StatelessWidget {
     this.actionKey,
     this.actionIconSize,
     this.actionColor,
+    this.searchHint,
+    this.onSearchChanged,
+    this.searchTriggerKey,
     this.onTitleTap,
     this.useOwnLayer = true,
     this.shareBackdrop = false,
@@ -34,8 +41,10 @@ class FloatingDocumentHeader extends StatelessWidget {
   });
 
   static const double _buttonSize = 44;
+  static const double _searchHeight = 46;
   static const double _gap = 8;
   static const double _sideSlotWidth = _buttonSize + _gap;
+  static const double _maxSearchExpandedWidth = 420;
 
   final String title;
   final VoidCallback onBack;
@@ -45,6 +54,9 @@ class FloatingDocumentHeader extends StatelessWidget {
   final Key? actionKey;
   final double? actionIconSize;
   final Color? actionColor;
+  final String? searchHint;
+  final ValueChanged<String>? onSearchChanged;
+  final Key? searchTriggerKey;
   final VoidCallback? onTitleTap;
   final bool useOwnLayer;
   final bool shareBackdrop;
@@ -54,14 +66,48 @@ class FloatingDocumentHeader extends StatelessWidget {
   final Color? actionForegroundColor;
   final Object? titleHeroTag;
 
-  bool get hasAction => actionIcon != null && onAction != null;
+  bool get hasSearch => onSearchChanged != null;
+  bool get hasAction => !hasSearch && actionIcon != null && onAction != null;
+
+  @override
+  State<FloatingDocumentHeader> createState() => _FloatingDocumentHeaderState();
+}
+
+class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
+  final ValueNotifier<double> _searchProgress = ValueNotifier<double>(0);
+
+  @override
+  void didUpdateWidget(covariant FloatingDocumentHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.hasSearch && _searchProgress.value != 0) {
+      _searchProgress.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchProgress.dispose();
+    super.dispose();
+  }
+
+  void _handleSearchProgress(double progress) {
+    if ((progress - _searchProgress.value).abs() > 0.005 ||
+        progress == 0 ||
+        progress == 1) {
+      _searchProgress.value = progress;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final leadingColor = leadingForegroundColor ?? foregroundColor;
-    final titleColor = titleForegroundColor ?? foregroundColor;
-    final trailingColor = actionForegroundColor ?? foregroundColor;
-    final showAction = hasAction;
+    final leadingColor = widget.leadingForegroundColor ?? widget.foregroundColor;
+    final titleColor = widget.titleForegroundColor ?? widget.foregroundColor;
+    final trailingColor = widget.actionForegroundColor ?? widget.foregroundColor;
+    final showSearch = widget.hasSearch;
+    final showAction = widget.hasAction;
+    final hasTrailing = showSearch || showAction;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
     final backTooltip =
         Localizations.of<MaterialLocalizations>(
           context,
@@ -70,18 +116,22 @@ class FloatingDocumentHeader extends StatelessWidget {
         context.l10n.back;
     final preferredPillWidth = MoyueGlassTitlePill.measurePreferredWidth(
       context,
-      title,
+      widget.title,
     );
 
     final header = SizedBox(
-      height: _buttonSize,
+      height: showSearch
+          ? FloatingDocumentHeader._searchHeight
+          : FloatingDocumentHeader._buttonSize,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final totalWidth = constraints.hasBoundedWidth
               ? constraints.maxWidth
               : math.max(0.0, MediaQuery.sizeOf(context).width - 24);
-          const availableStart = _sideSlotWidth;
-          final availableEnd = showAction ? _sideSlotWidth : 0.0;
+          const availableStart = FloatingDocumentHeader._sideSlotWidth;
+          final availableEnd = hasTrailing
+              ? FloatingDocumentHeader._sideSlotWidth
+              : 0.0;
           final maxAvailableWidth = math.max(
             0.0,
             totalWidth - availableStart - availableEnd,
@@ -93,6 +143,43 @@ class FloatingDocumentHeader extends StatelessWidget {
             totalWidth - availableEnd - pillWidth,
           );
           final pillStart = centeredStart.clamp(availableStart, maxStart);
+          final searchExpandedWidth = math.min(
+            math.max(0.0, totalWidth - availableStart),
+            FloatingDocumentHeader._maxSearchExpandedWidth,
+          );
+
+          final titlePill = MoyueGlassTitlePill(
+            title: widget.title,
+            width: pillWidth,
+            onTap: widget.onTitleTap,
+            semanticLabel: context.l10n.renameFolder,
+            useOwnLayer: widget.useOwnLayer,
+            foregroundColor: titleColor,
+            heroTag: widget.titleHeroTag,
+          );
+
+          Widget buildTitleSlot() {
+            if (!showSearch) return titlePill;
+            return ValueListenableBuilder<double>(
+              valueListenable: _searchProgress,
+              child: titlePill,
+              builder: (context, search, child) {
+                final searchFade = (1.0 - search / 0.35).clamp(0.0, 1.0);
+                if (searchFade <= 0.001) return const SizedBox.shrink();
+                final titleDy = inkMode || reduced ? 0.0 : -6.0 * search;
+                return IgnorePointer(
+                  ignoring: search > 0.05,
+                  child: Opacity(
+                    opacity: searchFade,
+                    child: Transform.translate(
+                      offset: Offset(0, titleDy),
+                      child: child,
+                    ),
+                  ),
+                );
+              },
+            );
+          }
 
           return Stack(
             clipBehavior: Clip.none,
@@ -105,11 +192,11 @@ class FloatingDocumentHeader extends StatelessWidget {
                   child: Tooltip(
                     message: backTooltip,
                     child: MoyueGlassIconButton(
-                      onPressed: onBack,
+                      onPressed: widget.onBack,
                       icon: const Icon(Icons.chevron_left_rounded, size: 22),
                       semanticLabel: context.l10n.back,
-                      size: _buttonSize,
-                      useOwnLayer: useOwnLayer,
+                      size: FloatingDocumentHeader._buttonSize,
+                      useOwnLayer: widget.useOwnLayer,
                       settings: moyueGlassSettings(context),
                       foregroundColor: leadingColor,
                     ),
@@ -122,17 +209,7 @@ class FloatingDocumentHeader extends StatelessWidget {
                   width: pillWidth,
                   top: 0,
                   bottom: 0,
-                  child: Center(
-                    child: MoyueGlassTitlePill(
-                      title: title,
-                      width: pillWidth,
-                      onTap: onTitleTap,
-                      semanticLabel: context.l10n.renameFolder,
-                      useOwnLayer: useOwnLayer,
-                      foregroundColor: titleColor,
-                      heroTag: titleHeroTag,
-                    ),
-                  ),
+                  child: Center(child: buildTitleSlot()),
                 ),
               if (showAction)
                 PositionedDirectional(
@@ -141,18 +218,34 @@ class FloatingDocumentHeader extends StatelessWidget {
                   bottom: 0,
                   child: Center(
                     child: MoyueGlassIconButton(
-                      key: actionKey,
+                      key: widget.actionKey,
                       icon: Icon(
-                        actionIcon,
-                        size: actionIconSize,
-                        color: actionColor,
+                        widget.actionIcon,
+                        size: widget.actionIconSize,
+                        color: widget.actionColor,
                       ),
-                      semanticLabel: actionLabel ?? '',
-                      onPressed: onAction,
-                      useOwnLayer: useOwnLayer,
+                      semanticLabel: widget.actionLabel ?? '',
+                      onPressed: widget.onAction,
+                      useOwnLayer: widget.useOwnLayer,
                       settings: moyueGlassSettings(context),
-                      size: _buttonSize,
+                      size: FloatingDocumentHeader._buttonSize,
                       foregroundColor: trailingColor,
+                    ),
+                  ),
+                ),
+              if (showSearch)
+                PositionedDirectional(
+                  end: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: ExpandableGlassSearch(
+                      hintText: widget.searchHint ?? context.l10n.search,
+                      onChanged: widget.onSearchChanged!,
+                      onProgressChanged: _handleSearchProgress,
+                      expandedWidth: searchExpandedWidth,
+                      triggerKey: widget.searchTriggerKey,
+                      useOwnLayer: widget.useOwnLayer,
                     ),
                   ),
                 ),
@@ -161,7 +254,7 @@ class FloatingDocumentHeader extends StatelessWidget {
         },
       ),
     );
-    if (!shareBackdrop || !useOwnLayer) return header;
+    if (!widget.shareBackdrop || !widget.useOwnLayer) return header;
     return GlassBackdropGroup.hoisted(
       enabled: MoyueFloatingGlassMotion.canShareBackdropOf(context),
       backdrop: const SizedBox.shrink(),

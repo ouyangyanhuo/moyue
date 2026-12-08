@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -77,11 +76,8 @@ class BundledLicensesPage extends StatefulWidget {
 }
 
 class _BundledLicensesPageState extends State<BundledLicensesPage> {
-  final TextEditingController _searchController = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
   late final Future<List<BundledPackageLicenses>> _licensesFuture =
       _loadBundledLicenses();
-  bool _searchVisible = false;
   String _query = '';
 
   static Future<List<BundledPackageLicenses>> _loadBundledLicenses() async {
@@ -101,29 +97,6 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
           a.packageName.toLowerCase().compareTo(b.packageName.toLowerCase()),
     );
     return result;
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    _searchFocus.dispose();
-    super.dispose();
-  }
-
-  void _toggleSearch() {
-    setState(() {
-      _searchVisible = !_searchVisible;
-      if (!_searchVisible) {
-        _searchController.clear();
-        _query = '';
-        _searchFocus.unfocus();
-      }
-    });
-    if (_searchVisible) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _searchVisible) _searchFocus.requestFocus();
-      });
-    }
   }
 
   void _openPackageInReader(BundledPackageLicenses bundle, Object heroTag) {
@@ -204,34 +177,15 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
                 0,
               ),
               sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_searchVisible) ...[
-                      _BundledLicenseSearchField(
-                        controller: _searchController,
-                        focusNode: _searchFocus,
-                        inkMode: inkMode,
-                        hintText: l10n.search,
-                        onChanged: (value) => setState(() => _query = value),
-                        onClear: () {
-                          _searchController.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    SectionLabel(
-                      l10n.bundledLicenseNoticesDescription,
-                      action: Text(
-                        '${packages.length}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
+                child: SectionLabel(
+                  l10n.bundledLicenseNoticesDescription,
+                  action: Text(
+                    '${packages.length}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -347,10 +301,11 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
                 key: const ValueKey('ink-bundled-licenses-header'),
                 title: l10n.bundledLicenseNotices,
                 backTooltip: backTooltip,
-                searchVisible: _searchVisible,
-                searchTooltip: _searchVisible ? l10n.closeSearch : l10n.search,
+                searchHint: l10n.search,
+                searchTooltip: l10n.search,
+                closeSearchTooltip: l10n.closeSearch,
                 onBack: () => Navigator.of(context).maybePop(),
-                onToggleSearch: _toggleSearch,
+                onSearchChanged: (value) => setState(() => _query = value),
               ),
             ),
           ],
@@ -391,13 +346,11 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
               child: FloatingDocumentHeader(
                 title: l10n.bundledLicenseNotices,
                 onBack: () => Navigator.of(context).maybePop(),
-                actionKey: const ValueKey('bundled-licenses-search-toggle'),
-                actionIcon: _searchVisible
-                    ? Icons.close_rounded
-                    : Icons.search_rounded,
-                actionIconSize: 20,
-                actionLabel: _searchVisible ? l10n.closeSearch : l10n.search,
-                onAction: _toggleSearch,
+                searchHint: l10n.search,
+                searchTriggerKey: const ValueKey(
+                  'bundled-licenses-search-toggle',
+                ),
+                onSearchChanged: (value) => setState(() => _query = value),
               ),
             ),
           ),
@@ -407,23 +360,56 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
   }
 }
 
-class _InkBundledLicensesHeader extends StatelessWidget {
+class _InkBundledLicensesHeader extends StatefulWidget {
   const _InkBundledLicensesHeader({
     required this.title,
     required this.backTooltip,
-    required this.searchVisible,
+    required this.searchHint,
     required this.searchTooltip,
+    required this.closeSearchTooltip,
     required this.onBack,
-    required this.onToggleSearch,
+    required this.onSearchChanged,
     super.key,
   });
 
   final String title;
   final String backTooltip;
-  final bool searchVisible;
+  final String searchHint;
   final String searchTooltip;
+  final String closeSearchTooltip;
   final VoidCallback onBack;
-  final VoidCallback onToggleSearch;
+  final ValueChanged<String> onSearchChanged;
+
+  @override
+  State<_InkBundledLicensesHeader> createState() =>
+      _InkBundledLicensesHeaderState();
+}
+
+class _InkBundledLicensesHeaderState extends State<_InkBundledLicensesHeader> {
+  final TextEditingController _controller = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
+  bool _expanded = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _openSearch() {
+    setState(() => _expanded = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _expanded) _focusNode.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _controller.clear();
+    widget.onSearchChanged('');
+    _focusNode.unfocus();
+    setState(() => _expanded = false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -446,112 +432,86 @@ class _InkBundledLicensesHeader extends StatelessWidget {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.chevron_left_rounded, size: 24),
-                    tooltip: backTooltip,
+                    tooltip: widget.backTooltip,
                     color: colors.onSurface,
-                    onPressed: onBack,
+                    onPressed: widget.onBack,
                   ),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
+                  if (_expanded) ...[
+                    Expanded(
+                      child: SizedBox(
+                        height: 38,
+                        child: TextField(
+                          controller: _controller,
+                          focusNode: _focusNode,
+                          onChanged: (value) {
+                            setState(() {});
+                            widget.onSearchChanged(value);
+                          },
+                          style: theme.textTheme.bodyMedium,
+                          decoration: InputDecoration(
+                            hintText: widget.searchHint,
+                            isDense: true,
+                            filled: true,
+                            fillColor: colors.surface,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            suffixIcon: _controller.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(
+                                      Icons.cancel_rounded,
+                                      size: 18,
+                                    ),
+                                    onPressed: () {
+                                      _controller.clear();
+                                      setState(() {});
+                                      widget.onSearchChanged('');
+                                    },
+                                  ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('bundled-licenses-search-toggle'),
-                    icon: Icon(
-                      searchVisible
-                          ? Icons.close_rounded
-                          : Icons.search_rounded,
-                      size: 20,
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      tooltip: widget.closeSearchTooltip,
+                      color: colors.onSurface,
+                      onPressed: _closeSearch,
                     ),
-                    tooltip: searchTooltip,
-                    color: colors.onSurface,
-                    onPressed: onToggleSearch,
-                  ),
+                  ] else ...[
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('bundled-licenses-search-toggle'),
+                      icon: const Icon(Icons.search_rounded, size: 20),
+                      tooltip: widget.searchTooltip,
+                      color: colors.onSurface,
+                      onPressed: _openSearch,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-class _BundledLicenseSearchField extends StatelessWidget {
-  const _BundledLicenseSearchField({
-    required this.controller,
-    required this.focusNode,
-    required this.inkMode,
-    required this.hintText,
-    required this.onChanged,
-    required this.onClear,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final bool inkMode;
-  final String hintText;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    if (inkMode) {
-      return SizedBox(
-        height: 44,
-        child: TextField(
-          controller: controller,
-          focusNode: focusNode,
-          onChanged: onChanged,
-          style: theme.textTheme.bodyMedium,
-          decoration: InputDecoration(
-            hintText: hintText,
-            isDense: true,
-            filled: true,
-            fillColor: colors.surface,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10,
-            ),
-            prefixIcon: Icon(
-              Icons.search_rounded,
-              size: 19,
-              color: colors.onSurfaceVariant,
-            ),
-            suffixIcon: controller.text.isEmpty
-                ? null
-                : IconButton(
-                    icon: const Icon(Icons.cancel_rounded, size: 18),
-                    onPressed: onClear,
-                  ),
-          ),
-        ),
-      );
-    }
-    return GlassTextField.search(
-      controller: controller,
-      focusNode: focusNode,
-      placeholder: hintText,
-      prefixIcon: const Icon(Icons.search_rounded, size: 19),
-      onChanged: onChanged,
-      suffixIcon: controller.text.isEmpty
-          ? null
-          : const Icon(Icons.cancel_rounded, size: 18),
-      onSuffixTap: controller.text.isEmpty ? null : onClear,
-      useOwnLayer: true,
-      quality: GlassQuality.standard,
-      settings: moyueGlassSettings(context),
-      interactionBehavior: GlassInteractionBehavior.scaleOnly,
-      height: 46,
     );
   }
 }
