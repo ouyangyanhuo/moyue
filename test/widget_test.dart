@@ -428,11 +428,22 @@ void main() {
 
     expect(find.byIcon(Icons.format_bold_rounded), findsOneWidget);
     expect(tester.getRect(writingSurface), initialSurfaceBounds);
-    final formatBar = tester.widget<GlassButtonGroup>(
-      find.byType(GlassButtonGroup),
-    );
+    final formatBarFinder = find.byKey(const ValueKey('editor-glass-format-bar'));
+    final formatBar = tester.widget<GlassContainer>(formatBarFinder);
     expect(formatBar.quality, GlassQuality.premium);
     expect(formatBar.useOwnLayer, isTrue);
+    // 玻璃容器必须位于横向滚动视口外部，横向滑动图标时玻璃壳体保持固定不丢模糊。
+    final formatScrollFinder = find.byKey(
+      const ValueKey('editor-format-bar-scroll'),
+    );
+    expect(
+      find.descendant(of: formatBarFinder, matching: formatScrollFinder),
+      findsOneWidget,
+    );
+    final barRectBeforeDrag = tester.getRect(formatBarFinder);
+    await tester.drag(formatScrollFinder, const Offset(-80, 0));
+    await tester.pump();
+    expect(tester.getRect(formatBarFinder), barRectBeforeDrag);
 
     // 格式工具只应操作正文，编辑标题时立即隐藏。
     await tester.tap(find.byType(TextField).first);

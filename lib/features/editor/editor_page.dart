@@ -1427,54 +1427,97 @@ class _FormatBar extends StatelessWidget {
       );
     }
 
+    final colors = Theme.of(context).colorScheme;
+    final glassSettings = moyueGlassSettings(
+      context,
+    ).copyWith(shadowElevation: 0, shadow: const []);
+    final glassItems = <Widget>[
+      _glassItem(
+        Icons.title_rounded,
+        l10n.heading,
+        colors.onSurface,
+        () => onFormat(_MarkdownFormat.heading),
+      ),
+      _glassItem(
+        Icons.format_bold_rounded,
+        l10n.bold,
+        colors.onSurface,
+        () => onFormat(_MarkdownFormat.bold),
+      ),
+      _glassItem(
+        Icons.format_italic_rounded,
+        l10n.italic,
+        colors.onSurface,
+        () => onFormat(_MarkdownFormat.italic),
+      ),
+      _glassItem(
+        Icons.format_quote_rounded,
+        l10n.quote,
+        colors.onSurface,
+        () => onFormat(_MarkdownFormat.quote),
+      ),
+      _glassItem(
+        Icons.format_list_bulleted_rounded,
+        l10n.list,
+        colors.onSurface,
+        () => onFormat(_MarkdownFormat.list),
+      ),
+      _glassItem(
+        Icons.link_rounded,
+        l10n.link,
+        colors.onSurface,
+        () => onFormat(_MarkdownFormat.link),
+      ),
+      _glassItem(
+        Icons.code_rounded,
+        l10n.code,
+        colors.onSurface,
+        () => onFormat(_MarkdownFormat.code),
+      ),
+      _FormatBarGlassAction(
+        icon: importingImage
+            ? const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.image_outlined),
+        label: l10n.image,
+        color: colors.onSurface,
+        enabled: !importingImage,
+        onTap: onInsertImage,
+      ),
+      if (onHideKeyboard != null)
+        _glassItem(
+          Icons.keyboard_hide_rounded,
+          l10n.hideKeyboard,
+          colors.onSurface,
+          onHideKeyboard!,
+        ),
+    ];
+
+    // 将 premium 玻璃容器放在 SingleChildScrollView 外部固定渲染，
+    // 仅让内部图标行横向滚动，避免滚动视口裁剪破坏背景折射与模糊。
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: GlassButtonGroup.icons(
-            useOwnLayer: true,
-            quality: GlassQuality.premium,
-            platformViewBackdrop: false,
-            settings: moyueGlassSettings(context),
-            items: [
-              _item(Icons.title_rounded, l10n.heading, _MarkdownFormat.heading),
-              _item(Icons.format_bold_rounded, l10n.bold, _MarkdownFormat.bold),
-              _item(
-                Icons.format_italic_rounded,
-                l10n.italic,
-                _MarkdownFormat.italic,
-              ),
-              _item(
-                Icons.format_quote_rounded,
-                l10n.quote,
-                _MarkdownFormat.quote,
-              ),
-              _item(
-                Icons.format_list_bulleted_rounded,
-                l10n.list,
-                _MarkdownFormat.list,
-              ),
-              _item(Icons.link_rounded, l10n.link, _MarkdownFormat.link),
-              _item(Icons.code_rounded, l10n.code, _MarkdownFormat.code),
-              GlassButtonGroupItem(
-                icon: importingImage
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.image_outlined),
-                label: l10n.image,
-                onTap: onInsertImage,
-                enabled: !importingImage,
-              ),
-              if (onHideKeyboard != null)
-                GlassButtonGroupItem(
-                  icon: const Icon(Icons.keyboard_hide_rounded),
-                  label: l10n.hideKeyboard,
-                  onTap: onHideKeyboard!,
-                ),
-            ],
+        child: GlassContainer(
+          key: const ValueKey('editor-glass-format-bar'),
+          height: 46,
+          useOwnLayer: true,
+          quality: GlassQuality.premium,
+          platformViewBackdrop: false,
+          settings: glassSettings,
+          shape: const LiquidRoundedSuperellipse(borderRadius: 23),
+          padding: EdgeInsets.zero,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(23),
+            child: SingleChildScrollView(
+              key: const ValueKey('editor-format-bar-scroll'),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: glassItems),
+            ),
           ),
         ),
       ),
@@ -1489,13 +1532,77 @@ class _FormatBar extends StatelessWidget {
         visualDensity: VisualDensity.compact,
       );
 
-  GlassButtonGroupItem _item(
+  Widget _glassItem(
     IconData icon,
     String label,
-    _MarkdownFormat format,
-  ) => GlassButtonGroupItem(
+    Color color,
+    VoidCallback onTap,
+  ) => _FormatBarGlassAction(
     icon: Icon(icon),
     label: label,
-    onTap: () => onFormat(format),
+    color: color,
+    onTap: onTap,
   );
+}
+
+class _FormatBarGlassAction extends StatefulWidget {
+  const _FormatBarGlassAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+    this.enabled = true,
+  });
+
+  final Widget icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  final bool enabled;
+
+  @override
+  State<_FormatBarGlassAction> createState() => _FormatBarGlassActionState();
+}
+
+class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value || !mounted) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveColor = !widget.enabled
+        ? widget.color.withValues(alpha: 0.38)
+        : _pressed
+        ? widget.color.withValues(alpha: 0.52)
+        : widget.color;
+    return Semantics(
+      button: true,
+      enabled: widget.enabled,
+      label: widget.label,
+      child: Tooltip(
+        message: widget.label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.enabled ? widget.onTap : null,
+          onTapDown: widget.enabled ? (_) => _setPressed(true) : null,
+          onTapUp: widget.enabled ? (_) => _setPressed(false) : null,
+          onTapCancel: widget.enabled ? () => _setPressed(false) : null,
+          child: SizedBox(
+            width: 46,
+            height: 46,
+            child: Center(
+              child: IconTheme(
+                data: IconThemeData(size: 22, color: effectiveColor),
+                child: widget.icon,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
