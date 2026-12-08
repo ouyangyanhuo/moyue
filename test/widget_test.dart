@@ -1252,14 +1252,14 @@ void main() {
     }
   });
 
-  testWidgets('顶栏无右侧操作时标题框铺满右侧且文字严格对齐屏幕中心，只读文档不显示禁用编辑按钮', (
+  testWidgets('顶栏采用紧凑自适应居中胶囊，短标题同时居中于胶囊与屏幕，超长标题自动扩宽滚动，只读文档不显示禁用编辑按钮', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    // 1. 状态 A：无右侧按钮 -> 标题胶囊延展到右侧 12dp 边距，内部文字严格居中于屏幕 200dp
+    // 1. 状态 A 短标题：胶囊紧贴文字宽度，胶囊自身中心与文字中心均对齐屏幕 200dp
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -1276,13 +1276,65 @@ void main() {
     await tester.pump();
 
     expect(find.byType(MoyueGlassIconButton), findsOneWidget);
-    final pillRect = tester.getRect(find.byType(GlassContainer));
-    expect(pillRect.right, closeTo(400 - 12, 0.5));
-    expect(pillRect.left, closeTo(12 + 44 + 8, 0.5));
+    final shortPillRect = tester.getRect(find.byType(GlassContainer));
+    expect(shortPillRect.width, lessThan(220));
+    expect(shortPillRect.left, greaterThan(12 + 44 + 8));
+    expect(shortPillRect.right, lessThan(400 - 12));
+    expect(shortPillRect.center.dx, closeTo(200.0, 1.0));
     final textCenter = tester.getCenter(find.text('网络协议'));
     expect(textCenter.dx, closeTo(200.0, 1.0));
+    expect(find.byKey(const ValueKey('scrolling-title-edge-fade')), findsNothing);
 
-    // 2. 不可编辑的 HTML 文档自动使用状态 A（不渲染禁用编辑按钮）
+    // 2. 状态 A 超长标题：自动扩展到全部可用空间 [64, 388] 并启用边缘羽化滚动
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: FloatingDocumentHeader(
+              title: '这是一个超级超级长的只读文档标题名称用来验证紧凑胶囊在超长时自动扩宽并开启滚动',
+              onBack: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final longPillRect = tester.getRect(find.byType(GlassContainer));
+    expect(longPillRect.left, closeTo(12 + 44 + 8, 0.5));
+    expect(longPillRect.right, closeTo(400 - 12, 0.5));
+    expect(
+      find.byKey(const ValueKey('scrolling-title-edge-fade')),
+      findsOneWidget,
+    );
+
+    // 3. 状态 B 短标题：同样保持紧凑居中胶囊，且与左右按钮留出安全间距
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: FloatingDocumentHeader(
+              title: '阅读笔记',
+              onBack: () {},
+              actionIcon: Icons.edit_outlined,
+              actionLabel: '编辑',
+              onAction: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(MoyueGlassIconButton), findsNWidgets(2));
+    final stateBPillRect = tester.getRect(find.byType(GlassContainer));
+    expect(stateBPillRect.width, lessThan(220));
+    expect(stateBPillRect.center.dx, closeTo(200.0, 1.0));
+    expect(tester.getCenter(find.text('阅读笔记')).dx, closeTo(200.0, 1.0));
+
+    // 4. 不可编辑的 HTML 文档自动使用状态 A（不渲染禁用编辑按钮）
     await tester.pumpWidget(
       MaterialApp(
         home: ReaderDetailPage(
@@ -1307,7 +1359,7 @@ void main() {
     expect(find.byIcon(Icons.edit_outlined), findsNothing);
     expect(tester.getCenter(find.text('网页文档')).dx, closeTo(200.0, 1.0));
 
-    // 3. 只读 Markdown（readOnly: true）同样使用状态 A
+    // 5. 只读 Markdown（readOnly: true）同样使用状态 A
     await tester.pumpWidget(
       MaterialApp(
         home: ReaderDetailPage(
