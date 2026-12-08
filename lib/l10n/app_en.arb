@@ -513,5 +513,13 @@
     "placeholders": {
       "count": {"type": "int"}
     }
-  }
+  },
+  "viewMoreUpdates": "View more updates",
+  "viewMoreMatchingArticles": "View all {count} matching articles",
+  "@viewMoreMatchingArticles": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "searchArticles": "Search articles"
 }

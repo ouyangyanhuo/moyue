@@ -379,9 +379,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Drill into the feed directory row, then open the article in the built-in reader.
-      await tester.tap(find.text('墨阅通讯'));
-      await tester.pumpAndSettle();
+      // Tap the recent article directly from RssPage -> enters built-in reader.
       await tester.tap(find.text('在阅读模式里安静读完一篇文章'));
       await tester.pumpAndSettle();
 

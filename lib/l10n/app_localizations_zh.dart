@@ -1467,4 +1467,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String rssArticleCount(int count) {
     return '$count 篇文章';
   }
+
+  @override
+  String get viewMoreUpdates => '查看更多更新';
+
+  @override
+  String viewMoreMatchingArticles(int count) {
+    return '查看全部 $count 篇匹配文章';
+  }
+
+  @override
+  String get searchArticles => '搜索文章';
 }

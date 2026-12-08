@@ -512,5 +512,13 @@
     "placeholders": {
       "count": {"type": "int"}
     }
-  }
+  },
+  "viewMoreUpdates": "查看更多更新",
+  "viewMoreMatchingArticles": "查看全部 {count} 篇匹配文章",
+  "@viewMoreMatchingArticles": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "searchArticles": "搜索文章"
 }

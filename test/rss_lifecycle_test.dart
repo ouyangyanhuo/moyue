@@ -228,8 +228,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('测试源'), findsNothing);
     expect(find.text('更新源'), findsWidgets);
-    await tester.tap(find.text('更新源'));
-    await tester.pumpAndSettle();
     expect(find.text('新文章'), findsOneWidget);
   });
 
@@ -301,4 +299,118 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('new.example.com'), findsOneWidget);
   });
+
+  testWidgets(
+    'shows top 3 recent updates + view more, preserves layout on long-press, supports search handoff and pull-style refresh toast',
+    (tester) async {
+      final now = DateTime.now();
+      final multiArticles = List.generate(
+        5,
+        (i) => FeedArticle(
+          id: 'art-$i',
+          sourceId: source.id,
+          sourceTitle: source.title,
+          title: '墨阅专题文章 $i',
+          summary: '摘要内容 $i',
+          link: Uri.parse('https://example.com/a/$i'),
+          publishedAt: now.subtract(Duration(hours: i)),
+        ),
+      );
+      final rss = FakeRss();
+      addTearDown(rss.dispose);
+      final store = FakeStorage();
+      await tester.pumpWidget(page(rss, store));
+      await tester.pump();
+
+      final state = tester.state<RssPageState>(find.byType(RssPage));
+      unawaited(state.refreshSource(source));
+      rss.response.complete(
+        FeedLoadResult(
+          title: source.title,
+          rawBody: '<rss/>',
+          articles: multiArticles,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 仅展示最近 3 条文章 + 查看更多更新
+      expect(find.text('墨阅专题文章 0'), findsOneWidget);
+      expect(find.text('墨阅专题文章 1'), findsOneWidget);
+      expect(find.text('墨阅专题文章 2'), findsOneWidget);
+      expect(find.text('墨阅专题文章 3'), findsNothing);
+      expect(find.text('查看更多更新'), findsOneWidget);
+
+      // 2. 长按订阅源进入多选：上方区块不消失，订阅源行位置不跳动
+      final sourceRowFinder = find.byKey(
+        ValueKey('rss-source-row-${source.id}'),
+      );
+      final dyBeforeLongPress = tester.getTopLeft(sourceRowFinder).dy;
+      await tester.longPress(sourceRowFinder);
+      await tester.pumpAndSettle();
+      expect(find.text('查看更多更新'), findsOneWidget);
+      expect(
+        tester.getTopLeft(sourceRowFinder).dy,
+        closeTo(dyBeforeLongPress, 0.5),
+      );
+      // 取消选择恢复正常态
+      await tester.tap(sourceRowFinder);
+      await tester.pumpAndSettle();
+
+      // 3. 首页搜索同时匹配源与文章，文章最多显示 3 篇，点击更多传参进入全部更新页
+      await tester.tap(find.byKey(const ValueKey('round-search-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), '墨阅专题');
+      await tester.pumpAndSettle();
+      expect(find.text('墨阅专题文章 0'), findsOneWidget);
+      expect(find.text('墨阅专题文章 2'), findsOneWidget);
+      expect(find.text('墨阅专题文章 3'), findsNothing);
+      expect(find.text('查看全部 5 篇匹配文章'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('rss-view-more-search-results')));
+      await tester.pumpAndSettle();
+      // 全部更新页搜索框已带入初始关键词并展示全部 5 篇匹配文章
+      expect(find.byKey(const ValueKey('expanded-search')), findsOneWidget);
+      expect(find.text('墨阅专题文章 4'), findsOneWidget);
+
+      // 4. 返回并从「查看更多更新」进入全部更新页，验证顶部自带搜索按钮
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rss-view-more-updates')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('rss-all-updates-search-toggle')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('rss-all-updates-search-toggle')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), '文章 4');
+      await tester.pumpAndSettle();
+      expect(find.text('墨阅专题文章 4'), findsOneWidget);
+      expect(find.text('墨阅专题文章 0'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // 5. 单源页点击「刷新此源」不显示顶部「正在更新」文字行，走 RefreshIndicator 并弹出完成提示
+      await tester.tap(sourceRowFinder);
+      await tester.pumpAndSettle();
+      final firstArticleBeforeRefresh = tester
+          .getTopLeft(find.text('墨阅专题文章 0'))
+          .dy;
+      await tester.tap(find.byKey(const ValueKey('rss-source-actions-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, '刷新此源'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('正在连接…'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('墨阅专题文章 0')).dy,
+        closeTo(firstArticleBeforeRefresh, 0.5),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('更新完成'), findsOneWidget);
+    },
+  );
 }

@@ -28,7 +28,6 @@ class RssFeedDirectoryBridge {
     required this.iconFor,
     required this.failureMessageFor,
     required this.isLoadingSource,
-    required this.loadingProgress,
     required this.onRefreshAll,
     required this.onRefreshSource,
     required this.onEditSource,
@@ -43,9 +42,8 @@ class RssFeedDirectoryBridge {
   final String? Function(BuildContext context, String sourceId)
   failureMessageFor;
   final bool Function(String? sourceId) isLoadingSource;
-  final ValueListenable<FeedRefreshProgress?> loadingProgress;
-  final Future<void> Function() onRefreshAll;
-  final Future<void> Function(FeedSource source) onRefreshSource;
+  final Future<bool> Function() onRefreshAll;
+  final Future<bool> Function(FeedSource source) onRefreshSource;
   final Future<void> Function(FeedSource source, {BuildContext? sheetContext})
   onEditSource;
   final Future<bool> Function(FeedSource source, {BuildContext? dialogContext})
@@ -65,6 +63,7 @@ class RssFeedArticlesPage extends StatefulWidget {
     required this.bridge,
     this.sourceId,
     this.initialTitle,
+    this.initialQuery,
     this.titleHeroTag,
     super.key,
   });
@@ -72,6 +71,7 @@ class RssFeedArticlesPage extends StatefulWidget {
   final RssFeedDirectoryBridge bridge;
   final String? sourceId;
   final String? initialTitle;
+  final String? initialQuery;
   final Object? titleHeroTag;
 
   @override
@@ -79,9 +79,26 @@ class RssFeedArticlesPage extends StatefulWidget {
 }
 
 class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
-  Future<void> _handleRefresh(FeedSource? source) {
-    if (source == null) return widget.bridge.onRefreshAll();
-    return widget.bridge.onRefreshSource(source);
+  final GlobalKey<RefreshIndicatorState> _refreshIndicatorKey =
+      GlobalKey<RefreshIndicatorState>();
+  late String _query = widget.initialQuery?.trim() ?? '';
+
+  Future<void> _handleRefresh(FeedSource? source) async {
+    final succeeded = source == null
+        ? await widget.bridge.onRefreshAll()
+        : await widget.bridge.onRefreshSource(source);
+    if (succeeded && mounted) {
+      showMoyueSnackBar(context, context.l10n.rssStatusUpdated);
+    }
+  }
+
+  Future<void> _triggerPullRefresh(FeedSource? source) async {
+    final indicator = _refreshIndicatorKey.currentState;
+    if (indicator != null) {
+      await indicator.show();
+      return;
+    }
+    await _handleRefresh(source);
   }
 
   Future<void> _showSourceActions(FeedSource source) async {
@@ -164,7 +181,7 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
       case _FeedAction.edit:
         await widget.bridge.onEditSource(source, sheetContext: context);
       case _FeedAction.refresh:
-        await widget.bridge.onRefreshSource(source);
+        await _triggerPullRefresh(source);
       case _FeedAction.copyUrl:
         await Clipboard.setData(ClipboardData(text: source.url.toString()));
         if (mounted) {
@@ -233,6 +250,8 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
     final bottomInset = mediaQuery.padding.bottom + 36.0;
     final backTooltip = MaterialLocalizations.of(context).backButtonTooltip;
     final isSingleSource = widget.sourceId != null;
+    final normalizedQuery = _query.trim().toLowerCase();
+    final hasQuery = !isSingleSource && normalizedQuery.isNotEmpty;
 
     return ValueListenableBuilder<int>(
       valueListenable: widget.bridge.listenable,
@@ -243,7 +262,26 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
         final title = isSingleSource
             ? (source?.title ?? widget.initialTitle ?? l10n.subscriptionsTitle)
             : l10n.allUpdates;
-        final articles = widget.bridge.articlesFor(widget.sourceId);
+        final rawArticles = widget.bridge.articlesFor(widget.sourceId);
+        final articles = hasQuery
+            ? rawArticles
+                  .where((article) {
+                    return article.title.toLowerCase().contains(
+                          normalizedQuery,
+                        ) ||
+                        article.summary.toLowerCase().contains(
+                          normalizedQuery,
+                        ) ||
+                        article.sourceTitle.toLowerCase().contains(
+                          normalizedQuery,
+                        ) ||
+                        (article.author?.toLowerCase().contains(
+                              normalizedQuery,
+                            ) ??
+                            false);
+                  })
+                  .toList(growable: false)
+            : rawArticles;
         final failureMessage = isSingleSource
             ? widget.bridge.failureMessageFor(context, widget.sourceId!)
             : null;
@@ -251,6 +289,7 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
         final sections = _groupArticlesByDate(context, articles);
 
         final scrollBody = RefreshIndicator(
+          key: _refreshIndicatorKey,
           edgeOffset: topInset,
           onRefresh: () => _handleRefresh(source),
           child: CustomScrollView(
@@ -263,41 +302,6 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
                   ),
             slivers: [
               SliverToBoxAdapter(child: SizedBox(height: topInset)),
-              if (isSingleSource && source != null && isLoading)
-                SliverToBoxAdapter(
-                  child: ValueListenableBuilder<FeedRefreshProgress?>(
-                    valueListenable: widget.bridge.loadingProgress,
-                    builder: (context, progress, _) => Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 2, 22, 8),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.8,
-                              value: progress?.fraction,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              formatRssRefreshStatus(context, progress),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
               if (isSingleSource && source != null && failureMessage != null)
                 SliverToBoxAdapter(
                   child: Padding(
@@ -324,8 +328,9 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
                                 minimumSize: Size.zero,
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
-                              onPressed: () =>
-                                  widget.bridge.onRefreshSource(source),
+                              onPressed: isLoading
+                                  ? null
+                                  : () => _triggerPullRefresh(source),
                               child: Text(l10n.retryOperation),
                             ),
                             const SizedBox(width: 18),
@@ -365,7 +370,9 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isSingleSource
+                          hasQuery
+                              ? l10n.noMatchingArticles
+                              : isSingleSource
                               ? l10n.rssPullToRefreshFeed
                               : l10n.pullToRefreshSources,
                           style: theme.textTheme.bodyMedium?.copyWith(
@@ -379,8 +386,7 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
                               OutlinedButton.icon(
                                 onPressed: isLoading
                                     ? null
-                                    : () =>
-                                          widget.bridge.onRefreshSource(source),
+                                    : () => _triggerPullRefresh(source),
                                 style: OutlinedButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 14,
@@ -497,6 +503,13 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
                     title: title,
                     backTooltip: backTooltip,
                     actionTooltip: source != null ? l10n.rssSourceActions : null,
+                    searchHint: !isSingleSource ? l10n.searchArticles : null,
+                    searchTooltip: l10n.search,
+                    closeSearchTooltip: l10n.closeSearch,
+                    initialQuery: !isSingleSource ? widget.initialQuery : null,
+                    onSearchChanged: !isSingleSource
+                        ? (value) => setState(() => _query = value)
+                        : null,
                     onBack: () => moyuePopCurrentRoute(context),
                     onAction: source != null
                         ? () => _showSourceActions(source)
@@ -547,6 +560,16 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
                             sheetContext: context,
                           )
                         : null,
+                    searchHint: !isSingleSource ? l10n.searchArticles : null,
+                    searchTriggerKey: !isSingleSource
+                        ? const ValueKey('rss-all-updates-search-toggle')
+                        : null,
+                    initialSearchQuery: !isSingleSource
+                        ? widget.initialQuery
+                        : null,
+                    onSearchChanged: !isSingleSource
+                        ? (value) => setState(() => _query = value)
+                        : null,
                     actionKey: source != null
                         ? const ValueKey('rss-source-actions-button')
                         : null,
@@ -576,13 +599,18 @@ class _ArticleDateSection {
   final List<FeedArticle> articles;
 }
 
-class _InkRssArticlesHeader extends StatelessWidget {
+class _InkRssArticlesHeader extends StatefulWidget {
   const _InkRssArticlesHeader({
     required this.title,
     required this.backTooltip,
     required this.onBack,
     this.actionTooltip,
     this.onAction,
+    this.searchHint,
+    this.searchTooltip,
+    this.closeSearchTooltip,
+    this.initialQuery,
+    this.onSearchChanged,
   });
 
   final String title;
@@ -590,11 +618,49 @@ class _InkRssArticlesHeader extends StatelessWidget {
   final String? actionTooltip;
   final VoidCallback onBack;
   final VoidCallback? onAction;
+  final String? searchHint;
+  final String? searchTooltip;
+  final String? closeSearchTooltip;
+  final String? initialQuery;
+  final ValueChanged<String>? onSearchChanged;
+
+  @override
+  State<_InkRssArticlesHeader> createState() => _InkRssArticlesHeaderState();
+}
+
+class _InkRssArticlesHeaderState extends State<_InkRssArticlesHeader> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialQuery?.trim() ?? '',
+  );
+  final FocusNode _focusNode = FocusNode();
+  late bool _expanded = (widget.initialQuery?.trim() ?? '').isNotEmpty;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _openSearch() {
+    setState(() => _expanded = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _expanded) _focusNode.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _controller.clear();
+    widget.onSearchChanged?.call('');
+    _focusNode.unfocus();
+    setState(() => _expanded = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final hasSearch = widget.onSearchChanged != null;
     return Material(
       color: colors.surface,
       elevation: 0,
@@ -612,32 +678,91 @@ class _InkRssArticlesHeader extends StatelessWidget {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.chevron_left_rounded, size: 24),
-                    tooltip: backTooltip,
+                    tooltip: widget.backTooltip,
                     color: colors.onSurface,
-                    onPressed: onBack,
+                    onPressed: widget.onBack,
                   ),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
+                  if (hasSearch && _expanded) ...[
+                    Expanded(
+                      child: SizedBox(
+                        height: 38,
+                        child: TextField(
+                          controller: _controller,
+                          focusNode: _focusNode,
+                          onChanged: (value) {
+                            setState(() {});
+                            widget.onSearchChanged?.call(value);
+                          },
+                          style: theme.textTheme.bodyMedium,
+                          decoration: InputDecoration(
+                            hintText: widget.searchHint,
+                            isDense: true,
+                            filled: true,
+                            fillColor: colors.surface,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            suffixIcon: _controller.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(
+                                      Icons.cancel_rounded,
+                                      size: 18,
+                                    ),
+                                    onPressed: () {
+                                      _controller.clear();
+                                      setState(() {});
+                                      widget.onSearchChanged?.call('');
+                                    },
+                                  ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  if (onAction != null)
                     IconButton(
-                      key: const ValueKey('rss-source-actions-button'),
-                      icon: const Icon(Icons.more_horiz_rounded, size: 22),
-                      tooltip: actionTooltip,
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      tooltip: widget.closeSearchTooltip,
                       color: colors.onSurface,
-                      onPressed: onAction,
-                    )
-                  else
-                    const SizedBox(width: 48),
+                      onPressed: _closeSearch,
+                    ),
+                  ] else ...[
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (hasSearch)
+                      IconButton(
+                        key: const ValueKey('rss-all-updates-search-toggle'),
+                        icon: const Icon(Icons.search_rounded, size: 20),
+                        tooltip: widget.searchTooltip,
+                        color: colors.onSurface,
+                        onPressed: _openSearch,
+                      )
+                    else if (widget.onAction != null)
+                      IconButton(
+                        key: const ValueKey('rss-source-actions-button'),
+                        icon: const Icon(Icons.more_horiz_rounded, size: 22),
+                        tooltip: widget.actionTooltip,
+                        color: colors.onSurface,
+                        onPressed: widget.onAction,
+                      )
+                    else
+                      const SizedBox(width: 48),
+                  ],
                 ],
               ),
             ),

@@ -105,7 +105,6 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       isLoadingSource: (sourceId) => sourceId == null
           ? _loadingSourceId != null
           : _loadingSourceId == sourceId,
-      loadingProgress: _loadingProgress,
       onRefreshAll: _refreshAll,
       onRefreshSource: _refreshSource,
       onEditSource: _showEditSource,
@@ -249,6 +248,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   void _openFeedPage({
     FeedSource? source,
+    String? initialQuery,
     Object? titleHeroTag,
   }) {
     Navigator.of(context).push(
@@ -258,6 +258,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           bridge: _directoryBridge,
           sourceId: source?.id,
           initialTitle: source?.title,
+          initialQuery: initialQuery,
           titleHeroTag: titleHeroTag,
         ),
       ),
@@ -282,22 +283,24 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
               source.url.toString().toLowerCase().contains(query);
         })
         .toList(growable: false);
-    final articles = isSearching
+    final matchedArticles = isSearching
         ? _articles
               .where((article) {
                 return article.title.toLowerCase().contains(query) ||
                     article.summary.toLowerCase().contains(query) ||
-                    article.sourceTitle.toLowerCase().contains(query);
+                    article.sourceTitle.toLowerCase().contains(query) ||
+                    (article.author?.toLowerCase().contains(query) ?? false);
               })
               .toList(growable: false)
-        : const <FeedArticle>[];
+        : _articles;
+    final previewArticles = matchedArticles.take(3).toList(growable: false);
     final countsBySource = _articleCountsBySource();
 
     _sourceReorderTracker.syncOrder([
       for (final source in sources) 'src:${source.id}',
     ]);
     _articleReorderTracker.syncOrder([
-      for (final article in articles) 'art:${article.id}',
+      for (final article in previewArticles) 'art:${article.id}',
     ]);
 
     final selectingTitle = l10n.selectedItems(_selectedSourceIds.length);
@@ -383,33 +386,153 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                 child: _EmptySources(hasQuery: false, onAdd: _showAddSource),
               )
             else if (!_storedFeedsFailed || _sources.isNotEmpty) ...[
-              if (!isSearching && !_selecting)
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
-                  sliver: SliverToBoxAdapter(
+              // 最近更新 / 搜索匹配文章区块：长按多选订阅源时保持原位占位仅轻微降不透明度，
+              // 避免下方订阅源列表突兀上移。
+              SliverToBoxAdapter(
+                child: IgnorePointer(
+                  ignoring: _selecting,
+                  child: AnimatedOpacity(
+                    opacity: _selecting && !inkMode ? 0.45 : 1.0,
+                    duration: inkMode
+                        ? Duration.zero
+                        : moyueMotionDuration(
+                            context,
+                            const Duration(milliseconds: 160),
+                          ),
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _AllUpdatesRow(
-                          articleCount: _articles.length,
-                          inkMode: inkMode,
-                          titleHeroTag: 'rss-all-updates',
-                          onTap: () =>
-                              _openFeedPage(titleHeroTag: 'rss-all-updates'),
-                        ),
-                        const SizedBox(height: 2),
-                        Divider(
-                          height: 1,
-                          thickness: 0.6,
-                          indent: 12,
-                          endIndent: 12,
-                          color: colors.outlineVariant.withValues(
-                            alpha: inkMode ? 0.75 : 0.45,
+                        SectionLabel(
+                          isSearching
+                              ? l10n.searchResults
+                              : l10n.latestArticles,
+                          action: Text(
+                            '${matchedArticles.length}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ),
+                        if (previewArticles.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(22, 6, 22, 10),
+                            child: Text(
+                              isSearching
+                                  ? l10n.noMatchingArticles
+                                  : l10n.pullToRefreshSources,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          )
+                        else
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Column(
+                              children: [
+                                for (
+                                  var i = 0;
+                                  i < previewArticles.length;
+                                  i++
+                                ) ...[
+                                  if (i > 0)
+                                    Divider(
+                                      height: 1,
+                                      thickness: 0.6,
+                                      indent: 6,
+                                      endIndent: 6,
+                                      color: colors.outlineVariant.withValues(
+                                        alpha: inkMode ? 0.75 : 0.5,
+                                      ),
+                                    ),
+                                  MoyueAnimatedListItem(
+                                    key: ValueKey(
+                                      'rss-article-row-${previewArticles[i].id}',
+                                    ),
+                                    itemId: 'art:${previewArticles[i].id}',
+                                    tracker: _articleReorderTracker,
+                                    child: RssArticleRow(
+                                      article: previewArticles[i],
+                                      showSource: true,
+                                      sourceIconBytes:
+                                          _sourceIcons[previewArticles[i]
+                                              .sourceId],
+                                      titleHeroTag:
+                                          'rss-title:${previewArticles[i].id}',
+                                      onTap: () => _openArticleFrom(
+                                        context,
+                                        previewArticles[i],
+                                        heroTag:
+                                            'rss-title:${previewArticles[i].id}',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        if (!isSearching)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+                            child: Column(
+                              children: [
+                                if (previewArticles.isNotEmpty)
+                                  Divider(
+                                    height: 1,
+                                    thickness: 0.6,
+                                    indent: 6,
+                                    endIndent: 6,
+                                    color: colors.outlineVariant.withValues(
+                                      alpha: inkMode ? 0.75 : 0.45,
+                                    ),
+                                  ),
+                                _ViewMoreRow(
+                                  key: const ValueKey('rss-view-more-updates'),
+                                  label: l10n.viewMoreUpdates,
+                                  count: _articles.length,
+                                  inkMode: inkMode,
+                                  onTap: () => _openFeedPage(),
+                                ),
+                              ],
+                            ),
+                          )
+                        else if (matchedArticles.length > 3)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+                            child: Column(
+                              children: [
+                                Divider(
+                                  height: 1,
+                                  thickness: 0.6,
+                                  indent: 6,
+                                  endIndent: 6,
+                                  color: colors.outlineVariant.withValues(
+                                    alpha: inkMode ? 0.75 : 0.45,
+                                  ),
+                                ),
+                                _ViewMoreRow(
+                                  key: const ValueKey(
+                                    'rss-view-more-search-results',
+                                  ),
+                                  label: l10n.viewMoreMatchingArticles(
+                                    matchedArticles.length,
+                                  ),
+                                  inkMode: inkMode,
+                                  onTap: () => _openFeedPage(
+                                    initialQuery: _query.trim(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   ),
                 ),
+              ),
               SliverToBoxAdapter(
                 child: SectionLabel(
                   l10n.sourcesSection,
@@ -423,12 +546,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                 ),
               ),
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  0,
-                  16,
-                  isSearching ? 8 : 118,
-                ),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 118),
                 sliver: sources.isEmpty
                     ? SliverToBoxAdapter(
                         child: _EmptySources(
@@ -499,58 +617,6 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                         },
                       ),
               ),
-              if (isSearching) ...[
-                SliverToBoxAdapter(
-                  child: SectionLabel(
-                    l10n.searchResults,
-                    action: Text(
-                      '${articles.length}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ),
-                if (articles.isEmpty)
-                  SliverToBoxAdapter(child: _EmptyArticles(hasQuery: true))
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 118),
-                    sliver: SliverList.separated(
-                      itemCount: articles.length,
-                      separatorBuilder: (context, _) => Divider(
-                        height: 1,
-                        thickness: 0.6,
-                        indent: 6,
-                        endIndent: 6,
-                        color: colors.outlineVariant.withValues(
-                          alpha: inkMode ? 0.75 : 0.5,
-                        ),
-                      ),
-                      itemBuilder: (context, index) {
-                        final article = articles[index];
-                        final heroTag = 'rss-title:${article.id}';
-                        return MoyueAnimatedListItem(
-                          key: ValueKey('rss-article-row-${article.id}'),
-                          itemId: 'art:${article.id}',
-                          tracker: _articleReorderTracker,
-                          child: RssArticleRow(
-                            article: article,
-                            showSource: true,
-                            sourceIconBytes: _sourceIcons[article.sourceId],
-                            titleHeroTag: heroTag,
-                            onTap: () => _openArticleFrom(
-                              context,
-                              article,
-                              heroTag: heroTag,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
             ],
           ],
         ),
@@ -560,33 +626,33 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   Future<void> showAddSource() => _showAddSource();
 
-  Future<void> refreshSource(FeedSource source) => _refreshSource(source);
+  Future<bool> refreshSource(FeedSource source) => _refreshSource(source);
 
-  Future<void> refreshAll() => _refreshAll();
+  Future<bool> refreshAll() => _refreshAll();
 
-  Future<void> _refreshSource(
+  Future<bool> _refreshSource(
     FeedSource source, {
     bool preserveTitle = false,
   }) {
     if (_refreshCompletion != null || !_canRefresh(source.id)) {
-      return Future.value();
+      return Future.value(false);
     }
     _revision++;
-    return _refreshCompletion = _refreshSourceImpl(
-      source,
-      preserveTitle: preserveTitle,
-    ).whenComplete(() {
+    final future = _refreshSourceImpl(source, preserveTitle: preserveTitle);
+    _refreshCompletion = future.whenComplete(() {
       _refreshCompletion = null;
     });
+    return future;
   }
 
-  Future<void> _refreshSourceImpl(
+  Future<bool> _refreshSourceImpl(
     FeedSource source, {
     bool preserveTitle = false,
   }) async {
     _completionHoldTimer?.cancel();
     _completionHoldTimer = null;
     var holdCompletion = false;
+    var succeeded = false;
     _loadingProgress.value = const FeedRefreshProgress(
       phase: FeedRefreshPhase.connecting,
     );
@@ -603,7 +669,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           _loadingProgress.value = progress;
         },
       );
-      if (!mounted || !_canRefresh(source.id)) return;
+      if (!mounted || !_canRefresh(source.id)) return false;
       if (result.failure case final failure?) {
         _setDirectoryState(() => _failedSources[source.id] = failure);
         final message = _localizedFailureMessage(context, failure);
@@ -611,7 +677,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           context,
           context.l10n.refreshSourceFailed(source.title, message),
         );
-        return;
+        return false;
       }
       final resolvedTitle = preserveTitle ? source.title : result.title;
       final updatedSource = source.copyWith(
@@ -621,7 +687,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         iconUrl: result.iconUrl,
       );
       final stored = await _storage.saveFeedXml(updatedSource, result.rawBody);
-      if (!_canRefresh(source.id)) return;
+      if (!_canRefresh(source.id)) return false;
       final refreshedSource = stored.copyWith(
         title: resolvedTitle,
         unreadCount: result.articles.length,
@@ -659,6 +725,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           ..._articles.where((article) => article.sourceId != source.id),
         ]);
       });
+      succeeded = true;
       unawaited(
         _ensureSourceIcon(
           refreshedSource,
@@ -683,6 +750,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           });
         }
       }
+      return succeeded;
     } on Object catch (error, stack) {
       logMoyueFailure('Refresh RSS subscription', error, stack);
       if (mounted && _canRefresh(source.id)) {
@@ -697,6 +765,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           ),
         );
       }
+      return false;
     } finally {
       if (mounted && !holdCompletion) {
         _loadingProgress.value = null;
@@ -705,11 +774,15 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     }
   }
 
-  Future<void> _refreshAll() async {
+  Future<bool> _refreshAll() async {
+    var anySucceeded = false;
     for (final source in List<FeedSource>.of(_sources)) {
       if (!mounted) break;
-      await _refreshSource(source);
+      if (await _refreshSource(source)) {
+        anySucceeded = true;
+      }
     }
+    return anySucceeded;
   }
 
   Future<void> _openArticleFrom(
@@ -1117,105 +1190,57 @@ class _FeedSourceFormSheetState extends State<_FeedSourceFormSheet> {
   }
 }
 
-class _AllUpdatesRow extends StatelessWidget {
-  const _AllUpdatesRow({
-    required this.articleCount,
+class _ViewMoreRow extends StatelessWidget {
+  const _ViewMoreRow({
+    required this.label,
     required this.inkMode,
-    required this.titleHeroTag,
     required this.onTap,
+    this.count,
+    super.key,
   });
 
-  final int articleCount;
+  final String label;
+  final int? count;
   final bool inkMode;
-  final Object titleHeroTag;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final l10n = context.l10n;
     return Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(inkMode ? 4 : 12),
+      borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        key: const ValueKey('rss-all-updates-row'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(inkMode ? 4 : 12),
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
           child: Row(
             children: [
-              SizedBox.square(
-                dimension: 52,
-                child: Center(
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: inkMode
-                          ? Colors.transparent
-                          : colors.surfaceContainerHighest.withValues(
-                              alpha: 0.72,
-                            ),
-                      borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
-                      border: inkMode
-                          ? Border.all(color: colors.onSurface, width: 1)
-                          : null,
-                    ),
-                    child: Icon(
-                      Icons.article_outlined,
-                      size: 20,
-                      color: colors.onSurface,
-                    ),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    MoyueTitleHero(
-                      tag: titleHeroTag,
-                      title: l10n.allUpdates,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      child: Text(
-                        l10n.allUpdates,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      l10n.allUpdatesSubtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              if (articleCount > 0) ...[
+              if (count != null && count! > 0) ...[
+                const SizedBox(width: 8),
                 Text(
-                  '$articleCount',
+                  '$count',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                const SizedBox(width: 4),
               ],
+              const SizedBox(width: 4),
               Icon(
                 Icons.chevron_right_rounded,
                 size: 18,
@@ -1434,27 +1459,6 @@ class _EmptySources extends StatelessWidget {
             label: Text(l10n.addRssSubscription),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _EmptyArticles extends StatelessWidget {
-  const _EmptyArticles({required this.hasQuery});
-  final bool hasQuery;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 14, 22, 120),
-      child: Text(
-        hasQuery
-            ? context.l10n.noMatchingArticles
-            : context.l10n.pullToRefreshSources,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
       ),
     );
   }

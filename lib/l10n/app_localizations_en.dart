@@ -1568,4 +1568,15 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get viewMoreUpdates => 'View more updates';
+
+  @override
+  String viewMoreMatchingArticles(int count) {
+    return 'View all $count matching articles';
+  }
+
+  @override
+  String get searchArticles => 'Search articles';
 }

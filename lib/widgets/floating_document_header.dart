@@ -29,6 +29,7 @@ class FloatingDocumentHeader extends StatefulWidget {
     this.searchHint,
     this.onSearchChanged,
     this.searchTriggerKey,
+    this.initialSearchQuery,
     this.onTitleTap,
     this.useOwnLayer = true,
     this.shareBackdrop = false,
@@ -57,6 +58,7 @@ class FloatingDocumentHeader extends StatefulWidget {
   final String? searchHint;
   final ValueChanged<String>? onSearchChanged;
   final Key? searchTriggerKey;
+  final String? initialSearchQuery;
   final VoidCallback? onTitleTap;
   final bool useOwnLayer;
   final bool shareBackdrop;
@@ -74,7 +76,11 @@ class FloatingDocumentHeader extends StatefulWidget {
 }
 
 class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
-  final ValueNotifier<double> _searchProgress = ValueNotifier<double>(0);
+  late final ValueNotifier<double> _searchProgress = ValueNotifier<double>(
+    widget.hasSearch && (widget.initialSearchQuery?.trim().isNotEmpty ?? false)
+        ? 1
+        : 0,
+  );
 
   @override
   void didUpdateWidget(covariant FloatingDocumentHeader oldWidget) {
@@ -245,6 +251,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                       onProgressChanged: _handleSearchProgress,
                       expandedWidth: searchExpandedWidth,
                       triggerKey: widget.searchTriggerKey,
+                      initialQuery: widget.initialSearchQuery,
                       useOwnLayer: widget.useOwnLayer,
                     ),
                   ),

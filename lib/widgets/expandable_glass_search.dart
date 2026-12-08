@@ -15,6 +15,7 @@ class ExpandableGlassSearch extends StatefulWidget {
     this.onProgressChanged,
     this.expandedWidth,
     this.triggerKey,
+    this.initialQuery,
     this.useOwnLayer = true,
     super.key,
   });
@@ -28,6 +29,9 @@ class ExpandableGlassSearch extends StatefulWidget {
 
   /// 收起态搜索触发按钮的 Key；不传时默认 `ValueKey('round-search-button')`。
   final Key? triggerKey;
+
+  /// 非空时初始化为已展开并预填该关键词（不自动弹出软键盘，便于直接浏览结果）。
+  final String? initialQuery;
   final bool useOwnLayer;
 
   @override
@@ -60,6 +64,12 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialQuery?.trim() ?? '';
+    if (initial.isNotEmpty) {
+      _controller.text = initial;
+      _expanded = true;
+      _expandController.value = 1;
+    }
     _expandController.addListener(_notifyProgress);
   }
 

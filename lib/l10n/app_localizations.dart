@@ -2797,6 +2797,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =0{No articles} =1{1 article} other{{count} articles}}'**
   String rssArticleCount(int count);
+
+  /// No description provided for @viewMoreUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'View more updates'**
+  String get viewMoreUpdates;
+
+  /// No description provided for @viewMoreMatchingArticles.
+  ///
+  /// In en, this message translates to:
+  /// **'View all {count} matching articles'**
+  String viewMoreMatchingArticles(int count);
+
+  /// No description provided for @searchArticles.
+  ///
+  /// In en, this message translates to:
+  /// **'Search articles'**
+  String get searchArticles;
 }
 
 class _AppLocalizationsDelegate
