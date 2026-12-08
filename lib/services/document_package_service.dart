@@ -122,12 +122,14 @@ class DocumentPackageService {
       String blobPath,
       bool needsWrite,
       bool compressed,
+      int? compressionQuality,
     })
   >
   _prepareImageBlob({
     required String fileName,
     required Uint8List bytes,
     bool compress = true,
+    int? precompressedQuality,
     Set<String>? pendingBlobWrites,
   }) async {
     final originalExt = fileName.contains('.')
@@ -138,7 +140,8 @@ class DocumentPackageService {
         : CompressedImageResult(
             bytes: bytes,
             extension: originalExt,
-            compressed: false,
+            compressed: precompressedQuality != null,
+            compressionQuality: precompressedQuality,
           );
     final hash = await PackageArchiveCodec.hash(result.bytes);
     final blobExtension =
@@ -158,6 +161,7 @@ class DocumentPackageService {
       blobPath: blobPath,
       needsWrite: needsWrite,
       compressed: result.compressed,
+      compressionQuality: result.compressionQuality,
     );
   }
 
@@ -255,6 +259,7 @@ class DocumentPackageService {
           contentHash: prepared.hash,
           sizeBytes: prepared.bytes.length,
           blobPath: prepared.blobPath,
+          compressionQuality: prepared.compressionQuality,
         ),
       );
       if (replacedBlob != null) {
@@ -718,6 +723,7 @@ class DocumentPackageService {
     DateTime? editedAt,
     Map<String, Uint8List> attachedImages = const {},
     bool compressImages = true,
+    Map<String, int?> attachedImageCompressionQualities = const {},
   }) async {
     final extension = _extension(fileName);
     if (DocumentImportPolicy.textExtensions.contains(extension)) {
@@ -734,6 +740,7 @@ class DocumentPackageService {
         single: true,
         attachResourcesToPrimary: attachedImages.isNotEmpty,
         compressImages: compressImages,
+        attachedImageCompressionQualities: attachedImageCompressionQualities,
         origin: origin,
         editedAt: editedAt,
         contentHashes: contentHash == null ? const {} : {path: contentHash},
@@ -992,7 +999,15 @@ class DocumentPackageService {
     }
 
     final declaredBlobs =
-        <String, ({String archivePath, String mimeType, bool optimized})>{};
+        <
+          String,
+          ({
+            String archivePath,
+            String mimeType,
+            bool optimized,
+            int? compressionQuality,
+          })
+        >{};
     final rawBlobs = meta['blobs'];
     if (rawBlobs is Map) {
       for (final entry in rawBlobs.entries) {
@@ -1013,10 +1028,17 @@ class DocumentPackageService {
         }
         // Validate archive_path even when the physical blob is missing.
         final archivePath = _safeArchivePath(rawArchive);
+        final rawQuality = value['compression_quality'];
+        final optimized = value['optimized'] == true ||
+            (rawQuality is int && rawQuality > 0);
+        final compressionQuality = rawQuality is int && rawQuality > 0
+            ? rawQuality
+            : (optimized ? 75 : null);
         declaredBlobs[hashKey] = (
           archivePath: archivePath,
           mimeType: (value['mime_type'] as String?) ?? _mimeType(archivePath),
-          optimized: value['optimized'] == true,
+          optimized: optimized,
+          compressionQuality: compressionQuality,
         );
       }
     }
@@ -1107,7 +1129,13 @@ class DocumentPackageService {
     final resolvedBlobs =
         <
           String,
-          ({String blobPath, String hash, String mimeType, int sizeBytes})
+          ({
+            String blobPath,
+            String hash,
+            String mimeType,
+            int sizeBytes,
+            int? compressionQuality,
+          })
         >{};
 
     for (final entry in resourceEntries) {
@@ -1160,6 +1188,7 @@ class DocumentPackageService {
                   ? blobInfo.mimeType
                   : _mimeType('image.$sniffedExt'),
               sizeBytes: data.length,
+              compressionQuality: blobInfo.compressionQuality,
             );
           } else {
             final prepared = await _prepareImageBlob(
@@ -1175,6 +1204,7 @@ class DocumentPackageService {
               hash: prepared.hash,
               mimeType: prepared.mimeType,
               sizeBytes: prepared.bytes.length,
+              compressionQuality: prepared.compressionQuality,
             );
           }
           resolvedBlobs[entry.blobHash] = resolved;
@@ -1190,6 +1220,7 @@ class DocumentPackageService {
             contentHash: resolved.hash,
             sizeBytes: resolved.sizeBytes,
             blobPath: resolved.blobPath,
+            compressionQuality: resolved.compressionQuality,
           ),
         );
       } else {
@@ -1283,6 +1314,7 @@ class DocumentPackageService {
     required bool single,
     bool attachResourcesToPrimary = false,
     bool compressImages = true,
+    Map<String, int?> attachedImageCompressionQualities = const {},
     Map<String, String> contentHashes = const {},
     String? decodedPrimaryContent,
     DocumentOrigin? origin = DocumentOrigin.imported,
@@ -1380,6 +1412,8 @@ class DocumentPackageService {
           fileName: entry.logicalPath,
           bytes: data,
           compress: compressImages,
+          precompressedQuality:
+              attachedImageCompressionQualities[entry.logicalPath],
           pendingBlobWrites: newlyWrittenBlobs,
         );
         resources.add(
@@ -1393,6 +1427,7 @@ class DocumentPackageService {
             contentHash: prepared.hash,
             sizeBytes: prepared.bytes.length,
             blobPath: prepared.blobPath,
+            compressionQuality: prepared.compressionQuality,
           ),
         );
         if (prepared.needsWrite) {
@@ -1477,6 +1512,7 @@ class DocumentPackageService {
     Map<String, Uint8List> attachedImages = const {},
     bool cleanupUnusedImages = false,
     bool compressAttachedImages = true,
+    Map<String, int?> attachedImageCompressionQualities = const {},
   }) async {
     final folderId = existing?.folderId;
     final relativePath = existing?.relativePath;
@@ -1499,6 +1535,7 @@ class DocumentPackageService {
         decodedContent: payload.importedContent,
         attachedImages: attachedImages,
         compressImages: compressAttachedImages,
+        attachedImageCompressionQualities: attachedImageCompressionQualities,
         origin: existing == null ? DocumentOrigin.created : existing.origin,
         editedAt: existing != null &&
                 existing.contentLoaded &&
@@ -1558,6 +1595,7 @@ class DocumentPackageService {
           fileName: safeRel,
           bytes: entry.value,
           compress: compressAttachedImages,
+          precompressedQuality: attachedImageCompressionQualities[safeRel],
           pendingBlobWrites: pendingBlobs,
         );
         if (prepared.needsWrite) {
@@ -1574,6 +1612,7 @@ class DocumentPackageService {
             contentHash: prepared.hash,
             sizeBytes: prepared.bytes.length,
             blobPath: prepared.blobPath,
+            compressionQuality: prepared.compressionQuality,
           ),
         );
       } else {
@@ -1747,6 +1786,7 @@ class DocumentPackageService {
             contentHash: row['content_hash']! as String,
             sizeBytes: row['size_bytes']! as int,
             blobPath: blobPath,
+            compressionQuality: row['compression_quality'] as int?,
           ),
         );
         continue;
@@ -1814,6 +1854,7 @@ class DocumentPackageService {
             contentHash: sourceRow!['content_hash']! as String,
             sizeBytes: sourceRow['size_bytes']! as int,
             blobPath: sourceBlobPath,
+            compressionQuality: sourceRow['compression_quality'] as int?,
           ),
         );
         continue;
@@ -2133,6 +2174,7 @@ class DocumentPackageService {
           contentHash: row['content_hash']! as String,
           sizeBytes: row['size_bytes']! as int,
           blobPath: blobPath,
+          compressionQuality: row['compression_quality'] as int?,
         ),
         sourceFolderId: sourceRoot.id,
         writeFile: () async {
@@ -2414,6 +2456,7 @@ class DocumentPackageService {
             contentHash: row['content_hash']! as String,
             sizeBytes: row['size_bytes']! as int,
             blobPath: blobPath,
+            compressionQuality: row['compression_quality'] as int?,
           ),
           sourceFolderId: sourceRoot.id,
           writeFile: () async {
@@ -2667,6 +2710,7 @@ class DocumentPackageService {
           contentHash: row['content_hash']! as String,
           sizeBytes: row['size_bytes']! as int,
           blobPath: blobPath,
+          compressionQuality: row['compression_quality'] as int?,
         ),
         sourceFolderId: sourceRoot.id,
         writeFile: () async {
@@ -2943,7 +2987,7 @@ class DocumentPackageService {
       required String hash,
       required String fallbackName,
       required String mimeType,
-      required bool optimized,
+      required int? compressionQuality,
       required Future<Uint8List> Function() loadBytes,
     }) async {
       if (blobsMeta.containsKey(hash)) return hash;
@@ -2966,7 +3010,8 @@ class DocumentPackageService {
         'archive_path': archivePath,
         'mime_type': sniffedExt != null ? _mimeType('a.$sniffedExt') : mimeType,
         'size': bytes.length,
-        'optimized': optimized,
+        'optimized': compressionQuality != null,
+        'compression_quality': ?compressionQuality,
       };
       return effectiveHash;
     }
@@ -2993,7 +3038,7 @@ class DocumentPackageService {
         hash: (row['content_hash'] as String?) ?? '',
         fallbackName: logicalPath,
         mimeType: (row['mime_type'] as String?) ?? _mimeType(logicalPath),
-        optimized: (row['blob_path'] as String?)?.isNotEmpty == true,
+        compressionQuality: row['compression_quality'] as int?,
         loadBytes: () => _readResourceRowBytes(row),
       );
       resourceMeta.add({
@@ -3027,8 +3072,7 @@ class DocumentPackageService {
             fallbackName: link,
             mimeType:
                 (indexedRow?['mime_type'] as String?) ?? _mimeType(link),
-            optimized:
-                (indexedRow?['blob_path'] as String?)?.isNotEmpty == true,
+            compressionQuality: indexedRow?['compression_quality'] as int?,
             loadBytes: () => indexedRow != null
                 ? _readResourceRowBytes(indexedRow)
                 : _files.readBytes(relative),

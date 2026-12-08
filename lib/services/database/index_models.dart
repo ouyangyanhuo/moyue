@@ -118,6 +118,7 @@ class ResourceRecord {
     required this.contentHash,
     required this.sizeBytes,
     this.blobPath,
+    this.compressionQuality,
   });
 
   final String id;
@@ -129,9 +130,13 @@ class ResourceRecord {
   final String contentHash;
   final int sizeBytes;
 
-  /// 全局内容寻址（CAS）物理路径（如 `blobs/ab/<sha256>.webp`）。
+  /// 全局内容寻址（CAS）物理路径（如 `blobs/<sha256>.webp`）。
   /// 历史资源为 null，按 [relativePath] 直接读取。
   final String? blobPath;
+
+  /// 若图片经过墨阅压缩管线处理，记录实际压缩质量（90 / 75 / 60）；
+  /// 未压缩原图、动图、小图或非图片资源为 null。
+  final int? compressionQuality;
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -143,5 +148,6 @@ class ResourceRecord {
     'content_hash': contentHash,
     'size_bytes': sizeBytes,
     'blob_path': blobPath,
+    'compression_quality': compressionQuality,
   };
 }

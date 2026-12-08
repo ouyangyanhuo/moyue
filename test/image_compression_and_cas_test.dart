@@ -646,5 +646,133 @@ void main() {
         doc1.editedAt?.millisecondsSinceEpoch,
       );
     });
+
+    test('原图档导出标记 optimized=false，导入压缩端只压缩一次，再导再导不再二次压缩', () async {
+      // 设备 A：不压缩（原图）
+      final tempA = await Directory.systemTemp.createTemp('moyue_orig_a_');
+      final storeA = _TestFileStore(tempA);
+      final compressorA = ImageCompressionService(
+        compressor: ({
+          required Uint8List bytes,
+          required int quality,
+          required int maxDimension,
+        }) async => _fakeWebpBytes(quality, bytes[8]),
+      )..updatePreset(MoyueImageCompressionPreset.original);
+      final serviceA = DocumentPackageService(
+        store: storeA,
+        imageCompressor: compressorA,
+      );
+      addTearDown(() async {
+        await serviceA.close();
+        if (await tempA.exists()) await tempA.delete(recursive: true);
+      });
+
+      final rawPhoto = _fakeLargePng(55);
+      final docA = await serviceA.saveMarkdown(title: '原图笔记', content: '# 原图');
+      final linkA = (await serviceA.saveImageResource(
+        document: docA,
+        fileName: 'camera.png',
+        bytes: rawPhoto,
+      ))!;
+      expect(linkA.endsWith('.png'), isTrue);
+
+      final exportedFromA = await serviceA.exportMoyue(docA);
+      final metaA =
+          jsonDecode(
+                utf8.decode(
+                  ZipDecoder()
+                      .decodeBytes(exportedFromA.bytes)
+                      .files
+                      .singleWhere((f) => f.name == 'meta.json')
+                      .readBytes()!,
+                ),
+              )
+              as Map<String, Object?>;
+      final blobMetaA = (metaA['blobs'] as Map).values.single as Map;
+      expect(blobMetaA['optimized'], isFalse);
+      expect(blobMetaA.containsKey('compression_quality'), isFalse);
+
+      // 设备 B：开启均衡（75%）导入设备 A 的原图包 -> 正常压缩 1 次并打上标记
+      final tempB = await Directory.systemTemp.createTemp('moyue_bal_b_');
+      final storeB = _TestFileStore(tempB);
+      var compressCallsB = 0;
+      final serviceB = DocumentPackageService(
+        store: storeB,
+        imageCompressor: ImageCompressionService(
+          compressor: ({
+            required Uint8List bytes,
+            required int quality,
+            required int maxDimension,
+          }) async {
+            compressCallsB++;
+            return _fakeWebpBytes(quality, bytes[8]);
+          },
+        ),
+      );
+      addTearDown(() async {
+        await serviceB.close();
+        if (await tempB.exists()) await tempB.delete(recursive: true);
+      });
+
+      final importedOnB = await serviceB.importFile(
+        exportedFromA.fileName,
+        exportedFromA.bytes,
+      );
+      expect(compressCallsB, 1);
+      expect(
+        await serviceB.readLinkedResource(importedOnB, linkA),
+        _fakeWebpBytes(75, rawPhoto[8]),
+      );
+
+      // 设备 B 再次导出 -> 此时标记 optimized=true, compression_quality=75
+      final exportedFromB = await serviceB.exportMoyue(importedOnB);
+      final metaB =
+          jsonDecode(
+                utf8.decode(
+                  ZipDecoder()
+                      .decodeBytes(exportedFromB.bytes)
+                      .files
+                      .singleWhere((f) => f.name == 'meta.json')
+                      .readBytes()!,
+                ),
+              )
+              as Map<String, Object?>;
+      final blobMetaB = (metaB['blobs'] as Map).values.single as Map;
+      expect(blobMetaB['optimized'], isTrue);
+      expect(blobMetaB['compression_quality'], 75);
+
+      // 设备 C（省空间 60%）导入设备 B 的已压缩包 -> 跳过二次压缩，调用次数为 0
+      final tempC = await Directory.systemTemp.createTemp('moyue_cmp_c_');
+      final storeC = _TestFileStore(tempC);
+      var compressCallsC = 0;
+      final compressorC = ImageCompressionService(
+        compressor: ({
+          required Uint8List bytes,
+          required int quality,
+          required int maxDimension,
+        }) async {
+          compressCallsC++;
+          return _fakeWebpBytes(quality, bytes[8]);
+        },
+      )..updatePreset(MoyueImageCompressionPreset.compact);
+      final serviceC = DocumentPackageService(
+        store: storeC,
+        imageCompressor: compressorC,
+      );
+      addTearDown(() async {
+        await serviceC.close();
+        if (await tempC.exists()) await tempC.delete(recursive: true);
+      });
+
+      final importedOnC = await serviceC.importFile(
+        exportedFromB.fileName,
+        exportedFromB.bytes,
+      );
+      expect(compressCallsC, 0);
+      expect(
+        await serviceC.readLinkedResource(importedOnC, linkA),
+        _fakeWebpBytes(75, rawPhoto[8]),
+      );
+    });
   });
 }

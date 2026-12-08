@@ -15,11 +15,15 @@ class CompressedImageResult {
     required this.bytes,
     required this.extension,
     required this.compressed,
+    this.compressionQuality,
   });
 
   final Uint8List bytes;
   final String extension;
   final bool compressed;
+
+  /// 实际执行有损压缩时使用的质量档位（90 / 75 / 60）；未压缩或原样回退时为 null。
+  final int? compressionQuality;
 }
 
 /// 图片压缩服务：按用户在设置中选择的固定档位，将高分辨率静态位图通过平台
@@ -109,6 +113,7 @@ class ImageCompressionService {
       bytes: encoded,
       extension: 'webp',
       compressed: true,
+      compressionQuality: activePreset.quality,
     );
   }
 

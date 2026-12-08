@@ -10,7 +10,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 7,
+      version: 8,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -60,7 +60,8 @@ class MoyueIndexDatabase {
         relative_path TEXT NOT NULL UNIQUE,
         content_hash TEXT NOT NULL,
         size_bytes INTEGER NOT NULL,
-        blob_path TEXT
+        blob_path TEXT,
+        compression_quality INTEGER
       )
     ''');
     await db.execute(
@@ -137,6 +138,14 @@ class MoyueIndexDatabase {
       await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_resources_blob_path ON resources(blob_path)',
       );
+    }
+    if (oldVersion < 8) {
+      final columns = await db.rawQuery('PRAGMA table_info(resources)');
+      if (!columns.any((column) => column['name'] == 'compression_quality')) {
+        await db.execute(
+          'ALTER TABLE resources ADD COLUMN compression_quality INTEGER',
+        );
+      }
     }
   }
 

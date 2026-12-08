@@ -539,11 +539,13 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
 
       var imageUrlOverrides = const <String, String>{};
       var attachedImages = const <String, Uint8List>{};
+      var attachedImageQualities = const <String, int?>{};
       var failedImageCount = 0;
       if (saveImagesLocally && !_textOnly) {
         final collected = await _collectOfflineImagesForSave();
         imageUrlOverrides = collected.overrides;
         attachedImages = collected.files;
+        attachedImageQualities = collected.compressionQualities;
         failedImageCount = collected.failedCount;
       }
 
@@ -559,6 +561,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
         attachedImages: attachedImages,
         cleanupUnusedImages: existing != null,
         compressAttachedImages: false,
+        attachedImageCompressionQualities: attachedImageQualities,
       );
       await _cache.linkSavedDocument(
         articleKey: _articleIndexKey,
@@ -600,6 +603,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     ({
       Map<String, String> overrides,
       Map<String, Uint8List> files,
+      Map<String, int?> compressionQualities,
       int failedCount,
     })
   >
@@ -620,12 +624,14 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
       return (
         overrides: const <String, String>{},
         files: const <String, Uint8List>{},
+        compressionQualities: const <String, int?>{},
         failedCount: 0,
       );
     }
 
     final overrides = <String, String>{};
     final files = <String, Uint8List>{};
+    final compressionQualities = <String, int?>{};
     var failedCount = 0;
     var nextIndex = 0;
 
@@ -650,12 +656,18 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
         final localPath = 'images/rss_$digest.${compressed.extension}';
         overrides[url] = localPath;
         files[localPath] = compressed.bytes;
+        compressionQualities[localPath] = compressed.compressionQuality;
       }
     }
 
     final workerCount = math.min(_offlineImageConcurrency, urls.length);
     await Future.wait([for (var i = 0; i < workerCount; i++) worker()]);
-    return (overrides: overrides, files: files, failedCount: failedCount);
+    return (
+      overrides: overrides,
+      files: files,
+      compressionQualities: compressionQualities,
+      failedCount: failedCount,
+    );
   }
 
   Future<({Uint8List bytes, String extension})?> _resolveImageForOfflineSave(

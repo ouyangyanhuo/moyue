@@ -62,7 +62,8 @@ notebook.moyue (ZIP)
       "archive_path": "blobs/a1b2c3....webp",
       "mime_type": "image/webp",
       "size": 184320,
-      "optimized": true
+      "optimized": true,
+      "compression_quality": 75
     }
   },
   "resources": [
@@ -102,8 +103,11 @@ notebook.moyue (ZIP)
   - `archive_path`: safe path inside the archive (validated even if missing).
   - `mime_type`: resource MIME type.
   - `size`: uncompressed byte length.
-  - `optimized`: boolean indicating the image has already passed through Moyue's
-    image pipeline; importers skip redundant lossy re-compression when `true`.
+  - `optimized`: boolean indicating the image has actually been compressed by
+    Moyue (`true` only when compressed; `false` for untouched originals);
+    importers skip redundant lossy re-compression when `true`.
+  - `compression_quality`: optional integer (`90`, `75`, or `60`) recording the
+    actual quality preset used when `optimized` is `true`.
 - `resources[]` binds a blob hash to a document-relative `path` (when
   `document_id` is non-null) or folder-relative `path` (when `document_id` is
   null).

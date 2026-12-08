@@ -73,6 +73,7 @@ class _Packages extends DocumentPackageService {
     Map<String, Uint8List> attachedImages = const {},
     bool cleanupUnusedImages = false,
     bool compressAttachedImages = true,
+    Map<String, int?> attachedImageCompressionQualities = const {},
   }) async {
     saved.add(content);
     if (failSave) throw StateError('private disk path');

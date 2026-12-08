@@ -177,6 +177,7 @@ class MoyueStorageService extends ChangeNotifier {
     Map<String, Uint8List> attachedImages = const {},
     bool cleanupUnusedImages = false,
     bool compressAttachedImages = true,
+    Map<String, int?> attachedImageCompressionQualities = const {},
   }) async {
     final result = kind == DocumentKind.markdown
         ? await _packages.saveMarkdown(
@@ -186,6 +187,8 @@ class MoyueStorageService extends ChangeNotifier {
             attachedImages: attachedImages,
             cleanupUnusedImages: cleanupUnusedImages,
             compressAttachedImages: compressAttachedImages,
+            attachedImageCompressionQualities:
+                attachedImageCompressionQualities,
           )
         : await _packages.importFile(
             '$title.html',
