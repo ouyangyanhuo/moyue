@@ -248,9 +248,11 @@ jobs:
           set -euo pipefail
 
           NOTES_FILE="$GITHUB_WORKSPACE/release-notes.md"
+          ENCODED_TAG="$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$RELEASE_TAG")"
+          DOWNLOAD_BASE="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${ENCODED_TAG}"
           CURRENT_SHA="$(git rev-parse --short HEAD)"
           CURRENT_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          PREVIOUS_TAG="$(git tag --sort=-creatordate --merged HEAD | grep -v "^${RELEASE_TAG}$" | head -n 1 || true)"
+          PREVIOUS_TAG="$(git tag --sort=-creatordate --merged HEAD | grep -Fvx -- "$RELEASE_TAG" | head -n 1 || true)"
 
           if [ -n "$PREVIOUS_TAG" ]; then
             COMPARE_RANGE="${PREVIOUS_TAG}..HEAD"
@@ -270,41 +272,54 @@ jobs:
             printf '%s\n' "- 构建提交：\`${CURRENT_SHA}\`"
             printf '%s\n' "- 发布时间：\`${CURRENT_DATE}\`"
             echo ""
-            echo "## 这次更新了什么"
+            echo "## APK 下载"
+            echo ""
+            echo '| 安装包 | 适用设备 | 下载 |'
+            echo '| --- | --- | --- |'
+            echo "| ![arm64-v8a](https://img.shields.io/badge/arm64--v8a-2563eb) | 64 位 ARM，适合大多数 Android 手机 | [下载 APK](${DOWNLOAD_BASE}/moyue-application-${VERSION}-arm64-v8a.apk) |"
+            echo "| ![armeabi-v7a](https://img.shields.io/badge/armeabi--v7a-15803d) | 32 位 ARM，适合较旧的 Android 设备 | [下载 APK](${DOWNLOAD_BASE}/moyue-application-${VERSION}-armeabi-v7a.apk) |"
+            echo "| ![x86_64](https://img.shields.io/badge/x86__64-7c3aed) | x86_64 模拟器及设备 | [下载 APK](${DOWNLOAD_BASE}/moyue-application-${VERSION}-x86_64.apk) |"
+            echo "| ![universal](https://img.shields.io/badge/universal-b45309) | 通用包，包含全部 ABI，体积较大 | [下载 APK](${DOWNLOAD_BASE}/moyue-application-${VERSION}-universal.apk) |"
+            echo ""
+            echo '<details>'
+            echo '<summary>这次更新了什么</summary>'
             echo ""
             echo "${UPDATE_SCOPE}："
             echo ""
           } > "$NOTES_FILE"
 
-          if git log --format='%s' "$COMPARE_RANGE" | grep -q .; then
-            git log --no-merges --pretty=format:'- %s (%h)' "$COMPARE_RANGE" >> "$NOTES_FILE"
-            echo "" >> "$NOTES_FILE"
+          COMMIT_SUMMARY="$(git log --no-merges --pretty=format:'- %s (%h)' "$COMPARE_RANGE")"
+          if [ -n "$COMMIT_SUMMARY" ]; then
+            printf '%s\n' "$COMMIT_SUMMARY" >> "$NOTES_FILE"
           else
             echo "- 本次 release 未检测到新的提交记录。" >> "$NOTES_FILE"
           fi
 
           {
             echo ""
-            echo "## 改动文件摘要"
+            echo '</details>'
+            echo ""
+            echo '<details>'
+            echo '<summary>改动文件摘要</summary>'
             echo ""
           } >> "$NOTES_FILE"
 
-          if [ -n "$PREVIOUS_TAG" ] && git diff --name-only "$COMPARE_RANGE" | grep -q .; then
-            git diff --name-only "$COMPARE_RANGE" | sed 's/^/- `/' | sed 's/$/`/' >> "$NOTES_FILE"
-          elif git show --name-only --format='' HEAD | grep -q .; then
-            git show --name-only --format='' HEAD | sed '/^$/d' | sed 's/^/- `/' | sed 's/$/`/' >> "$NOTES_FILE"
+          CHANGED_FILES=""
+          if [ -n "$PREVIOUS_TAG" ]; then
+            CHANGED_FILES="$(git diff --name-only "$COMPARE_RANGE")"
+          fi
+          if [ -z "$CHANGED_FILES" ]; then
+            CHANGED_FILES="$(git show --name-only --format='' HEAD)"
+          fi
+          if [ -n "$CHANGED_FILES" ]; then
+            printf '%s\n' "$CHANGED_FILES" | sed '/^$/d; s/^/- `/; s/$/`/' >> "$NOTES_FILE"
           else
             echo "- 未检测到文件变更摘要。" >> "$NOTES_FILE"
           fi
 
           {
             echo ""
-            echo "## 下载说明"
-            echo ""
-            echo "- \`armeabi-v7a\`：32 位 ARM，适合较旧 Android 设备。"
-            echo "- \`arm64-v8a\`：64 位 ARM，适合大多数主流 Android 设备。"
-            echo "- \`x86_64\`：适合 x86_64 模拟器或少数 x86_64 设备。"
-            echo "- \`universal\`：通用包，包含全部 ABI，兼容性最好但体积最大。"
+            echo '</details>'
             echo ""
             echo "## 校验"
             echo ""
