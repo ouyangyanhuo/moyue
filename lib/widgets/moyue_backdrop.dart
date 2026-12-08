@@ -8,8 +8,9 @@ class MoyueBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final display = DisplayPreferencesScope.of(context);
-    final isInk = display.mode == ReadingDisplayMode.ink;
+    final isInk =
+        DisplayPreferencesScope.maybeOf(context)?.mode ==
+        ReadingDisplayMode.ink;
     if (isInk) return const _InkPaperBackdrop();
 
     final dark = theme.brightness == Brightness.dark;

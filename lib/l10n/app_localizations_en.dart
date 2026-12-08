@@ -1517,4 +1517,55 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hideKeyboard => 'Hide keyboard';
+
+  @override
+  String get allUpdates => 'All updates';
+
+  @override
+  String get allUpdatesSubtitle => 'Latest articles across all feeds';
+
+  @override
+  String get editRssSubscription => 'Edit subscription';
+
+  @override
+  String get refreshThisSource => 'Refresh feed';
+
+  @override
+  String get copySubscriptionAddress => 'Copy feed URL';
+
+  @override
+  String get subscriptionAddressCopied => 'Feed URL copied';
+
+  @override
+  String get rssSourceActions => 'Feed actions';
+
+  @override
+  String get rssSectionToday => 'Today';
+
+  @override
+  String get rssSectionYesterday => 'Yesterday';
+
+  @override
+  String get rssSectionEarlier => 'Earlier';
+
+  @override
+  String get rssRefreshFailedShort => 'Update failed';
+
+  @override
+  String get rssEditAddressAction => 'Edit URL';
+
+  @override
+  String get rssPullToRefreshFeed => 'Pull down to refresh this feed';
+
+  @override
+  String rssArticleCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count articles',
+      one: '1 article',
+      zero: 'No articles',
+    );
+    return '$_temp0';
+  }
 }

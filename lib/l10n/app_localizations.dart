@@ -2713,6 +2713,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide keyboard'**
   String get hideKeyboard;
+
+  /// No description provided for @allUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'All updates'**
+  String get allUpdates;
+
+  /// No description provided for @allUpdatesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest articles across all feeds'**
+  String get allUpdatesSubtitle;
+
+  /// No description provided for @editRssSubscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit subscription'**
+  String get editRssSubscription;
+
+  /// No description provided for @refreshThisSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh feed'**
+  String get refreshThisSource;
+
+  /// No description provided for @copySubscriptionAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy feed URL'**
+  String get copySubscriptionAddress;
+
+  /// No description provided for @subscriptionAddressCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Feed URL copied'**
+  String get subscriptionAddressCopied;
+
+  /// No description provided for @rssSourceActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Feed actions'**
+  String get rssSourceActions;
+
+  /// No description provided for @rssSectionToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get rssSectionToday;
+
+  /// No description provided for @rssSectionYesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get rssSectionYesterday;
+
+  /// No description provided for @rssSectionEarlier.
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier'**
+  String get rssSectionEarlier;
+
+  /// No description provided for @rssRefreshFailedShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Update failed'**
+  String get rssRefreshFailedShort;
+
+  /// No description provided for @rssEditAddressAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit URL'**
+  String get rssEditAddressAction;
+
+  /// No description provided for @rssPullToRefreshFeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Pull down to refresh this feed'**
+  String get rssPullToRefreshFeed;
+
+  /// No description provided for @rssArticleCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No articles} =1{1 article} other{{count} articles}}'**
+  String rssArticleCount(int count);
 }
 
 class _AppLocalizationsDelegate

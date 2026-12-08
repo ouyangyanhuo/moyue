@@ -5,17 +5,20 @@ import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
-import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
-import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
-import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
+import 'package:moyue_application/features/rss/rss_feed_articles_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/feed_icon_service.dart';
+import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
-import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
+import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
+import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/play_download_progress_icon.dart';
@@ -47,6 +50,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   late final RssService _rssService;
   late final FeedIconService _iconService;
+  late final RssFeedDirectoryBridge _directoryBridge;
   final List<FeedSource> _sources = [];
   final Map<String, Uint8List> _sourceIcons = {};
   List<FeedArticle> _articles = [];
@@ -54,9 +58,10 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   String? _loadingSourceId;
   final ValueNotifier<FeedRefreshProgress?> _loadingProgress =
       ValueNotifier<FeedRefreshProgress?>(null);
+  final ValueNotifier<int> _directoryVersion = ValueNotifier<int>(0);
   Timer? _completionHoldTimer;
   final Set<String> _selectedSourceIds = {};
-  final Set<String> _failedSourceIds = {};
+  final Map<String, FeedLoadFailure> _failedSources = {};
   bool _storedFeedsFailed = false;
   bool _readingStoredFeeds = false;
   final Set<String> _pendingDeletes = {};
@@ -91,6 +96,22 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       final cached = _iconService.peekCached(source.id);
       if (cached != null) _sourceIcons[source.id] = cached;
     }
+    _directoryBridge = RssFeedDirectoryBridge(
+      listenable: _directoryVersion,
+      sourceById: _findSourceById,
+      articlesFor: _articlesForSource,
+      iconFor: (sourceId) => _sourceIcons[sourceId],
+      failureMessageFor: _failureMessageFor,
+      isLoadingSource: (sourceId) => sourceId == null
+          ? _loadingSourceId != null
+          : _loadingSourceId == sourceId,
+      loadingProgress: _loadingProgress,
+      onRefreshAll: _refreshAll,
+      onRefreshSource: _refreshSource,
+      onEditSource: _showEditSource,
+      onDeleteSource: _deleteSingleSource,
+      onOpenArticle: _openArticleFrom,
+    );
   }
 
   @override
@@ -99,6 +120,66 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     if (TickerMode.valuesOf(context).enabled) {
       unawaited(_ensureStoredFeedLoad());
     }
+  }
+
+  void _notifyDirectoryChanged() {
+    if (!mounted) return;
+    _directoryVersion.value++;
+  }
+
+  void _setDirectoryState(VoidCallback fn) {
+    if (!mounted) return;
+    setState(fn);
+    _directoryVersion.value++;
+  }
+
+  FeedSource? _findSourceById(String id) {
+    for (final source in _sources) {
+      if (source.id == id) return source;
+    }
+    return null;
+  }
+
+  List<FeedArticle> _articlesForSource(String? sourceId) {
+    if (sourceId == null) return List<FeedArticle>.unmodifiable(_articles);
+    return List<FeedArticle>.unmodifiable(
+      _articles.where((article) => article.sourceId == sourceId),
+    );
+  }
+
+  String? _failureMessageFor(BuildContext context, String sourceId) {
+    final failure = _failedSources[sourceId];
+    if (failure == null) return null;
+    return _localizedFailureMessage(context, failure);
+  }
+
+  String _localizedFailureMessage(
+    BuildContext context,
+    FeedLoadFailure failure,
+  ) {
+    final l10n = context.l10n;
+    return switch (failure) {
+      FeedLoadFailure.notFound => l10n.rssFeedNotFound,
+      FeedLoadFailure.accessDenied => l10n.rssFeedAccessDenied,
+      FeedLoadFailure.server => l10n.rssFeedServerError,
+      FeedLoadFailure.timeout => l10n.rssFeedTimeout,
+      FeedLoadFailure.tooLarge => l10n.rssFeedTooLarge,
+      FeedLoadFailure.invalidFeed => l10n.rssFeedInvalid,
+      FeedLoadFailure.network => l10n.rssFeedNetworkError,
+    };
+  }
+
+  static List<FeedArticle> _sortArticlesByDate(List<FeedArticle> items) {
+    final sorted = List<FeedArticle>.of(items);
+    sorted.sort((a, b) {
+      final at = a.publishedAt;
+      final bt = b.publishedAt;
+      if (at == null && bt == null) return 0;
+      if (at == null) return 1;
+      if (bt == null) return -1;
+      return bt.compareTo(at);
+    });
+    return sorted;
   }
 
   Future<void> _ensureStoredFeedLoad() {
@@ -146,37 +227,71 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     if (!mounted || bytes == null) return;
     if (!_sources.any((item) => item.id == source.id)) return;
     if (identical(_sourceIcons[source.id], bytes)) return;
-    setState(() => _sourceIcons[source.id] = bytes);
+    _setDirectoryState(() => _sourceIcons[source.id] = bytes);
   }
 
   @override
   void dispose() {
     _completionHoldTimer?.cancel();
     _loadingProgress.dispose();
+    _directoryVersion.dispose();
     if (widget.rssService == null) _rssService.dispose();
     super.dispose();
+  }
+
+  Map<String, int> _articleCountsBySource() {
+    final counts = <String, int>{};
+    for (final article in _articles) {
+      counts[article.sourceId] = (counts[article.sourceId] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  void _openFeedPage({
+    FeedSource? source,
+    Object? titleHeroTag,
+  }) {
+    Navigator.of(context).push(
+      moyuePageRoute<void>(
+        context: context,
+        builder: (_) => RssFeedArticlesPage(
+          bridge: _directoryBridge,
+          sourceId: source?.id,
+          initialTitle: source?.title,
+          titleHeroTag: titleHeroTag,
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final l10n = context.l10n;
+    final inkMode =
+        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
+        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
     final query = _query.trim().toLowerCase();
+    final isSearching = query.isNotEmpty;
     final sources = _sources
         .where((source) {
-          return query.isEmpty ||
+          return !isSearching ||
               source.title.toLowerCase().contains(query) ||
               source.url.toString().toLowerCase().contains(query);
         })
         .toList(growable: false);
-    final articles = _articles
-        .where((article) {
-          return query.isEmpty ||
-              article.title.toLowerCase().contains(query) ||
-              article.summary.toLowerCase().contains(query) ||
-              article.sourceTitle.toLowerCase().contains(query);
-        })
-        .toList(growable: false);
+    final articles = isSearching
+        ? _articles
+              .where((article) {
+                return article.title.toLowerCase().contains(query) ||
+                    article.summary.toLowerCase().contains(query) ||
+                    article.sourceTitle.toLowerCase().contains(query);
+              })
+              .toList(growable: false)
+        : const <FeedArticle>[];
+    final countsBySource = _articleCountsBySource();
 
     _sourceReorderTracker.syncOrder([
       for (final source in sources) 'src:${source.id}',
@@ -186,25 +301,46 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     ]);
 
     final selectingTitle = l10n.selectedItems(_selectedSourceIds.length);
+    final singleSelectedSource = _selectedSourceIds.length == 1
+        ? _findSourceById(_selectedSourceIds.first)
+        : null;
 
-    // 标题随列表滚动正常收起；玻璃按钮固定在视口之外的浮层里
-    // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
     return FloatingPageShell(
       searchHint: l10n.searchSubscriptions,
       onSearch: (value) => setState(() => _query = value),
       showSearch: !_selecting,
       trailing: _selecting
           ? Builder(
-              builder: (context) => MoyueGlassIconButton(
-                icon: Icon(
-                  Icons.delete_rounded,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-                onPressed: _deleteSelectedSources,
-                semanticLabel: l10n.deleteSelectedSubscriptions,
-                size: 44,
-                useOwnLayer: true,
-                settings: moyueGlassSettings(context),
+              builder: (context) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (singleSelectedSource != null) ...[
+                    MoyueGlassIconButton(
+                      key: const ValueKey('rss-edit-selected-button'),
+                      icon: const Icon(Icons.edit_outlined, size: 21),
+                      onPressed: () {
+                        setState(() => _selectedSourceIds.clear());
+                        unawaited(_showEditSource(singleSelectedSource));
+                      },
+                      semanticLabel: l10n.editRssSubscription,
+                      size: 44,
+                      useOwnLayer: true,
+                      settings: moyueGlassSettings(context),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  MoyueGlassIconButton(
+                    icon: Icon(
+                      Icons.delete_rounded,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    onPressed: _deleteSelectedSources,
+                    semanticLabel: l10n.deleteSelectedSubscriptions,
+                    size: 44,
+                    useOwnLayer: true,
+                    settings: moyueGlassSettings(context),
+                  ),
+                ],
               ),
             )
           : null,
@@ -212,7 +348,13 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         onRefresh: _refreshAll,
         child: CustomScrollView(
           key: const PageStorageKey('rss-scroll'),
-          physics: const AlwaysScrollableScrollPhysics(),
+          physics: inkMode
+              ? const ClampingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                )
+              : const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
           slivers: [
             SliverToBoxAdapter(
               child: FloatingPageTitle(
@@ -235,29 +377,62 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                   ),
                 ),
               ),
-            if (_sources.isEmpty && query.isEmpty && !_storedFeedsFailed)
+            if (_sources.isEmpty && !isSearching && !_storedFeedsFailed)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: _EmptySources(hasQuery: false, onAdd: _showAddSource),
               )
             else if (!_storedFeedsFailed || _sources.isNotEmpty) ...[
+              if (!isSearching && !_selecting)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      children: [
+                        _AllUpdatesRow(
+                          articleCount: _articles.length,
+                          inkMode: inkMode,
+                          titleHeroTag: 'rss-all-updates',
+                          onTap: () =>
+                              _openFeedPage(titleHeroTag: 'rss-all-updates'),
+                        ),
+                        const SizedBox(height: 2),
+                        Divider(
+                          height: 1,
+                          thickness: 0.6,
+                          indent: 12,
+                          endIndent: 12,
+                          color: colors.outlineVariant.withValues(
+                            alpha: inkMode ? 0.75 : 0.45,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               SliverToBoxAdapter(
                 child: SectionLabel(
                   l10n.sourcesSection,
                   action: Text(
-                    l10n.tapToRefresh,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    '${sources.length}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
               ),
               SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  0,
+                  16,
+                  isSearching ? 8 : 118,
+                ),
                 sliver: sources.isEmpty
                     ? SliverToBoxAdapter(
                         child: _EmptySources(
-                          hasQuery: query.isNotEmpty,
+                          hasQuery: isSearching,
                           onAdd: _showAddSource,
                         ),
                       )
@@ -273,15 +448,17 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                           return Divider(
                             height: 1,
                             thickness: 0.6,
-                            indent: 8,
-                            endIndent: 8,
-                            color: Theme.of(context).colorScheme.outlineVariant
-                                .withValues(alpha: 0.45),
+                            indent: 76,
+                            endIndent: 12,
+                            color: colors.outlineVariant.withValues(
+                              alpha: inkMode ? 0.75 : 0.45,
+                            ),
                           );
                         },
                         itemBuilder: (context, index) {
                           final source = sources[index];
                           final isLoading = _loadingSourceId == source.id;
+                          final heroTag = 'rss-source-title:${source.id}';
                           return MoyueAnimatedListItem(
                             key: ValueKey('rss-source-row-${source.id}'),
                             itemId: 'src:${source.id}',
@@ -293,7 +470,9 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                               builder: (context, progress, _) =>
                                   _FeedSourceTile(
                                     source: source,
-                                    refreshFailed: _failedSourceIds.contains(
+                                    articleCount:
+                                        countsBySource[source.id] ?? 0,
+                                    refreshFailed: _failedSources.containsKey(
                                       source.id,
                                     ),
                                     iconBytes: _sourceIcons[source.id],
@@ -305,61 +484,73 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                                       source.id,
                                     ),
                                     selecting: _selecting,
+                                    titleHeroTag: _selecting ? null : heroTag,
                                     onLongPress: () =>
                                         _toggleSourceSelection(source),
                                     onTap: () => _selecting
                                         ? _toggleSourceSelection(source)
-                                        : _refreshSource(source),
+                                        : _openFeedPage(
+                                            source: source,
+                                            titleHeroTag: heroTag,
+                                          ),
                                   ),
                             ),
                           );
                         },
                       ),
               ),
-              SliverToBoxAdapter(
-                child: SectionLabel(
-                  query.isEmpty ? l10n.latestArticles : l10n.searchResults,
-                  action: Text(
-                    '${articles.length}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-              if (articles.isEmpty)
+              if (isSearching) ...[
                 SliverToBoxAdapter(
-                  child: _EmptyArticles(hasQuery: query.isNotEmpty),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 118),
-                  sliver: SliverList.separated(
-                    itemCount: articles.length,
-                    separatorBuilder: (context, _) => Divider(
-                      height: 1,
-                      thickness: 0.6,
-                      indent: 6,
-                      endIndent: 6,
-                      color: Theme.of(context).colorScheme.outlineVariant
-                          .withValues(alpha: 0.55),
+                  child: SectionLabel(
+                    l10n.searchResults,
+                    action: Text(
+                      '${articles.length}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                    itemBuilder: (context, index) {
-                      final article = articles[index];
-                      final heroTag = 'rss-title:${article.id}';
-                      return MoyueAnimatedListItem(
-                        key: ValueKey('rss-article-row-${article.id}'),
-                        itemId: 'art:${article.id}',
-                        tracker: _articleReorderTracker,
-                        child: _ArticleCard(
-                          article: article,
-                          titleHeroTag: heroTag,
-                          onTap: () => _openArticle(article, heroTag: heroTag),
-                        ),
-                      );
-                    },
                   ),
                 ),
+                if (articles.isEmpty)
+                  SliverToBoxAdapter(child: _EmptyArticles(hasQuery: true))
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 118),
+                    sliver: SliverList.separated(
+                      itemCount: articles.length,
+                      separatorBuilder: (context, _) => Divider(
+                        height: 1,
+                        thickness: 0.6,
+                        indent: 6,
+                        endIndent: 6,
+                        color: colors.outlineVariant.withValues(
+                          alpha: inkMode ? 0.75 : 0.5,
+                        ),
+                      ),
+                      itemBuilder: (context, index) {
+                        final article = articles[index];
+                        final heroTag = 'rss-title:${article.id}';
+                        return MoyueAnimatedListItem(
+                          key: ValueKey('rss-article-row-${article.id}'),
+                          itemId: 'art:${article.id}',
+                          tracker: _articleReorderTracker,
+                          child: RssArticleRow(
+                            article: article,
+                            showSource: true,
+                            sourceIconBytes: _sourceIcons[article.sourceId],
+                            titleHeroTag: heroTag,
+                            onTap: () => _openArticleFrom(
+                              context,
+                              article,
+                              heroTag: heroTag,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
             ],
           ],
         ),
@@ -369,24 +560,37 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   Future<void> showAddSource() => _showAddSource();
 
-  Future<void> _refreshSource(FeedSource source) {
+  Future<void> refreshSource(FeedSource source) => _refreshSource(source);
+
+  Future<void> refreshAll() => _refreshAll();
+
+  Future<void> _refreshSource(
+    FeedSource source, {
+    bool preserveTitle = false,
+  }) {
     if (_refreshCompletion != null || !_canRefresh(source.id)) {
       return Future.value();
     }
     _revision++;
-    return _refreshCompletion = _refreshSourceImpl(source).whenComplete(() {
+    return _refreshCompletion = _refreshSourceImpl(
+      source,
+      preserveTitle: preserveTitle,
+    ).whenComplete(() {
       _refreshCompletion = null;
     });
   }
 
-  Future<void> _refreshSourceImpl(FeedSource source) async {
+  Future<void> _refreshSourceImpl(
+    FeedSource source, {
+    bool preserveTitle = false,
+  }) async {
     _completionHoldTimer?.cancel();
     _completionHoldTimer = null;
     var holdCompletion = false;
     _loadingProgress.value = const FeedRefreshProgress(
       phase: FeedRefreshPhase.connecting,
     );
-    setState(() => _loadingSourceId = source.id);
+    _setDirectoryState(() => _loadingSourceId = source.id);
     try {
       final result = await _rssService.load(
         source,
@@ -401,25 +605,17 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       );
       if (!mounted || !_canRefresh(source.id)) return;
       if (result.failure case final failure?) {
-        setState(() => _failedSourceIds.add(source.id));
-        final l10n = context.l10n;
-        final message = switch (failure) {
-          FeedLoadFailure.notFound => l10n.rssFeedNotFound,
-          FeedLoadFailure.accessDenied => l10n.rssFeedAccessDenied,
-          FeedLoadFailure.server => l10n.rssFeedServerError,
-          FeedLoadFailure.timeout => l10n.rssFeedTimeout,
-          FeedLoadFailure.tooLarge => l10n.rssFeedTooLarge,
-          FeedLoadFailure.invalidFeed => l10n.rssFeedInvalid,
-          FeedLoadFailure.network => l10n.rssFeedNetworkError,
-        };
+        _setDirectoryState(() => _failedSources[source.id] = failure);
+        final message = _localizedFailureMessage(context, failure);
         showMoyueSnackBar(
           context,
-          l10n.refreshSourceFailed(source.title, message),
+          context.l10n.refreshSourceFailed(source.title, message),
         );
         return;
       }
+      final resolvedTitle = preserveTitle ? source.title : result.title;
       final updatedSource = source.copyWith(
-        title: result.title,
+        title: resolvedTitle,
         unreadCount: result.articles.length,
         siteUrl: result.siteUrl,
         iconUrl: result.iconUrl,
@@ -427,11 +623,27 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       final stored = await _storage.saveFeedXml(updatedSource, result.rawBody);
       if (!_canRefresh(source.id)) return;
       final refreshedSource = stored.copyWith(
-        title: result.title,
+        title: resolvedTitle,
         unreadCount: result.articles.length,
         siteUrl: result.siteUrl,
         iconUrl: result.iconUrl,
       );
+      final normalizedArticles = preserveTitle
+          ? [
+              for (final item in result.articles)
+                FeedArticle(
+                  id: item.id,
+                  sourceId: item.sourceId,
+                  sourceTitle: resolvedTitle,
+                  title: item.title,
+                  summary: item.summary,
+                  link: item.link,
+                  publishedAt: item.publishedAt,
+                  contentHtml: item.contentHtml,
+                  author: item.author,
+                ),
+            ]
+          : result.articles;
       final sourceIndex = _sources.indexWhere((item) => item.id == source.id);
       if (sourceIndex >= 0) {
         _sources[sourceIndex] = refreshedSource;
@@ -440,12 +652,12 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         phase: FeedRefreshPhase.completed,
         fraction: 1.0,
       );
-      setState(() {
-        _failedSourceIds.remove(source.id);
-        _articles = [
-          ...result.articles,
+      _setDirectoryState(() {
+        _failedSources.remove(source.id);
+        _articles = _sortArticlesByDate([
+          ...normalizedArticles,
           ..._articles.where((article) => article.sourceId != source.id),
-        ];
+        ]);
       });
       unawaited(
         _ensureSourceIcon(
@@ -467,14 +679,16 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
             _completionHoldTimer = null;
             if (!mounted || _loadingSourceId != completedId) return;
             _loadingProgress.value = null;
-            setState(() => _loadingSourceId = null);
+            _setDirectoryState(() => _loadingSourceId = null);
           });
         }
       }
     } on Object catch (error, stack) {
       logMoyueFailure('Refresh RSS subscription', error, stack);
       if (mounted && _canRefresh(source.id)) {
-        setState(() => _failedSourceIds.add(source.id));
+        _setDirectoryState(
+          () => _failedSources[source.id] = FeedLoadFailure.network,
+        );
         showMoyueSnackBar(
           context,
           context.l10n.refreshSourceFailed(
@@ -486,7 +700,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     } finally {
       if (mounted && !holdCompletion) {
         _loadingProgress.value = null;
-        setState(() => _loadingSourceId = null);
+        _setDirectoryState(() => _loadingSourceId = null);
       }
     }
   }
@@ -498,17 +712,21 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     }
   }
 
-  Future<void> _openArticle(FeedArticle article, {Object? heroTag}) async {
+  Future<void> _openArticleFrom(
+    BuildContext navContext,
+    FeedArticle article, {
+    Object? heroTag,
+  }) async {
     final hasEmbeddedContent =
         (article.contentHtml?.trim().isNotEmpty ?? false) ||
         article.summary.trim().isNotEmpty;
     if (article.link == null && !hasEmbeddedContent) {
-      showMoyueSnackBar(context, context.l10n.articleHasNoLink);
+      showMoyueSnackBar(navContext, navContext.l10n.articleHasNoLink);
       return;
     }
-    await Navigator.of(context).push(
+    await Navigator.of(navContext).push(
       rssArticleReaderRoute(
-        context,
+        navContext,
         article,
         extractor: widget.articleExtractor,
         storage: _storage,
@@ -519,14 +737,19 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   Future<void> _showAddSource() async {
     if (!mounted) return;
-    final source = await showModalBottomSheet<FeedSource>(
+    final result = await showModalBottomSheet<_FeedFormResult>(
       context: context,
       sheetAnimationStyle: moyueSheetAnimationStyle(context),
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => const _AddFeedSheet(),
+      builder: (_) => const _FeedSourceFormSheet(),
     );
-    if (source == null || !mounted) return;
+    if (result == null || !mounted) return;
+    final source = FeedSource(
+      id: 'feed-${DateTime.now().microsecondsSinceEpoch}',
+      title: result.title,
+      url: result.url,
+    );
     // Opening the form needs no disk access. Only merging/persisting its
     // result requires the previous subscriptions to have finished loading.
     await _ensureStoredFeedLoad();
@@ -535,8 +758,8 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       final stored = await _storage.addFeed(source);
       if (!mounted) return;
       _revision++;
-      setState(() => _sources.insert(0, stored));
-      await _refreshSource(stored);
+      _setDirectoryState(() => _sources.insert(0, stored));
+      await _refreshSource(stored, preserveTitle: result.customTitle);
     } on Object catch (error, stack) {
       logMoyueFailure('Save RSS subscription', error, stack);
       if (mounted) {
@@ -544,6 +767,98 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           context,
           context.l10n.addSubscriptionFailed(context.l10n.operationRetryHint),
         );
+      }
+    }
+  }
+
+  Future<void> _showEditSource(
+    FeedSource source, {
+    BuildContext? sheetContext,
+  }) async {
+    final hostContext = sheetContext ?? context;
+    if (!mounted || !hostContext.mounted) return;
+    final result = await showModalBottomSheet<_FeedFormResult>(
+      context: hostContext,
+      sheetAnimationStyle: moyueSheetAnimationStyle(hostContext),
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _FeedSourceFormSheet(initialSource: source),
+    );
+    if (result == null || !mounted) return;
+    await _ensureStoredFeedLoad();
+    if (!mounted) return;
+
+    final current = _findSourceById(source.id);
+    if (current == null) return;
+    final urlChanged = result.url.toString() != current.url.toString();
+    final titleChanged = result.title != current.title;
+    if (!urlChanged && !titleChanged) return;
+
+    try {
+      _revision++;
+      if (!urlChanged) {
+        final existingXml = await _storage.readFeedXml(current) ?? '';
+        if (!mounted) return;
+        final updated = current.copyWith(title: result.title);
+        final stored = await _storage.saveFeedXml(updated, existingXml);
+        if (!mounted) return;
+        final synced = stored.copyWith(
+          unreadCount: current.unreadCount,
+          siteUrl: current.siteUrl,
+          iconUrl: current.iconUrl,
+        );
+        final index = _sources.indexWhere((item) => item.id == current.id);
+        if (index < 0) return;
+        _setDirectoryState(() {
+          _sources[index] = synced;
+          _articles = [
+            for (final article in _articles)
+              if (article.sourceId == current.id)
+                FeedArticle(
+                  id: article.id,
+                  sourceId: article.sourceId,
+                  sourceTitle: synced.title,
+                  title: article.title,
+                  summary: article.summary,
+                  link: article.link,
+                  publishedAt: article.publishedAt,
+                  contentHtml: article.contentHtml,
+                  author: article.author,
+                )
+              else
+                article,
+          ];
+        });
+        return;
+      }
+
+      // URL changed: wait for any in-flight refresh, clear old cached feed &
+      // site icon under the same source ID, persist the new URL, then refresh.
+      await _refreshCompletion;
+      if (!mounted || _findSourceById(current.id) == null) return;
+      final resetSource = FeedSource(
+        id: current.id,
+        title: result.title,
+        url: result.url,
+      );
+      final stored = await _storage.saveFeedXml(resetSource, '');
+      if (!mounted) return;
+      final index = _sources.indexWhere((item) => item.id == current.id);
+      if (index < 0) return;
+      _iconService.evict(current.id);
+      _setDirectoryState(() {
+        _sources[index] = stored;
+        _failedSources.remove(current.id);
+        _sourceIcons.remove(current.id);
+        _articles = _articles
+            .where((article) => article.sourceId != current.id)
+            .toList(growable: false);
+      });
+      await _refreshSource(stored, preserveTitle: result.customTitle);
+    } on Object catch (error, stack) {
+      logMoyueFailure('Update RSS subscription', error, stack);
+      if (mounted) {
+        showMoyueSnackBar(context, context.l10n.storageOperationFailed);
       }
     }
   }
@@ -578,7 +893,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         }
       }
       if (mounted && revision == _revision) {
-        setState(() {
+        _setDirectoryState(() {
           _storedFeedsFailed = false;
           _sources
             ..clear()
@@ -587,14 +902,14 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
             final cached = _iconService.peekCached(source.id);
             if (cached != null) _sourceIcons[source.id] = cached;
           }
-          _articles = articles;
+          _articles = _sortArticlesByDate(articles);
         });
         unawaited(_prefetchIcons(hydratedSources));
       }
     } on Object catch (error, stack) {
       logMoyueFailure('Load subscriptions', error, stack);
       if (mounted && revision == _revision) {
-        setState(() => _storedFeedsFailed = true);
+        _setDirectoryState(() => _storedFeedsFailed = true);
       }
     } finally {
       _readingStoredFeeds = false;
@@ -609,18 +924,35 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     });
   }
 
+  Future<bool> _deleteSingleSource(
+    FeedSource source, {
+    BuildContext? dialogContext,
+  }) => _deleteSources([source], dialogContext: dialogContext);
+
   Future<void> _deleteSelectedSources() async {
-    if (_deleting || !mounted || _selectedSourceIds.isEmpty) return;
+    if (_selectedSourceIds.isEmpty) return;
+    final selected = _sources
+        .where((source) => _selectedSourceIds.contains(source.id))
+        .toList(growable: false);
+    await _deleteSources(selected);
+  }
+
+  Future<bool> _deleteSources(
+    List<FeedSource> targets, {
+    BuildContext? dialogContext,
+  }) async {
+    final hostContext = dialogContext ?? context;
+    if (_deleting || !mounted || !hostContext.mounted || targets.isEmpty) {
+      return false;
+    }
     _deleting = true;
+    var deletedAny = false;
     try {
-      final selected = _sources
-          .where((source) => _selectedSourceIds.contains(source.id))
-          .toList(growable: false);
       final confirmed = await showDialog<bool>(
-        context: context,
+        context: hostContext,
         builder: (context) => AlertDialog(
           title: Text(
-            context.l10n.deleteSubscriptionsQuestion(selected.length),
+            context.l10n.deleteSubscriptionsQuestion(targets.length),
           ),
           content: Text(context.l10n.deleteSubscriptionsWarning),
           actions: [
@@ -635,47 +967,73 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
           ],
         ),
       );
-      if (confirmed != true || !mounted) return;
+      if (confirmed != true || !mounted) return false;
       _revision++;
-      final ids = selected.map((source) => source.id).toSet();
+      final ids = targets.map((source) => source.id).toSet();
       _pendingDeletes.addAll(ids);
       // Let any already-started write finish before removing its files. Network
       // responses for these IDs are ignored and cannot recreate deleted data.
       await _refreshCompletion;
-      if (!mounted) return;
-      for (final source in selected) {
+      if (!mounted) return false;
+      for (final source in targets) {
         await _storage.deleteFeed(source);
         _sources.removeWhere((item) => item.id == source.id);
-        _failedSourceIds.remove(source.id);
+        _failedSources.remove(source.id);
         _sourceIcons.remove(source.id);
         _iconService.evict(source.id);
         _articles.removeWhere((item) => item.sourceId == source.id);
         _selectedSourceIds.remove(source.id);
-        if (!mounted) return;
+        deletedAny = true;
+        if (!mounted) return deletedAny;
       }
+      return deletedAny;
     } on Object {
       if (mounted) {
         showMoyueSnackBar(context, context.l10n.storageOperationFailed);
       }
+      return false;
     } finally {
       _pendingDeletes.clear();
       _deleting = false;
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {});
+        _notifyDirectoryChanged();
+      }
     }
   }
 }
 
-class _AddFeedSheet extends StatefulWidget {
-  const _AddFeedSheet();
+class _FeedFormResult {
+  const _FeedFormResult({
+    required this.url,
+    required this.title,
+    required this.customTitle,
+  });
 
-  @override
-  State<_AddFeedSheet> createState() => _AddFeedSheetState();
+  final Uri url;
+  final String title;
+  final bool customTitle;
 }
 
-class _AddFeedSheetState extends State<_AddFeedSheet> {
-  final _title = TextEditingController();
-  final _url = TextEditingController();
+class _FeedSourceFormSheet extends StatefulWidget {
+  const _FeedSourceFormSheet({this.initialSource});
+
+  final FeedSource? initialSource;
+
+  @override
+  State<_FeedSourceFormSheet> createState() => _FeedSourceFormSheetState();
+}
+
+class _FeedSourceFormSheetState extends State<_FeedSourceFormSheet> {
+  late final TextEditingController _title = TextEditingController(
+    text: widget.initialSource?.title ?? '',
+  );
+  late final TextEditingController _url = TextEditingController(
+    text: widget.initialSource?.url.toString() ?? '',
+  );
   String? _error;
+
+  bool get _isEditing => widget.initialSource != null;
 
   @override
   void dispose() {
@@ -685,48 +1043,57 @@ class _AddFeedSheetState extends State<_AddFeedSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        4,
-        20,
-        20 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            context.l10n.addRssSubscription,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 18),
-          TextField(
-            controller: _url,
-            keyboardType: TextInputType.url,
-            autofocus: true,
-            autocorrect: false,
-            decoration: InputDecoration(
-              labelText: context.l10n.subscriptionAddress,
-              hintText: 'https://example.com/feed.xml',
-              errorText: _error,
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          4,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              _isEditing ? l10n.editRssSubscription : l10n.addRssSubscription,
+              style: Theme.of(context).textTheme.titleLarge,
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _title,
-            decoration: InputDecoration(labelText: context.l10n.optionalName),
-          ),
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: _submit,
-            child: Text(context.l10n.addSubscription),
-          ),
-        ],
+            const SizedBox(height: 18),
+            TextField(
+              controller: _url,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.next,
+              autofocus: true,
+              autocorrect: false,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                labelText: l10n.subscriptionAddress,
+                hintText: 'https://example.com/feed.xml',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _title,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(labelText: l10n.optionalName),
+            ),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: _submit,
+              child: Text(_isEditing ? l10n.save : l10n.addSubscription),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   void _submit() {
     final uri = Uri.tryParse(_url.text.trim());
@@ -734,12 +1101,129 @@ class _AddFeedSheetState extends State<_AddFeedSheet> {
       setState(() => _error = context.l10n.invalidHttpsAddress);
       return;
     }
+    final rawTitle = _title.text.trim();
+    final initial = widget.initialSource;
+    final hasCustomTitle =
+        rawTitle.isNotEmpty &&
+        (initial == null || rawTitle != initial.title);
     Navigator.pop(
       context,
-      FeedSource(
-        id: 'feed-${DateTime.now().microsecondsSinceEpoch}',
-        title: _title.text.trim().isEmpty ? uri.host : _title.text.trim(),
+      _FeedFormResult(
         url: uri,
+        title: rawTitle.isEmpty ? uri.host : rawTitle,
+        customTitle: hasCustomTitle,
+      ),
+    );
+  }
+}
+
+class _AllUpdatesRow extends StatelessWidget {
+  const _AllUpdatesRow({
+    required this.articleCount,
+    required this.inkMode,
+    required this.titleHeroTag,
+    required this.onTap,
+  });
+
+  final int articleCount;
+  final bool inkMode;
+  final Object titleHeroTag;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(inkMode ? 4 : 12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey('rss-all-updates-row'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              SizedBox.square(
+                dimension: 52,
+                child: Center(
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: inkMode
+                          ? Colors.transparent
+                          : colors.surfaceContainerHighest.withValues(
+                              alpha: 0.72,
+                            ),
+                      borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
+                      border: inkMode
+                          ? Border.all(color: colors.onSurface, width: 1)
+                          : null,
+                    ),
+                    child: Icon(
+                      Icons.article_outlined,
+                      size: 20,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    MoyueTitleHero(
+                      tag: titleHeroTag,
+                      title: l10n.allUpdates,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      child: Text(
+                        l10n.allUpdates,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      l10n.allUpdatesSubtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (articleCount > 0) ...[
+                Text(
+                  '$articleCount',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -748,6 +1232,7 @@ class _AddFeedSheetState extends State<_AddFeedSheet> {
 class _FeedSourceTile extends StatelessWidget {
   const _FeedSourceTile({
     required this.source,
+    required this.articleCount,
     required this.refreshFailed,
     required this.loading,
     required this.onTap,
@@ -756,8 +1241,11 @@ class _FeedSourceTile extends StatelessWidget {
     this.iconBytes,
     this.refreshProgress,
     this.selecting = false,
+    this.titleHeroTag,
   });
+
   final FeedSource source;
+  final int articleCount;
   final bool refreshFailed;
   final Uint8List? iconBytes;
   final bool loading;
@@ -766,54 +1254,20 @@ class _FeedSourceTile extends StatelessWidget {
   final VoidCallback onLongPress;
   final bool selected;
   final bool selecting;
-
-  String _formatBytes(int bytes) {
-    if (bytes >= 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
-    }
-    if (bytes >= 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    }
-    return '$bytes B';
-  }
+  final Object? titleHeroTag;
 
   String _subtitleText(BuildContext context) {
-    if (!loading) {
-      if (refreshFailed) return context.l10n.rssRefreshRetry;
-      return source.url.host.isEmpty ? source.url.toString() : source.url.host;
-    }
-    final l10n = context.l10n;
-    final progress = refreshProgress;
-    if (progress == null) return l10n.rssStatusConnecting;
-    return switch (progress.phase) {
-      FeedRefreshPhase.connecting => l10n.rssStatusConnecting,
-      FeedRefreshPhase.downloading => () {
-        if (progress.fraction == null) return l10n.rssStatusUpdating;
-        final percent = (progress.fraction! * 100).round().clamp(1, 99);
-        if (progress.totalBytes != null && progress.totalBytes! > 0) {
-          return l10n.rssStatusDownloadingTotal(
-            percent,
-            _formatBytes(progress.totalBytes!),
-          );
-        }
-        if (progress.receivedBytes > 0) {
-          return l10n.rssStatusDownloadingReceived(
-            percent,
-            _formatBytes(progress.receivedBytes),
-          );
-        }
-        return l10n.rssStatusDownloading(percent);
-      }(),
-      FeedRefreshPhase.parsing => l10n.rssStatusParsing,
-      FeedRefreshPhase.completed => l10n.rssStatusUpdated,
-    };
+    if (loading) return formatRssRefreshStatus(context, refreshProgress);
+    return source.url.host.isEmpty ? source.url.toString() : source.url.host;
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    final inkMode =
+        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
+        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
     final monogram = source.title.trim().isEmpty
         ? 'R'
         : source.title.trim().characters.first.toUpperCase();
@@ -825,13 +1279,14 @@ class _FeedSourceTile extends StatelessWidget {
     );
     final avatarChild = iconBytes == null
         ? monogramWidget
-        : _SiteIconAvatar(
+        : RssSiteIconAvatar(
             key: ValueKey('rss-site-icon-${source.id}'),
             bytes: iconBytes!,
             borderRadius: inkMode ? 3 : (loading ? 11 : 9),
             inkMode: inkMode,
             fallback: monogramWidget,
           );
+
     return PaperSelectableRow(
       selected: selected,
       onTap: onTap,
@@ -849,116 +1304,69 @@ class _FeedSourceTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                MoyueTitleHero(
+                  tag: titleHeroTag,
+                  title: source.title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                  child: Text(
+                    source.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
                 Text(
-                  source.title,
+                  subtitle,
+                  key: loading
+                      ? const ValueKey('rss-refresh-status')
+                      : const ValueKey('rss-host-subtitle'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium,
-                ),
-                const SizedBox(height: 3),
-                AnimatedSwitcher(
-                  duration: inkMode
-                      ? Duration.zero
-                      : moyueMotionDuration(
-                          context,
-                          const Duration(milliseconds: 180),
-                        ),
-                  layoutBuilder: (currentChild, previousChildren) => Stack(
-                    alignment: Alignment.centerLeft,
-                    children: [...previousChildren, ?currentChild],
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: loading ? colors.onSurface : colors.onSurfaceVariant,
+                    fontFeatures: loading
+                        ? const [FontFeature.tabularFigures()]
+                        : null,
                   ),
-                  child: loading
-                      ? Container(
-                          key: const ValueKey('rss-progress-pill'),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: inkMode
-                                ? Colors.transparent
-                                : colors.surfaceContainerHighest.withValues(
-                                    alpha: 0.78,
-                                  ),
-                            borderRadius: BorderRadius.circular(
-                              inkMode ? 4 : 999,
-                            ),
-                            border: inkMode
-                                ? Border.all(color: colors.outline, width: 0.8)
-                                : null,
-                          ),
-                          child: Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                              color: colors.onSurface,
-                            ),
-                          ),
-                        )
-                      : Text(
-                          subtitle,
-                          key: const ValueKey('rss-host-subtitle'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
                 ),
               ],
             ),
           ),
-          if (showMark) ...[
-            const SizedBox(width: 12),
-            PaperSelectionMark(selected: selected),
+          const SizedBox(width: 10),
+          if (showMark)
+            PaperSelectionMark(selected: selected)
+          else ...[
+            if (refreshFailed && !loading) ...[
+              Text(
+                context.l10n.rssRefreshFailedShort,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.error,
+                ),
+              ),
+              const SizedBox(width: 4),
+            ] else if (articleCount > 0) ...[
+              Text(
+                '$articleCount',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: colors.onSurfaceVariant,
+            ),
           ],
         ],
       ),
-    );
-  }
-}
-
-class _SiteIconAvatar extends StatelessWidget {
-  const _SiteIconAvatar({
-    required this.bytes,
-    required this.borderRadius,
-    required this.inkMode,
-    required this.fallback,
-    super.key,
-  });
-
-  static const _inkGrayscale = ColorFilter.matrix(<double>[
-    0.2126, 0.7152, 0.0722, 0, 0, //
-    0.2126, 0.7152, 0.0722, 0, 0, //
-    0.2126, 0.7152, 0.0722, 0, 0, //
-    0, 0, 0, 1, 0,
-  ]);
-
-  final Uint8List bytes;
-  final double borderRadius;
-  final bool inkMode;
-  final Widget fallback;
-
-  @override
-  Widget build(BuildContext context) {
-    final image = Image.memory(
-      bytes,
-      fit: BoxFit.cover,
-      width: double.infinity,
-      height: double.infinity,
-      filterQuality: FilterQuality.medium,
-      gaplessPlayback: true,
-      errorBuilder: (context, error, stackTrace) => Center(child: fallback),
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(borderRadius),
-      child: inkMode
-          ? ColorFiltered(colorFilter: _inkGrayscale, child: image)
-          : image,
     );
   }
 }
@@ -1028,104 +1436,6 @@ class _EmptySources extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _ArticleCard extends StatelessWidget {
-  const _ArticleCard({
-    required this.article,
-    required this.onTap,
-    this.titleHeroTag,
-  });
-  final FeedArticle article;
-  final VoidCallback onTap;
-  final Object? titleHeroTag;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      article.sourceTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    _relativeTime(context, article.publishedAt),
-                    maxLines: 1,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              MoyueTitleHero(
-                tag: titleHeroTag,
-                title: article.title.trim().isEmpty
-                    ? context.l10n.untitledArticle
-                    : article.title,
-                style: theme.textTheme.titleMedium?.copyWith(height: 1.38),
-                child: Text(
-                  article.title.trim().isEmpty
-                      ? context.l10n.untitledArticle
-                      : article.title,
-                  style: theme.textTheme.titleMedium?.copyWith(height: 1.38),
-                ),
-              ),
-              if (article.summary.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  article.summary,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                    height: 1.55,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _relativeTime(BuildContext context, DateTime? time) {
-    if (time == null) {
-      return context.l10n.unknownTime;
-    }
-    final difference = DateTime.now().difference(time);
-    if (difference.inMinutes < 60) {
-      return context.l10n.minutesAgo(difference.inMinutes.clamp(1, 59).toInt());
-    }
-    if (difference.inHours < 24) {
-      return context.l10n.hoursAgo(difference.inHours);
-    }
-    return context.l10n.daysAgo(difference.inDays);
   }
 }
 

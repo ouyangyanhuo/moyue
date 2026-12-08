@@ -493,5 +493,24 @@
     }
   },
   "importingPackage": "正在导入文档包…",
-  "hideKeyboard": "收起键盘"
+  "hideKeyboard": "收起键盘",
+  "allUpdates": "全部更新",
+  "allUpdatesSubtitle": "汇总全部订阅源最新文章",
+  "editRssSubscription": "编辑订阅源",
+  "refreshThisSource": "刷新此源",
+  "copySubscriptionAddress": "复制订阅地址",
+  "subscriptionAddressCopied": "已复制订阅地址",
+  "rssSourceActions": "订阅源操作",
+  "rssSectionToday": "今天",
+  "rssSectionYesterday": "昨天",
+  "rssSectionEarlier": "更早",
+  "rssRefreshFailedShort": "更新失败",
+  "rssEditAddressAction": "修改地址",
+  "rssPullToRefreshFeed": "下拉刷新此订阅源",
+  "rssArticleCount": "{count} 篇文章",
+  "@rssArticleCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  }
 }

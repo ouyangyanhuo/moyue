@@ -1482,6 +1482,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('已选择 1 项'), findsOneWidget);
+    expect(find.bySemanticsLabel('编辑订阅源'), findsOneWidget);
     expect(find.bySemanticsLabel('删除所选订阅'), findsOneWidget);
     expect(find.bySemanticsLabel('添加订阅'), findsNothing);
   });

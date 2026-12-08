@@ -1423,4 +1423,48 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get hideKeyboard => '收起键盘';
+
+  @override
+  String get allUpdates => '全部更新';
+
+  @override
+  String get allUpdatesSubtitle => '汇总全部订阅源最新文章';
+
+  @override
+  String get editRssSubscription => '编辑订阅源';
+
+  @override
+  String get refreshThisSource => '刷新此源';
+
+  @override
+  String get copySubscriptionAddress => '复制订阅地址';
+
+  @override
+  String get subscriptionAddressCopied => '已复制订阅地址';
+
+  @override
+  String get rssSourceActions => '订阅源操作';
+
+  @override
+  String get rssSectionToday => '今天';
+
+  @override
+  String get rssSectionYesterday => '昨天';
+
+  @override
+  String get rssSectionEarlier => '更早';
+
+  @override
+  String get rssRefreshFailedShort => '更新失败';
+
+  @override
+  String get rssEditAddressAction => '修改地址';
+
+  @override
+  String get rssPullToRefreshFeed => '下拉刷新此订阅源';
+
+  @override
+  String rssArticleCount(int count) {
+    return '$count 篇文章';
+  }
 }

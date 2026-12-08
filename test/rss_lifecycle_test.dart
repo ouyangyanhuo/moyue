@@ -198,7 +198,8 @@ void main() {
       final store = FakeStorage();
       await tester.pumpWidget(page(rss, store));
       await tester.pump();
-      await tester.tap(find.text('测试源'));
+      final state = tester.state<RssPageState>(find.byType(RssPage));
+      unawaited(state.refreshSource(source));
       await tester.pump();
       await deleteSource(tester);
       rss.response.complete(result);
@@ -219,13 +220,16 @@ void main() {
     final store = FakeStorage()..readGate = Completer<List<FeedSource>>();
     await tester.pumpWidget(page(rss, store));
     await tester.pump();
-    await tester.tap(find.text('测试源'));
+    final state = tester.state<RssPageState>(find.byType(RssPage));
+    unawaited(state.refreshSource(source));
     rss.response.complete(result);
     await tester.pumpAndSettle();
     store.readGate!.complete([source]);
     await tester.pumpAndSettle();
     expect(find.text('测试源'), findsNothing);
     expect(find.text('更新源'), findsWidgets);
+    await tester.tap(find.text('更新源'));
+    await tester.pumpAndSettle();
     expect(find.text('新文章'), findsOneWidget);
   });
 
@@ -245,5 +249,56 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
     await tester.pumpAndSettle();
     expect(store.deleted, ['test']);
+  });
+
+  testWidgets('editing feed URL persists new URL, clears old articles, and reloads from new URL', (
+    tester,
+  ) async {
+    final rss = FakeRss();
+    addTearDown(rss.dispose);
+    final store = FakeStorage();
+    await tester.pumpWidget(page(rss, store));
+    await tester.pumpAndSettle();
+
+    // Long-press single source -> edit button appears alongside delete.
+    await tester.longPress(find.text('测试源'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('rss-edit-selected-button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('rss-edit-selected-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑订阅源'), findsOneWidget);
+
+    // 1. Rename only (URL unchanged) -> saves without triggering a network load.
+    await tester.enterText(find.byType(TextField).last, '我的周刊');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+    expect(rss.loads, 0);
+    expect(find.text('我的周刊'), findsOneWidget);
+    expect(store.xmlWrites, 1);
+
+    // 2. Drill into feed page -> open action sheet -> edit URL -> triggers refresh.
+    await tester.tap(find.text('我的周刊'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rss-source-actions-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, '编辑订阅源'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'https://new.example.com/atom.xml',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pump();
+    rss.response.complete(result);
+    await tester.pumpAndSettle();
+
+    expect(rss.loads, 1);
+    expect(find.text('新文章'), findsOneWidget);
+    // Navigate back to directory -> updated host is displayed.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('new.example.com'), findsOneWidget);
   });
 }

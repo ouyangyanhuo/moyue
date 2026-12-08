@@ -379,7 +379,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap the article in the RSS feed list -> enters built-in reader instead of external browser.
+      // Drill into the feed directory row, then open the article in the built-in reader.
+      await tester.tap(find.text('墨阅通讯'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('在阅读模式里安静读完一篇文章'));
       await tester.pumpAndSettle();
 
@@ -779,8 +781,10 @@ void main() {
       expect(find.text('墨'), findsOneWidget);
       expect(find.text('weekly.example.com'), findsOneWidget);
 
-      // Tap source to refresh -> icon shrinks to center while monogram stays visible.
-      await tester.tap(find.text('墨阅周刊'));
+      // Trigger refresh -> icon shrinks to center while monogram stays visible.
+      unawaited(
+        tester.state<RssPageState>(find.byType(RssPage)).refreshSource(source),
+      );
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(
@@ -793,10 +797,10 @@ void main() {
       expect(innerScale().scale, closeTo(0.62, 0.01));
       expect(find.text('墨'), findsOneWidget);
       expect(find.text('正在连接…'), findsOneWidget);
-      expect(find.byKey(const ValueKey('rss-progress-pill')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rss-refresh-status')), findsOneWidget);
       expect(find.byKey(const ValueKey('play-progress-ring')), findsOneWidget);
 
-      // Determinate download progress updates wavy ring & Play-style byte pill.
+      // Determinate download progress updates wavy ring & plain-text status subtitle.
       rss.emit(
         const FeedRefreshProgress(
           phase: FeedRefreshPhase.downloading,
@@ -828,7 +832,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(innerScale().scale, 1.0);
-      expect(find.byKey(const ValueKey('rss-progress-pill')), findsNothing);
+      expect(find.byKey(const ValueKey('rss-refresh-status')), findsNothing);
       expect(find.text('weekly.example.com'), findsOneWidget);
       expect(
         identical(
@@ -896,7 +900,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('故障源'));
+      unawaited(
+        tester.state<RssPageState>(find.byType(RssPage)).refreshSource(source),
+      );
       await tester.pump(const Duration(milliseconds: 50));
 
       rss.completer.complete(
@@ -913,8 +919,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('moyue-floating-toast')), findsOneWidget);
       expect(find.text('刷新 故障源 失败：网站拒绝访问此订阅源。'), findsOneWidget);
-      expect(find.text('刷新失败，点按重试。'), findsOneWidget);
-      expect(find.byKey(const ValueKey('rss-progress-pill')), findsNothing);
+      expect(find.text('更新失败'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rss-refresh-status')), findsNothing);
 
       // 浮层提示自动消失，不残留定时器和加载锁。
       await tester.pump(const Duration(seconds: 4));

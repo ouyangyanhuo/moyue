@@ -494,5 +494,24 @@
     }
   },
   "importingPackage": "Importing document package…",
-  "hideKeyboard": "Hide keyboard"
+  "hideKeyboard": "Hide keyboard",
+  "allUpdates": "All updates",
+  "allUpdatesSubtitle": "Latest articles across all feeds",
+  "editRssSubscription": "Edit subscription",
+  "refreshThisSource": "Refresh feed",
+  "copySubscriptionAddress": "Copy feed URL",
+  "subscriptionAddressCopied": "Feed URL copied",
+  "rssSourceActions": "Feed actions",
+  "rssSectionToday": "Today",
+  "rssSectionYesterday": "Yesterday",
+  "rssSectionEarlier": "Earlier",
+  "rssRefreshFailedShort": "Update failed",
+  "rssEditAddressAction": "Edit URL",
+  "rssPullToRefreshFeed": "Pull down to refresh this feed",
+  "rssArticleCount": "{count, plural, =0{No articles} =1{1 article} other{{count} articles}}",
+  "@rssArticleCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  }
 }
