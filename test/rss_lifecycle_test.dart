@@ -411,6 +411,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('更新完成'), findsOneWidget);
+
+      // 连续快速刷新多次触发同帧替换浮动提示，不会重复 remove OverlayEntry
+      await tester.tap(find.byKey(const ValueKey('rss-source-actions-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, '刷新此源'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     },
   );
 }

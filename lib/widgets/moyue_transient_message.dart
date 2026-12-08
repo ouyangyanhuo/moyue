@@ -7,6 +7,7 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 OverlayEntry? _activeFloatingToastEntry;
 Object? _activeFloatingToastOwner;
+VoidCallback? _activeFloatingToastRemover;
 
 /// Shows a non-blocking floating overlay toast safely in both Material
 /// [Scaffold] routes and non-Scaffold shells (such as `GlassScaffold` in
@@ -62,6 +63,20 @@ void showMoyueOverlayMessage(
   if (!overlay.mounted) return;
   dismissMoyueOverlayMessage();
   late final OverlayEntry entry;
+  var removed = false;
+  void removeOnce() {
+    if (removed) return;
+    removed = true;
+    if (identical(_activeFloatingToastEntry, entry)) {
+      _activeFloatingToastEntry = null;
+      _activeFloatingToastOwner = null;
+      _activeFloatingToastRemover = null;
+    }
+    if (entry.mounted) {
+      entry.remove();
+    }
+  }
+
   entry = OverlayEntry(
     builder: (context) => _FloatingToastPill(
       title: title,
@@ -69,19 +84,12 @@ void showMoyueOverlayMessage(
       messageListenable: messageListenable,
       duration: duration,
       autoDismiss: autoDismiss,
-      onFinished: () {
-        if (identical(_activeFloatingToastEntry, entry)) {
-          _activeFloatingToastEntry = null;
-          _activeFloatingToastOwner = null;
-        }
-        if (entry.mounted) {
-          entry.remove();
-        }
-      },
+      onFinished: removeOnce,
     ),
   );
   _activeFloatingToastEntry = entry;
   _activeFloatingToastOwner = owner;
+  _activeFloatingToastRemover = removeOnce;
   overlay.insert(entry);
 }
 
@@ -91,12 +99,11 @@ void dismissMoyueOverlayMessage({Object? owner}) {
   if (owner != null && !identical(_activeFloatingToastOwner, owner)) {
     return;
   }
-  final previous = _activeFloatingToastEntry;
+  final remover = _activeFloatingToastRemover;
   _activeFloatingToastEntry = null;
   _activeFloatingToastOwner = null;
-  if (previous != null && previous.mounted) {
-    previous.remove();
-  }
+  _activeFloatingToastRemover = null;
+  remover?.call();
 }
 
 /// Shared floating status pill used by both transient overlay messages and the
@@ -205,6 +212,7 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
   );
   Timer? _dismissTimer;
   bool _started = false;
+  bool _dismissing = false;
 
   @override
   void didChangeDependencies() {
@@ -227,12 +235,17 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
   }
 
   Future<void> _beginDismiss() async {
-    if (!mounted) return;
+    if (!mounted || _dismissing) return;
+    _dismissing = true;
     if (_controller.duration == Duration.zero) {
       widget.onFinished();
       return;
     }
-    await _controller.reverse();
+    try {
+      await _controller.reverse();
+    } on TickerCanceled {
+      return;
+    }
     if (mounted) {
       widget.onFinished();
     }
