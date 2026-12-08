@@ -37,8 +37,10 @@ class IncomingFileService extends ChangeNotifier {
   bool _drainAgain = false;
   int _revision = 0;
   IncomingFileEvent? _latestEvent;
+  String? _importingPackageFileName;
 
   IncomingFileEvent? get latestEvent => _latestEvent;
+  String? get importingPackageFileName => _importingPackageFileName;
 
   @visibleForTesting
   static bool supportsFileName(String fileName) =>
@@ -109,6 +111,11 @@ class IncomingFileService extends ChangeNotifier {
   }
 
   Future<void> _import(({String name, String path}) file) async {
+    final isPackage = DocumentImportPolicy.isPackageFileName(file.name);
+    if (isPackage) {
+      _importingPackageFileName = file.name;
+      notifyListeners();
+    }
     try {
       if (!supportsFileName(file.name)) {
         throw const DocumentFailure(
@@ -131,15 +138,18 @@ class IncomingFileService extends ChangeNotifier {
         fileName: file.name,
         bytes: bytes,
       );
+      _importingPackageFileName = null;
       _emit(fileName: file.name, succeeded: true);
     } on Object catch (error, stack) {
       logMoyueFailure('Import incoming file', error, stack);
+      _importingPackageFileName = null;
       _emit(
         fileName: file.name,
         succeeded: false,
         error: error is DocumentFailure ? error : null,
       );
     } finally {
+      _importingPackageFileName = null;
       await deleteIncomingFile(file.path);
     }
   }

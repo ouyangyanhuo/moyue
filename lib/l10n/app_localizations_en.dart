@@ -1511,4 +1511,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String exportingShareImageProgress(int current, int total) {
     return 'Exporting image ($current/$total)…';
   }
+
+  @override
+  String get importingPackage => 'Importing document package…';
 }

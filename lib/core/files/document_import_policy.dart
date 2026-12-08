@@ -7,6 +7,7 @@ abstract final class DocumentImportPolicy {
     'htm',
   };
 
+  static const packageExtensions = <String>{'zip', 'moyue'};
   static const textExtensions = <String>{'md', 'html', 'htm'};
   static const htmlExtensions = <String>{'html', 'htm'};
 
@@ -20,6 +21,9 @@ abstract final class DocumentImportPolicy {
 
   static bool supportsFileName(String fileName) =>
       supportedExtensions.contains(extensionOf(fileName));
+
+  static bool isPackageFileName(String fileName) =>
+      packageExtensions.contains(extensionOf(fileName));
 
   static bool isTextFileName(String fileName) =>
       textExtensions.contains(extensionOf(fileName));

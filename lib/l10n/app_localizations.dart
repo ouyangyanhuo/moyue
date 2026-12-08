@@ -2701,6 +2701,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Exporting image ({current}/{total})…'**
   String exportingShareImageProgress(int current, int total);
+
+  /// No description provided for @importingPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'Importing document package…'**
+  String get importingPackage;
 }
 
 class _AppLocalizationsDelegate

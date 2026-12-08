@@ -491,5 +491,6 @@
       "current": {"type": "int"},
       "total": {"type": "int"}
     }
-  }
+  },
+  "importingPackage": "正在导入文档包…"
 }

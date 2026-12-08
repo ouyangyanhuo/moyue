@@ -1417,4 +1417,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String exportingShareImageProgress(int current, int total) {
     return '正在导出图片（$current/$total）…';
   }
+
+  @override
+  String get importingPackage => '正在导入文档包…';
 }

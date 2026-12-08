@@ -668,6 +668,36 @@ void main() {
     expect(find.textContaining('.htm'), findsOneWidget);
   });
 
+  testWidgets('导入 .zip 或 .moyue 时展示统一浮动导入提示并在结束后关闭', (tester) async {
+    final originalPicker = FilePickerPlatform.instance;
+    final bytesGate = Completer<Uint8List>();
+    FilePickerPlatform.instance = _SelectedFilePicker(
+      _DeferredPlatformFile(name: '笔记集合.moyue', futureBytes: bytesGate.future),
+    );
+    addTearDown(() => FilePickerPlatform.instance = originalPicker);
+    final key = GlobalKey<LibraryPageState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LibraryPage(key: key, documents: const [], loading: false),
+        ),
+      ),
+    );
+
+    key.currentState!.showAddMenu();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入文件或文档包'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.byKey(const ValueKey('moyue-floating-toast')), findsOneWidget);
+    expect(find.text('正在导入文档包…'), findsOneWidget);
+
+    bytesGate.completeError(StateError('cancelled'));
+    await tester.pumpAndSettle();
+    expect(find.text('正在导入文档包…'), findsNothing);
+  });
+
   testWidgets('创建文件夹关闭对话框时不会提前释放输入状态', (tester) async {
     final key = GlobalKey<LibraryPageState>();
     await tester.pumpWidget(
@@ -2293,4 +2323,30 @@ base class _MemoryPlatformFile extends PlatformFile {
 
   @override
   Stream<Uint8List> readAsByteStream() => Stream.value(bytes);
+}
+
+base class _DeferredPlatformFile extends PlatformFile {
+  _DeferredPlatformFile({required this.name, required this.futureBytes});
+
+  @override
+  final String name;
+  final Future<Uint8List> futureBytes;
+
+  @override
+  Uri get uri => Uri.parse('file:///$name');
+
+  @override
+  Never get xFile => throw UnsupportedError('Not needed by this test');
+
+  @override
+  Future<int?> length() async => 0;
+
+  @override
+  int? lengthSync() => 0;
+
+  @override
+  Future<Uint8List> readAsBytes() => futureBytes;
+
+  @override
+  Stream<Uint8List> readAsByteStream() => Stream.fromFuture(futureBytes);
 }

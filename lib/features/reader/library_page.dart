@@ -204,8 +204,11 @@ class LibraryPageState extends State<LibraryPage>
     }
   }
 
+  final Object _importToastOwner = Object();
+
   @override
   void dispose() {
+    dismissMoyueOverlayMessage(owner: _importToastOwner);
     _progress.dispose();
     _initialReveal.removeStatusListener(_onInitialRevealStatus);
     _initialReveal.dispose();
@@ -765,18 +768,37 @@ class LibraryPageState extends State<LibraryPage>
         return;
       }
       final extension = DocumentImportPolicy.extensionOf(file.name);
-      final bytes = await file.readAsBytes();
-      if (DocumentImportPolicy.textExtensions.contains(extension) &&
-          bytes.length > 8 * 1024 * 1024) {
-        throw DocumentFailure(
-          DocumentFailureReason.textTooLarge,
-          l10n.documentTextLimit,
-        );
-      }
-      final document = await MoyueStorageService.instance.importDocumentPackage(
-        fileName: file.name,
-        bytes: bytes,
+      final isPackage = DocumentImportPolicy.packageExtensions.contains(
+        extension,
       );
+      if (isPackage) {
+        showMoyueSnackBar(
+          context,
+          l10n.importingPackage,
+          autoDismiss: false,
+          owner: _importToastOwner,
+        );
+        await Future<void>.delayed(Duration.zero);
+      }
+      late final ReadingDocument document;
+      try {
+        final bytes = await file.readAsBytes();
+        if (DocumentImportPolicy.textExtensions.contains(extension) &&
+            bytes.length > 8 * 1024 * 1024) {
+          throw DocumentFailure(
+            DocumentFailureReason.textTooLarge,
+            l10n.documentTextLimit,
+          );
+        }
+        document = await MoyueStorageService.instance.importDocumentPackage(
+          fileName: file.name,
+          bytes: bytes,
+        );
+      } finally {
+        if (isPackage) {
+          dismissMoyueOverlayMessage(owner: _importToastOwner);
+        }
+      }
       if (!mounted) return;
       await Navigator.of(context).push(readerDetailRoute(context, document));
     } on Object catch (error, stack) {
@@ -1059,8 +1081,11 @@ class _FolderPageState extends State<_FolderPage> {
     MoyueStorageService.instance.addListener(_reloadFolder);
   }
 
+  final Object _importToastOwner = Object();
+
   @override
   void dispose() {
+    dismissMoyueOverlayMessage(owner: _importToastOwner);
     _progress.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
     super.dispose();
@@ -1791,21 +1816,39 @@ class _FolderPageState extends State<_FolderPage> {
         return;
       }
       final extension = DocumentImportPolicy.extensionOf(file.name);
-      final bytes = await file.readAsBytes();
-      if (DocumentImportPolicy.textExtensions.contains(extension) &&
-          bytes.length > 8 * 1024 * 1024) {
-        throw DocumentFailure(
-          DocumentFailureReason.textTooLarge,
-          l10n.documentTextLimit,
-        );
-      }
-      await MoyueStorageService.instance.importDocumentPackageIntoFolder(
-        folder: _folder,
-        fileName: file.name,
-        bytes: bytes,
-        logicalDirectory: widget.subPath,
+      final isPackage = DocumentImportPolicy.packageExtensions.contains(
+        extension,
       );
-      await _reloadFolder();
+      if (isPackage) {
+        showMoyueSnackBar(
+          context,
+          l10n.importingPackage,
+          autoDismiss: false,
+          owner: _importToastOwner,
+        );
+        await Future<void>.delayed(Duration.zero);
+      }
+      try {
+        final bytes = await file.readAsBytes();
+        if (DocumentImportPolicy.textExtensions.contains(extension) &&
+            bytes.length > 8 * 1024 * 1024) {
+          throw DocumentFailure(
+            DocumentFailureReason.textTooLarge,
+            l10n.documentTextLimit,
+          );
+        }
+        await MoyueStorageService.instance.importDocumentPackageIntoFolder(
+          folder: _folder,
+          fileName: file.name,
+          bytes: bytes,
+          logicalDirectory: widget.subPath,
+        );
+        await _reloadFolder();
+      } finally {
+        if (isPackage) {
+          dismissMoyueOverlayMessage(owner: _importToastOwner);
+        }
+      }
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
