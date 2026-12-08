@@ -226,9 +226,8 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                           Theme.of(context).brightness == Brightness.dark
                           ? Brightness.light
                           : Brightness.dark,
-                      systemNavigationBarColor: Theme.of(context)
-                          .colorScheme
-                          .surface,
+                      systemNavigationBarColor: Colors.transparent,
+                      systemNavigationBarContrastEnforced: false,
                       systemNavigationBarIconBrightness:
                           Theme.of(context).brightness == Brightness.dark
                           ? Brightness.light

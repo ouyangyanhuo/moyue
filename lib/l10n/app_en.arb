@@ -493,5 +493,6 @@
       "total": {"type": "int"}
     }
   },
-  "importingPackage": "Importing document package…"
+  "importingPackage": "Importing document package…",
+  "hideKeyboard": "Hide keyboard"
 }

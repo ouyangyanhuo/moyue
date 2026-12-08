@@ -1514,4 +1514,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importingPackage => 'Importing document package…';
+
+  @override
+  String get hideKeyboard => 'Hide keyboard';
 }

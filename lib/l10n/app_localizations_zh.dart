@@ -1420,4 +1420,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get importingPackage => '正在导入文档包…';
+
+  @override
+  String get hideKeyboard => '收起键盘';
 }

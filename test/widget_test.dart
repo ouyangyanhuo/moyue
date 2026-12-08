@@ -380,7 +380,7 @@ void main() {
     expect(find.text('Press back again to exit'), findsOneWidget);
   });
 
-  testWidgets('编辑工具栏只在输入法稳定显示后贴在其上方', (tester) async {
+  testWidgets('编辑工具栏随输入法贴在其上方，正文无底部裁剪遮罩且长文末尾可滚至工具栏上方', (tester) async {
     _mockLegacyKeyboard();
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
@@ -423,9 +423,7 @@ void main() {
 
     await tester.tap(find.byType(TextField).last);
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    await tester.pump(const Duration(milliseconds: 40));
-    expect(find.byIcon(Icons.format_bold_rounded), findsNothing);
-    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
 
     expect(find.byIcon(Icons.format_bold_rounded), findsOneWidget);
@@ -441,30 +439,30 @@ void main() {
     await tester.pump();
     expect(find.byIcon(Icons.format_bold_rounded), findsNothing);
     await tester.tap(find.byType(TextField).last);
-    await tester.pump(const Duration(milliseconds: 240));
     await tester.pump();
     expect(find.byIcon(Icons.format_bold_rounded), findsOneWidget);
 
+    // 正文 TextField 自身不再通过 contentPadding.bottom 裁剪视口（彻底消除空白遮罩层）。
     final bodyField = tester.widget<TextField>(find.byType(TextField).last);
-    expect(bodyField.scrollController, isNotNull);
     expect(
       (bodyField.decoration!.contentPadding! as EdgeInsets).bottom,
-      greaterThan(300),
-    );
-    expect(
-      (bodyField.decoration!.contentPadding! as EdgeInsets).bottom,
-      lessThan(340),
-      reason: '正文只为键盘留白，不应再为浮动工具栏挖出遮挡区',
+      24,
     );
     await tester.enterText(
       find.byType(TextField).last,
       List<String>.generate(60, (index) => '第 $index 行正文').join('\n'),
     );
     await tester.pump();
-    final bodyScrollController = bodyField.scrollController!;
+    final bodyScrollView = tester.widget<CustomScrollView>(
+      find.byKey(const ValueKey('editor-body-scroll')),
+    );
+    final bodyScrollController = bodyScrollView.controller!;
     expect(bodyScrollController.position.maxScrollExtent, greaterThan(0));
     bodyScrollController.jumpTo(0);
-    await tester.drag(find.byType(TextField).last, const Offset(0, -160));
+    await tester.drag(
+      find.byKey(const ValueKey('editor-body-scroll')),
+      const Offset(0, -160),
+    );
     await tester.pump();
     expect(bodyScrollController.offset, greaterThan(0));
     expect(

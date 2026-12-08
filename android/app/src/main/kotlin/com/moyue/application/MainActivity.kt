@@ -34,6 +34,14 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.R..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Keep Flutter full-bleed across IME transitions on Android 11-14
+            // (Android 15+ enables edge-to-edge by default), avoiding abrupt
+            // windowBackground flashes behind the IME and enabling per-frame
+            // WindowInsetsAnimation progress.
+            @Suppress("DEPRECATION")
+            window.setDecorFitsSystemWindows(false)
+        }
         requestHighRefreshRate()
         captureIncomingIntent(intent)
     }

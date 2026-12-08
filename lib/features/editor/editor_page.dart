@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -102,7 +103,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
   final UndoHistoryController _bodyUndo = UndoHistoryController();
   bool _lastEditedTitle = false;
   final ScrollController _bodyScrollController = ScrollController();
-  final ValueNotifier<double> _settledKeyboardInset = ValueNotifier(0);
+  final ValueNotifier<double> _bodyScrollClearance = ValueNotifier(0);
+  final ValueNotifier<double> _rawKeyboardInset = ValueNotifier(0);
   ReadingDocument? _currentDocument;
   bool _importingImage = false;
   String? _editorMessage;
@@ -200,7 +202,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     _titleUndo.dispose();
     _bodyUndo.dispose();
     _bodyScrollController.dispose();
-    _settledKeyboardInset.dispose();
+    _bodyScrollClearance.dispose();
+    _rawKeyboardInset.dispose();
     _previewImageCache.clear();
     _title.value.removeListener(_changed);
     _body.value.removeListener(_changed);
@@ -361,7 +364,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                       bodyUndo: _bodyUndo,
                                       bodyScrollController:
                                           _bodyScrollController,
-                                      keyboardInset: _settledKeyboardInset,
+                                      bottomScrollClearance:
+                                          _bodyScrollClearance,
                                     )
                                   : _PreviewCanvas(
                                       key: const ValueKey('preview'),
@@ -491,9 +495,16 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                       size: 20,
                                     ),
                                   ),
-                                  onPressed: () => setState(() {
-                                    _mode.value = _mode.value == 0 ? 1 : 0;
-                                  }),
+                                  onPressed: () {
+                                    final nextMode = _mode.value == 0 ? 1 : 0;
+                                    if (nextMode == 1) {
+                                      FocusManager.instance.primaryFocus
+                                          ?.unfocus();
+                                    }
+                                    setState(() {
+                                      _mode.value = nextMode;
+                                    });
+                                  },
                                   semanticLabel: _mode.value == 0
                                       ? l10n.preview
                                       : l10n.continueEditing,
@@ -529,27 +540,40 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                   ),
                 ),
               ),
-              _SettledKeyboardDock(
+              _EditorKeyboardDock(
                 enabled: _mode.value == 0,
+                titleFocus: _titleFocus,
                 bodyFocus: _bodyFocus,
-                keyboardInset: _settledKeyboardInset,
-                child: _FormatBar(
-                  onFormat: _applyFormat,
-                  onInsertImage: _insertImage,
-                  importingImage: _importingImage,
-                ),
+                bodyScrollClearance: _bodyScrollClearance,
+                rawKeyboardInset: _rawKeyboardInset,
+                onKeyboardSettledOpen: _ensureCaretAboveKeyboard,
+                onFormat: _applyFormat,
+                onInsertImage: _insertImage,
+                onHideKeyboard: _hideKeyboard,
+                importingImage: _importingImage,
               ),
               ValueListenableBuilder<double>(
-                valueListenable: _settledKeyboardInset,
-                builder: (context, keyboardInset, _) => Positioned.fill(
-                  child: MoyueTransientMessageOverlay(
-                    message: _editorMessage,
-                    bottomInset: keyboardInset > 0
-                        ? keyboardInset + 76
-                        : MediaQuery.paddingOf(context).bottom + 20,
-                    onDismiss: _dismissMessage,
-                  ),
-                ),
+                valueListenable: _rawKeyboardInset,
+                builder: (context, keyboardInset, _) {
+                  final dockAboveKeyboard =
+                      keyboardInset > 0 &&
+                      _mode.value == 0 &&
+                      _bodyFocus.hasFocus;
+                  final safeBottom = MediaQuery.paddingOf(context).bottom;
+                  final bottomInset = keyboardInset > 0
+                      ? keyboardInset + (dockAboveKeyboard ? 76 : 20)
+                      : safeBottom +
+                            (_mode.value == 0 && _bodyScrollClearance.value > 0
+                                ? 76
+                                : 20);
+                  return Positioned.fill(
+                    child: MoyueTransientMessageOverlay(
+                      message: _editorMessage,
+                      bottomInset: bottomInset,
+                      onDismiss: _dismissMessage,
+                    ),
+                  );
+                },
               ),
             ],
           ),
@@ -558,12 +582,62 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     );
   }
 
+  void _hideKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  /// 键盘首次弹出落位后，若正文光标被键盘与悬浮工具栏遮挡，自动平滑顶入可视区。
+  void _ensureCaretAboveKeyboard(double keyboardInset) {
+    if (!mounted ||
+        _mode.value != 0 ||
+        !_bodyFocus.hasFocus ||
+        keyboardInset <= 0 ||
+        !_bodyScrollController.hasClients) {
+      return;
+    }
+    final focusContext = _bodyFocus.context;
+    if (focusContext == null) return;
+    final editable = focusContext.findAncestorStateOfType<EditableTextState>();
+    final renderEditable = editable?.renderEditable;
+    if (renderEditable == null || !renderEditable.attached) return;
+    final selection = _body.value.selection;
+    if (!selection.isValid) return;
+
+    final localCaret = renderEditable.getLocalRectForCaret(selection.extent);
+    final globalBottom = renderEditable.localToGlobal(localCaret.bottomLeft).dy;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final safeVisibleBottom = screenHeight - keyboardInset - 88;
+    final overlap = globalBottom - safeVisibleBottom;
+    if (overlap <= 0) return;
+
+    final target = (_bodyScrollController.offset + overlap).clamp(
+      0.0,
+      _bodyScrollController.position.maxScrollExtent,
+    );
+    if ((target - _bodyScrollController.offset).abs() < 1.0) return;
+    final duration = MoyueMotion.isInkModeOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+    if (duration == Duration.zero) {
+      _bodyScrollController.jumpTo(target);
+    } else {
+      unawaited(
+        _bodyScrollController.animateTo(
+          target,
+          duration: duration,
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
   /// 统一退出流程（头部返回按钮与系统返回手势共用）：
   /// 先落盘保存，再安排基于最新正文的图片清理，不让清理阻塞退出。
   Future<void> _exitWithSave() async {
     final route = ModalRoute.of(context);
     if (_exitRequested || route?.isCurrent != true) return;
     _exitRequested = true;
+    FocusManager.instance.primaryFocus?.unfocus();
     try {
       await _persist(popAfter: true);
     } finally {
@@ -886,7 +960,7 @@ class _EditorCanvas extends StatelessWidget {
     required this.titleUndo,
     required this.bodyUndo,
     required this.bodyScrollController,
-    required this.keyboardInset,
+    required this.bottomScrollClearance,
     super.key,
   });
   final TextEditingController title;
@@ -896,21 +970,20 @@ class _EditorCanvas extends StatelessWidget {
   final UndoHistoryController titleUndo;
   final UndoHistoryController bodyUndo;
   final ScrollController bodyScrollController;
-  final ValueNotifier<double> keyboardInset;
+  final ValueNotifier<double> bottomScrollClearance;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
+    final inkMode = MoyueMotion.isInkModeOf(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: DecoratedBox(
         key: const ValueKey('editor-writing-surface'),
         decoration: BoxDecoration(
           color: theme.colorScheme.surface.withValues(alpha: 0.92),
-          image: (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false)
-              ? null
-              : moyuePaperGrain(theme.colorScheme.surface),
+          image: inkMode ? null : moyuePaperGrain(theme.colorScheme.surface),
         ),
         child: Column(
           children: [
@@ -918,6 +991,8 @@ class _EditorCanvas extends StatelessWidget {
               controller: title,
               focusNode: titleFocus,
               undoController: titleUndo,
+              textInputAction: TextInputAction.next,
+              onSubmitted: (_) => bodyFocus.requestFocus(),
               textCapitalization: TextCapitalization.sentences,
               style: theme.textTheme.headlineMedium?.copyWith(
                 fontWeight: FontWeight.w700,
@@ -927,45 +1002,69 @@ class _EditorCanvas extends StatelessWidget {
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
-                contentPadding: EdgeInsets.fromLTRB(20, 20, 20, 13),
+                contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 13),
               ),
             ),
             Divider(color: theme.colorScheme.outlineVariant),
             Expanded(
-              child: ValueListenableBuilder<double>(
-                valueListenable: keyboardInset,
-                builder: (context, inset, _) => TextField(
-                  controller: body,
-                  focusNode: bodyFocus,
-                  undoController: bodyUndo,
-                  scrollController: bodyScrollController,
-                  expands: true,
-                  minLines: null,
-                  maxLines: null,
-                  textAlignVertical: TextAlignVertical.top,
-                  keyboardType: TextInputType.multiline,
-                  textCapitalization: TextCapitalization.sentences,
-                  scrollPadding: EdgeInsets.only(
-                    bottom: inset > 0 ? inset + 86 : 24,
-                  ),
-                  style: theme.textTheme.bodyLarge?.copyWith(height: 1.7),
-                  decoration: InputDecoration(
-                    hintText: l10n.startWriting,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.fromLTRB(
-                      20,
-                      16,
-                      20,
-                      // The canvas remains full-height and the glass toolbar
-                      // floats over it. Reserve only the keyboard height here
-                      // so text can continue beneath the translucent toolbar;
-                      // scrollPadding above still keeps the caret reachable.
-                      inset > 0 ? inset + 20 : 24,
+              child: CustomScrollView(
+                key: const ValueKey('editor-body-scroll'),
+                controller: bodyScrollController,
+                physics: inkMode
+                    ? const ClampingScrollPhysics()
+                    : const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
+                      ),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: TextField(
+                      controller: body,
+                      focusNode: bodyFocus,
+                      undoController: bodyUndo,
+                      maxLines: null,
+                      minLines: 1,
+                      scrollPhysics: const NeverScrollableScrollPhysics(),
+                      textAlignVertical: TextAlignVertical.top,
+                      keyboardType: TextInputType.multiline,
+                      textCapitalization: TextCapitalization.sentences,
+                      scrollPadding: const EdgeInsets.fromLTRB(20, 24, 20, 96),
+                      style: theme.textTheme.bodyLarge?.copyWith(height: 1.7),
+                      decoration: InputDecoration(
+                        hintText: l10n.startWriting,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        // 保持固定的内边距，不再在 InputDecorator 外部叠加
+                        // 键盘高度裁剪视口，彻底消除键盘升降时的空白遮罩层。
+                        contentPadding: const EdgeInsets.fromLTRB(
+                          20,
+                          16,
+                          20,
+                          24,
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  SliverToBoxAdapter(
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: bottomScrollClearance,
+                      builder: (_, clearance, _) => SizedBox(height: clearance),
+                    ),
+                  ),
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        body.selection = TextSelection.collapsed(
+                          offset: body.text.length,
+                        );
+                        bodyFocus.requestFocus();
+                      },
+                      child: const SizedBox.shrink(),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -1050,31 +1149,55 @@ class _KeyboardStableViewport extends StatelessWidget {
   }
 }
 
-class _SettledKeyboardDock extends StatefulWidget {
-  const _SettledKeyboardDock({
+class _EditorKeyboardDock extends StatefulWidget {
+  const _EditorKeyboardDock({
     required this.enabled,
+    required this.titleFocus,
     required this.bodyFocus,
-    required this.keyboardInset,
-    required this.child,
+    required this.bodyScrollClearance,
+    required this.rawKeyboardInset,
+    required this.onKeyboardSettledOpen,
+    required this.onFormat,
+    required this.onInsertImage,
+    required this.onHideKeyboard,
+    required this.importingImage,
   });
 
   final bool enabled;
+  final FocusNode titleFocus;
   final FocusNode bodyFocus;
-  final ValueNotifier<double> keyboardInset;
-  final Widget child;
+  final ValueNotifier<double> bodyScrollClearance;
+  final ValueNotifier<double> rawKeyboardInset;
+  final ValueChanged<double> onKeyboardSettledOpen;
+  final ValueChanged<_MarkdownFormat> onFormat;
+  final VoidCallback onInsertImage;
+  final VoidCallback onHideKeyboard;
+  final bool importingImage;
 
   @override
-  State<_SettledKeyboardDock> createState() => _SettledKeyboardDockState();
+  State<_EditorKeyboardDock> createState() => _EditorKeyboardDockState();
 }
 
-class _SettledKeyboardDockState extends State<_SettledKeyboardDock> {
-  EditorKeyboardController? _keyboard;
+class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
+  static const double _toolbarScrollReserve = 72;
 
-  bool get _visible => widget.enabled && widget.bodyFocus.hasFocus;
+  EditorKeyboardController? _keyboard;
+  double _lastSettledInset = 0;
+  bool _dismissingWithKeyboard = false;
+
+  bool get _isDesktop =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
+  bool get _dockActive =>
+      widget.enabled && (_isDesktop || widget.bodyFocus.hasFocus);
 
   @override
   void initState() {
     super.initState();
+    widget.titleFocus.addListener(_focusChanged);
     widget.bodyFocus.addListener(_focusChanged);
   }
 
@@ -1085,37 +1208,95 @@ class _SettledKeyboardDockState extends State<_SettledKeyboardDock> {
     if (_keyboard?.view == view) return;
     _keyboard?.dispose();
     _keyboard = EditorKeyboardController(view)..addListener(_keyboardChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncExternalNotifiers();
+    });
   }
 
   @override
-  void didUpdateWidget(covariant _SettledKeyboardDock oldWidget) {
+  void didUpdateWidget(covariant _EditorKeyboardDock oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.titleFocus != widget.titleFocus) {
+      oldWidget.titleFocus.removeListener(_focusChanged);
+      widget.titleFocus.addListener(_focusChanged);
+    }
     if (oldWidget.bodyFocus != widget.bodyFocus) {
       oldWidget.bodyFocus.removeListener(_focusChanged);
       widget.bodyFocus.addListener(_focusChanged);
     }
     if (oldWidget.enabled != widget.enabled ||
-        oldWidget.bodyFocus != widget.bodyFocus) {
-      // Updating sibling padding during a parent build is deferred to the frame.
+        oldWidget.bodyFocus != widget.bodyFocus ||
+        oldWidget.titleFocus != widget.titleFocus) {
+      if (!widget.enabled) {
+        _dismissingWithKeyboard = false;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _keyboardChanged();
+        if (mounted) _syncExternalNotifiers();
       });
     }
   }
 
-  void _focusChanged() => _keyboardChanged();
+  void _focusChanged() {
+    if (!mounted) return;
+    final liveInset = _keyboard?.liveInset ?? 0;
+    if (widget.bodyFocus.hasFocus) {
+      _dismissingWithKeyboard = false;
+    } else if (widget.titleFocus.hasFocus || !widget.enabled) {
+      _dismissingWithKeyboard = false;
+    } else if (liveInset > 0) {
+      // 用户点击“收起键盘”失去焦点时，让工具栏贴合键盘一起下滑淡出。
+      _dismissingWithKeyboard = true;
+    }
+    _syncExternalNotifiers();
+    setState(() {});
+  }
 
   void _keyboardChanged() {
     if (!mounted) return;
     final keyboard = _keyboard!;
-    // Do not repeatedly collapse/expand body padding as the keyboard animates.
-    widget.keyboardInset.value = _visible ? keyboard.inset : 0;
+    if (keyboard.liveInset <= 0 && !keyboard.animating) {
+      _dismissingWithKeyboard = false;
+    }
+    final previousSettled = _lastSettledInset;
+    final settled = keyboard.settledInset;
+    final settledJustGrew =
+        !keyboard.animating && settled > 0 && settled > previousSettled;
+    if (!keyboard.animating) {
+      _lastSettledInset = settled;
+    }
+    _syncExternalNotifiers();
+    if (settledJustGrew && widget.enabled && widget.bodyFocus.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onKeyboardSettledOpen(settled);
+      });
+    }
     setState(() {});
+  }
+
+  void _syncExternalNotifiers() {
+    final keyboard = _keyboard;
+    if (keyboard == null) return;
+    final live = keyboard.liveInset;
+    final settled = keyboard.settledInset;
+    if (widget.rawKeyboardInset.value != live) {
+      widget.rawKeyboardInset.value = live;
+    }
+    final nextClearance = !widget.enabled
+        ? 0.0
+        : settled > 0
+        ? settled + _toolbarScrollReserve
+        : _dockActive
+        ? _toolbarScrollReserve
+        : 0.0;
+    if (widget.bodyScrollClearance.value != nextClearance) {
+      widget.bodyScrollClearance.value = nextClearance;
+    }
   }
 
   @override
   void dispose() {
     _keyboard?.dispose();
+    widget.titleFocus.removeListener(_focusChanged);
     widget.bodyFocus.removeListener(_focusChanged);
     super.dispose();
   }
@@ -1123,82 +1304,47 @@ class _SettledKeyboardDockState extends State<_SettledKeyboardDock> {
   @override
   Widget build(BuildContext context) {
     final keyboard = _keyboard;
-    if (keyboard == null ||
-        keyboard.animating ||
-        !_visible ||
-        keyboard.inset <= 0) {
+    if (keyboard == null || !widget.enabled) {
       return const SizedBox.shrink();
     }
+    final liveInset = keyboard.liveInset;
+    final active = _dockActive;
+    final dismissing =
+        !active &&
+        _dismissingWithKeyboard &&
+        !widget.titleFocus.hasFocus &&
+        liveInset > 0;
+    if (!active && !dismissing) {
+      return const SizedBox.shrink();
+    }
+
+    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final bottom = math.max(safeBottom + 12, liveInset + 10);
+    final bar = _FormatBar(
+      onFormat: widget.onFormat,
+      onInsertImage: widget.onInsertImage,
+      onHideKeyboard: liveInset > 0 ? widget.onHideKeyboard : null,
+      importingImage: widget.importingImage,
+    );
+
+    Widget content = KeyedSubtree(
+      key: const ValueKey('keyboard-format-dock'),
+      child: bar,
+    );
+    if (dismissing) {
+      final fade = (liveInset / 72.0).clamp(0.0, 1.0);
+      content = IgnorePointer(
+        child: MoyueMotion.isInkModeOf(context)
+            ? content
+            : Opacity(opacity: fade, child: content),
+      );
+    }
+
     return Positioned(
       left: 12,
       right: 12,
-      bottom: keyboard.inset + 10,
-      child: KeyedSubtree(
-        key: const ValueKey('keyboard-format-dock'),
-        child: _FormatDockEntrance(child: widget.child),
-      ),
-    );
-  }
-}
-
-class _FormatDockEntrance extends StatefulWidget {
-  const _FormatDockEntrance({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_FormatDockEntrance> createState() => _FormatDockEntranceState();
-}
-
-class _FormatDockEntranceState extends State<_FormatDockEntrance>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(vsync: this);
-  bool _started = false;
-  bool _reduced = false;
-  bool _inkMode = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _inkMode = MoyueMotion.isInkModeOf(context);
-    _reduced = moyueReduceMotionOf(context);
-    if (_started) return;
-    _started = true;
-    if (_inkMode) {
-      _controller.value = 1;
-    } else if (_reduced) {
-      _controller.duration = MoyueMotion.reducedFade;
-      _controller.forward();
-    } else {
-      _controller.duration = MoyueMotion.duration(
-        context,
-        const Duration(milliseconds: 240),
-      );
-      _controller.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_inkMode) return widget.child;
-    return AnimatedBuilder(
-      animation: _controller,
-      child: widget.child,
-      builder: (context, child) {
-        final t = MoyueMotion.continuityCurve.transform(_controller.value);
-        final dy = _reduced ? 0.0 : (1.0 - t) * 14.0;
-        return Opacity(
-          opacity: t.clamp(0.0, 1.0),
-          alwaysIncludeSemantics: true,
-          child: Transform.translate(offset: Offset(0, dy), child: child),
-        );
-      },
+      bottom: bottom,
+      child: content,
     );
   }
 }
@@ -1207,15 +1353,80 @@ class _FormatBar extends StatelessWidget {
   const _FormatBar({
     required this.onFormat,
     required this.onInsertImage,
+    required this.onHideKeyboard,
     required this.importingImage,
   });
   final ValueChanged<_MarkdownFormat> onFormat;
   final VoidCallback onInsertImage;
+  final VoidCallback? onHideKeyboard;
   final bool importingImage;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    if (inkMode) {
+      final colors = Theme.of(context).colorScheme;
+      final actions = <Widget>[
+        _inkButton(Icons.title_rounded, l10n.heading, () {
+          onFormat(_MarkdownFormat.heading);
+        }),
+        _inkButton(Icons.format_bold_rounded, l10n.bold, () {
+          onFormat(_MarkdownFormat.bold);
+        }),
+        _inkButton(Icons.format_italic_rounded, l10n.italic, () {
+          onFormat(_MarkdownFormat.italic);
+        }),
+        _inkButton(Icons.format_quote_rounded, l10n.quote, () {
+          onFormat(_MarkdownFormat.quote);
+        }),
+        _inkButton(Icons.format_list_bulleted_rounded, l10n.list, () {
+          onFormat(_MarkdownFormat.list);
+        }),
+        _inkButton(Icons.link_rounded, l10n.link, () {
+          onFormat(_MarkdownFormat.link);
+        }),
+        _inkButton(Icons.code_rounded, l10n.code, () {
+          onFormat(_MarkdownFormat.code);
+        }),
+        IconButton(
+          icon: importingImage
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.image_outlined, size: 20),
+          tooltip: l10n.image,
+          onPressed: importingImage ? null : onInsertImage,
+          visualDensity: VisualDensity.compact,
+        ),
+        if (onHideKeyboard != null)
+          _inkButton(
+            Icons.keyboard_hide_rounded,
+            l10n.hideKeyboard,
+            onHideKeyboard!,
+          ),
+      ];
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Material(
+            key: const ValueKey('ink-editor-format-bar'),
+            color: colors.surface,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+              side: BorderSide(color: colors.onSurface, width: 1),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
@@ -1257,12 +1468,26 @@ class _FormatBar extends StatelessWidget {
                 onTap: onInsertImage,
                 enabled: !importingImage,
               ),
+              if (onHideKeyboard != null)
+                GlassButtonGroupItem(
+                  icon: const Icon(Icons.keyboard_hide_rounded),
+                  label: l10n.hideKeyboard,
+                  onTap: onHideKeyboard!,
+                ),
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _inkButton(IconData icon, String tooltip, VoidCallback onPressed) =>
+      IconButton(
+        icon: Icon(icon, size: 20),
+        tooltip: tooltip,
+        onPressed: onPressed,
+        visualDensity: VisualDensity.compact,
+      );
 
   GlassButtonGroupItem _item(
     IconData icon,

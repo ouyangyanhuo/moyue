@@ -5,24 +5,43 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Android 11+ publishes only IME animation boundaries, never animation frames.
-/// Other platforms use one trailing-edge update, without polling for stability.
+/// Tracks both frame-synchronized IME height ([liveInset]) for smooth
+/// keyboard-bound dock positioning and settled height ([settledInset]) for
+/// scroll clearance and caret reveal.
+///
+/// Android 11+ streams native `WindowInsetsAnimation.Callback` progress and
+/// boundary events (with a failsafe timer if an OEM ROM drops `onEnd`). Other
+/// platforms use `WidgetsBindingObserver.didChangeMetrics` with deduplication
+/// so unrelated window metric changes never cause toolbar flicker.
 class EditorKeyboardController extends ChangeNotifier
     with WidgetsBindingObserver {
   EditorKeyboardController(this.view) {
     unawaited(_connect());
   }
 
+  static const Duration _nativeFailsafeDuration = Duration(milliseconds: 900);
+  static const Duration _fallbackSettleDuration = Duration(milliseconds: 80);
+
   final FlutterView view;
   StreamSubscription<dynamic>? _subscription;
   Timer? _settleTimer;
+  Timer? _nativeFailsafeTimer;
   bool _fallback = false;
   bool _disposed = false;
   bool _animating = false;
-  double _inset = 0;
+  double _liveInset = 0;
+  double _settledInset = 0;
 
   bool get animating => _animating;
-  double get inset => _inset;
+  double get liveInset => _liveInset;
+  double get settledInset => _settledInset;
+  double get inset => _liveInset;
+
+  double _currentViewInset() {
+    final dpr = view.devicePixelRatio;
+    if (dpr <= 0) return 0;
+    return (view.viewInsets.bottom / dpr).clamp(0.0, double.infinity);
+  }
 
   Future<void> _connect() async {
     var supported = false;
@@ -48,18 +67,41 @@ class EditorKeyboardController extends ChangeNotifier
         .listen(_nativeEvent, onError: _useFallback, onDone: _useFallback);
   }
 
+  void _armNativeFailsafe() {
+    _nativeFailsafeTimer?.cancel();
+    _nativeFailsafeTimer = Timer(_nativeFailsafeDuration, () {
+      if (_disposed || !_animating) return;
+      final fallbackInset = _currentViewInset();
+      final next = fallbackInset > 0 ? fallbackInset : _liveInset;
+      _update(liveInset: next, settledInset: next, animating: false);
+    });
+  }
+
   void _nativeEvent(dynamic event) {
     if (_disposed || event is! Map) return;
-    if (event['phase'] == 'changing') {
-      // Keep the last stable text padding while hiding only the floating dock.
-      _update(_inset, true);
-    } else if (event['phase'] == 'settled') {
+    final phase = event['phase'];
+    if (phase == 'changing') {
+      _armNativeFailsafe();
+      _update(
+        liveInset: _liveInset,
+        settledInset: _settledInset,
+        animating: true,
+      );
+    } else if (phase == 'progress') {
       final pixels = event['bottom'];
       if (pixels is num) {
-        _update(
-          (pixels / view.devicePixelRatio).clamp(0, double.infinity),
-          false,
-        );
+        final dpr = view.devicePixelRatio > 0 ? view.devicePixelRatio : 1.0;
+        final next = (pixels / dpr).clamp(0.0, double.infinity);
+        _armNativeFailsafe();
+        _update(liveInset: next, settledInset: _settledInset, animating: true);
+      }
+    } else if (phase == 'settled') {
+      _nativeFailsafeTimer?.cancel();
+      final pixels = event['bottom'];
+      if (pixels is num) {
+        final dpr = view.devicePixelRatio > 0 ? view.devicePixelRatio : 1.0;
+        final next = (pixels / dpr).clamp(0.0, double.infinity);
+        _update(liveInset: next, settledInset: next, animating: false);
       }
     }
   }
@@ -67,23 +109,42 @@ class EditorKeyboardController extends ChangeNotifier
   void _useFallback([Object? error, StackTrace? stack]) {
     if (_disposed || _fallback) return;
     _fallback = true;
+    _nativeFailsafeTimer?.cancel();
     WidgetsBinding.instance.addObserver(this);
-    didChangeMetrics();
+    final initial = _currentViewInset();
+    _update(liveInset: initial, settledInset: initial, animating: false);
   }
 
   @override
   void didChangeMetrics() {
     if (!_fallback || _disposed) return;
-    _update(_inset, true);
+    final next = _currentViewInset();
+    // Ignore unrelated window metric updates (e.g., focus or status bar tweaks)
+    // when the keyboard inset has not changed.
+    if ((next - _liveInset).abs() < 0.5 && !_animating) {
+      return;
+    }
+    _update(liveInset: next, settledInset: _settledInset, animating: true);
     _settleTimer?.cancel();
-    _settleTimer = Timer(const Duration(milliseconds: 80), () {
-      _update(view.viewInsets.bottom / view.devicePixelRatio, false);
+    _settleTimer = Timer(_fallbackSettleDuration, () {
+      final settled = _currentViewInset();
+      _update(liveInset: settled, settledInset: settled, animating: false);
     });
   }
 
-  void _update(double inset, bool animating) {
-    if (_disposed || (_inset == inset && _animating == animating)) return;
-    _inset = inset;
+  void _update({
+    required double liveInset,
+    required double settledInset,
+    required bool animating,
+  }) {
+    if (_disposed ||
+        (_liveInset == liveInset &&
+            _settledInset == settledInset &&
+            _animating == animating)) {
+      return;
+    }
+    _liveInset = liveInset;
+    _settledInset = settledInset;
     _animating = animating;
     notifyListeners();
   }
@@ -93,6 +154,7 @@ class EditorKeyboardController extends ChangeNotifier
     _disposed = true;
     if (_fallback) WidgetsBinding.instance.removeObserver(this);
     _settleTimer?.cancel();
+    _nativeFailsafeTimer?.cancel();
     unawaited(_subscription?.cancel());
     super.dispose();
   }
