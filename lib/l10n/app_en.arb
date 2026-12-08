@@ -484,5 +484,13 @@
   "networkExternalLinksTitle": "External links",
   "networkExternalLinksEndpoint": "Article links, repository links, and open-source homepages you tap",
   "networkExternalLinksTrigger": "When you tap a link",
-  "networkExternalLinksReason": "Hands the URL to your system browser without proxying or tracking."
+  "networkExternalLinksReason": "Hands the URL to your system browser without proxying or tracking.",
+  "exportingShareImage": "Exporting image…",
+  "exportingShareImageProgress": "Exporting image ({current}/{total})…",
+  "@exportingShareImageProgress": {
+    "placeholders": {
+      "current": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  }
 }

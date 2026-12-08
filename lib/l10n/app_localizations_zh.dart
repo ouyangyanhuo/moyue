@@ -1409,4 +1409,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get networkExternalLinksReason => '交由系统默认浏览器打开目标网页，墨阅本身不进行后台代理或访问追踪。';
+
+  @override
+  String get exportingShareImage => '正在导出图片…';
+
+  @override
+  String exportingShareImageProgress(int current, int total) {
+    return '正在导出图片（$current/$total）…';
+  }
 }

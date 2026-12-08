@@ -28,6 +28,7 @@ import 'package:moyue_application/features/reader/webview_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/ink_image_processor.dart';
+import 'package:moyue_application/services/png_vertical_stitcher.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
@@ -599,8 +600,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     }
   }
 
+  bool _exportingShareImage = false;
+  final Object _shareExportToastOwner = Object();
+
   @override
   void dispose() {
+    dismissMoyueOverlayMessage(owner: _shareExportToastOwner);
     WidgetsBinding.instance.removeObserver(this);
     _scrollRecordTimer?.cancel();
     _scrollRecordTimer = null;
@@ -1613,8 +1618,33 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           );
           return;
         case _MarkdownShareOption.image:
+          if (_exportingShareImage) return;
+          _exportingShareImage = true;
           capturingImage = true;
-          final bytes = await _captureEntireMarkdown();
+          final progressMessage = ValueNotifier<String>(
+            context.l10n.exportingShareImage,
+          );
+          showMoyueSnackBar(
+            context,
+            progressMessage.value,
+            autoDismiss: false,
+            owner: _shareExportToastOwner,
+            messageListenable: progressMessage,
+          );
+          late final Uint8List bytes;
+          try {
+            bytes = await _captureEntireMarkdown(
+              onProgress: (current, total) {
+                if (!mounted) return;
+                progressMessage.value = context.l10n
+                    .exportingShareImageProgress(current, total);
+              },
+            );
+          } finally {
+            _exportingShareImage = false;
+            dismissMoyueOverlayMessage(owner: _shareExportToastOwner);
+            progressMessage.dispose();
+          }
           capturingImage = false;
           if (!mounted) return;
           await SystemShareService.shareMarkdownImage(
@@ -1655,7 +1685,17 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     }
   }
 
-  Future<Uint8List> _captureEntireMarkdown() async {
+  /// 单次分片渲染的最大物理像素高度。
+  /// 2000 同时是 2.0 与 2.5 倍率的整除数（对应 1000dp / 800dp），确保分片边界
+  /// 精确落在整数物理像素线上、无 1px 接缝，且单片 GPU 纹理与内存占用极低。
+  static const int _maxShareSlicePixels = 2000;
+
+  /// 单张拼接长图的物理像素总高安全上限（约 180+ 屏手机阅读高度）。
+  static const int _maxShareTotalPixelHeight = 150000;
+
+  Future<Uint8List> _captureEntireMarkdown({
+    void Function(int current, int total)? onProgress,
+  }) async {
     final errorMessage = context.l10n.cannotCreateShareImage;
     final rootOverlay = Overlay.of(context, rootOverlay: true);
     final boundaryKey = GlobalKey();
@@ -1663,7 +1703,11 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       320.0,
       680.0,
     );
-    final deviceRatio = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.5);
+    // 锁死最低清晰度为 2.0x（高分屏 2.5x），并量化到 0.5 步进，避免长文因
+    // 压低 pixelRatio 导致文字发糊，同时让分片坐标对齐整数物理像素。
+    final pixelRatio =
+        (MediaQuery.devicePixelRatioOf(context).clamp(2.0, 2.5) * 2).round() /
+        2.0;
     final loadedImages = await _loadMarkdownShareImages();
     if (!mounted) {
       for (final image in loadedImages.values) {
@@ -1685,7 +1729,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               clipBehavior: Clip.none,
               child: Align(
                 alignment: Alignment.topCenter,
-                child: RepaintBoundary(
+                child: _ShareCaptureBoundary(
                   key: boundaryKey,
                   child: MediaQuery(
                     data: MediaQuery.of(context)
@@ -1709,28 +1753,76 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       ),
     );
     rootOverlay.insert(entry);
-    ui.Image? image;
     try {
       final boundary = await _waitForPaintedBoundary(boundaryKey, errorMessage);
       final size = boundary.size;
-      // Keep one complete image while respecting common GPU texture and
-      // memory limits. Very long notes are proportionally downsampled rather
-      // than truncated to the visible viewport.
-      final dimensionRatio = 16000 / math.max(size.width, size.height);
-      final areaRatio = math.sqrt(
-        40000000 / math.max(1, size.width * size.height),
-      );
-      final pixelRatio = math.min(
-        deviceRatio,
-        math.min(dimensionRatio, areaRatio),
-      );
-      if (pixelRatio < 0.2) throw const _ShareImageTooLarge();
-      image = await boundary.toImage(pixelRatio: pixelRatio);
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (data == null) throw StateError(errorMessage);
-      return data.buffer.asUint8List();
+      final totalPixelWidth = (size.width * pixelRatio).ceil();
+      final totalPixelHeight = (size.height * pixelRatio).ceil();
+      if (totalPixelWidth <= 0 || totalPixelHeight <= 0) {
+        throw StateError(errorMessage);
+      }
+      if (totalPixelHeight > _maxShareTotalPixelHeight) {
+        throw const _ShareImageTooLarge();
+      }
+
+      // 短文档直接单次截取，避免不必要的分片与重编码开销。
+      if (totalPixelHeight <= _maxShareSlicePixels) {
+        final image = await boundary.toImage(pixelRatio: pixelRatio);
+        try {
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          if (data == null) throw StateError(errorMessage);
+          return data.buffer.asUint8List();
+        } finally {
+          image.dispose();
+        }
+      }
+
+      // 长文档按安全高度分片高清渲染，并流式纵向拼接为一张完整高清 PNG。
+      final sliceCount = (totalPixelHeight / _maxShareSlicePixels).ceil();
+      final stitcher = PngVerticalStitcher(width: totalPixelWidth);
+      var pixelTop = 0;
+      for (var sliceIndex = 0; sliceIndex < sliceCount; sliceIndex++) {
+        if (!mounted) throw StateError(errorMessage);
+        onProgress?.call(sliceIndex + 1, sliceCount);
+        await Future<void>.delayed(Duration.zero);
+        final remainingPixels = totalPixelHeight - pixelTop;
+        if (remainingPixels <= 0) break;
+        final expectedSlicePixels = math.min(
+          _maxShareSlicePixels,
+          remainingPixels,
+        );
+        final bounds = Rect.fromLTWH(
+          0,
+          pixelTop / pixelRatio,
+          size.width,
+          expectedSlicePixels / pixelRatio,
+        );
+        final sliceImage = await boundary.captureRect(
+          bounds,
+          pixelRatio: pixelRatio,
+        );
+        if (sliceImage == null) throw StateError(errorMessage);
+        try {
+          final raw = await sliceImage.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          if (raw == null) throw StateError(errorMessage);
+          stitcher.addRgbaSlice(
+            rgbaBytes: raw.buffer.asUint8List(
+              raw.offsetInBytes,
+              raw.lengthInBytes,
+            ),
+            sliceWidth: sliceImage.width,
+            sliceHeight: sliceImage.height,
+            maxRows: expectedSlicePixels,
+          );
+        } finally {
+          sliceImage.dispose();
+        }
+        pixelTop += expectedSlicePixels;
+      }
+      return stitcher.finish();
     } finally {
-      image?.dispose();
       entry.remove();
       // Unmount the temporary canvas before disposing the static image frames
       // referenced by RawImage widgets inside it.
@@ -1743,7 +1835,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     }
   }
 
-  Future<RenderRepaintBoundary> _waitForPaintedBoundary(
+  Future<_RenderShareCaptureBoundary> _waitForPaintedBoundary(
     GlobalKey boundaryKey,
     String errorMessage,
   ) async {
@@ -1754,7 +1846,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       WidgetsBinding.instance.scheduleFrame();
       await WidgetsBinding.instance.endOfFrame;
       final renderObject = boundaryKey.currentContext?.findRenderObject();
-      if (renderObject is RenderRepaintBoundary &&
+      if (renderObject is _RenderShareCaptureBoundary &&
           renderObject.hasSize &&
           !renderObject.debugNeedsLayout &&
           !renderObject.debugNeedsPaint) {
@@ -2350,6 +2442,32 @@ class _MarkdownDocument extends StatelessWidget {
       },
       child: markdown,
     );
+  }
+}
+
+class _ShareCaptureBoundary extends RepaintBoundary {
+  const _ShareCaptureBoundary({super.key, required super.child});
+
+  @override
+  _RenderShareCaptureBoundary createRenderObject(BuildContext context) =>
+      _RenderShareCaptureBoundary();
+}
+
+class _RenderShareCaptureBoundary extends RenderRepaintBoundary {
+  Future<ui.Image?> captureRect(
+    Rect bounds, {
+    required double pixelRatio,
+  }) async {
+    if (!attached ||
+        !hasSize ||
+        debugNeedsPaint ||
+        bounds.isEmpty ||
+        pixelRatio <= 0) {
+      return null;
+    }
+    final currentLayer = layer;
+    if (currentLayer is! OffsetLayer) return null;
+    return currentLayer.toImage(bounds, pixelRatio: pixelRatio);
   }
 }
 

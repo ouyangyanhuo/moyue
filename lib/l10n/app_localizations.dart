@@ -2689,6 +2689,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hands the URL to your system browser without proxying or tracking.'**
   String get networkExternalLinksReason;
+
+  /// No description provided for @exportingShareImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Exporting image…'**
+  String get exportingShareImage;
+
+  /// No description provided for @exportingShareImageProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Exporting image ({current}/{total})…'**
+  String exportingShareImageProgress(int current, int total);
 }
 
 class _AppLocalizationsDelegate

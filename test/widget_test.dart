@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' as ui show instantiateImageCodec;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -1518,6 +1519,77 @@ void main() {
     expect(sharedParams?.files?.single.mimeType, 'image/png');
     final imageBytes = await sharedParams!.files!.single.readAsBytes();
     expect(imageBytes.take(8), <int>[137, 80, 78, 71, 13, 10, 26, 10]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('超长 Markdown 导出图片走分片高清拼接并展示浮动导出提示', (tester) async {
+    ShareParams? sharedParams;
+    final shared = Completer<void>();
+    SystemShareService.debugShareOverride = (params) async {
+      sharedParams = params;
+      if (!shared.isCompleted) shared.complete();
+      return const ShareResult('moyue-long-share', ShareResultStatus.success);
+    };
+    addTearDown(() => SystemShareService.debugShareOverride = null);
+    final longBody = List.generate(
+      140,
+      (i) =>
+          '第 ${i + 1} 段：这是用于验证超长文档分片高清渲染并拼接为单张高清 PNG 长图的测试段落内容。',
+    ).join('\n\n');
+    final document = ReadingDocument(
+      id: 'share-long-image-doc',
+      title: '超长排版图片.md',
+      content: '# 超长排版图片\n\n$longBody',
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: ReaderDetailPage(document: document)),
+    );
+    await tester.pump();
+
+    await tester.tap(find.bySemanticsLabel('分享文档'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分享整篇排版图片'));
+    await tester.pump();
+
+    // 导出过程中使用与二次返回一致的 MoyueFloatingPill 显示正在导出提示
+    var sawExportToast =
+        find.byKey(const ValueKey('moyue-floating-toast')).evaluate().isNotEmpty;
+    for (var attempt = 0; attempt < 80 && !shared.isCompleted; attempt++) {
+      if (!sawExportToast &&
+          find
+              .byKey(const ValueKey('moyue-floating-toast'))
+              .evaluate()
+              .isNotEmpty) {
+        sawExportToast = true;
+      }
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+    }
+    await tester.pumpAndSettle();
+
+    expect(sawExportToast, isTrue);
+    // 导出完成后提示自动关闭
+    expect(find.byKey(const ValueKey('moyue-floating-toast')), findsNothing);
+    expect(sharedParams, isNotNull);
+    final imageBytes = await sharedParams!.files!.single.readAsBytes();
+    expect(imageBytes.take(8), <int>[137, 80, 78, 71, 13, 10, 26, 10]);
+
+    final decoded = await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(imageBytes);
+      final frame = await codec.getNextFrame();
+      final result = (width: frame.image.width, height: frame.image.height);
+      frame.image.dispose();
+      codec.dispose();
+      return result;
+    });
+    expect(decoded, isNotNull);
+    // 锁死至少 2.0x 高清宽度，且高度超过单片上限（2000px）说明确实经过分片拼接
+    expect(decoded!.width, greaterThanOrEqualTo(640));
+    expect(decoded.height, greaterThan(4000));
     expect(tester.takeException(), isNull);
   });
 

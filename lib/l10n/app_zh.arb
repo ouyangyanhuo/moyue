@@ -483,5 +483,13 @@
   "networkExternalLinksTitle": "外部链接跳转",
   "networkExternalLinksEndpoint": "用户主动点击的文章外链、项目仓库及开源项目主页",
   "networkExternalLinksTrigger": "点击外部链接",
-  "networkExternalLinksReason": "交由系统默认浏览器打开目标网页，墨阅本身不进行后台代理或访问追踪。"
+  "networkExternalLinksReason": "交由系统默认浏览器打开目标网页，墨阅本身不进行后台代理或访问追踪。",
+  "exportingShareImage": "正在导出图片…",
+  "exportingShareImageProgress": "正在导出图片（{current}/{total}）…",
+  "@exportingShareImageProgress": {
+    "placeholders": {
+      "current": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  }
 }

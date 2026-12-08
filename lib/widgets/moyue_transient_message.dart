@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -17,6 +18,8 @@ void showMoyueSnackBar(
   String? title,
   Duration? duration,
   Object? owner,
+  bool autoDismiss = true,
+  ValueListenable<String>? messageListenable,
 }) {
   if (!context.mounted) return;
   final effectiveDuration =
@@ -29,6 +32,8 @@ void showMoyueSnackBar(
       title: title,
       duration: effectiveDuration,
       owner: owner,
+      autoDismiss: autoDismiss,
+      messageListenable: messageListenable,
     );
     return;
   }
@@ -51,6 +56,8 @@ void showMoyueOverlayMessage(
   String? title,
   Duration duration = const Duration(seconds: 3),
   Object? owner,
+  bool autoDismiss = true,
+  ValueListenable<String>? messageListenable,
 }) {
   if (!overlay.mounted) return;
   dismissMoyueOverlayMessage();
@@ -59,7 +66,9 @@ void showMoyueOverlayMessage(
     builder: (context) => _FloatingToastPill(
       title: title,
       message: message,
+      messageListenable: messageListenable,
       duration: duration,
+      autoDismiss: autoDismiss,
       onFinished: () {
         if (identical(_activeFloatingToastEntry, entry)) {
           _activeFloatingToastEntry = null;
@@ -168,11 +177,15 @@ class _FloatingToastPill extends StatefulWidget {
     required this.duration,
     required this.onFinished,
     this.title,
+    this.autoDismiss = true,
+    this.messageListenable,
   });
 
   final String? title;
   final String message;
+  final ValueListenable<String>? messageListenable;
   final Duration duration;
+  final bool autoDismiss;
   final VoidCallback onFinished;
 
   @override
@@ -208,7 +221,9 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
     } else {
       _controller.forward();
     }
-    _dismissTimer = Timer(widget.duration, _beginDismiss);
+    if (widget.autoDismiss) {
+      _dismissTimer = Timer(widget.duration, _beginDismiss);
+    }
   }
 
   Future<void> _beginDismiss() async {
@@ -249,10 +264,18 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
                 begin: const Offset(0, 0.12),
                 end: Offset.zero,
               ).animate(_curved),
-              child: MoyueFloatingPill(
-                title: widget.title,
-                message: widget.message,
-              ),
+              child: widget.messageListenable == null
+                  ? MoyueFloatingPill(
+                      title: widget.title,
+                      message: widget.message,
+                    )
+                  : ValueListenableBuilder<String>(
+                      valueListenable: widget.messageListenable!,
+                      builder: (context, liveMessage, _) => MoyueFloatingPill(
+                        title: widget.title,
+                        message: liveMessage,
+                      ),
+                    ),
             ),
           ),
         ),

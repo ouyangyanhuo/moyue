@@ -1503,4 +1503,12 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get networkExternalLinksReason =>
       'Hands the URL to your system browser without proxying or tracking.';
+
+  @override
+  String get exportingShareImage => 'Exporting image…';
+
+  @override
+  String exportingShareImageProgress(int current, int total) {
+    return 'Exporting image ($current/$total)…';
+  }
 }
