@@ -170,10 +170,13 @@ jobs:
       - name: Verify About version binding
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
           INTERNAL_VERSION: ${{ steps.version.outputs.internal_version }}
           DISPLAY_VERSION: ${{ steps.version.outputs.display_version }}
         run: >-
           flutter test
+          --dart-define=MOYUE_BUILD_NUMBER="$BUILD_NUMBER"
+          --dart-define=MOYUE_EXPECTED_BUILD_NUMBER="$BUILD_NUMBER"
           --dart-define=MOYUE_INTERNAL_VERSION="$INTERNAL_VERSION"
           --dart-define=MOYUE_EXPECTED_INTERNAL_VERSION="$INTERNAL_VERSION"
           --dart-define=MOYUE_EXPECTED_PUBLIC_VERSION="$VERSION"
@@ -207,14 +210,14 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
           INTERNAL_VERSION: ${{ steps.version.outputs.internal_version }}
-        run: flutter build apk --release --split-per-abi --build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define=MOYUE_INTERNAL_VERSION="$INTERNAL_VERSION"
+        run: flutter build apk --release --split-per-abi --build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define=MOYUE_BUILD_NUMBER="$BUILD_NUMBER" --dart-define=MOYUE_INTERNAL_VERSION="$INTERNAL_VERSION"
 
       - name: Build universal (fat) APK
         env:
           VERSION: ${{ steps.version.outputs.version }}
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
           INTERNAL_VERSION: ${{ steps.version.outputs.internal_version }}
-        run: flutter build apk --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define=MOYUE_INTERNAL_VERSION="$INTERNAL_VERSION"
+        run: flutter build apk --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define=MOYUE_BUILD_NUMBER="$BUILD_NUMBER" --dart-define=MOYUE_INTERNAL_VERSION="$INTERNAL_VERSION"
 
       - name: Collect & rename APKs
         shell: bash

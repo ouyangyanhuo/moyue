@@ -20,6 +20,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 const _expectedBuildInternalVersion = String.fromEnvironment(
   'MOYUE_EXPECTED_INTERNAL_VERSION',
 );
+const _expectedBuildNumber = String.fromEnvironment(
+  'MOYUE_EXPECTED_BUILD_NUMBER',
+);
 const _expectedBuildPublicVersion = String.fromEnvironment(
   'MOYUE_EXPECTED_PUBLIC_VERSION',
 );
@@ -44,6 +47,38 @@ void main() {
       '1.0.1',
     );
   });
+
+  test('ABI 拆分包优先使用编译期传入的逻辑构建号，未传时回退平台构建号', () {
+    expect(
+      AppVersionService.resolveBuildNumber(
+        platformBuildNumber: '2013',
+        compileTimeBuildNumber: '13',
+      ),
+      13,
+    );
+    expect(
+      AppVersionService.resolveBuildNumber(
+        platformBuildNumber: '13',
+        compileTimeBuildNumber: '',
+      ),
+      13,
+    );
+    expect(
+      AppVersionService.resolveBuildNumber(
+        platformBuildNumber: '2013',
+        compileTimeBuildNumber: '0',
+      ),
+      2013,
+    );
+  });
+
+  test('工作流传入的逻辑构建号会成为应用的编译期构建号', () {
+    expect(AppVersionService.definedBuildNumber, _expectedBuildNumber);
+    expect(
+      AppVersionService.resolveBuildNumber(platformBuildNumber: '2013'),
+      int.parse(_expectedBuildNumber),
+    );
+  }, skip: _expectedBuildNumber.isEmpty ? '仅在构建工作流传入校验值时运行' : false);
 
   test('工作流传入的内部版本会成为应用的编译期内部版本', () {
     expect(AppVersionService.internalVersion, _expectedBuildInternalVersion);
