@@ -11,7 +11,7 @@
   <a href="https://github.com/ouyangyanhuo/moyue/actions/workflows/build_apk.yml"><img src="https://github.com/ouyangyanhuo/moyue/actions/workflows/build_apk.yml/badge.svg" alt="Android APK 构建状态"></a>
   <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 7.0 及以上">
   <img src="https://img.shields.io/badge/Flutter-02569B?logo=flutter&amp;logoColor=white" alt="Flutter">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0 许可证"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue" alt="AGPL-3.0 许可证"></a>
 </p>
 
 <p align="center">
@@ -60,7 +60,7 @@ Android 版要求 **Android 7.0（API 24）及以上**。大多数手机选择 `
 | `.html`、`.htm` | 阅读 HTML。 |
 | `.moyue`、`.zip` | 导入符合墨阅格式的文档包，可包含多篇文档及相对路径引用的图片等资源。 |
 
-`.moyue` 是根目录包含 `meta.json` 的 ZIP 归档。包内路径以归档根为基准，文档中的资源引用以文档所在目录为基准。打包规则、元数据示例及导入校验见 [墨阅文档包格式 v1](docs/moyue-format-v1.md)。
+`.moyue` 是根目录包含 `meta.json` 的 ZIP 归档（v2 格式，内置 `blobs/` 去重池与媒体 STORE 直存）。打包规则、元数据示例及导入校验见 [墨阅文档包格式 v2](docs/moyue-format-v2.md)。
 
 ## 平台与数据
 
@@ -120,4 +120,4 @@ APK 输出到 `build/app/outputs/flutter-apk/`。本地可通过 `KEYSTORE_PATH`
 
 ## 许可
 
-墨阅由 **Magneto** 开发，采用 **GNU General Public License v3.0（GPL-3.0）** 开源。完整条款见 [LICENSE](LICENSE)。
+墨阅由 **Magneto** 开发，采用 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源，仅适用第 3 版（SPDX：`AGPL-3.0-only`）。完整条款见 [LICENSE](LICENSE)。

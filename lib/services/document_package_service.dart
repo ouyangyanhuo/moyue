@@ -88,6 +88,9 @@ class DocumentPackageService {
   /// 全局内容寻址（CAS）图片共享池根目录。
   static const String blobDirName = 'blobs';
 
+  /// 当前唯一支持的 `.moyue` 文档包格式主版本号。
+  static const int moyueFormatVersion = 2;
+
   Future<MoyueIndexDatabase> get index async =>
       _index ??= MoyueIndexDatabase(await _files.databasePath());
 
@@ -744,12 +747,18 @@ class DocumentPackageService {
       );
     }
     final decoded = await PackageArchiveCodec.decode(bytes);
+    if (extension == 'moyue') {
+      return _importMoyueV2(
+        sourceName: fileName,
+        entries: decoded.files,
+        contentHashes: decoded.hashes,
+      );
+    }
     return _importEntries(
       sourceName: fileName,
       entries: decoded.files,
       contentHashes: decoded.hashes,
       single: false,
-      requireMoyueMeta: extension == 'moyue',
     );
   }
 
@@ -839,20 +848,19 @@ class DocumentPackageService {
     return moved;
   }
 
-  Future<ReadingDocument> _importEntries({
+  /// 导入 `.moyue` 格式 v2 文档包（不再兼容 v1）。
+  ///
+  /// v2 包内采用与本地同构的 `blobs/<sha256>.<ext>` 去重池：
+  /// - 若目标 blob 已存在于本机 CAS 池，直接零拷贝复用，跳过落盘与压缩；
+  /// - 若标记 `optimized: true`（已由墨阅处理），跳过二次有损压缩；
+  /// - 完整恢复显式嵌套/空子目录以及每篇文档的创建/编辑时间与来源。
+  Future<ReadingDocument> _importMoyueV2({
     required String sourceName,
     required Map<String, Uint8List> entries,
-    required bool single,
-    bool requireMoyueMeta = false,
-    bool attachResourcesToPrimary = false,
-    bool compressImages = true,
-    Map<String, String> contentHashes = const {},
-    String? decodedPrimaryContent,
-    DocumentOrigin? origin = DocumentOrigin.imported,
-    DateTime? editedAt,
+    required Map<String, String> contentHashes,
   }) async {
     final metaBytes = entries['meta.json'];
-    if (requireMoyueMeta && metaBytes == null) {
+    if (metaBytes == null) {
       throw const DocumentFailure(
         DocumentFailureReason.invalidArchive,
         '.moyue 缺少 meta.json',
@@ -860,9 +868,11 @@ class DocumentPackageService {
     }
     final Map<String, Object?> meta;
     try {
-      meta = metaBytes == null
-          ? <String, Object?>{}
-          : jsonDecode(decodeImportedText(metaBytes)) as Map<String, Object?>;
+      final decoded = jsonDecode(decodeImportedText(metaBytes));
+      if (decoded is! Map<String, Object?>) {
+        throw const FormatException('meta.json 根节点必须为对象');
+      }
+      meta = decoded;
     } on Object catch (error, stack) {
       Error.throwWithStackTrace(
         DocumentFailure(
@@ -872,76 +882,89 @@ class DocumentPackageService {
         stack,
       );
     }
-    if (meta.isNotEmpty && meta['format'] != 'moyue') {
+    if (meta['format'] != 'moyue') {
       throw const DocumentFailure(
         DocumentFailureReason.invalidArchive,
         'meta.json 的 format 必须为 moyue',
       );
     }
-    if (meta.isNotEmpty && meta['format_version'] != 1) {
+    if (meta['format_version'] != moyueFormatVersion) {
       throw const DocumentFailure(
         DocumentFailureReason.invalidArchive,
-        '暂不支持此 .moyue 格式版本',
+        '暂不支持此 .moyue 格式版本，请使用新版重新导出',
       );
     }
 
     final declaredDocuments = meta['documents'];
-    final documentEntries =
-        <({String archivePath, String logicalPath, String sourceId})>[];
-    if (declaredDocuments is List) {
-      for (var index = 0; index < declaredDocuments.length; index++) {
-        final value = declaredDocuments[index];
-        if (value is! Map) {
-          throw const DocumentFailure(
-            DocumentFailureReason.invalidArchive,
-            '文档元信息格式不正确',
-          );
-        }
-        final archivePath = _safeArchivePath(
-          (value['archive_path'] ?? value['path']) as String,
-        );
-        final logicalPath = _safeArchivePath(
-          (value['path'] ?? archivePath) as String,
-        );
-        if (!_isDocument(logicalPath) || !entries.containsKey(archivePath)) {
-          throw DocumentFailure(
-            DocumentFailureReason.invalidArchive,
-            '文档元信息指向了不存在的文件：$logicalPath',
-          );
-        }
-        documentEntries.add((
-          archivePath: archivePath,
-          logicalPath: logicalPath,
-          sourceId: (value['id'] as String?) ?? 'document-${index + 1}',
-        ));
-      }
-    } else {
-      final paths = entries.keys.where(_isDocument).toList()..sort();
-      for (var index = 0; index < paths.length; index++) {
-        documentEntries.add((
-          archivePath: paths[index],
-          logicalPath: paths[index],
-          sourceId: 'document-${index + 1}',
-        ));
-      }
-    }
-    if (documentEntries.isEmpty) {
+    if (declaredDocuments is! List || declaredDocuments.isEmpty) {
       throw const DocumentFailure(
         DocumentFailureReason.noDocuments,
         '没有找到 Markdown 或 HTML 文件',
       );
     }
-    final declaredPrimary = meta['primary_document'] as String?;
+    final documentEntries =
+        <
+          ({
+            String sourceId,
+            String archivePath,
+            String logicalPath,
+            DateTime? createdAt,
+            DateTime? editedAt,
+            DocumentOrigin? origin,
+            String? sourceUrl,
+          })
+        >[];
+    for (var i = 0; i < declaredDocuments.length; i++) {
+      final value = declaredDocuments[i];
+      if (value is! Map) {
+        throw const DocumentFailure(
+          DocumentFailureReason.invalidArchive,
+          '文档元信息格式不正确',
+        );
+      }
+      final rawArchive = value['archive_path'];
+      final rawLogical = value['logical_path'];
+      if (rawArchive is! String || rawLogical is! String) {
+        throw const DocumentFailure(
+          DocumentFailureReason.invalidArchive,
+          '文档元信息缺少 archive_path 或 logical_path',
+        );
+      }
+      final archivePath = _safeArchivePath(rawArchive);
+      final logicalPath = _safeArchivePath(rawLogical);
+      if (!_isDocument(logicalPath) || !entries.containsKey(archivePath)) {
+        throw DocumentFailure(
+          DocumentFailureReason.invalidArchive,
+          '文档元信息指向了不存在的文件：$logicalPath',
+        );
+      }
+      final createdMs = value['created_at'];
+      final editedMs = value['edited_at'];
+      final originName = value['origin'];
+      documentEntries.add((
+        sourceId: (value['id'] as String?) ?? 'd${i + 1}',
+        archivePath: archivePath,
+        logicalPath: logicalPath,
+        createdAt: createdMs is int
+            ? DateTime.fromMillisecondsSinceEpoch(createdMs)
+            : null,
+        editedAt: editedMs is int
+            ? DateTime.fromMillisecondsSinceEpoch(editedMs)
+            : null,
+        origin: switch (originName) {
+          'created' => DocumentOrigin.created,
+          'imported' => DocumentOrigin.imported,
+          _ => DocumentOrigin.imported,
+        },
+        sourceUrl: value['source_url'] as String?,
+      ));
+    }
+
     final declaredPrimaryId = meta['primary_document_id'] as String?;
     var primaryEntry = documentEntries.first;
-    if (declaredPrimary != null || declaredPrimaryId != null) {
+    if (declaredPrimaryId != null && declaredPrimaryId.isNotEmpty) {
       final matches = documentEntries.where(
-        (entry) =>
-            (declaredPrimaryId != null &&
-                entry.sourceId == declaredPrimaryId) ||
-            (declaredPrimary != null &&
-                (entry.archivePath == declaredPrimary ||
-                    entry.logicalPath == declaredPrimary)),
+        (entry) => entry.sourceId == declaredPrimaryId,
       );
       if (matches.isEmpty) {
         throw const DocumentFailure(
@@ -950,6 +973,81 @@ class DocumentPackageService {
         );
       }
       primaryEntry = matches.first;
+    }
+
+    final declaredFolders = <String>[];
+    final rawFolders = meta['folders'];
+    if (rawFolders is List) {
+      for (final item in rawFolders) {
+        if (item is! String) {
+          throw const DocumentFailure(
+            DocumentFailureReason.invalidArchive,
+            '目录元信息格式不正确',
+          );
+        }
+        final trimmed = item.trim();
+        if (trimmed.isEmpty) continue;
+        declaredFolders.add(_safeArchivePath(trimmed));
+      }
+    }
+
+    final declaredBlobs =
+        <String, ({String archivePath, String mimeType, bool optimized})>{};
+    final rawBlobs = meta['blobs'];
+    if (rawBlobs is Map) {
+      for (final entry in rawBlobs.entries) {
+        final hashKey = entry.key;
+        final value = entry.value;
+        if (hashKey is! String || value is! Map) {
+          throw const DocumentFailure(
+            DocumentFailureReason.invalidArchive,
+            '资源池元信息格式不正确',
+          );
+        }
+        final rawArchive = value['archive_path'];
+        if (rawArchive is! String) {
+          throw const DocumentFailure(
+            DocumentFailureReason.invalidArchive,
+            '资源池缺少 archive_path',
+          );
+        }
+        // Validate archive_path even when the physical blob is missing.
+        final archivePath = _safeArchivePath(rawArchive);
+        declaredBlobs[hashKey] = (
+          archivePath: archivePath,
+          mimeType: (value['mime_type'] as String?) ?? _mimeType(archivePath),
+          optimized: value['optimized'] == true,
+        );
+      }
+    }
+
+    final declaredResources = meta['resources'];
+    final resourceEntries =
+        <({String logicalPath, String? documentId, String blobHash})>[];
+    if (declaredResources is List) {
+      for (final value in declaredResources) {
+        if (value is! Map) {
+          throw const DocumentFailure(
+            DocumentFailureReason.invalidArchive,
+            '资源元信息格式不正确',
+          );
+        }
+        final rawPath = value['path'];
+        final blobHash = value['blob'];
+        if (rawPath is! String || blobHash is! String || blobHash.isEmpty) {
+          throw const DocumentFailure(
+            DocumentFailureReason.invalidArchive,
+            '资源元信息缺少 path 或 blob 引用',
+          );
+        }
+        // Validate logical path even when the optional blob is missing.
+        final logicalPath = _safeArchivePath(rawPath);
+        resourceEntries.add((
+          logicalPath: logicalPath,
+          documentId: value['document_id'] as String?,
+          blobHash: blobHash,
+        ));
+      }
     }
 
     final now = DateTime.now();
@@ -963,6 +1061,257 @@ class DocumentPackageService {
         ? p.posix.basenameWithoutExtension(sourceName)
         : displayName;
     final marker = (meta['marker'] as String?) ?? 'imported';
+    final singleFlag = meta['single'] == true;
+
+    final documents = <DocumentRecord>[];
+    final resources = <ResourceRecord>[];
+    final files = <String, Uint8List>{};
+    final sourceDocumentIds = <String, DocumentRecord>{};
+
+    for (final entry in documentEntries) {
+      final documentId = '$folderId-doc-${documents.length + 1}';
+      final relativePath = p.posix.join(
+        folderPath,
+        '.documents',
+        documentId,
+        p.posix.basename(entry.logicalPath),
+      );
+      final data = entries[entry.archivePath]!;
+      final record = DocumentRecord(
+        id: documentId,
+        folderId: folderId,
+        name: p.posix.basenameWithoutExtension(entry.logicalPath),
+        kind: _kindFor(entry.logicalPath) == DocumentKind.html
+            ? 'html'
+            : 'markdown',
+        relativePath: relativePath,
+        logicalPath: entry.logicalPath,
+        isPrimary: entry == primaryEntry,
+        contentHash:
+            contentHashes[entry.archivePath] ??
+            await PackageArchiveCodec.hash(data),
+        createdAt: entry.createdAt ?? now,
+        updatedAt: now,
+        origin: entry.origin,
+        editedAt: entry.editedAt,
+        sourceUrl: entry.sourceUrl,
+      );
+      documents.add(record);
+      sourceDocumentIds[entry.sourceId] = record;
+      files[relativePath] = data;
+      if (documents.length % 64 == 0) await Future<void>.delayed(Duration.zero);
+    }
+
+    final newlyWrittenBlobs = <String>{};
+    // 同一包内多个资源引用同一 blob 时，复用同一份解析/压缩结果，零重复计算。
+    final resolvedBlobs =
+        <
+          String,
+          ({String blobPath, String hash, String mimeType, int sizeBytes})
+        >{};
+
+    for (final entry in resourceEntries) {
+      final blobInfo = declaredBlobs[entry.blobHash];
+      if (blobInfo == null) continue;
+      final data = entries[blobInfo.archivePath];
+      if (data == null) continue;
+
+      final attachedDocument = entry.documentId == null
+          ? null
+          : sourceDocumentIds[entry.documentId];
+      final relativePath = attachedDocument == null
+          ? p.posix.join(folderPath, entry.logicalPath)
+          : p.posix.normalize(
+              p.posix.join(
+                p.posix.dirname(attachedDocument.relativePath),
+                entry.logicalPath,
+              ),
+            );
+      final isImage =
+          _isImageFileName(entry.logicalPath) ||
+          _isImageFileName(blobInfo.archivePath) ||
+          blobInfo.mimeType.startsWith('image/');
+
+      if (isImage) {
+        var resolved = resolvedBlobs[entry.blobHash];
+        if (resolved == null) {
+          final actualHash =
+              contentHashes[blobInfo.archivePath] ??
+              await PackageArchiveCodec.hash(data);
+          final sniffedExt =
+              ImageCompressionService.sniffImageExtension(data) ??
+              p.posix
+                  .extension(blobInfo.archivePath)
+                  .toLowerCase()
+                  .replaceFirst('.', '');
+          final directBlobPath = _blobPathFor(actualHash, sniffedExt);
+          final alreadyInCas =
+              newlyWrittenBlobs.contains(directBlobPath) ||
+              await _files.exists(directBlobPath);
+          if (alreadyInCas || blobInfo.optimized) {
+            if (!alreadyInCas) {
+              newlyWrittenBlobs.add(directBlobPath);
+              files[directBlobPath] = data;
+            }
+            resolved = (
+              blobPath: directBlobPath,
+              hash: actualHash,
+              mimeType: sniffedExt.isEmpty
+                  ? blobInfo.mimeType
+                  : _mimeType('image.$sniffedExt'),
+              sizeBytes: data.length,
+            );
+          } else {
+            final prepared = await _prepareImageBlob(
+              fileName: entry.logicalPath,
+              bytes: data,
+              pendingBlobWrites: newlyWrittenBlobs,
+            );
+            if (prepared.needsWrite) {
+              files[prepared.blobPath] = prepared.bytes;
+            }
+            resolved = (
+              blobPath: prepared.blobPath,
+              hash: prepared.hash,
+              mimeType: prepared.mimeType,
+              sizeBytes: prepared.bytes.length,
+            );
+          }
+          resolvedBlobs[entry.blobHash] = resolved;
+        }
+        resources.add(
+          ResourceRecord(
+            id: '$folderId-res-${resources.length + 1}',
+            folderId: folderId,
+            documentId: attachedDocument?.id,
+            name: p.posix.basename(entry.logicalPath),
+            mimeType: resolved.mimeType,
+            relativePath: relativePath,
+            contentHash: resolved.hash,
+            sizeBytes: resolved.sizeBytes,
+            blobPath: resolved.blobPath,
+          ),
+        );
+      } else {
+        resources.add(
+          ResourceRecord(
+            id: '$folderId-res-${resources.length + 1}',
+            folderId: folderId,
+            documentId: attachedDocument?.id,
+            name: p.posix.basename(entry.logicalPath),
+            mimeType: blobInfo.mimeType,
+            relativePath: relativePath,
+            contentHash:
+                contentHashes[blobInfo.archivePath] ??
+                await PackageArchiveCodec.hash(data),
+            sizeBytes: data.length,
+          ),
+        );
+        files[relativePath] = data;
+      }
+      if (resources.length % 64 == 0) await Future<void>.delayed(Duration.zero);
+    }
+
+    final folder = FolderRecord(
+      id: folderId,
+      category: category,
+      name: folderName,
+      single: singleFlag || (marker != 'user-folder' && documentEntries.length <= 2 && declaredFolders.isEmpty),
+      marker: declaredFolders.isNotEmpty ? 'user-folder' : marker,
+      relativePath: folderPath,
+      entryCount: documents.length + resources.length,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final db = await index;
+    await db.insertPackage(
+      folder: folder,
+      documents: documents,
+      resources: resources,
+      writeFiles: () async {
+        try {
+          await _files.writeFiles(files);
+        } on Object {
+          await _files.deleteFolder(folderPath);
+          for (final blobPath in newlyWrittenBlobs) {
+            try {
+              await _files.deleteFile(blobPath);
+            } on Object {
+              // 忽略单个回滚清理失败。
+            }
+          }
+          rethrow;
+        }
+      },
+    );
+
+    if (declaredFolders.isNotEmpty) {
+      final rootRow = await db.folder(folderId);
+      if (rootRow != null) {
+        for (final subPath in declaredFolders) {
+          await _ensureNestedFolderPath(
+            db: db,
+            rootRow: rootRow,
+            logicalPath: subPath,
+          );
+        }
+      }
+    }
+
+    final primary = documents.firstWhere((item) => item.isPrimary);
+    return ReadingDocument(
+      id: primary.id,
+      title: primary.name,
+      content: decodeImportedText(entries[primaryEntry.archivePath]!),
+      kind: kind,
+      updatedAt: now,
+      createdAt: primary.createdAt,
+      origin: primary.origin,
+      editedAt: primary.editedAt,
+      sourceLabel: folder.single ? '文档包' : '文件夹',
+      filePath: primary.relativePath,
+      folderId: folderId,
+      relativePath: primary.relativePath,
+      logicalPath: primary.logicalPath,
+    );
+  }
+
+  /// 导入普通 `.zip` 或单文件（`.md` / `.html` / RSS 离线保存）。
+  Future<ReadingDocument> _importEntries({
+    required String sourceName,
+    required Map<String, Uint8List> entries,
+    required bool single,
+    bool attachResourcesToPrimary = false,
+    bool compressImages = true,
+    Map<String, String> contentHashes = const {},
+    String? decodedPrimaryContent,
+    DocumentOrigin? origin = DocumentOrigin.imported,
+    DateTime? editedAt,
+  }) async {
+    final paths = entries.keys.where(_isDocument).toList()..sort();
+    final documentEntries = <({String archivePath, String logicalPath, String sourceId})>[
+      for (var i = 0; i < paths.length; i++)
+        (
+          archivePath: paths[i],
+          logicalPath: paths[i],
+          sourceId: 'document-${i + 1}',
+        ),
+    ];
+    if (documentEntries.isEmpty) {
+      throw const DocumentFailure(
+        DocumentFailureReason.noDocuments,
+        '没有找到 Markdown 或 HTML 文件',
+      );
+    }
+    final primaryEntry = documentEntries.first;
+
+    final now = DateTime.now();
+    final folderId =
+        '${now.microsecondsSinceEpoch}-${sha256.convert(bytesForId(sourceName, entries)).toString().substring(0, 10)}';
+    final kind = _kindFor(primaryEntry.logicalPath);
+    final category = kind == DocumentKind.html ? 'html' : 'markdown';
+    final folderPath = '$category/$folderId';
+    final folderName = p.posix.basenameWithoutExtension(sourceName);
     final documents = <DocumentRecord>[];
     final resources = <ResourceRecord>[];
     final files = <String, Uint8List>{};
@@ -970,14 +1319,7 @@ class DocumentPackageService {
     final sourceDocumentIds = <String, DocumentRecord>{};
     for (final entry in documentEntries) {
       final documentId = '$folderId-doc-${documents.length + 1}';
-      final relativePath = declaredDocuments is List
-          ? p.posix.join(
-              folderPath,
-              '.documents',
-              documentId,
-              p.posix.basename(entry.logicalPath),
-            )
-          : '$folderPath/${entry.logicalPath}';
+      final relativePath = '$folderPath/${entry.logicalPath}';
       final data = entries[entry.archivePath]!;
       final record = DocumentRecord(
         id: documentId,
@@ -1003,50 +1345,22 @@ class DocumentPackageService {
       if (documents.length % 64 == 0) await Future<void>.delayed(Duration.zero);
     }
 
-    final declaredResources = meta['resources'];
+    final documentArchivePaths = documentEntries
+        .map((entry) => entry.archivePath)
+        .toSet();
+    final primarySourceId = attachResourcesToPrimary
+        ? primaryEntry.sourceId
+        : null;
     final resourceEntries =
-        <({String archivePath, String logicalPath, String? documentId})>[];
-    if (declaredResources is List) {
-      for (final value in declaredResources) {
-        if (value is! Map) {
-          throw const DocumentFailure(
-            DocumentFailureReason.invalidArchive,
-            '资源元信息格式不正确',
-          );
-        }
-        final archivePath = _safeArchivePath(
-          (value['archive_path'] ?? value['path']) as String,
-        );
-        final logicalPath = _safeArchivePath(
-          (value['path'] ?? p.posix.basename(archivePath)) as String,
-        );
-        // Missing optional attachments must not prevent importing the text.
-        // Validate both paths even for missing entries; never index phantom files.
-        if (!entries.containsKey(archivePath)) continue;
-        resourceEntries.add((
-          archivePath: archivePath,
-          logicalPath: logicalPath,
-          documentId: value['document_id'] as String?,
-        ));
-      }
-    } else {
-      final documentArchivePaths = documentEntries
-          .map((entry) => entry.archivePath)
-          .toSet();
-      final primarySourceId = attachResourcesToPrimary
-          ? primaryEntry.sourceId
-          : null;
-      for (final path in entries.keys) {
-        if (documentArchivePaths.contains(path) || path == 'meta.json') {
-          continue;
-        }
-        resourceEntries.add((
-          archivePath: path,
-          logicalPath: path,
-          documentId: primarySourceId,
-        ));
-      }
-    }
+        <({String archivePath, String logicalPath, String? documentId})>[
+          for (final path in entries.keys)
+            if (!documentArchivePaths.contains(path) && path != 'meta.json')
+              (
+                archivePath: path,
+                logicalPath: path,
+                documentId: primarySourceId,
+              ),
+        ];
     final newlyWrittenBlobs = <String>{};
     for (final entry in resourceEntries) {
       final attachedDocument = entry.documentId == null
@@ -1109,7 +1423,7 @@ class DocumentPackageService {
       category: category,
       name: folderName,
       single: single || documentEntries.length <= 2,
-      marker: marker,
+      marker: 'imported',
       relativePath: folderPath,
       entryCount: documents.length + resources.length,
       createdAt: now,
@@ -2587,75 +2901,116 @@ class DocumentPackageService {
 
     final documentBytesById = <String, Uint8List>{};
     final documentMeta = <Map<String, Object?>>[];
+    final blobsMeta = <String, Map<String, Object?>>{};
     final resourceMeta = <Map<String, Object?>>[];
     final docsById = {for (final row in docs) row['id']! as String: row};
-    for (final row in docs) {
+    final exportDocIdByDbId = <String, String>{};
+
+    for (var i = 0; i < docs.length; i++) {
+      final row = docs[i];
       final id = row['id']! as String;
+      final exportId = 'd${i + 1}';
+      exportDocIdByDbId[id] = exportId;
       final logicalPath = _logicalPath(row, folderPath: base);
       final exportedLogicalPath = logicalRoot.isEmpty
           ? logicalPath
           : p.posix.relative(logicalPath, from: logicalRoot);
-      final archivePath = p.posix.join(
-        'payload',
-        'documents',
-        id,
-        p.posix.basename(logicalPath),
-      );
+      final rawExt = p.posix
+          .extension(logicalPath)
+          .toLowerCase()
+          .replaceFirst('.', '');
+      final docExt = DocumentImportPolicy.textExtensions.contains(rawExt)
+          ? rawExt
+          : (row['kind'] == 'html' ? 'html' : 'md');
+      final archivePath = 'docs/$exportId.$docExt';
       final bytes = await _files.readBytes(row['relative_path']! as String);
       addExportFile(archivePath, bytes);
       documentBytesById[id] = bytes;
       documentMeta.add({
-        'id': id,
-        'path': exportedLogicalPath,
+        'id': exportId,
         'archive_path': archivePath,
+        'logical_path': exportedLogicalPath,
         'kind': row['kind'],
         'sha256': row['content_hash'],
+        'created_at': row['created_at'],
+        if (row['edited_at'] != null) 'edited_at': row['edited_at'],
+        if (row['origin'] != null) 'origin': row['origin'],
+        if (row['source_url'] != null) 'source_url': row['source_url'],
       });
     }
+
+    Future<String> stageBlob({
+      required String hash,
+      required String fallbackName,
+      required String mimeType,
+      required bool optimized,
+      required Future<Uint8List> Function() loadBytes,
+    }) async {
+      if (blobsMeta.containsKey(hash)) return hash;
+      final bytes = await loadBytes();
+      final effectiveHash = hash.isNotEmpty
+          ? hash
+          : await PackageArchiveCodec.hash(bytes);
+      if (blobsMeta.containsKey(effectiveHash)) return effectiveHash;
+      final sniffedExt = ImageCompressionService.sniffImageExtension(bytes);
+      final nameExt = p.posix
+          .extension(fallbackName)
+          .toLowerCase()
+          .replaceFirst('.', '');
+      final ext = (sniffedExt != null && sniffedExt.isNotEmpty)
+          ? sniffedExt
+          : (nameExt.isNotEmpty ? nameExt : 'bin');
+      final archivePath = 'blobs/$effectiveHash.$ext';
+      addExportFile(archivePath, bytes);
+      blobsMeta[effectiveHash] = {
+        'archive_path': archivePath,
+        'mime_type': sniffedExt != null ? _mimeType('a.$sniffedExt') : mimeType,
+        'size': bytes.length,
+        'optimized': optimized,
+      };
+      return effectiveHash;
+    }
+
+    final attachedPairs = <String>{};
     for (final row in resources) {
-      final id = row['id']! as String;
       final documentId = row['document_id'] as String?;
       final relative = row['relative_path']! as String;
-      String logicalPath;
       final attachedDocument = documentId == null ? null : docsById[documentId];
+      String logicalPath;
       if (attachedDocument != null) {
         logicalPath = p.posix.relative(
           relative,
           from: p.posix.dirname(attachedDocument['relative_path']! as String),
         );
+        attachedPairs.add('$documentId|$relative');
       } else {
         logicalPath = p.posix.relative(relative, from: base);
         if (logicalRoot.isNotEmpty) {
           logicalPath = p.posix.relative(logicalPath, from: logicalRoot);
         }
       }
-      final archivePath = p.posix.join(
-        'payload',
-        'resources',
-        id,
-        p.posix.basename(logicalPath),
+      final blobHash = await stageBlob(
+        hash: (row['content_hash'] as String?) ?? '',
+        fallbackName: logicalPath,
+        mimeType: (row['mime_type'] as String?) ?? _mimeType(logicalPath),
+        optimized: (row['blob_path'] as String?)?.isNotEmpty == true,
+        loadBytes: () => _readResourceRowBytes(row),
       );
-      addExportFile(archivePath, await _readResourceRowBytes(row));
       resourceMeta.add({
-        'id': id,
-        'document_id': documentId,
+        'document_id': documentId == null ? null : exportDocIdByDbId[documentId],
         'path': logicalPath,
-        'archive_path': archivePath,
-        'mime_type': row['mime_type'],
-        'sha256': row['content_hash'],
-        'size': row['size_bytes'],
+        'blob': blobHash,
       });
     }
-    final attachedPairs = <String>{
-      for (final row in resources)
-        if (row['document_id'] != null)
-          '${row['document_id']}|${row['relative_path']}',
-    };
+
+    // 把普通 .zip 导入后尚未绑定到具体 document_id 的相对资源（或旧磁盘文件）
+    // 也关联到对应导出文档，复用同一份 blobsMeta，不增加任何重复字节。
     final resourcesByRelativePath = <String, Map<String, Object?>>{
       for (final row in allResources) row['relative_path']! as String: row,
     };
     for (final document in docs) {
       final documentId = document['id']! as String;
+      final exportDocId = exportDocIdByDbId[documentId]!;
       final documentPath = document['relative_path']! as String;
       final content = decodeImportedText(documentBytesById[documentId]!);
       for (final link in _localAssetReferences(content)) {
@@ -2665,53 +3020,59 @@ class DocumentPackageService {
         if (relative != base && !p.posix.isWithin(base, relative)) continue;
         if (!attachedPairs.add('$documentId|$relative')) continue;
         final indexedRow = resourcesByRelativePath[relative];
-        Uint8List bytes;
+        String blobHash;
         try {
-          bytes = indexedRow != null
-              ? await _readResourceRowBytes(indexedRow)
-              : await _files.readBytes(relative);
+          blobHash = await stageBlob(
+            hash: (indexedRow?['content_hash'] as String?) ?? '',
+            fallbackName: link,
+            mimeType:
+                (indexedRow?['mime_type'] as String?) ?? _mimeType(link),
+            optimized:
+                (indexedRow?['blob_path'] as String?)?.isNotEmpty == true,
+            loadBytes: () => indexedRow != null
+                ? _readResourceRowBytes(indexedRow)
+                : _files.readBytes(relative),
+          );
         } on Object {
           // 断裂链接保持在正文中，不阻止其余内容导出。
           continue;
         }
-        final resourceId =
-            '$documentId-derived-${sha256.convert(utf8.encode(link)).toString().substring(0, 12)}';
-        final archivePath = p.posix.join(
-          'payload',
-          'resources',
-          resourceId,
-          p.posix.basename(link),
-        );
-        addExportFile(archivePath, bytes);
         resourceMeta.add({
-          'id': resourceId,
-          'document_id': documentId,
+          'document_id': exportDocId,
           'path': link,
-          'archive_path': archivePath,
-          'mime_type':
-              (indexedRow?['mime_type'] as String?) ?? _mimeType(link),
-          'sha256': await PackageArchiveCodec.hash(bytes),
-          'size': bytes.length,
+          'blob': blobHash,
         });
       }
     }
+
+    final nestedRows = await db.nestedFolders(folderId);
+    final exportedFolders = <String>{};
+    for (final row in nestedRows) {
+      final rawLogical = (row['logical_path'] as String? ?? '').trim();
+      if (rawLogical.isEmpty) continue;
+      if (logicalRoot.isEmpty) {
+        exportedFolders.add(rawLogical);
+      } else if (p.posix.isWithin(logicalRoot, rawLogical)) {
+        exportedFolders.add(p.posix.relative(rawLogical, from: logicalRoot));
+      }
+    }
+    final sortedFolders = exportedFolders.toList()..sort();
+
     final primaryRows = docs.where((row) => row['is_primary'] == 1);
     final primary = primaryRows.isEmpty ? docs.first : primaryRows.first;
-    final primaryId = primary['id']! as String;
-    final primaryMeta = documentMeta.firstWhere(
-      (item) => item['id'] == primaryId,
-    );
+    final primaryExportId = exportDocIdByDbId[primary['id']! as String]!;
     final meta = {
       'format': 'moyue',
-      'format_version': 1,
+      'format_version': moyueFormatVersion,
       'display_name': logicalRoot.isEmpty
           ? folder['name']
           : p.posix.basename(logicalRoot),
       'marker': logicalRoot.isEmpty ? folder['marker'] : 'shared-subfolder',
       'single': logicalRoot.isEmpty && folder['single'] == 1,
-      'primary_document_id': primaryId,
-      'primary_document': primaryMeta['archive_path'],
+      'primary_document_id': primaryExportId,
+      'folders': sortedFolders,
       'documents': documentMeta,
+      'blobs': blobsMeta,
       'resources': resourceMeta,
     };
     addExportFile(

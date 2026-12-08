@@ -247,18 +247,32 @@ void main() {
       await service.close();
       await root.delete(recursive: true);
     });
-    final meta = {
+    final meta = <String, Object?>{
       'format': 'moyue',
-      'format_version': 1,
+      'format_version': 2,
+      'primary_document_id': 'd1',
       'documents': [
-        {'id': 'doc', 'path': 'note.md'},
+        {
+          'id': 'd1',
+          'archive_path': 'docs/d1.md',
+          'logical_path': 'note.md',
+          'kind': 'markdown',
+        },
       ],
+      'blobs': {
+        'missinghash': {
+          'archive_path': 'blobs/missinghash.png',
+          'mime_type': 'image/png',
+          'size': 0,
+          'optimized': true,
+        },
+      },
       'resources': [
-        {'path': 'gone.png', 'document_id': 'doc'},
+        {'path': 'gone.png', 'document_id': 'd1', 'blob': 'missinghash'},
       ],
     };
     final archive = Archive()
-      ..addFile(ArchiveFile.string('note.md', '正文\n\n![缺失图片](gone.png)'))
+      ..addFile(ArchiveFile.string('docs/d1.md', '正文\n\n![缺失图片](gone.png)'))
       ..addFile(ArchiveFile.string('meta.json', jsonEncode(meta)));
     final imported = await service.importFile(
       'missing.moyue',
@@ -289,10 +303,10 @@ void main() {
 
     // Missing attachments do not relax archive path or document validation.
     meta['resources'] = [
-      {'path': '../unsafe.png'},
+      {'path': '../unsafe.png', 'document_id': 'd1', 'blob': 'missinghash'},
     ];
     final unsafe = Archive()
-      ..addFile(ArchiveFile.string('note.md', '正文'))
+      ..addFile(ArchiveFile.string('docs/d1.md', '正文'))
       ..addFile(ArchiveFile.string('meta.json', jsonEncode(meta)));
     await expectLater(
       service.importFile(
@@ -353,8 +367,9 @@ void main() {
       (file) => file.name == 'meta.json',
     );
     final meta = jsonDecode(utf8.decode(metaFile.readBytes()!)) as Map;
+    expect(meta['format_version'], 2);
     final documents = (meta['documents'] as List).cast<Map>();
-    expect(documents.map((item) => item['path']), everyElement('同名.md'));
+    expect(documents.map((item) => item['logical_path']), everyElement('同名.md'));
     expect(documents.map((item) => item['archive_path']).toSet(), hasLength(2));
 
     final imported = await service.importFile(export.fileName, export.bytes);
@@ -457,17 +472,26 @@ void main() {
       (file) => file.name == 'meta.json',
     );
     final meta = jsonDecode(utf8.decode(metaFile.readBytes()!)) as Map;
+    expect(meta['format_version'], 2);
     expect(meta['display_name'], '上卷');
     expect(meta['single'], isFalse);
     final documents = (meta['documents'] as List).cast<Map>();
-    expect(documents.map((item) => item['path']).toSet(), {
+    expect(documents.map((item) => item['logical_path']).toSet(), {
       '第一章.md',
       '章节/第二章.html',
     });
-    expect(documents.map((item) => item['path']), isNot(contains('附录/附录.md')));
+    expect(
+      documents.map((item) => item['logical_path']),
+      isNot(contains('附录/附录.md')),
+    );
+    final blobs = (meta['blobs'] as Map);
+    expect(blobs, hasLength(1));
     final resources = (meta['resources'] as List).cast<Map>();
     expect(resources, isNotEmpty);
-    expect(resources.any((item) => item['document_id'] == first.id), isTrue);
+    final firstExportId = documents.singleWhere(
+      (item) => item['logical_path'] == '第一章.md',
+    )['id'];
+    expect(resources.any((item) => item['document_id'] == firstExportId), isTrue);
   });
 
   test('v3 索引升级时为旧文档补齐逻辑路径', () async {

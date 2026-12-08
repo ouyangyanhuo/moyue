@@ -2,7 +2,7 @@ typedef OpenSourceProject = ({String name, String license, String source});
 
 const moyueAuthor = 'Magneto';
 const moyueProject = (
-  license: 'GPL-3.0',
+  license: 'AGPL-3.0',
   source: 'https://github.com/ouyangyanhuo/moyue',
 );
 

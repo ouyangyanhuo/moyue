@@ -78,6 +78,26 @@ class PackageArchiveCodec {
     return normalized;
   }
 
+  static const Set<String> _precompressedExtensions = {
+    'webp',
+    'jpg',
+    'jpeg',
+    'png',
+    'gif',
+    'avif',
+    'heic',
+    'heif',
+    'mp4',
+    'webm',
+    'mov',
+    'm4v',
+    'ogv',
+  };
+
+  /// 已压缩媒体文件在 ZIP 中使用 STORE（不压缩），避免纯 Dart Deflate 浪费 CPU。
+  static bool shouldStoreUncompressed(String path) => _precompressedExtensions
+      .contains(p.posix.extension(path).replaceFirst('.', '').toLowerCase());
+
   static bool allowedPath(String path) =>
       path == 'meta.json' ||
       const {
@@ -93,6 +113,8 @@ class PackageArchiveCodec {
         'webp',
         'svg',
         'avif',
+        'heic',
+        'heif',
         'bmp',
         'ico',
         'mp4',
@@ -208,7 +230,12 @@ class PackageArchiveCodec {
           '文档包超过安全大小限制，请分批分享',
         );
       }
-      archive.addFile(ArchiveFile.bytes(safePath(entry.key), entry.value));
+      final safe = safePath(entry.key);
+      archive.addFile(
+        shouldStoreUncompressed(safe)
+            ? ArchiveFile.noCompress(safe, entry.value.length, entry.value)
+            : ArchiveFile.bytes(safe, entry.value),
+      );
     }
     return ZipEncoder().encodeBytes(
       archive,

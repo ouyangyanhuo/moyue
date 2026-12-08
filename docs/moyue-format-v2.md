@@ -1,0 +1,148 @@
+# Moyue Package Format 2
+
+`.moyue` is a UTF-8 ZIP archive with a required `meta.json` at the archive root,
+a `docs/` directory for document payloads, and a content-addressed `blobs/` pool
+for deduplicated resources. Paths always use `/`, are relative to the archive
+root, and must not contain `..`, absolute paths, drive letters, or symbolic
+links.
+
+Version 2 readers **strictly require `format_version: 2`** and do not accept
+legacy v1 `.moyue` archives. Generic `.zip` archives without Moyue metadata
+continue to be imported through the standard generic archive path.
+
+## Archive Layout & Tiered ZIP Compression
+
+```text
+notebook.moyue (ZIP)
+├── meta.json                  # Deflate
+├── docs/
+│   ├── d1.md                  # Deflate
+│   └── d2.html                # Deflate
+└── blobs/
+    ├── <sha256>.webp          # STORE (CompressionType.none)
+    └── <sha256>.css           # Deflate
+```
+
+- **Text entries** (`meta.json`, `.md`, `.html`, `.htm`, `.css`, `.js`, `.svg`,
+  `.bmp`, `.ico`) are compressed with ZIP Deflate.
+- **Pre-compressed media** (`.webp`, `.jpg`, `.jpeg`, `.png`, `.gif`, `.avif`,
+  `.heic`, `.heif`, `.mp4`, `.webm`, `.mov`, `.m4v`, `.ogv`) are stored with
+  ZIP STORE (`CompressionType.none`) to avoid redundant CPU work during export
+  and import.
+
+## Required `meta.json`
+
+```json
+{
+  "format": "moyue",
+  "format_version": 2,
+  "display_name": "Example notebook",
+  "marker": "user-folder",
+  "single": false,
+  "primary_document_id": "d1",
+  "folders": [
+    "Algorithms",
+    "Algorithms/Graphs"
+  ],
+  "documents": [
+    {
+      "id": "d1",
+      "archive_path": "docs/d1.md",
+      "logical_path": "Algorithms/index.md",
+      "kind": "markdown",
+      "sha256": "lowercase-hex-sha256",
+      "created_at": 1733500000000,
+      "edited_at": 1733580000000,
+      "origin": "created",
+      "source_url": null
+    }
+  ],
+  "blobs": {
+    "a1b2c3...": {
+      "archive_path": "blobs/a1b2c3....webp",
+      "mime_type": "image/webp",
+      "size": 184320,
+      "optimized": true
+    }
+  },
+  "resources": [
+    {
+      "document_id": "d1",
+      "path": "images/cover.webp",
+      "blob": "a1b2c3..."
+    }
+  ]
+}
+```
+
+## Rules
+
+- `format` must be `moyue`.
+- `format_version` must be integer `2`. Older major versions (including v1) are
+  rejected.
+- `display_name` is the package or folder name shown to users.
+- `marker` preserves folder semantics (e.g., `user-folder`, `imported`,
+  `shared-subfolder`).
+- `single=true` indicates a standalone single-document package; `single=false`
+  indicates a multi-document or folder package.
+- `primary_document_id` must match an entry in `documents[].id` when provided.
+- `folders[]` is an optional list of explicit nested subfolder logical paths
+  (including empty subfolders), restored on import.
+- `documents[]` must be non-empty. Each entry requires:
+  - `id`: package-local unique document identifier (e.g., `d1`, `d2`).
+  - `archive_path`: safe archive path under `docs/` pointing to an existing file.
+  - `logical_path`: visible relative path (allows duplicate names in the same
+    folder because physical files live under distinct `archive_path`s).
+  - `kind`: `markdown` or `html`.
+  - Optional metadata preserved across export/import: `sha256`, `created_at`
+    (epoch ms), `edited_at` (epoch ms), `origin` (`created` | `imported`),
+    `source_url`.
+- `blobs{}` is a SHA-256 keyed map of deduplicated physical resource files in
+  `blobs/`. Each unique content hash is stored at most once in the archive.
+  - `archive_path`: safe path inside the archive (validated even if missing).
+  - `mime_type`: resource MIME type.
+  - `size`: uncompressed byte length.
+  - `optimized`: boolean indicating the image has already passed through Moyue's
+    image pipeline; importers skip redundant lossy re-compression when `true`.
+- `resources[]` binds a blob hash to a document-relative `path` (when
+  `document_id` is non-null) or folder-relative `path` (when `document_id` is
+  null).
+  - Missing optional blob files are tolerated: their metadata is not inserted
+    into the resource index and readers display a missing-resource placeholder.
+    All declared paths are still strictly validated against traversal.
+  - Missing document files or a missing primary document remain import errors.
+- A package must contain at least two files including `meta.json`.
+- Allowed archive file extensions: `meta.json`, `.md`, `.html`, `.htm`, `.css`,
+  `.js`, images (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `avif`, `heic`,
+  `heif`, `bmp`, `ico`), and videos (`mp4`, `webm`, `mov`, `m4v`, `ogv`).
+- Unknown fields are ignored for forward compatibility within v2.
+
+## Import Transaction & Local CAS Deduplication
+
+1. Moyue validates all paths, limits, and `meta.json` v2 structure.
+2. For image blobs:
+   - If the target `blobs/<sha256>.<ext>` already exists in the local CAS pool,
+     Moyue reuses it with **zero disk write and zero re-compression**.
+   - If new and `optimized: true`, Moyue writes it directly to local `blobs/`
+     without re-compressing.
+   - If new and `optimized: false`, Moyue applies the user's configured image
+     compression preset before writing to local `blobs/`.
+3. `folders`, `documents`, and `resources` rows are staged in a single SQLite
+   transaction; files are written atomically inside the transaction callback. A
+   write failure rolls back SQL rows and cleans up the partial package directory
+   plus any newly written blobs (never deleting pre-existing shared blobs).
+
+## Local Storage Mapping
+
+```text
+{app-root}/moyue_index.db
+{app-root}/blobs/{sha256}.{ext}
+{app-root}/markdown/{folder-id}/...
+{app-root}/html/{folder-id}/...
+{app-root}/rss/{folder-id}/feed.xml
+```
+
+Only relative paths are stored in SQLite (`resources.blob_path` points into
+`blobs/` for CAS images, while legacy pre-v7 records have `blob_path = NULL` and
+remain readable via `resources.relative_path`). Absolute paths are resolved at
+runtime by `PackageFileStore`.

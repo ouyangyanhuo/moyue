@@ -485,5 +485,166 @@ void main() {
         Uint8List.fromList([1, 2, 3, 4]),
       );
     });
+
+    test('Moyue Format v2 拒绝 v1 旧包，支持包内去重、媒体 STORE 直存、空目录与时间戳保真且不二次压缩', () async {
+      // 1. 明确拒绝 v1 旧版 .moyue
+      final legacyV1 = _zipBytes({
+        'meta.json': utf8.encode(
+          jsonEncode({
+            'format': 'moyue',
+            'format_version': 1,
+            'documents': [
+              {'id': 'd1', 'path': 'note.md'},
+            ],
+          }),
+        ),
+        'note.md': utf8.encode('# 旧包'),
+      });
+      await expectLater(
+        service.importFile('legacy.moyue', legacyV1),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('暂不支持此 .moyue 格式版本'),
+          ),
+        ),
+      );
+
+      // 2. 在用户文件夹中创建两篇共享同一图片的文档 + 一个空子目录
+      await service.createFolder('知识库');
+      final rootFolder = (await service.loadFolders()).single;
+      await service.createSubfolder(
+        rootFolder: rootFolder,
+        parentPath: '',
+        name: '空目录',
+      );
+      await service.createSubfolder(
+        rootFolder: rootFolder,
+        parentPath: '空目录',
+        name: '子目录',
+      );
+      var doc1 = await service.importIntoFolder(
+        folder: rootFolder,
+        fileName: '一.md',
+        bytes: Uint8List.fromList(utf8.encode('# 一')),
+      );
+      var doc2 = await service.importIntoFolder(
+        folder: rootFolder,
+        fileName: '二.md',
+        bytes: Uint8List.fromList(utf8.encode('# 二')),
+      );
+      final sharedPhoto = _fakeLargePng(77);
+      final link1 = (await service.saveImageResource(
+        document: doc1,
+        fileName: 'shared.png',
+        bytes: sharedPhoto,
+      ))!;
+      final link2 = (await service.saveImageResource(
+        document: doc2,
+        fileName: 'shared_copy.png',
+        bytes: sharedPhoto,
+      ))!;
+      doc1 = await service.saveMarkdown(
+        title: doc1.title,
+        content: '# 一\n\n![]($link1)',
+        existing: doc1,
+      );
+      doc2 = await service.saveMarkdown(
+        title: doc2.title,
+        content: '# 二\n\n![]($link2)',
+        existing: doc2,
+      );
+
+      // 3. 导出为 .moyue v2，验证包内去重 + 分级压缩（文本 Deflate，媒体 STORE）
+      final exported = await service.exportMoyueFolder(rootFolder.id);
+      final zipDir = ZipDirectory()..read(InputMemoryStream(exported.bytes));
+      final headersByName = {
+        for (final h in zipDir.fileHeaders) h.filename: h,
+      };
+      final blobHeaders = headersByName.entries
+          .where((e) => e.key.startsWith('blobs/'))
+          .toList();
+      expect(blobHeaders, hasLength(1));
+      expect(
+        blobHeaders.single.value.file!.compressionMethod,
+        CompressionType.none,
+      );
+      expect(
+        headersByName['meta.json']!.file!.compressionMethod,
+        CompressionType.deflate,
+      );
+      expect(
+        headersByName['docs/d1.md']!.file!.compressionMethod,
+        CompressionType.deflate,
+      );
+
+      final decodedZip = ZipDecoder().decodeBytes(exported.bytes);
+      final metaJson =
+          jsonDecode(
+                utf8.decode(
+                  decodedZip.files
+                      .singleWhere((f) => f.name == 'meta.json')
+                      .readBytes()!,
+                ),
+              )
+              as Map<String, Object?>;
+      expect(metaJson['format_version'], 2);
+      expect(
+        (metaJson['folders'] as List),
+        containsAll(['空目录', '空目录/子目录']),
+      );
+      expect((metaJson['blobs'] as Map), hasLength(1));
+      expect((metaJson['resources'] as List), hasLength(2));
+
+      // 4. 导入到全新的空白设备，验证：
+      //    - optimized: true 跳过二次压缩（压缩器调用次数 == 0）
+      //    - 嵌套空目录、文档创建/编辑时间均完整保留
+      final freshTemp = await Directory.systemTemp.createTemp('moyue_v2_fresh_');
+      final freshStore = _TestFileStore(freshTemp);
+      var recompressCalls = 0;
+      final freshService = DocumentPackageService(
+        store: freshStore,
+        imageCompressor: ImageCompressionService(
+          compressor: ({
+            required Uint8List bytes,
+            required int quality,
+            required int maxDimension,
+          }) async {
+            recompressCalls++;
+            return _fakeWebpBytes(quality, bytes[8]);
+          },
+        ),
+      );
+      addTearDown(() async {
+        await freshService.close();
+        if (await freshTemp.exists()) await freshTemp.delete(recursive: true);
+      });
+
+      final importedPrimary = await freshService.importFile(
+        exported.fileName,
+        exported.bytes,
+      );
+      expect(recompressCalls, 0);
+      expect(await freshStore.listFiles('blobs'), hasLength(1));
+      expect(
+        await freshService.readLinkedResource(importedPrimary, link1),
+        _fakeWebpBytes(75, sharedPhoto[8]),
+      );
+      final freshFolders = await freshService.loadFolders();
+      expect(freshFolders, hasLength(1));
+      expect(
+        freshFolders.single.subfolderPaths,
+        containsAll(['空目录', '空目录/子目录']),
+      );
+      expect(
+        importedPrimary.createdAt?.millisecondsSinceEpoch,
+        doc1.createdAt?.millisecondsSinceEpoch,
+      );
+      expect(
+        importedPrimary.editedAt?.millisecondsSinceEpoch,
+        doc1.editedAt?.millisecondsSinceEpoch,
+      );
+    });
   });
 }

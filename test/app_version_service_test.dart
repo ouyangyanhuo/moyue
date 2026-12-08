@@ -137,7 +137,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('GPL-3.0'), findsOneWidget);
+    expect(find.text('AGPL-3.0'), findsOneWidget);
     expect(find.text('https://github.com/ouyangyanhuo/moyue'), findsOneWidget);
     expect(find.text('许可证原文'), findsOneWidget);
     final scroller = find.byType(Scrollable).first;
