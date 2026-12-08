@@ -1252,6 +1252,88 @@ void main() {
     }
   });
 
+  testWidgets('顶栏无右侧操作时标题框铺满右侧且文字严格对齐屏幕中心，只读文档不显示禁用编辑按钮', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    // 1. 状态 A：无右侧按钮 -> 标题胶囊延展到右侧 12dp 边距，内部文字严格居中于屏幕 200dp
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: FloatingDocumentHeader(
+              title: '网络协议',
+              onBack: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(MoyueGlassIconButton), findsOneWidget);
+    final pillRect = tester.getRect(find.byType(GlassContainer));
+    expect(pillRect.right, closeTo(400 - 12, 0.5));
+    expect(pillRect.left, closeTo(12 + 44 + 8, 0.5));
+    final textCenter = tester.getCenter(find.text('网络协议'));
+    expect(textCenter.dx, closeTo(200.0, 1.0));
+
+    // 2. 不可编辑的 HTML 文档自动使用状态 A（不渲染禁用编辑按钮）
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderDetailPage(
+          document: ReadingDocument(
+            id: 'readonly-html',
+            title: '网页文档',
+            content: '<h1>正文</h1>',
+            kind: DocumentKind.html,
+            updatedAt: DateTime(2026),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byType(FloatingDocumentHeader),
+        matching: find.byType(MoyueGlassIconButton),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+    expect(tester.getCenter(find.text('网页文档')).dx, closeTo(200.0, 1.0));
+
+    // 3. 只读 Markdown（readOnly: true）同样使用状态 A
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderDetailPage(
+          readOnly: true,
+          document: ReadingDocument(
+            id: 'readonly-md',
+            title: '许可正文',
+            content: '# MIT License',
+            kind: DocumentKind.markdown,
+            updatedAt: DateTime(2026),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byType(FloatingDocumentHeader),
+        matching: find.byType(MoyueGlassIconButton),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+    expect(tester.getCenter(find.text('许可正文')).dx, closeTo(200.0, 1.0));
+  });
+
   testWidgets('HTML 阅读器会按设置切换到 WebView 路径', (tester) async {
     final display = MoyueDisplayPreferences()..setHtmlWebViewEnabled(true);
     addTearDown(display.dispose);

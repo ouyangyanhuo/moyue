@@ -72,7 +72,7 @@ void main() {
         matching: find.byType(GlassContainer),
       ),
     );
-    expect(webButtons, hasLength(4));
+    expect(webButtons, hasLength(3));
     expect(
       webButtons.map((button) => button.quality),
       everyElement(GlassQuality.premium),
@@ -83,7 +83,7 @@ void main() {
     );
     expect(webTitle.quality, GlassQuality.premium);
     expect(webTitle.platformViewBackdrop, isFalse);
-    _expectReaderBackdropGroups(tester, toolbarButtons: 2);
+    _expectReaderBackdropGroups(tester, headerButtons: 1, toolbarButtons: 2);
 
     final webHeaderSignatures = _headerSignatures(tester);
     final webTitleSignature = _titleSignature(webTitle);
@@ -109,7 +109,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(_headerSignatures(tester), webHeaderSignatures);
+    expect(_headerSignatures(tester), everyElement(webHeaderSignatures.single));
     final nativeTitle = tester.widget<GlassContainer>(
       find.descendant(
         of: find.byType(FloatingDocumentHeader),
@@ -117,12 +117,13 @@ void main() {
       ),
     );
     expect(_titleSignature(nativeTitle), webTitleSignature);
-    _expectReaderBackdropGroups(tester, toolbarButtons: 4);
+    _expectReaderBackdropGroups(tester, headerButtons: 2, toolbarButtons: 4);
   });
 }
 
 void _expectReaderBackdropGroups(
   WidgetTester tester, {
+  required int headerButtons,
   required int toolbarButtons,
 }) {
   final groups = tester
@@ -138,7 +139,7 @@ void _expectReaderBackdropGroups(
         return buttons.evaluate().length;
       })
       .where((count) => count > 0);
-  expect(sizes, equals([2 + toolbarButtons]));
+  expect(sizes, equals([headerButtons + toolbarButtons]));
 }
 
 List<Object> _headerSignatures(WidgetTester tester) => tester

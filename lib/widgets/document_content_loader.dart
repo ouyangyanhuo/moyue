@@ -57,9 +57,12 @@ class _DocumentContentLoaderState extends State<DocumentContentLoader> {
                   title: widget.document.title,
                   titleHeroTag: widget.titleHeroTag,
                   onBack: () => moyuePopCurrentRoute(context),
-                  actionIcon: Icons.refresh_rounded,
-                  actionLabel: MaterialLocalizations.of(context)
-                      .refreshIndicatorSemanticLabel,
+                  actionIcon: snapshot.hasError ? Icons.refresh_rounded : null,
+                  actionLabel: snapshot.hasError
+                      ? MaterialLocalizations.of(
+                          context,
+                        ).refreshIndicatorSemanticLabel
+                      : null,
                   onAction: snapshot.hasError ? () => setState(_load) : null,
                 ),
               ),

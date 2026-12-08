@@ -10,9 +10,8 @@ import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
-import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
-import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
@@ -359,8 +358,6 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
       );
     }
 
-    final glassSettings = moyueGlassSettings(context);
-
     return Scaffold(
       backgroundColor: colors.surface,
       body: GlassBackdropGroup.hoisted(
@@ -391,44 +388,16 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
             bottom: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: Row(
-                children: [
-                  Tooltip(
-                    message: backTooltip,
-                    child: MoyueGlassIconButton(
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      icon: const Icon(Icons.chevron_left_rounded, size: 22),
-                      semanticLabel: l10n.back,
-                      size: 44,
-                      useOwnLayer: true,
-                      settings: glassSettings,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: MoyueGlassTitlePill(
-                      title: l10n.bundledLicenseNotices,
-                      useOwnLayer: true,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  MoyueGlassIconButton(
-                    key: const ValueKey('bundled-licenses-search-toggle'),
-                    onPressed: _toggleSearch,
-                    icon: Icon(
-                      _searchVisible
-                          ? Icons.close_rounded
-                          : Icons.search_rounded,
-                      size: 20,
-                    ),
-                    semanticLabel: _searchVisible
-                        ? l10n.closeSearch
-                        : l10n.search,
-                    size: 44,
-                    useOwnLayer: true,
-                    settings: glassSettings,
-                  ),
-                ],
+              child: FloatingDocumentHeader(
+                title: l10n.bundledLicenseNotices,
+                onBack: () => Navigator.of(context).maybePop(),
+                actionKey: const ValueKey('bundled-licenses-search-toggle'),
+                actionIcon: _searchVisible
+                    ? Icons.close_rounded
+                    : Icons.search_rounded,
+                actionIconSize: 20,
+                actionLabel: _searchVisible ? l10n.closeSearch : l10n.search,
+                onAction: _toggleSearch,
               ),
             ),
           ),

@@ -1045,35 +1045,41 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                                   tone?.topTitle ??
                                                       fallbackBrightness,
                                                 );
-                                            return FloatingDocumentHeader(
-                                              title: _document.title,
-                                              titleHeroTag: widget.titleHeroTag,
-                                              shareBackdrop: false,
-                                              onBack: _leaveReader,
-                                              actionIcon: Icons.edit_outlined,
-                                              actionLabel:
-                                                  context.l10n.editMarkdown,
-                                              onAction:
+                                              final canEdit =
                                                   !widget.readOnly &&
-                                                      _document.kind ==
-                                                          DocumentKind.markdown
-                                                  ? _editDocument
-                                                  : null,
-                                              foregroundColor: titleColor,
-                                              leadingForegroundColor:
-                                                  _overlayForeground(
-                                                    context,
-                                                    tone?.topLeading ??
-                                                        fallbackBrightness,
-                                                  ),
-                                              titleForegroundColor: titleColor,
-                                              actionForegroundColor:
-                                                  _overlayForeground(
-                                                    context,
-                                                    tone?.topAction ??
-                                                        fallbackBrightness,
-                                                  ),
-                                            );
+                                                  _document.kind ==
+                                                      DocumentKind.markdown;
+                                              return FloatingDocumentHeader(
+                                                title: _document.title,
+                                                titleHeroTag:
+                                                    widget.titleHeroTag,
+                                                shareBackdrop: false,
+                                                onBack: _leaveReader,
+                                                actionIcon: canEdit
+                                                    ? Icons.edit_outlined
+                                                    : null,
+                                                actionLabel: canEdit
+                                                    ? context.l10n.editMarkdown
+                                                    : null,
+                                                onAction: canEdit
+                                                    ? _editDocument
+                                                    : null,
+                                                foregroundColor: titleColor,
+                                                leadingForegroundColor:
+                                                    _overlayForeground(
+                                                      context,
+                                                      tone?.topLeading ??
+                                                          fallbackBrightness,
+                                                    ),
+                                                titleForegroundColor:
+                                                    titleColor,
+                                                actionForegroundColor:
+                                                    _overlayForeground(
+                                                      context,
+                                                      tone?.topAction ??
+                                                          fallbackBrightness,
+                                                    ),
+                                              );
                                           },
                                         ),
                                       ),
@@ -2056,14 +2062,15 @@ class _InkReaderHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                    tooltip: l10n.editMarkdown,
-                    color: onEdit != null
-                        ? colors.onSurface
-                        : colors.outlineVariant,
-                    onPressed: onEdit,
-                  ),
+                  if (onEdit != null)
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      tooltip: l10n.editMarkdown,
+                      color: colors.onSurface,
+                      onPressed: onEdit,
+                    )
+                  else
+                    const SizedBox(width: 48),
                 ],
               ),
             ),

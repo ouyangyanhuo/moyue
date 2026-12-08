@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
@@ -11,10 +10,9 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/settings/bundled_licenses_page.dart';
 import 'package:moyue_application/features/settings/open_source_projects.dart';
 import 'package:moyue_application/services/app_version_service.dart';
+import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_author_avatar.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
-import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
-import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
@@ -295,8 +293,6 @@ class OpenSourceLicensesPage extends StatelessWidget {
       );
     }
 
-    final glassSettings = moyueGlassSettings(context);
-
     return Scaffold(
       backgroundColor: colors.surface,
       body: GlassBackdropGroup.hoisted(
@@ -327,28 +323,9 @@ class OpenSourceLicensesPage extends StatelessWidget {
             bottom: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: Row(
-                children: [
-                  Tooltip(
-                    message: backTooltip,
-                    child: MoyueGlassIconButton(
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      icon: const Icon(Icons.chevron_left_rounded, size: 22),
-                      semanticLabel: l10n.back,
-                      size: 44,
-                      useOwnLayer: true,
-                      settings: glassSettings,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: MoyueGlassTitlePill(
-                      title: l10n.openSourceLicenses,
-                      useOwnLayer: true,
-                    ),
-                  ),
-                  const SizedBox(width: 52),
-                ],
+              child: FloatingDocumentHeader(
+                title: l10n.openSourceLicenses,
+                onBack: () => Navigator.of(context).maybePop(),
               ),
             ),
           ),

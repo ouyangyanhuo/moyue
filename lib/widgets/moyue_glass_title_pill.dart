@@ -20,6 +20,7 @@ class MoyueGlassTitlePill extends StatelessWidget {
     this.useOwnLayer = true,
     this.foregroundColor,
     this.heroTag,
+    this.trailingOpticalInset = 0,
     super.key,
   });
 
@@ -35,12 +36,80 @@ class MoyueGlassTitlePill extends StatelessWidget {
   final Color? foregroundColor;
   final Object? heroTag;
 
+  /// 状态 A（左返回按钮 + 标题框铺满右侧、无右侧按钮）下的右侧光学平衡内距。
+  /// 当标题在扣除该内距后仍可单行完整显示时，文字向左侧回正以严格对齐屏幕中心；
+  /// 若标题超长需要滚动，则释放全部标题框宽度以展示更多字符。
+  final double trailingOpticalInset;
+
+  Widget _buildTitleContent({
+    required BuildContext context,
+    required TextStyle? style,
+    required double edgeFadeWidth,
+    required bool useHero,
+  }) {
+    Widget buildText(EdgeInsetsDirectional padding) {
+      final scrolling = ScrollingTitle(
+        title,
+        autoScroll: true,
+        textAlign: TextAlign.center,
+        edgeFadeWidth: edgeFadeWidth,
+        style: style,
+      );
+      final body = useHero
+          ? MoyueTitleHero(
+              tag: heroTag,
+              title: title,
+              style: style,
+              alignment: Alignment.center,
+              child: scrolling,
+            )
+          : scrolling;
+      if (padding == EdgeInsetsDirectional.zero) return body;
+      return Padding(padding: padding, child: body);
+    }
+
+    if (trailingOpticalInset <= 0) {
+      return buildText(EdgeInsetsDirectional.zero);
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final effectiveStyle =
+            style ?? DefaultTextStyle.of(context).style;
+        final painter = TextPainter(
+          text: TextSpan(text: title, style: effectiveStyle),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final textWidth = painter.width;
+        painter.dispose();
+
+        final availableCenteredWidth =
+            constraints.maxWidth - trailingOpticalInset;
+        final canCenterOnScreen =
+            constraints.hasBoundedWidth &&
+            availableCenteredWidth > 0 &&
+            textWidth <= availableCenteredWidth;
+
+        return buildText(
+          canCenterOnScreen
+              ? EdgeInsetsDirectional.only(end: trailingOpticalInset)
+              : EdgeInsetsDirectional.zero,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
     if (inkMode) {
+      final inkStyle = theme.textTheme.labelLarge?.copyWith(
+        color: foregroundColor ?? colors.onSurface,
+      );
       final flat = Material(
         color: colors.surface,
         elevation: 0,
@@ -56,13 +125,11 @@ class MoyueGlassTitlePill extends StatelessWidget {
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             alignment: Alignment.center,
-            child: ScrollingTitle(
-              title,
-              autoScroll: true,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: foregroundColor ?? colors.onSurface,
-              ),
+            child: _buildTitleContent(
+              context: context,
+              style: inkStyle,
+              edgeFadeWidth: 18,
+              useHero: false,
             ),
           ),
         ),
@@ -99,18 +166,11 @@ class MoyueGlassTitlePill extends StatelessWidget {
       shape: const LiquidRoundedSuperellipse(borderRadius: 12),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       alignment: Alignment.center,
-      child: MoyueTitleHero(
-        tag: heroTag,
-        title: title,
+      child: _buildTitleContent(
+        context: context,
         style: titleStyle,
-        alignment: Alignment.center,
-        child: ScrollingTitle(
-          title,
-          autoScroll: true,
-          textAlign: TextAlign.center,
-          edgeFadeWidth: 20,
-          style: titleStyle,
-        ),
+        edgeFadeWidth: 20,
+        useHero: true,
       ),
     );
     if (onTap == null) return pill;
