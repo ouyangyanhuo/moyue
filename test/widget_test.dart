@@ -22,6 +22,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
+import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
@@ -2469,8 +2470,55 @@ void main() {
     expect(find.text('请先填写文稿标题'), findsNothing);
     expect(poppedWith, 'discarded');
 
-    // 2. 写了正文但没填标题 -> 点击返回应提示填写标题，防止正文丢失
-    await tester.tap(find.text('打开编辑器'));
+    // 2. 写了标题和正文并触发 900ms 自动保存后，再全部删空 -> 直接退出并删除自动保存的空草稿
+    final draftStore = _RecordingEditorStorage();
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    poppedWith =
+                        await Navigator.of(context).push<ReadingDocument?>(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                MarkdownEditorPage(storage: draftStore),
+                          ),
+                        ) ??
+                        'discarded';
+                  },
+                  child: const Text('打开自动保存编辑器'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开自动保存编辑器'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '临时标题');
+    await tester.enterText(find.byType(TextField).last, '临时正文');
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(draftStore.savedIds, hasLength(1));
+
+    // 全部删空后不再卡在「草稿已进入恢复队列」，可直接退出并清理临时文档
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.enterText(find.byType(TextField).last, '');
+    await tester.pump();
+    expect(find.text('草稿已进入恢复队列'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownEditorPage), findsNothing);
+    expect(find.text('请先填写文稿标题'), findsNothing);
+    expect(poppedWith, 'discarded');
+    expect(draftStore.deletedIds, equals(draftStore.savedIds));
+
+    // 3. 写了正文但没填标题 -> 点击返回应提示填写标题，防止正文丢失
+    await tester.tap(find.text('打开自动保存编辑器'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '真正写的正文内容');
     await tester.pump();
@@ -2740,4 +2788,47 @@ base class _DeferredPlatformFile extends PlatformFile {
 
   @override
   Stream<Uint8List> readAsByteStream() => Stream.fromFuture(futureBytes);
+}
+
+class _RecordingEditorStorage implements MoyueStorageService {
+  final List<String> savedIds = [];
+  final List<String> deletedIds = [];
+
+  @override
+  Future<ReadingDocument> saveDocument({
+    required String title,
+    required String content,
+    required DocumentKind kind,
+    ReadingDocument? existingDocument,
+    Map<String, Uint8List> attachedImages = const {},
+    Map<String, int?> attachedImageCompressionQualities = const {},
+    bool compressAttachedImages = true,
+    bool cleanupUnusedImages = false,
+  }) async {
+    final id = existingDocument?.id ?? 'auto-draft-${savedIds.length + 1}';
+    if (!savedIds.contains(id)) savedIds.add(id);
+    return ReadingDocument(
+      id: id,
+      title: title,
+      content: content,
+      kind: kind,
+      updatedAt: DateTime(2026),
+      folderId: 'single-$id',
+      relativePath: 'markdown/single-$id/$title.md',
+    );
+  }
+
+  @override
+  Future<void> deleteDocument(ReadingDocument document) async {
+    deletedIds.add(document.id);
+  }
+
+  @override
+  Future<int> cleanupUnreferencedImages(
+    ReadingDocument document, {
+    String? pendingContent,
+  }) async => 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

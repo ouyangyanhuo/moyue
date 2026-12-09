@@ -205,6 +205,9 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     }
   }
 
+  bool _isEffectivelyEmpty(String value) =>
+      value.replaceAll(RegExp(r'[\u200B-\u200D\uFEFF]'), '').trim().isEmpty;
+
   void _changed() {
     final title = _title.value.text;
     final body = _body.value.text;
@@ -212,7 +215,9 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     _lastTitleText = title;
     _lastBodyText = body;
     final isBlankNewDraft =
-        _currentDocument == null && title.trim().isEmpty && body.trim().isEmpty;
+        widget.document == null &&
+        _isEffectivelyEmpty(title) &&
+        _isEffectivelyEmpty(body);
     if (isBlankNewDraft) {
       _autosaveTimer?.cancel();
       if (_dirty.value && mounted) setState(() => _dirty.value = false);
@@ -832,16 +837,28 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     }
     final title = _title.value.text.trim();
     final contentSnapshot = _body.value.text;
-    // 新建空白文稿（标题与正文均无内容，含输入后删空或仅空白字符）：
-    // 退出时直接放弃并返回，不提示填写标题，也不生成空文件。
-    if (_currentDocument == null &&
-        title.isEmpty &&
-        contentSnapshot.trim().isEmpty) {
+    // 新建文稿若最终标题与正文均为空（即使中途触发过 900ms 自动保存，
+    // 或是输入后删空/仅剩空白字符），退出时直接清理临时草稿并返回，
+    // 不再拦住用户要求填写标题，也不在书库留下空文件。
+    if (widget.document == null &&
+        _isEffectivelyEmpty(title) &&
+        _isEffectivelyEmpty(contentSnapshot)) {
       if (_dirty.value && mounted) {
         setState(() => _dirty.value = false);
       }
-      if (popAfter && mounted && ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.pop(context, null);
+      if (popAfter) {
+        final autoSaved = _currentDocument;
+        if (autoSaved != null) {
+          _currentDocument = null;
+          try {
+            await _storage.deleteDocument(autoSaved);
+          } on Object catch (error, stack) {
+            logMoyueFailure('Delete empty auto-saved draft', error, stack);
+          }
+        }
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+          Navigator.pop(context, null);
+        }
       }
       return;
     }
