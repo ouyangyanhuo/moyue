@@ -211,6 +211,13 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     if (title == _lastTitleText && body == _lastBodyText) return;
     _lastTitleText = title;
     _lastBodyText = body;
+    final isBlankNewDraft =
+        _currentDocument == null && title.trim().isEmpty && body.trim().isEmpty;
+    if (isBlankNewDraft) {
+      _autosaveTimer?.cancel();
+      if (_dirty.value && mounted) setState(() => _dirty.value = false);
+      return;
+    }
     if (!_dirty.value && mounted) setState(() => _dirty.value = true);
     _autosaveTimer?.cancel();
     _autosaveTimer = Timer(
@@ -823,14 +830,28 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       if (mounted) await _persist(popAfter: popAfter, force: force);
       return;
     }
+    final title = _title.value.text.trim();
+    final contentSnapshot = _body.value.text;
+    // 新建空白文稿（标题与正文均无内容，含输入后删空或仅空白字符）：
+    // 退出时直接放弃并返回，不提示填写标题，也不生成空文件。
+    if (_currentDocument == null &&
+        title.isEmpty &&
+        contentSnapshot.trim().isEmpty) {
+      if (_dirty.value && mounted) {
+        setState(() => _dirty.value = false);
+      }
+      if (popAfter && mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, null);
+      }
+      return;
+    }
     if (!_dirty.value && !force) {
       if (popAfter && mounted && ModalRoute.of(context)?.isCurrent == true) {
-        unawaited(_cleanupImages(pendingContent: _body.value.text));
+        unawaited(_cleanupImages(pendingContent: contentSnapshot));
         Navigator.pop(context, _currentDocument);
       }
       return;
     }
-    final title = _title.value.text.trim();
     if (title.isEmpty) {
       if (popAfter && mounted) {
         _message(context.l10n.enterDraftTitle);
@@ -838,7 +859,6 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       return;
     }
     final titleSnapshot = _title.value.text;
-    final contentSnapshot = _body.value.text;
     final completion = Completer<void>();
     _saveCompletion = completion;
     if (mounted) setState(() => _saving = true);

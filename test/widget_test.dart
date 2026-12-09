@@ -2422,6 +2422,64 @@ void main() {
     }
   });
 
+  testWidgets('新建空白文稿输入后删空或仅空白时可直接退出不保存，有正文无标题仍提醒', (
+    tester,
+  ) async {
+    _mockLegacyKeyboard();
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    var poppedWith = const Object();
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    poppedWith =
+                        await Navigator.of(context).push<ReadingDocument?>(
+                          MaterialPageRoute(
+                            builder: (_) => const MarkdownEditorPage(),
+                          ),
+                        ) ??
+                        'discarded';
+                  },
+                  child: const Text('打开编辑器'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // 1. 输入文字后删空（仅剩空白/换行）-> 点击返回直接退出不保存、不提示填标题
+    await tester.tap(find.text('打开编辑器'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '临时输入');
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).last, '   \n  ');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownEditorPage), findsNothing);
+    expect(find.text('请先填写文稿标题'), findsNothing);
+    expect(poppedWith, 'discarded');
+
+    // 2. 写了正文但没填标题 -> 点击返回应提示填写标题，防止正文丢失
+    await tester.tap(find.text('打开编辑器'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '真正写的正文内容');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await tester.pump();
+    expect(find.byType(MarkdownEditorPage), findsOneWidget);
+    expect(find.text('请先填写文稿标题'), findsOneWidget);
+  });
+
   testWidgets('二级子文件夹支持点击顶栏标题重命名，单选菜单也提供重命名入口', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
