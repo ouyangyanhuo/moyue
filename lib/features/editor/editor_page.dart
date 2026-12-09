@@ -1020,6 +1020,15 @@ class _EditorCanvas extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final inkMode = MoyueMotion.isInkModeOf(context);
+    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.7);
+    const bodyContentPadding = EdgeInsets.fromLTRB(20, 16, 20, 24);
+    final scaledBodyFontSize = MediaQuery.textScalerOf(
+      context,
+    ).scale(bodyStyle?.fontSize ?? 16.0);
+    final bodyLineHeight = math.max(
+      1.0,
+      scaledBodyFontSize * (bodyStyle?.height ?? 1.7),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: DecoratedBox(
@@ -1042,13 +1051,17 @@ class _EditorCanvas extends StatelessWidget {
               ),
               decoration: InputDecoration(
                 hintText: l10n.draftTitle,
+                filled: false,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
                 contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 13),
               ),
             ),
-            Divider(color: theme.colorScheme.outlineVariant),
+            Divider(
+              height: 1,
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
+            ),
             Expanded(
               child: CustomScrollView(
                 key: const ValueKey('editor-body-scroll'),
@@ -1065,43 +1078,42 @@ class _EditorCanvas extends StatelessWidget {
                         240.0,
                         constraints.viewportMainAxisExtent,
                       );
+                      final availableTextHeight = math.max(
+                        bodyLineHeight,
+                        minBodyHeight - bodyContentPadding.vertical,
+                      );
+                      final minLines = math.max(
+                        1,
+                        (availableTextHeight / bodyLineHeight).ceil(),
+                      );
                       return SliverToBoxAdapter(
-                        child: ConstrainedBox(
+                        child: TextField(
                           key: const ValueKey('editor-body-min-height'),
-                          constraints: BoxConstraints(minHeight: minBodyHeight),
-                          child: TextField(
-                            controller: body,
-                            focusNode: bodyFocus,
-                            undoController: bodyUndo,
-                            maxLines: null,
-                            minLines: null,
-                            scrollPhysics: const NeverScrollableScrollPhysics(),
-                            textAlignVertical: TextAlignVertical.top,
-                            keyboardType: TextInputType.multiline,
-                            textCapitalization: TextCapitalization.sentences,
-                            scrollPadding: const EdgeInsets.fromLTRB(
-                              20,
-                              24,
-                              20,
-                              96,
-                            ),
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              height: 1.7,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: l10n.startWriting,
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              // 保持固定的内边距，不再在 InputDecorator 外部叠加
-                              // 键盘高度裁剪视口，彻底消除键盘升降时的空白遮罩层。
-                              contentPadding: const EdgeInsets.fromLTRB(
-                                20,
-                                16,
-                                20,
-                                24,
-                              ),
-                            ),
+                          controller: body,
+                          focusNode: bodyFocus,
+                          undoController: bodyUndo,
+                          maxLines: null,
+                          minLines: minLines,
+                          scrollPhysics: const NeverScrollableScrollPhysics(),
+                          textAlignVertical: TextAlignVertical.top,
+                          keyboardType: TextInputType.multiline,
+                          textCapitalization: TextCapitalization.sentences,
+                          scrollPadding: const EdgeInsets.fromLTRB(
+                            20,
+                            24,
+                            20,
+                            96,
+                          ),
+                          style: bodyStyle,
+                          decoration: InputDecoration(
+                            hintText: l10n.startWriting,
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            // 保持固定的内边距，不再在 InputDecorator 外部叠加
+                            // 键盘高度裁剪视口，彻底消除键盘升降时的空白遮罩层。
+                            contentPadding: bodyContentPadding,
                           ),
                         ),
                       );

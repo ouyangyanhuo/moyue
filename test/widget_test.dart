@@ -2396,9 +2396,30 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final bodyBox = find.byKey(const ValueKey('editor-body-min-height'));
-    expect(bodyBox, findsOneWidget);
-    expect(tester.getSize(bodyBox).height, greaterThanOrEqualTo(500));
+    final bodyFieldFinder = find.byKey(const ValueKey('editor-body-min-height'));
+    expect(bodyFieldFinder, findsOneWidget);
+    final bodyField = tester.widget<TextField>(bodyFieldFinder);
+    expect(bodyField.minLines, greaterThan(10));
+    expect(bodyField.decoration?.filled, isFalse);
+
+    final bodyEditable = find.descendant(
+      of: bodyFieldFinder,
+      matching: find.byType(EditableText),
+    );
+    expect(bodyEditable, findsOneWidget);
+    expect(tester.getSize(bodyFieldFinder).height, greaterThanOrEqualTo(500));
+    expect(tester.getSize(bodyEditable).height, greaterThanOrEqualTo(500));
+
+    // 点击底部空白区域也能直接命中正文 EditableText 并获得焦点
+    await tester.tapAt(const Offset(200, 720));
+    await tester.pump();
+    expect(tester.widget<EditableText>(bodyEditable).focusNode.hasFocus, isTrue);
+
+    // 标题输入框同样不叠加全局表单灰底
+    final allFields = tester.widgetList<TextField>(find.byType(TextField));
+    for (final field in allFields) {
+      expect(field.decoration?.filled, isFalse);
+    }
   });
 
   testWidgets('二级子文件夹支持点击顶栏标题重命名，单选菜单也提供重命名入口', (tester) async {
