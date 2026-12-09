@@ -10,7 +10,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 8,
+      version: 9,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -30,7 +30,8 @@ class MoyueIndexDatabase {
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
         parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
-        logical_path TEXT NOT NULL DEFAULT ''
+        logical_path TEXT NOT NULL DEFAULT '',
+        sort_order INTEGER
       )
     ''');
     await db.execute('''
@@ -47,7 +48,8 @@ class MoyueIndexDatabase {
         updated_at INTEGER NOT NULL,
         source_url TEXT,
         origin TEXT,
-        edited_at INTEGER
+        edited_at INTEGER,
+        sort_order INTEGER
       )
     ''');
     await db.execute('''
@@ -147,6 +149,16 @@ class MoyueIndexDatabase {
         );
       }
     }
+    if (oldVersion < 9) {
+      final folderColumns = await db.rawQuery('PRAGMA table_info(folders)');
+      if (!folderColumns.any((column) => column['name'] == 'sort_order')) {
+        await db.execute('ALTER TABLE folders ADD COLUMN sort_order INTEGER');
+      }
+      final docColumns = await db.rawQuery('PRAGMA table_info(documents)');
+      if (!docColumns.any((column) => column['name'] == 'sort_order')) {
+        await db.execute('ALTER TABLE documents ADD COLUMN sort_order INTEGER');
+      }
+    }
   }
 
   Future<void> insertPackage({
@@ -205,7 +217,9 @@ class MoyueIndexDatabase {
       JOIN folder_counts c ON c.folder_id = f.id
       WHERE d.kind IN ('markdown','html')
         AND f.marker != 'user-folder'
-      ORDER BY d.updated_at DESC
+      ORDER BY CASE WHEN d.sort_order IS NULL THEN 0 ELSE 1 END,
+               d.sort_order ASC,
+               d.updated_at DESC
     ''');
   }
 
@@ -233,7 +247,7 @@ class MoyueIndexDatabase {
     final db = await _db;
     return db.transaction((transaction) async {
       final folders = await transaction.rawQuery(
-        '$_libraryRootsQuery ORDER BY f.updated_at DESC',
+        '$_libraryRootsQuery ORDER BY CASE WHEN f.sort_order IS NULL THEN 0 ELSE 1 END, f.sort_order ASC, f.updated_at DESC',
       );
       if (folders.isEmpty) {
         const empty = <Map<String, Object?>>[];
@@ -246,20 +260,25 @@ class MoyueIndexDatabase {
           SELECT d.* FROM documents d
           WHERE d.folder_id IN ($placeholders)
             AND d.kind IN ('markdown','html')
-          ORDER BY d.rowid
+          ORDER BY CASE WHEN d.sort_order IS NULL THEN 0 ELSE 1 END,
+                   d.sort_order ASC,
+                   d.updated_at DESC,
+                   d.rowid ASC
         ''', rootIds);
         final descendants = await transaction.rawQuery('''
-          WITH RECURSIVE descendants(root_id, id, logical_path) AS (
-            SELECT child.parent_id, child.id, child.logical_path
+          WITH RECURSIVE descendants(root_id, id, logical_path, sort_order) AS (
+            SELECT child.parent_id, child.id, child.logical_path, child.sort_order
             FROM folders child
             WHERE child.parent_id IN ($placeholders)
             UNION ALL
-            SELECT parent.root_id, child.id, child.logical_path
+            SELECT parent.root_id, child.id, child.logical_path, child.sort_order
             FROM folders child JOIN descendants parent ON child.parent_id = parent.id
           )
-          SELECT root_id, logical_path FROM descendants
+          SELECT root_id, logical_path, sort_order FROM descendants
           WHERE logical_path != ''
-          ORDER BY logical_path COLLATE NOCASE
+          ORDER BY CASE WHEN sort_order IS NULL THEN 0 ELSE 1 END,
+                   sort_order ASC,
+                   logical_path COLLATE NOCASE
         ''', rootIds);
         return (folders: folders, documents: documents, descendants: descendants);
       }
@@ -267,20 +286,25 @@ class MoyueIndexDatabase {
         WITH roots AS ($_libraryRootsQuery)
         SELECT d.* FROM documents d JOIN roots r ON r.id = d.folder_id
         WHERE d.kind IN ('markdown','html')
-        ORDER BY d.rowid
+        ORDER BY CASE WHEN d.sort_order IS NULL THEN 0 ELSE 1 END,
+                 d.sort_order ASC,
+                 d.updated_at DESC,
+                 d.rowid ASC
       ''');
       final descendants = await transaction.rawQuery('''
         WITH RECURSIVE roots AS ($_libraryRootsQuery),
-        descendants(root_id, id, logical_path) AS (
-          SELECT r.id, child.id, child.logical_path
+        descendants(root_id, id, logical_path, sort_order) AS (
+          SELECT r.id, child.id, child.logical_path, child.sort_order
           FROM folders child JOIN roots r ON child.parent_id = r.id
           UNION ALL
-          SELECT parent.root_id, child.id, child.logical_path
+          SELECT parent.root_id, child.id, child.logical_path, child.sort_order
           FROM folders child JOIN descendants parent ON child.parent_id = parent.id
         )
-        SELECT root_id, logical_path FROM descendants
+        SELECT root_id, logical_path, sort_order FROM descendants
         WHERE logical_path != ''
-        ORDER BY logical_path COLLATE NOCASE
+        ORDER BY CASE WHEN sort_order IS NULL THEN 0 ELSE 1 END,
+                 sort_order ASC,
+                 logical_path COLLATE NOCASE
       ''');
       return (folders: folders, documents: documents, descendants: descendants);
     }, exclusive: false);
@@ -784,6 +808,121 @@ class MoyueIndexDatabase {
         where: 'id = ?',
         whereArgs: [rootId],
       );
+    });
+  }
+
+  Future<void> updateRootFolderSortOrder(List<String> orderedFolderIds) async {
+    if (orderedFolderIds.isEmpty) return;
+    final db = await _db;
+    await db.transaction((transaction) async {
+      for (var i = 0; i < orderedFolderIds.length; i++) {
+        await transaction.update(
+          'folders',
+          {'sort_order': i},
+          where: 'id = ?',
+          whereArgs: [orderedFolderIds[i]],
+        );
+      }
+    });
+  }
+
+  Future<void> updateDocumentSortOrder(List<String> orderedDocumentIds) async {
+    if (orderedDocumentIds.isEmpty) return;
+    final db = await _db;
+    await db.transaction((transaction) async {
+      for (var i = 0; i < orderedDocumentIds.length; i++) {
+        await transaction.update(
+          'documents',
+          {'sort_order': i},
+          where: 'id = ?',
+          whereArgs: [orderedDocumentIds[i]],
+        );
+      }
+    });
+  }
+
+  /// 持久化同一父级下的子目录顺序；若存在由导入包文档逻辑路径推导的隐式子目录，
+  /// 会在同一事务内自动补齐 folders 记录再写入 sort_order。
+  Future<void> updateSubfolderSortOrder({
+    required String rootId,
+    required List<String> orderedSubfolderPaths,
+    required DateTime updatedAt,
+  }) async {
+    if (orderedSubfolderPaths.isEmpty) return;
+    final db = await _db;
+    await db.transaction((transaction) async {
+      final rootRows = await transaction.query(
+        'folders',
+        columns: ['category', 'relative_path'],
+        where: 'id = ?',
+        whereArgs: [rootId],
+        limit: 1,
+      );
+      if (rootRows.isEmpty) return;
+      final rootCategory = rootRows.first['category']! as String;
+      final rootRelativePath = rootRows.first['relative_path']! as String;
+
+      final existingRows = await transaction.rawQuery(
+        '''
+        WITH RECURSIVE descendants AS (
+          SELECT id, logical_path FROM folders WHERE parent_id = ?
+          UNION ALL
+          SELECT child.id, child.logical_path
+          FROM folders child
+          JOIN descendants parent ON child.parent_id = parent.id
+        )
+        SELECT id, logical_path FROM descendants
+        ''',
+        [rootId],
+      );
+      final pathToId = <String, String>{
+        for (final row in existingRows)
+          if ((row['logical_path'] as String?)?.isNotEmpty ?? false)
+            row['logical_path']! as String: row['id']! as String,
+      };
+
+      final ts = updatedAt.millisecondsSinceEpoch;
+      var seq = 0;
+      Future<String> ensureSubfolderRow(String logicalPath) async {
+        final existing = pathToId[logicalPath];
+        if (existing != null) return existing;
+        final slash = logicalPath.lastIndexOf('/');
+        final parentPath = slash < 0 ? '' : logicalPath.substring(0, slash);
+        final segmentName = slash < 0
+            ? logicalPath
+            : logicalPath.substring(slash + 1);
+        final parentId = parentPath.isEmpty
+            ? rootId
+            : await ensureSubfolderRow(parentPath);
+        final id = '$ts-${seq++}-sub';
+        await transaction.insert('folders', {
+          'id': id,
+          'category': rootCategory,
+          'name': segmentName,
+          'single': 0,
+          'marker': 'user-subfolder',
+          'relative_path': '$rootRelativePath/.subfolders/$id',
+          'entry_count': 0,
+          'created_at': ts,
+          'updated_at': ts,
+          'parent_id': parentId,
+          'logical_path': logicalPath,
+        });
+        pathToId[logicalPath] = id;
+        return id;
+      }
+
+      for (var i = 0; i < orderedSubfolderPaths.length; i++) {
+        final path = orderedSubfolderPaths[i];
+        if (path.isEmpty) continue;
+        final id = await ensureSubfolderRow(path);
+        await transaction.update(
+          'folders',
+          {'sort_order': i},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
     });
   }
 

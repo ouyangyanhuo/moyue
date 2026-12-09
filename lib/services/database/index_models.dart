@@ -13,6 +13,7 @@ class FolderRecord {
     required this.updatedAt,
     this.parentId,
     this.logicalPath = '',
+    this.sortOrder,
   });
 
   final String id;
@@ -30,6 +31,7 @@ class FolderRecord {
 
   /// 相对根文件夹的可见目录路径，只使用 `/` 分隔。
   final String logicalPath;
+  final int? sortOrder;
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -43,6 +45,7 @@ class FolderRecord {
     'updated_at': updatedAt.millisecondsSinceEpoch,
     'parent_id': parentId,
     'logical_path': logicalPath,
+    if (sortOrder != null) 'sort_order': sortOrder,
   };
 }
 
@@ -61,6 +64,7 @@ class DocumentRecord {
     this.sourceUrl,
     this.origin,
     this.editedAt,
+    this.sortOrder,
   });
 
   final String id;
@@ -76,6 +80,7 @@ class DocumentRecord {
   final String? sourceUrl;
   final DocumentOrigin? origin;
   final DateTime? editedAt;
+  final int? sortOrder;
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -91,6 +96,7 @@ class DocumentRecord {
     'source_url': sourceUrl,
     'origin': origin?.name,
     'edited_at': editedAt?.millisecondsSinceEpoch,
+    if (sortOrder != null) 'sort_order': sortOrder,
   };
 }
 

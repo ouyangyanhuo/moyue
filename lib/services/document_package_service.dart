@@ -456,6 +456,7 @@ class DocumentPackageService {
               row,
               folderPath: row['folder_path']! as String,
             ),
+            sortOrder: row['sort_order'] as int?,
           ),
         );
       } on Object {
@@ -472,10 +473,15 @@ class DocumentPackageService {
       (documentsByFolder[row['folder_id']! as String] ??= []).add(row);
     }
     final pathsByFolder = <String, List<String>>{};
+    final subfolderSortOrdersByFolder = <String, Map<String, int>>{};
     for (final row in indexRows.descendants) {
-      (pathsByFolder[row['root_id']! as String] ??= []).add(
-        row['logical_path']! as String,
-      );
+      final rootId = row['root_id']! as String;
+      final path = row['logical_path']! as String;
+      (pathsByFolder[rootId] ??= []).add(path);
+      final sortOrder = row['sort_order'] as int?;
+      if (sortOrder != null) {
+        (subfolderSortOrdersByFolder[rootId] ??= {})[path] = sortOrder;
+      }
     }
     final folders = <LibraryFolder>[];
     for (final folderRow in indexRows.folders) {
@@ -510,6 +516,7 @@ class DocumentPackageService {
                 row,
                 folderPath: folderRow['relative_path']! as String,
               ),
+              sortOrder: row['sort_order'] as int?,
             ),
           );
         } on Object {
@@ -527,10 +534,33 @@ class DocumentPackageService {
           subfolderPaths: (pathsByFolder[folderId] ?? const <String>[]).toList(
             growable: false,
           ),
+          sortOrder: folderRow['sort_order'] as int?,
+          subfolderSortOrders: Map.unmodifiable(
+            subfolderSortOrdersByFolder[folderId] ?? const <String, int>{},
+          ),
         ),
       );
     }
     return folders;
+  }
+
+  Future<void> reorderRootFolders(List<String> orderedFolderIds) async {
+    await (await index).updateRootFolderSortOrder(orderedFolderIds);
+  }
+
+  Future<void> reorderDocuments(List<String> orderedDocumentIds) async {
+    await (await index).updateDocumentSortOrder(orderedDocumentIds);
+  }
+
+  Future<void> reorderSubfolders({
+    required LibraryFolder rootFolder,
+    required List<String> orderedSubfolderPaths,
+  }) async {
+    await (await index).updateSubfolderSortOrder(
+      rootId: rootFolder.id,
+      orderedSubfolderPaths: orderedSubfolderPaths,
+      updatedAt: DateTime.now(),
+    );
   }
 
   Future<void> createFolder(String name) async {

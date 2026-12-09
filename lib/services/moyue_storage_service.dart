@@ -304,6 +304,30 @@ class MoyueStorageService extends ChangeNotifier {
     return moved;
   }
 
+  Future<void> reorderRootFolders(List<String> orderedFolderIds) async {
+    if (orderedFolderIds.isEmpty) return;
+    await _packages.reorderRootFolders(orderedFolderIds);
+    notifyListeners();
+  }
+
+  Future<void> reorderDocuments(List<String> orderedDocumentIds) async {
+    if (orderedDocumentIds.isEmpty) return;
+    await _packages.reorderDocuments(orderedDocumentIds);
+    notifyListeners();
+  }
+
+  Future<void> reorderSubfolders({
+    required LibraryFolder rootFolder,
+    required List<String> orderedSubfolderPaths,
+  }) async {
+    if (orderedSubfolderPaths.isEmpty) return;
+    await _packages.reorderSubfolders(
+      rootFolder: rootFolder,
+      orderedSubfolderPaths: orderedSubfolderPaths,
+    );
+    notifyListeners();
+  }
+
   /// 首页移动只在所有文档和根文件夹移动完成后刷新一次。
   Future<void> moveLibraryItems({
     required List<ReadingDocument> documents,

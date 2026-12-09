@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -31,6 +33,169 @@ import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
+
+enum _FolderDropZone { before, inside, after }
+
+/// Reorders a single partition (folders-only or documents-only) by moving all
+/// items matching [movingKeys] — preserving their original relative order —
+/// before or after the item at [targetIndex]. Returns `null` when the drop is a
+/// no-op (e.g. target is in [movingKeys] or resulting order is unchanged).
+@visibleForTesting
+List<T>? reorderPartitionItems<T, K>({
+  required List<T> current,
+  required Set<K> movingKeys,
+  required K Function(T item) keyOf,
+  required int targetIndex,
+  required bool insertAfter,
+}) {
+  if (movingKeys.isEmpty ||
+      targetIndex < 0 ||
+      targetIndex >= current.length) {
+    return null;
+  }
+  final targetKey = keyOf(current[targetIndex]);
+  if (movingKeys.contains(targetKey)) return null;
+
+  final moving = <T>[];
+  final remaining = <T>[];
+  for (final item in current) {
+    if (movingKeys.contains(keyOf(item))) {
+      moving.add(item);
+    } else {
+      remaining.add(item);
+    }
+  }
+  if (moving.isEmpty) return null;
+
+  final remainingTargetIndex = remaining.indexWhere(
+    (item) => keyOf(item) == targetKey,
+  );
+  if (remainingTargetIndex < 0) return null;
+
+  final insertIndex = insertAfter
+      ? remainingTargetIndex + 1
+      : remainingTargetIndex;
+  final next = <T>[
+    ...remaining.sublist(0, insertIndex),
+    ...moving,
+    ...remaining.sublist(insertIndex),
+  ];
+
+  var changed = false;
+  for (var i = 0; i < current.length; i++) {
+    if (keyOf(current[i]) != keyOf(next[i])) {
+      changed = true;
+      break;
+    }
+  }
+  return changed ? next : null;
+}
+
+class _DragEdgeAutoScroller {
+  _DragEdgeAutoScroller(this.controller);
+
+  final ScrollController controller;
+  Timer? _timer;
+  double _step = 0;
+
+  void update({
+    required double globalY,
+    required double topThreshold,
+    required double bottomThreshold,
+  }) {
+    const zoneExtent = 68.0;
+    const maxStep = 13.0;
+    if (globalY < topThreshold) {
+      final ratio = ((topThreshold - globalY) / zoneExtent).clamp(0.25, 1.0);
+      _step = -maxStep * ratio;
+    } else if (globalY > bottomThreshold) {
+      final ratio = ((globalY - bottomThreshold) / zoneExtent).clamp(0.25, 1.0);
+      _step = maxStep * ratio;
+    } else {
+      stop();
+      return;
+    }
+    _timer ??= Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (!controller.hasClients || _step == 0) return;
+      final position = controller.position;
+      final next = (position.pixels + _step).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if ((next - position.pixels).abs() >= 0.5) {
+        controller.jumpTo(next);
+      }
+    });
+  }
+
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+    _step = 0;
+  }
+}
+
+class _ReorderInsertionOverlay extends StatelessWidget {
+  const _ReorderInsertionOverlay({
+    required this.showTop,
+    required this.showBottom,
+    required this.child,
+  });
+
+  final bool showTop;
+  final bool showBottom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!showTop && !showBottom) return child;
+    final colors = Theme.of(context).colorScheme;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final lineColor = inkMode ? colors.onSurface : colors.primary;
+
+    Widget indicator({required bool top}) => Positioned(
+      left: 6,
+      right: 6,
+      top: top ? 0 : null,
+      bottom: top ? null : 0,
+      child: IgnorePointer(
+        child: Row(
+          key: ValueKey(
+            top ? 'reorder-insert-line-top' : 'reorder-insert-line-bottom',
+          ),
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: lineColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            Expanded(
+              child: Container(
+                height: 2,
+                decoration: BoxDecoration(
+                  color: lineColor,
+                  borderRadius: BorderRadius.circular(1),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        child,
+        if (showTop) indicator(top: true),
+        if (showBottom) indicator(top: false),
+      ],
+    );
+  }
+}
 
 Future<void> _showUnsupportedImportDialog(
   BuildContext context,
@@ -126,10 +291,23 @@ class LibraryPageState extends State<LibraryPage>
   String _query = '';
   final Set<String> _selectedIds = {};
   final Set<String> _selectedFolderIds = {};
+  final Set<String> _activeDragDocumentIds = {};
+  final Set<String> _activeDragFolderIds = {};
   final _progress = _DocumentListProgress();
+  final ScrollController _scrollController = ScrollController();
+  late final _DragEdgeAutoScroller _edgeAutoScroller = _DragEdgeAutoScroller(
+    _scrollController,
+  );
   bool _creatingSample = false;
   bool _deleting = false;
   bool _dragging = false;
+  double _dragStartOffsetY = 0;
+  String? _hoverFolderId;
+  _FolderDropZone? _hoverFolderZone;
+  String? _hoverDocId;
+  bool _hoverDocAfter = false;
+  List<LibraryFolder>? _optimisticFolders;
+  List<ReadingDocument>? _optimisticDocuments;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
   String? _visibleQuery;
   late List<ReadingDocument> _visibleDocuments;
@@ -167,11 +345,15 @@ class LibraryPageState extends State<LibraryPage>
   @override
   void didUpdateWidget(covariant LibraryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _visibleQuery = null;
-    _maybeStartInitialReveal();
+    if (oldWidget.folders != widget.folders) {
+      _optimisticFolders = null;
+    }
     if (oldWidget.documents != widget.documents) {
+      _optimisticDocuments = null;
       unawaited(_progress.load(widget.documents));
     }
+    _visibleQuery = null;
+    _maybeStartInitialReveal();
   }
 
   void _maybeStartInitialReveal() {
@@ -209,26 +391,36 @@ class LibraryPageState extends State<LibraryPage>
   @override
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
+    _edgeAutoScroller.stop();
+    _scrollController.dispose();
     _progress.dispose();
     _initialReveal.removeStatusListener(_onInitialRevealStatus);
     _initialReveal.dispose();
     super.dispose();
   }
 
+  List<ReadingDocument> get _currentDocuments =>
+      _optimisticDocuments ?? widget.documents;
+
+  List<LibraryFolder> get _currentFolders =>
+      _optimisticFolders ?? widget.folders;
+
   void _updateVisibleEntries(String query) {
     if (_visibleQuery == query) return;
     _visibleQuery = query;
+    final sourceDocs = _currentDocuments;
+    final sourceFolders = _currentFolders;
     _visibleDocuments = query.isEmpty
-        ? widget.documents
-        : widget.documents
+        ? sourceDocs
+        : sourceDocs
               .where((document) {
                 return document.title.toLowerCase().contains(query) ||
                     document.kind.label.toLowerCase().contains(query);
               })
               .toList(growable: false);
     _visibleFolders = query.isEmpty
-        ? widget.folders
-        : widget.folders
+        ? sourceFolders
+        : sourceFolders
               .where((folder) => folder.name.toLowerCase().contains(query))
               .toList(growable: false);
     _reorderTracker.syncOrder([
@@ -242,11 +434,11 @@ class LibraryPageState extends State<LibraryPage>
     LibraryFolder? folder,
   }) => _LibraryMovePayload(
     documents: [
-      ...widget.documents.where((item) => _selectedIds.contains(item.id)),
+      ..._currentDocuments.where((item) => _selectedIds.contains(item.id)),
       if (document != null && !_selectedIds.contains(document.id)) document,
     ],
     folders: [
-      ...widget.folders.where((item) => _selectedFolderIds.contains(item.id)),
+      ..._currentFolders.where((item) => _selectedFolderIds.contains(item.id)),
       if (folder != null && !_selectedFolderIds.contains(folder.id)) folder,
     ],
   );
@@ -312,6 +504,7 @@ class LibraryPageState extends State<LibraryPage>
               : null,
           child: CustomScrollView(
         key: const PageStorageKey('library-scroll'),
+        controller: _scrollController,
         slivers: [
           SliverToBoxAdapter(
             child: FloatingPageTitle(
@@ -385,45 +578,108 @@ class LibraryPageState extends State<LibraryPage>
                   );
                 },
                 itemBuilder: (context, index) {
+                  final canReorder = query.isEmpty;
                   if (index < filteredFolders.length) {
                     final folder = filteredFolders[index];
                     final selected = _selectedFolderIds.contains(folder.id);
+                    final dimmed =
+                        _dragging && _activeDragFolderIds.contains(folder.id);
+                    final feedbackCount = selected
+                        ? _selectionCount
+                        : (_selecting ? _selectionCount + 1 : 1);
                     final folderHeroTag = 'folder-title:root:${folder.id}';
-                    final folderTile = DragTarget<_LibraryMovePayload>(
-                      onWillAcceptWithDetails: (details) =>
-                          !details.data.folders.any(
-                            (item) => item.id == folder.id,
-                          ) &&
-                          (details.data.documents.any(
-                                (document) => document.folderId != folder.id,
-                              ) ||
-                              details.data.folders.isNotEmpty),
-                      onAcceptWithDetails: (details) =>
-                          _moveLibraryItems(details.data, folder),
-                      builder: (context, candidates, _) => _DraggableFolderTile(
-                        folder: folder,
-                        titleHeroTag: folderHeroTag,
-                        dragData: () => _dragSelection(folder: folder),
-                        selected: selected,
-                        selecting: _selecting,
-                        dropTarget: candidates.isNotEmpty,
-                        onDragStarted: () => _selectFolderForDrag(folder),
-                        onDragEnd: _finishDrag,
-                        onTap: () {
-                          if (_selecting) {
-                            _toggleFolderSelection(folder);
-                          } else {
-                            Navigator.of(context).push(
-                              moyuePageRoute<void>(
-                                context: context,
-                                builder: (_) => _FolderPage(
-                                  folder: folder,
-                                  initialDestinations: widget.folders,
-                                  titleHeroTag: folderHeroTag,
-                                ),
+                    final folderTile = Builder(
+                      builder: (rowContext) => DragTarget<_LibraryMovePayload>(
+                        onWillAcceptWithDetails: (details) =>
+                            !details.data.folders.any(
+                              (item) => item.id == folder.id,
+                            ) &&
+                            (details.data.documents.any(
+                                  (document) => document.folderId != folder.id,
+                                ) ||
+                                details.data.folders.isNotEmpty),
+                        onMove: (details) {
+                          final zone = _resolveFolderDropZone(
+                            rowContext,
+                            details,
+                            canReorder:
+                                canReorder &&
+                                details.data.documents.isEmpty &&
+                                details.data.folders.isNotEmpty,
+                          );
+                          _setHoverFolder(folder.id, zone);
+                        },
+                        onLeave: (_) => _clearHoverFolder(folder.id),
+                        onAcceptWithDetails: (details) {
+                          final zone =
+                              (_hoverFolderId == folder.id
+                                  ? _hoverFolderZone
+                                  : null) ??
+                              _resolveFolderDropZone(
+                                rowContext,
+                                details,
+                                canReorder:
+                                    canReorder &&
+                                    details.data.documents.isEmpty &&
+                                    details.data.folders.isNotEmpty,
+                              );
+                          _clearHoverState();
+                          if (zone == _FolderDropZone.before ||
+                              zone == _FolderDropZone.after) {
+                            unawaited(
+                              _reorderFolders(
+                                details.data.folders,
+                                folder,
+                                insertAfter: zone == _FolderDropZone.after,
                               ),
                             );
+                          } else {
+                            unawaited(_moveLibraryItems(details.data, folder));
                           }
+                        },
+                        builder: (context, candidates, _) {
+                          final hoveringThis =
+                              candidates.isNotEmpty &&
+                              _hoverFolderId == folder.id;
+                          final zone = hoveringThis ? _hoverFolderZone : null;
+                          return _ReorderInsertionOverlay(
+                            showTop: zone == _FolderDropZone.before,
+                            showBottom: zone == _FolderDropZone.after,
+                            child: _DraggableFolderTile(
+                              folder: folder,
+                              titleHeroTag: folderHeroTag,
+                              dragData: () => _dragSelection(folder: folder),
+                              selected: selected,
+                              selecting: _selecting,
+                              dimmed: dimmed,
+                              feedbackCount: feedbackCount,
+                              dropTarget:
+                                  candidates.isNotEmpty &&
+                                  (zone == null ||
+                                      zone == _FolderDropZone.inside),
+                              onDragStarted: () => _selectFolderForDrag(folder),
+                              onDragStartOffset: (offset) =>
+                                  _dragStartOffsetY = offset.dy,
+                              onDragUpdate: _handleDragUpdate,
+                              onDragEnd: _finishDrag,
+                              onTap: () {
+                                if (_selecting) {
+                                  _toggleFolderSelection(folder);
+                                } else {
+                                  Navigator.of(context).push(
+                                    moyuePageRoute<void>(
+                                      context: context,
+                                      builder: (_) => _FolderPage(
+                                        folder: folder,
+                                        initialDestinations: _currentFolders,
+                                        titleHeroTag: folderHeroTag,
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                          );
                         },
                       ),
                     );
@@ -445,29 +701,83 @@ class LibraryPageState extends State<LibraryPage>
                   }
                   final document = filtered[index - filteredFolders.length];
                   final selected = _selectedIds.contains(document.id);
+                  final dimmed =
+                      _dragging && _activeDragDocumentIds.contains(document.id);
+                  final feedbackCount = selected
+                      ? _selectionCount
+                      : (_selecting ? _selectionCount + 1 : 1);
                   final docHeroTag = 'doc-title:root:${document.id}';
-                  final docTile = _DraggableDocumentTile(
-                    document: document,
-                    titleHeroTag: docHeroTag,
-                    progress: _progress.watch(document.id),
-                    dragData: () => _dragSelection(document: document),
-                    selected: selected,
-                    selecting: _selecting,
-                    onDragStarted: () => _selectForDrag(document),
-                    onDragEnd: _finishDrag,
-                    onTap: () {
-                      if (_selecting) {
-                        _toggleSelection(document);
-                      } else {
-                        Navigator.of(context).push(
-                          readerDetailRoute(
-                            context,
+                  final docTile = Builder(
+                    builder: (rowContext) => DragTarget<_LibraryMovePayload>(
+                      onWillAcceptWithDetails: (details) =>
+                          canReorder &&
+                          details.data.folders.isEmpty &&
+                          details.data.documents.isNotEmpty &&
+                          !details.data.documents.any(
+                            (item) => item.id == document.id,
+                          ),
+                      onMove: (details) {
+                        final insertAfter = _resolveInsertAfter(
+                          rowContext,
+                          details.offset.dy,
+                        );
+                        _setHoverDoc(document.id, insertAfter);
+                      },
+                      onLeave: (_) => _clearHoverDoc(document.id),
+                      onAcceptWithDetails: (details) {
+                        final insertAfter = _hoverDocId == document.id
+                            ? _hoverDocAfter
+                            : _resolveInsertAfter(
+                                rowContext,
+                                details.offset.dy,
+                              );
+                        _clearHoverState();
+                        unawaited(
+                          _reorderDocuments(
+                            details.data.documents,
                             document,
-                            titleHeroTag: docHeroTag,
+                            insertAfter: insertAfter,
                           ),
                         );
-                      }
-                    },
+                      },
+                      builder: (context, candidates, _) {
+                        final hoveringThis =
+                            candidates.isNotEmpty &&
+                            _hoverDocId == document.id;
+                        return _ReorderInsertionOverlay(
+                          showTop: hoveringThis && !_hoverDocAfter,
+                          showBottom: hoveringThis && _hoverDocAfter,
+                          child: _DraggableDocumentTile(
+                            document: document,
+                            titleHeroTag: docHeroTag,
+                            progress: _progress.watch(document.id),
+                            dragData: () => _dragSelection(document: document),
+                            selected: selected,
+                            selecting: _selecting,
+                            dimmed: dimmed,
+                            feedbackCount: feedbackCount,
+                            onDragStarted: () => _selectForDrag(document),
+                            onDragStartOffset: (offset) =>
+                                _dragStartOffsetY = offset.dy,
+                            onDragUpdate: _handleDragUpdate,
+                            onDragEnd: _finishDrag,
+                            onTap: () {
+                              if (_selecting) {
+                                _toggleSelection(document);
+                              } else {
+                                Navigator.of(context).push(
+                                  readerDetailRoute(
+                                    context,
+                                    document,
+                                    titleHeroTag: docHeroTag,
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        );
+                      },
+                    ),
                   );
                   return MoyueAnimatedListItem(
                     key: ValueKey('lib-doc-row-${document.id}'),
@@ -542,6 +852,12 @@ class LibraryPageState extends State<LibraryPage>
   void _selectForDrag(ReadingDocument document) {
     setState(() {
       _selectedIds.add(document.id);
+      _activeDragDocumentIds
+        ..clear()
+        ..addAll(_selectedIds);
+      _activeDragFolderIds
+        ..clear()
+        ..addAll(_selectedFolderIds);
       _dragging = true;
     });
   }
@@ -563,13 +879,190 @@ class LibraryPageState extends State<LibraryPage>
   void _selectFolderForDrag(LibraryFolder folder) {
     setState(() {
       _selectedFolderIds.add(folder.id);
+      _activeDragDocumentIds
+        ..clear()
+        ..addAll(_selectedIds);
+      _activeDragFolderIds
+        ..clear()
+        ..addAll(_selectedFolderIds);
       _dragging = true;
     });
   }
 
+  void _handleDragUpdate(DragUpdateDetails details) {
+    final media = MediaQuery.of(context);
+    _edgeAutoScroller.update(
+      globalY: details.globalPosition.dy,
+      topThreshold: media.padding.top + 88,
+      bottomThreshold: media.size.height - media.padding.bottom - 148,
+    );
+  }
+
+  double _rowPointerFraction(BuildContext rowContext, double feedbackTopGlobalY) {
+    final renderObject = rowContext.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return 0.5;
+    final height = renderObject.size.height;
+    if (height <= 0) return 0.5;
+    final pointerY = feedbackTopGlobalY + _dragStartOffsetY;
+    final localY = renderObject.globalToLocal(Offset(0, pointerY)).dy;
+    return (localY / height).clamp(0.0, 1.0);
+  }
+
+  _FolderDropZone _resolveFolderDropZone(
+    BuildContext rowContext,
+    DragTargetDetails<_LibraryMovePayload> details, {
+    required bool canReorder,
+  }) {
+    if (!canReorder) return _FolderDropZone.inside;
+    final fraction = _rowPointerFraction(rowContext, details.offset.dy);
+    if (fraction < 0.28) return _FolderDropZone.before;
+    if (fraction > 0.72) return _FolderDropZone.after;
+    return _FolderDropZone.inside;
+  }
+
+  bool _resolveInsertAfter(BuildContext rowContext, double fallbackGlobalY) =>
+      _rowPointerFraction(rowContext, fallbackGlobalY) >= 0.5;
+
+  void _setHoverFolder(String folderId, _FolderDropZone zone) {
+    if (_hoverFolderId == folderId &&
+        _hoverFolderZone == zone &&
+        _hoverDocId == null) {
+      return;
+    }
+    if (zone != _FolderDropZone.inside) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+    setState(() {
+      _hoverFolderId = folderId;
+      _hoverFolderZone = zone;
+      _hoverDocId = null;
+    });
+  }
+
+  void _clearHoverFolder(String folderId) {
+    if (_hoverFolderId != folderId) return;
+    setState(() {
+      _hoverFolderId = null;
+      _hoverFolderZone = null;
+    });
+  }
+
+  void _setHoverDoc(String docId, bool insertAfter) {
+    if (_hoverDocId == docId &&
+        _hoverDocAfter == insertAfter &&
+        _hoverFolderId == null) {
+      return;
+    }
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _hoverDocId = docId;
+      _hoverDocAfter = insertAfter;
+      _hoverFolderId = null;
+      _hoverFolderZone = null;
+    });
+  }
+
+  void _clearHoverDoc(String docId) {
+    if (_hoverDocId != docId) return;
+    setState(() => _hoverDocId = null);
+  }
+
+  void _clearHoverState() {
+    if (_hoverFolderId == null && _hoverDocId == null) return;
+    setState(() {
+      _hoverFolderId = null;
+      _hoverFolderZone = null;
+      _hoverDocId = null;
+    });
+  }
+
   void _finishDrag() {
-    if (!mounted || !_dragging) return;
-    setState(() => _dragging = false);
+    _edgeAutoScroller.stop();
+    _dragStartOffsetY = 0;
+    if (!mounted) return;
+    if (!_dragging &&
+        _hoverFolderId == null &&
+        _hoverDocId == null &&
+        _activeDragDocumentIds.isEmpty &&
+        _activeDragFolderIds.isEmpty) {
+      return;
+    }
+    setState(() {
+      _dragging = false;
+      _activeDragDocumentIds.clear();
+      _activeDragFolderIds.clear();
+      _hoverFolderId = null;
+      _hoverFolderZone = null;
+      _hoverDocId = null;
+    });
+  }
+
+  Future<void> _reorderFolders(
+    List<LibraryFolder> movingFolders,
+    LibraryFolder target, {
+    required bool insertAfter,
+  }) async {
+    final current = _currentFolders;
+    final targetIndex = current.indexWhere((item) => item.id == target.id);
+    final reordered = reorderPartitionItems<LibraryFolder, String>(
+      current: current,
+      movingKeys: {for (final item in movingFolders) item.id},
+      keyOf: (item) => item.id,
+      targetIndex: targetIndex,
+      insertAfter: insertAfter,
+    );
+    if (reordered == null) return;
+    final withOrder = [
+      for (var i = 0; i < reordered.length; i++)
+        reordered[i].copyWith(sortOrder: i),
+    ];
+    setState(() {
+      _optimisticFolders = withOrder;
+      _visibleQuery = null;
+      _selectedIds.clear();
+      _selectedFolderIds.clear();
+    });
+    try {
+      await MoyueStorageService.instance.reorderRootFolders([
+        for (final folder in withOrder) folder.id,
+      ]);
+    } on Object catch (error, stack) {
+      logMoyueFailure('Reorder folders', error, stack);
+    }
+  }
+
+  Future<void> _reorderDocuments(
+    List<ReadingDocument> movingDocs,
+    ReadingDocument target, {
+    required bool insertAfter,
+  }) async {
+    final current = _currentDocuments;
+    final targetIndex = current.indexWhere((item) => item.id == target.id);
+    final reordered = reorderPartitionItems<ReadingDocument, String>(
+      current: current,
+      movingKeys: {for (final item in movingDocs) item.id},
+      keyOf: (item) => item.id,
+      targetIndex: targetIndex,
+      insertAfter: insertAfter,
+    );
+    if (reordered == null) return;
+    final withOrder = [
+      for (var i = 0; i < reordered.length; i++)
+        reordered[i].copyWith(sortOrder: i),
+    ];
+    setState(() {
+      _optimisticDocuments = withOrder;
+      _visibleQuery = null;
+      _selectedIds.clear();
+      _selectedFolderIds.clear();
+    });
+    try {
+      await MoyueStorageService.instance.reorderDocuments([
+        for (final doc in withOrder) doc.id,
+      ]);
+    } on Object catch (error, stack) {
+      logMoyueFailure('Reorder documents', error, stack);
+    }
   }
 
   Future<void> _moveSelected() async {
@@ -995,9 +1488,13 @@ class _DraggableFolderTile extends StatelessWidget {
     required this.dragData,
     required this.selected,
     this.selecting = false,
+    this.dimmed = false,
+    this.feedbackCount = 1,
     required this.dropTarget,
     required this.onTap,
     required this.onDragStarted,
+    this.onDragStartOffset,
+    this.onDragUpdate,
     this.onDragEnd,
     this.titleHeroTag,
   });
@@ -1006,9 +1503,13 @@ class _DraggableFolderTile extends StatelessWidget {
   final _LibraryMovePayload Function() dragData;
   final bool selected;
   final bool selecting;
+  final bool dimmed;
+  final int feedbackCount;
   final bool dropTarget;
   final VoidCallback onTap;
   final VoidCallback onDragStarted;
+  final ValueChanged<Offset>? onDragStartOffset;
+  final ValueChanged<DragUpdateDetails>? onDragUpdate;
   final VoidCallback? onDragEnd;
   final Object? titleHeroTag;
 
@@ -1026,24 +1527,29 @@ class _DraggableFolderTile extends StatelessWidget {
     );
     return _DeferredLongPressDraggable<_LibraryMovePayload>(
       buildData: dragData,
+      onDragStartOffset: onDragStartOffset,
       hapticFeedbackOnStart: true,
       onDragStarted: onDragStarted,
+      onDragUpdate: onDragUpdate,
       onDragEnd: (_) => onDragEnd?.call(),
       feedback: _DragFeedbackScale(
-        child: SizedBox(
-          width: width,
-          child: _FolderTile(
-            folder: folder,
-            selected: true,
-            selecting: true,
-            elevated: true,
-            onTap: () {},
-            onLongPress: null,
+        child: _DragFeedbackStack(
+          count: feedbackCount,
+          child: SizedBox(
+            width: width,
+            child: _FolderTile(
+              folder: folder,
+              selected: true,
+              selecting: true,
+              elevated: true,
+              onTap: () {},
+              onLongPress: null,
+            ),
           ),
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
-      child: tile,
+      child: dimmed ? Opacity(opacity: 0.35, child: tile) : tile,
     );
   }
 }
@@ -1070,12 +1576,23 @@ class _FolderPageState extends State<_FolderPage> {
   late LibraryFolder _folder;
   late String _subPath = widget.subPath;
   final _progress = _DocumentListProgress();
+  final ScrollController _scrollController = ScrollController();
+  late final _DragEdgeAutoScroller _edgeAutoScroller = _DragEdgeAutoScroller(
+    _scrollController,
+  );
   int _reloadGeneration = 0;
   bool _indexReloading = false;
   bool _deleting = false;
   final Set<String> _selectedIds = {};
   final Set<String> _selectedDirectories = {};
+  final Set<String> _activeDragDocumentIds = {};
+  final Set<String> _activeDragDirectories = {};
   bool _dragging = false;
+  double _dragStartOffsetY = 0;
+  String? _hoverDirPath;
+  _FolderDropZone? _hoverDirZone;
+  String? _hoverDocId;
+  bool _hoverDocAfter = false;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
 
   bool get _selecting =>
@@ -1115,6 +1632,8 @@ class _FolderPageState extends State<_FolderPage> {
   @override
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
+    _edgeAutoScroller.stop();
+    _scrollController.dispose();
     _progress.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
     super.dispose();
@@ -1143,6 +1662,7 @@ class _FolderPageState extends State<_FolderPage> {
             child: Center(child: Text(l10n.emptyDirectory)),
           )
         : ListView.separated(
+            controller: _scrollController,
             padding: EdgeInsets.fromLTRB(
               16,
               topInset,
@@ -1179,6 +1699,11 @@ class _FolderPageState extends State<_FolderPage> {
                 final name = children.dirs[index];
                 final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
                 final selected = _selectedDirectories.contains(childPath);
+                final dimmed =
+                    _dragging && _activeDragDirectories.contains(childPath);
+                final feedbackCount = selected
+                    ? _selectionCount
+                    : (_selecting ? _selectionCount + 1 : 1);
                 final subDirHeroTag = 'folder-title:${_folder.id}:$childPath';
                 final subDirDestination = MoveDestination.folder(
                   _folder,
@@ -1188,38 +1713,113 @@ class _FolderPageState extends State<_FolderPage> {
                   key: ValueKey('sub-dir-row-$childPath'),
                   itemId: 'dir:$name',
                   tracker: _reorderTracker,
-                  child: DragTarget<_FolderMovePayload>(
-                    onWillAcceptWithDetails: (details) =>
-                        details.data.canMoveTo(subDirDestination),
-                    onAcceptWithDetails: (details) =>
-                        _moveItems(details.data, subDirDestination),
-                    builder: (context, candidates, _) => _DraggableSubDirTile(
-                      name: name,
-                      titleHeroTag: subDirHeroTag,
-                      docCount: children.dirDocCounts[name] ?? 0,
-                      latestUpdatedAt: children.dirLatestUpdated[name],
-                      selected: selected,
-                      selecting: _selecting,
-                      dropTarget: candidates.isNotEmpty,
-                      dragData: () => _dragSelection(directory: childPath),
-                      onDragStarted: () => _selectDirectoryForDrag(childPath),
-                      onDragEnd: _finishDrag,
-                      onTap: () {
-                        if (_selecting) {
-                          _toggleDirectorySelection(childPath);
-                        } else {
-                          Navigator.of(context).push(
-                            moyuePageRoute<void>(
-                              context: context,
-                              builder: (_) => _FolderPage(
-                                folder: _folder,
-                                subPath: childPath,
-                                initialDestinations: widget.initialDestinations,
-                                titleHeroTag: subDirHeroTag,
+                  child: Builder(
+                    builder: (rowContext) => DragTarget<_FolderMovePayload>(
+                      onWillAcceptWithDetails: (details) {
+                        if (details.data.directories.contains(childPath)) {
+                          return false;
+                        }
+                        final canReorder =
+                            details.data.documents.isEmpty &&
+                            details.data.directories.isNotEmpty;
+                        return canReorder ||
+                            details.data.canMoveTo(subDirDestination);
+                      },
+                      onMove: (details) {
+                        final canReorder =
+                            details.data.documents.isEmpty &&
+                            details.data.directories.isNotEmpty;
+                        final zone = _resolveDirDropZone(
+                          rowContext,
+                          details,
+                          canReorder: canReorder,
+                          canMoveInside: details.data.canMoveTo(
+                            subDirDestination,
+                          ),
+                        );
+                        _setHoverDir(childPath, zone);
+                      },
+                      onLeave: (_) => _clearHoverDir(childPath),
+                      onAcceptWithDetails: (details) {
+                        final canReorder =
+                            details.data.documents.isEmpty &&
+                            details.data.directories.isNotEmpty;
+                        final zone =
+                            (_hoverDirPath == childPath
+                                ? _hoverDirZone
+                                : null) ??
+                            _resolveDirDropZone(
+                              rowContext,
+                              details,
+                              canReorder: canReorder,
+                              canMoveInside: details.data.canMoveTo(
+                                subDirDestination,
                               ),
+                            );
+                        _clearHoverState();
+                        if (zone == _FolderDropZone.before ||
+                            zone == _FolderDropZone.after) {
+                          unawaited(
+                            _reorderSubfolders(
+                              children.dirs,
+                              details.data.directories,
+                              name,
+                              insertAfter: zone == _FolderDropZone.after,
                             ),
                           );
+                        } else if (details.data.canMoveTo(subDirDestination)) {
+                          unawaited(_moveItems(details.data, subDirDestination));
                         }
+                      },
+                      builder: (context, candidates, _) {
+                        final hoveringThis =
+                            candidates.isNotEmpty &&
+                            _hoverDirPath == childPath;
+                        final zone = hoveringThis ? _hoverDirZone : null;
+                        return _ReorderInsertionOverlay(
+                          showTop: zone == _FolderDropZone.before,
+                          showBottom: zone == _FolderDropZone.after,
+                          child: _DraggableSubDirTile(
+                            name: name,
+                            titleHeroTag: subDirHeroTag,
+                            docCount: children.dirDocCounts[name] ?? 0,
+                            latestUpdatedAt: children.dirLatestUpdated[name],
+                            selected: selected,
+                            selecting: _selecting,
+                            dimmed: dimmed,
+                            feedbackCount: feedbackCount,
+                            dropTarget:
+                                candidates.isNotEmpty &&
+                                (zone == null ||
+                                    zone == _FolderDropZone.inside),
+                            dragData: () =>
+                                _dragSelection(directory: childPath),
+                            onDragStarted: () =>
+                                _selectDirectoryForDrag(childPath),
+                            onDragStartOffset: (offset) =>
+                                _dragStartOffsetY = offset.dy,
+                            onDragUpdate: _handleDragUpdate,
+                            onDragEnd: _finishDrag,
+                            onTap: () {
+                              if (_selecting) {
+                                _toggleDirectorySelection(childPath);
+                              } else {
+                                Navigator.of(context).push(
+                                  moyuePageRoute<void>(
+                                    context: context,
+                                    builder: (_) => _FolderPage(
+                                      folder: _folder,
+                                      subPath: childPath,
+                                      initialDestinations:
+                                          widget.initialDestinations,
+                                      titleHeroTag: subDirHeroTag,
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        );
                       },
                     ),
                   ),
@@ -1227,33 +1827,84 @@ class _FolderPageState extends State<_FolderPage> {
               }
               final document = children.docs[index - children.dirs.length];
               final selected = _selectedIds.contains(document.id);
-              final docHeroTag = 'doc-title:${_folder.id}:$_subPath:${document.id}';
+              final dimmed =
+                  _dragging && _activeDragDocumentIds.contains(document.id);
+              final feedbackCount = selected
+                  ? _selectionCount
+                  : (_selecting ? _selectionCount + 1 : 1);
+              final docHeroTag =
+                  'doc-title:${_folder.id}:$_subPath:${document.id}';
               return MoyueAnimatedListItem(
                 key: ValueKey('folder-doc-row-${document.id}'),
                 itemId: 'doc:${document.id}',
                 tracker: _reorderTracker,
-                child: _DraggableDocumentTile(
-                  document: document,
-                  progress: _progress.watch(document.id),
-                  titleHeroTag: docHeroTag,
-                  dragData: () => _dragSelection(document: document),
-                  selected: selected,
-                  selecting: _selecting,
-                  onDragStarted: () => _selectForDrag(document),
-                  onDragEnd: _finishDrag,
-                  onTap: () {
-                    if (_selecting) {
-                      _toggleSelection(document);
-                    } else {
-                      Navigator.of(context).push(
-                        readerDetailRoute(
-                          context,
+                child: Builder(
+                  builder: (rowContext) => DragTarget<_FolderMovePayload>(
+                    onWillAcceptWithDetails: (details) =>
+                        details.data.directories.isEmpty &&
+                        details.data.documents.isNotEmpty &&
+                        !details.data.documents.any(
+                          (item) => item.id == document.id,
+                        ),
+                    onMove: (details) {
+                      final insertAfter = _resolveInsertAfter(
+                        rowContext,
+                        details.offset.dy,
+                      );
+                      _setHoverDoc(document.id, insertAfter);
+                    },
+                    onLeave: (_) => _clearHoverDoc(document.id),
+                    onAcceptWithDetails: (details) {
+                      final insertAfter = _hoverDocId == document.id
+                          ? _hoverDocAfter
+                          : _resolveInsertAfter(rowContext, details.offset.dy);
+                      _clearHoverState();
+                      unawaited(
+                        _reorderFolderDocuments(
+                          children.docs,
+                          details.data.documents,
                           document,
-                          titleHeroTag: docHeroTag,
+                          insertAfter: insertAfter,
                         ),
                       );
-                    }
-                  },
+                    },
+                    builder: (context, candidates, _) {
+                      final hoveringThis =
+                          candidates.isNotEmpty && _hoverDocId == document.id;
+                      return _ReorderInsertionOverlay(
+                        showTop: hoveringThis && !_hoverDocAfter,
+                        showBottom: hoveringThis && _hoverDocAfter,
+                        child: _DraggableDocumentTile(
+                          document: document,
+                          progress: _progress.watch(document.id),
+                          titleHeroTag: docHeroTag,
+                          dragData: () => _dragSelection(document: document),
+                          selected: selected,
+                          selecting: _selecting,
+                          dimmed: dimmed,
+                          feedbackCount: feedbackCount,
+                          onDragStarted: () => _selectForDrag(document),
+                          onDragStartOffset: (offset) =>
+                              _dragStartOffsetY = offset.dy,
+                          onDragUpdate: _handleDragUpdate,
+                          onDragEnd: _finishDrag,
+                          onTap: () {
+                            if (_selecting) {
+                              _toggleSelection(document);
+                            } else {
+                              Navigator.of(context).push(
+                                readerDetailRoute(
+                                  context,
+                                  document,
+                                  titleHeroTag: docHeroTag,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      );
+                    },
+                  ),
                 ),
               );
             },
@@ -1425,8 +2076,28 @@ class _FolderPageState extends State<_FolderPage> {
         }
       }
     }
-    final dirs = dirDocCounts.keys.toList()..sort();
-    docs.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    int? sortOrderOfDir(String name) {
+      final fullPath = _subPath.isEmpty ? name : '$_subPath/$name';
+      return _folder.subfolderSortOrders[fullPath];
+    }
+
+    final dirs = dirDocCounts.keys.toList()
+      ..sort((a, b) {
+        final ao = sortOrderOfDir(a);
+        final bo = sortOrderOfDir(b);
+        if (ao == null && bo != null) return -1;
+        if (ao != null && bo == null) return 1;
+        if (ao != null && bo != null && ao != bo) return ao.compareTo(bo);
+        return a.compareTo(b);
+      });
+    docs.sort((a, b) {
+      final ao = a.sortOrder;
+      final bo = b.sortOrder;
+      if (ao == null && bo != null) return -1;
+      if (ao != null && bo == null) return 1;
+      if (ao != null && bo != null && ao != bo) return ao.compareTo(bo);
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
     return (
       dirs: dirs,
       dirDocCounts: dirDocCounts,
@@ -1462,6 +2133,12 @@ class _FolderPageState extends State<_FolderPage> {
   void _selectForDrag(ReadingDocument document) {
     setState(() {
       _selectedIds.add(document.id);
+      _activeDragDocumentIds
+        ..clear()
+        ..addAll(_selectedIds);
+      _activeDragDirectories
+        ..clear()
+        ..addAll(_selectedDirectories);
       _dragging = true;
     });
   }
@@ -1469,13 +2146,213 @@ class _FolderPageState extends State<_FolderPage> {
   void _selectDirectoryForDrag(String logicalPath) {
     setState(() {
       _selectedDirectories.add(logicalPath);
+      _activeDragDocumentIds
+        ..clear()
+        ..addAll(_selectedIds);
+      _activeDragDirectories
+        ..clear()
+        ..addAll(_selectedDirectories);
       _dragging = true;
     });
   }
 
+  void _handleDragUpdate(DragUpdateDetails details) {
+    final media = MediaQuery.of(context);
+    _edgeAutoScroller.update(
+      globalY: details.globalPosition.dy,
+      topThreshold: media.padding.top + 88,
+      bottomThreshold: media.size.height - media.padding.bottom - 96,
+    );
+  }
+
+  double _rowPointerFraction(BuildContext rowContext, double feedbackTopGlobalY) {
+    final renderObject = rowContext.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return 0.5;
+    final height = renderObject.size.height;
+    if (height <= 0) return 0.5;
+    final pointerY = feedbackTopGlobalY + _dragStartOffsetY;
+    final localY = renderObject.globalToLocal(Offset(0, pointerY)).dy;
+    return (localY / height).clamp(0.0, 1.0);
+  }
+
+  _FolderDropZone _resolveDirDropZone(
+    BuildContext rowContext,
+    DragTargetDetails<_FolderMovePayload> details, {
+    required bool canReorder,
+    required bool canMoveInside,
+  }) {
+    if (!canReorder) return _FolderDropZone.inside;
+    final fraction = _rowPointerFraction(rowContext, details.offset.dy);
+    if (!canMoveInside) {
+      return fraction < 0.5 ? _FolderDropZone.before : _FolderDropZone.after;
+    }
+    if (fraction < 0.28) return _FolderDropZone.before;
+    if (fraction > 0.72) return _FolderDropZone.after;
+    return _FolderDropZone.inside;
+  }
+
+  bool _resolveInsertAfter(BuildContext rowContext, double fallbackGlobalY) =>
+      _rowPointerFraction(rowContext, fallbackGlobalY) >= 0.5;
+
+  void _setHoverDir(String dirPath, _FolderDropZone zone) {
+    if (_hoverDirPath == dirPath &&
+        _hoverDirZone == zone &&
+        _hoverDocId == null) {
+      return;
+    }
+    if (zone != _FolderDropZone.inside) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+    setState(() {
+      _hoverDirPath = dirPath;
+      _hoverDirZone = zone;
+      _hoverDocId = null;
+    });
+  }
+
+  void _clearHoverDir(String dirPath) {
+    if (_hoverDirPath != dirPath) return;
+    setState(() {
+      _hoverDirPath = null;
+      _hoverDirZone = null;
+    });
+  }
+
+  void _setHoverDoc(String docId, bool insertAfter) {
+    if (_hoverDocId == docId &&
+        _hoverDocAfter == insertAfter &&
+        _hoverDirPath == null) {
+      return;
+    }
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _hoverDocId = docId;
+      _hoverDocAfter = insertAfter;
+      _hoverDirPath = null;
+      _hoverDirZone = null;
+    });
+  }
+
+  void _clearHoverDoc(String docId) {
+    if (_hoverDocId != docId) return;
+    setState(() => _hoverDocId = null);
+  }
+
+  void _clearHoverState() {
+    if (_hoverDirPath == null && _hoverDocId == null) return;
+    setState(() {
+      _hoverDirPath = null;
+      _hoverDirZone = null;
+      _hoverDocId = null;
+    });
+  }
+
   void _finishDrag() {
-    if (!mounted || !_dragging) return;
-    setState(() => _dragging = false);
+    _edgeAutoScroller.stop();
+    _dragStartOffsetY = 0;
+    if (!mounted) return;
+    if (!_dragging &&
+        _hoverDirPath == null &&
+        _hoverDocId == null &&
+        _activeDragDocumentIds.isEmpty &&
+        _activeDragDirectories.isEmpty) {
+      return;
+    }
+    setState(() {
+      _dragging = false;
+      _activeDragDocumentIds.clear();
+      _activeDragDirectories.clear();
+      _hoverDirPath = null;
+      _hoverDirZone = null;
+      _hoverDocId = null;
+    });
+  }
+
+  Future<void> _reorderSubfolders(
+    List<String> currentDirNames,
+    List<String> movingPaths,
+    String targetName, {
+    required bool insertAfter,
+  }) async {
+    final fullPaths = [
+      for (final name in currentDirNames)
+        _subPath.isEmpty ? name : '$_subPath/$name',
+    ];
+    final targetPath = _subPath.isEmpty ? targetName : '$_subPath/$targetName';
+    final targetIndex = fullPaths.indexOf(targetPath);
+    final reorderedPaths = reorderPartitionItems<String, String>(
+      current: fullPaths,
+      movingKeys: movingPaths.toSet(),
+      keyOf: (path) => path,
+      targetIndex: targetIndex,
+      insertAfter: insertAfter,
+    );
+    if (reorderedPaths == null) return;
+
+    final nextOrders = Map<String, int>.of(_folder.subfolderSortOrders);
+    for (var i = 0; i < reorderedPaths.length; i++) {
+      nextOrders[reorderedPaths[i]] = i;
+    }
+    final nextSubfolderPaths = <String>{
+      ..._folder.subfolderPaths,
+      ...reorderedPaths,
+    }.toList(growable: false);
+
+    setState(() {
+      _folder = _folder.copyWith(
+        subfolderPaths: nextSubfolderPaths,
+        subfolderSortOrders: Map.unmodifiable(nextOrders),
+      );
+      _selectedIds.clear();
+      _selectedDirectories.clear();
+    });
+    try {
+      await MoyueStorageService.instance.reorderSubfolders(
+        rootFolder: _folder,
+        orderedSubfolderPaths: reorderedPaths,
+      );
+    } on Object catch (error, stack) {
+      logMoyueFailure('Reorder subfolders', error, stack);
+    }
+  }
+
+  Future<void> _reorderFolderDocuments(
+    List<ReadingDocument> currentDocs,
+    List<ReadingDocument> movingDocs,
+    ReadingDocument target, {
+    required bool insertAfter,
+  }) async {
+    final targetIndex = currentDocs.indexWhere((item) => item.id == target.id);
+    final reordered = reorderPartitionItems<ReadingDocument, String>(
+      current: currentDocs,
+      movingKeys: {for (final doc in movingDocs) doc.id},
+      keyOf: (doc) => doc.id,
+      targetIndex: targetIndex,
+      insertAfter: insertAfter,
+    );
+    if (reordered == null) return;
+
+    final orderById = <String, int>{
+      for (var i = 0; i < reordered.length; i++) reordered[i].id: i,
+    };
+    final updatedAllDocs = [
+      for (final doc in _folder.documents)
+        orderById.containsKey(doc.id)
+            ? doc.copyWith(sortOrder: orderById[doc.id])
+            : doc,
+    ];
+    setState(() {
+      _folder = _folder.copyWith(documents: updatedAllDocs);
+      _selectedIds.clear();
+      _selectedDirectories.clear();
+    });
+    try {
+      await MoyueStorageService.instance.reorderDocuments([
+        for (final doc in reordered) doc.id,
+      ]);
+    } on Object catch (error, stack) {
+      logMoyueFailure('Reorder folder documents', error, stack);
+    }
   }
 
   Future<void> _showSelectionActions() async {
@@ -1999,10 +2876,14 @@ class _DraggableSubDirTile extends StatelessWidget {
     this.latestUpdatedAt,
     required this.selected,
     this.selecting = false,
+    this.dimmed = false,
+    this.feedbackCount = 1,
     this.dropTarget = false,
     required this.dragData,
     required this.onTap,
     required this.onDragStarted,
+    this.onDragStartOffset,
+    this.onDragUpdate,
     required this.onDragEnd,
     this.titleHeroTag,
   });
@@ -2012,10 +2893,14 @@ class _DraggableSubDirTile extends StatelessWidget {
   final DateTime? latestUpdatedAt;
   final bool selected;
   final bool selecting;
+  final bool dimmed;
+  final int feedbackCount;
   final bool dropTarget;
   final _FolderMovePayload Function() dragData;
   final VoidCallback onTap;
   final VoidCallback onDragStarted;
+  final ValueChanged<Offset>? onDragStartOffset;
+  final ValueChanged<DragUpdateDetails>? onDragUpdate;
   final VoidCallback onDragEnd;
   final Object? titleHeroTag;
 
@@ -2034,25 +2919,30 @@ class _DraggableSubDirTile extends StatelessWidget {
     );
     return _DeferredLongPressDraggable<_FolderMovePayload>(
       buildData: dragData,
+      onDragStartOffset: onDragStartOffset,
       hapticFeedbackOnStart: true,
       onDragStarted: onDragStarted,
+      onDragUpdate: onDragUpdate,
       onDragEnd: (_) => onDragEnd(),
       feedback: _DragFeedbackScale(
-        child: SizedBox(
-          width: width,
-          child: _SubDirTile(
-            name: name,
-            docCount: docCount,
-            latestUpdatedAt: latestUpdatedAt,
-            selected: true,
-            selecting: true,
-            elevated: true,
-            onTap: () {},
+        child: _DragFeedbackStack(
+          count: feedbackCount,
+          child: SizedBox(
+            width: width,
+            child: _SubDirTile(
+              name: name,
+              docCount: docCount,
+              latestUpdatedAt: latestUpdatedAt,
+              selected: true,
+              selecting: true,
+              elevated: true,
+              onTap: () {},
+            ),
           ),
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
-      child: tile,
+      child: dimmed ? Opacity(opacity: 0.35, child: tile) : tile,
     );
   }
 }
@@ -2287,7 +3177,10 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
     required this.onDragStarted,
     required this.selected,
     this.selecting = false,
+    this.dimmed = false,
+    this.feedbackCount = 1,
     required this.progress,
+    this.onDragStartOffset,
     this.onDragUpdate,
     this.onDragEnd,
     this.titleHeroTag,
@@ -2297,10 +3190,13 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
   final T Function() dragData;
   final VoidCallback onTap;
   final VoidCallback onDragStarted;
+  final ValueChanged<Offset>? onDragStartOffset;
   final ValueChanged<DragUpdateDetails>? onDragUpdate;
   final VoidCallback? onDragEnd;
   final bool selected;
   final bool selecting;
+  final bool dimmed;
+  final int feedbackCount;
   final ValueNotifier<ReadingProgress?> progress;
   final Object? titleHeroTag;
 
@@ -2320,26 +3216,109 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
     );
     return _DeferredLongPressDraggable<T>(
       buildData: dragData,
+      onDragStartOffset: onDragStartOffset,
       hapticFeedbackOnStart: true,
       onDragStarted: onDragStarted,
       onDragUpdate: onDragUpdate,
       onDragEnd: (_) => onDragEnd?.call(),
       feedback: _DragFeedbackScale(
-        child: SizedBox(
-          width: width,
-          child: _DocumentTile(
-            document: document,
-            progress: progress,
-            onTap: () {},
-            onLongPress: null,
-            selected: true,
-            selecting: true,
-            elevated: true,
+        child: _DragFeedbackStack(
+          count: feedbackCount,
+          child: SizedBox(
+            width: width,
+            child: _DocumentTile(
+              document: document,
+              progress: progress,
+              onTap: () {},
+              onLongPress: null,
+              selected: true,
+              selecting: true,
+              elevated: true,
+            ),
           ),
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
-      child: tile,
+      child: dimmed ? Opacity(opacity: 0.35, child: tile) : tile,
+    );
+  }
+}
+
+/// Renders subtle stacked paper layers and a crisp count badge when dragging
+/// multiple selected items together.
+class _DragFeedbackStack extends StatelessWidget {
+  const _DragFeedbackStack({required this.count, required this.child});
+
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 1) return child;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final layers = math.min(count - 1, 2);
+    final layerRadius = BorderRadius.circular(inkMode ? 4 : 16);
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        for (var i = layers; i >= 1; i--)
+          Positioned.fill(
+            child: Transform.translate(
+              offset: Offset(i * 4.0, i * 5.0),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: inkMode
+                      ? colors.surface
+                      : colors.surfaceContainerHigh.withValues(
+                          alpha: i == 1 ? 0.92 : 0.78,
+                        ),
+                  borderRadius: layerRadius,
+                  border: Border.all(
+                    color: inkMode
+                        ? colors.onSurface.withValues(alpha: 0.5)
+                        : colors.outlineVariant.withValues(alpha: 0.65),
+                    width: 0.8,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        child,
+        Positioned(
+          top: -8,
+          right: -6,
+          child: Container(
+            key: const ValueKey('drag-selection-count-badge'),
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: inkMode ? colors.onSurface : colors.primary,
+              borderRadius: BorderRadius.circular(13),
+              boxShadow: inkMode
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.16),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '$count',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: inkMode ? colors.surface : colors.onPrimary,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -2348,18 +3327,26 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
 /// selection then so building or scrolling a row needs no selection scan.
 class _DeferredLongPressDraggable<T extends Object>
     extends LongPressDraggable<T> {
-  const _DeferredLongPressDraggable({
+  _DeferredLongPressDraggable({
     required this.buildData,
     required super.child,
     required super.feedback,
+    this.onDragStartOffset,
     super.childWhenDragging,
     super.hapticFeedbackOnStart,
     super.onDragStarted,
     super.onDragUpdate,
     super.onDragEnd,
-  });
+  }) : super(
+         dragAnchorStrategy: (draggable, context, position) {
+           final offset = childDragAnchorStrategy(draggable, context, position);
+           onDragStartOffset?.call(offset);
+           return offset;
+         },
+       );
 
   final T Function() buildData;
+  final ValueChanged<Offset>? onDragStartOffset;
 
   @override
   T get data => buildData();

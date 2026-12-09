@@ -1330,4 +1330,102 @@ void main() {
     expect(loaded.hasCustomTitle, isFalse);
     expect(loaded.lastRefreshedAt, isNotNull);
   });
+
+  test('分区拖动排序持久保存首页文件夹、文档与嵌套子目录顺序，新增项默认置顶', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-sort-order-');
+    final store = _IndexedMemoryStore(root);
+    var service = DocumentPackageService(store: store);
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+
+    // 1. 首页根文件夹排序 + 新增文件夹默认置顶
+    await service.createFolder('甲');
+    await service.createFolder('乙');
+    await service.createFolder('丙');
+    var folders = await service.loadFolders(includeContent: false);
+    final byName = {for (final f in folders) f.name: f};
+    await service.reorderRootFolders([
+      byName['丙']!.id,
+      byName['甲']!.id,
+      byName['乙']!.id,
+    ]);
+
+    await service.close();
+    service = DocumentPackageService(store: store);
+    folders = await service.loadFolders(includeContent: false);
+    expect(folders.map((f) => f.name).toList(), ['丙', '甲', '乙']);
+
+    await service.createFolder('丁');
+    folders = await service.loadFolders(includeContent: false);
+    expect(folders.map((f) => f.name).toList(), ['丁', '丙', '甲', '乙']);
+
+    // 2. 首页独立文档排序 + 新增文档默认置顶
+    final d1 = await service.saveMarkdown(title: '文1', content: '# 1');
+    final d2 = await service.saveMarkdown(title: '文2', content: '# 2');
+    final d3 = await service.saveMarkdown(title: '文3', content: '# 3');
+    await service.reorderDocuments([d3.id, d1.id, d2.id]);
+
+    await service.close();
+    service = DocumentPackageService(store: store);
+    var docs = await service.loadDocuments(includeContent: false);
+    expect(docs.map((d) => d.title).toList(), ['文3', '文1', '文2']);
+
+    await service.saveMarkdown(title: '文4', content: '# 4');
+    docs = await service.loadDocuments(includeContent: false);
+    expect(docs.map((d) => d.title).toList(), ['文4', '文3', '文1', '文2']);
+
+    // 3. 文件夹内显式/隐式子目录与文档排序均持久保存
+    final targetRoot = folders.firstWhere((f) => f.name == '甲');
+    await service.createSubfolder(
+      rootFolder: targetRoot,
+      parentPath: '',
+      name: '章节A',
+    );
+    await service.createSubfolder(
+      rootFolder: targetRoot,
+      parentPath: '',
+      name: '章节C',
+    );
+    // 通过文档逻辑路径制造隐式子目录「章节B」
+    final inB = await service.importIntoFolder(
+      folder: targetRoot,
+      fileName: '隐式文.md',
+      bytes: Uint8List.fromList(utf8.encode('# B')),
+      logicalDirectory: '章节B',
+    );
+    expect(inB.logicalPath, '章节B/隐式文.md');
+
+    final fDoc1 = await service.importIntoFolder(
+      folder: targetRoot,
+      fileName: '内1.md',
+      bytes: Uint8List.fromList(utf8.encode('# 1')),
+    );
+    final fDoc2 = await service.importIntoFolder(
+      folder: targetRoot,
+      fileName: '内2.md',
+      bytes: Uint8List.fromList(utf8.encode('# 2')),
+    );
+
+    await service.reorderSubfolders(
+      rootFolder: targetRoot,
+      orderedSubfolderPaths: const ['章节B', '章节C', '章节A'],
+    );
+    await service.reorderDocuments([fDoc2.id, fDoc1.id]);
+
+    await service.close();
+    service = DocumentPackageService(store: store);
+    final reloadedRoot = (await service.loadFolders(
+      includeContent: false,
+    )).firstWhere((f) => f.id == targetRoot.id);
+    expect(reloadedRoot.subfolderSortOrders['章节B'], 0);
+    expect(reloadedRoot.subfolderSortOrders['章节C'], 1);
+    expect(reloadedRoot.subfolderSortOrders['章节A'], 2);
+
+    final reloadedDocs = reloadedRoot.documents
+        .where((d) => d.id == fDoc1.id || d.id == fDoc2.id)
+        .toList();
+    expect(reloadedDocs.map((d) => d.id).toList(), [fDoc2.id, fDoc1.id]);
+  });
 }

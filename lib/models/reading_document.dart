@@ -26,6 +26,7 @@ class ReadingDocument {
     this.folderId,
     this.relativePath,
     this.logicalPath,
+    this.sortOrder,
   });
 
   final String id;
@@ -50,6 +51,9 @@ class ReadingDocument {
   /// 文档在用户文件夹中的可见路径。物理路径可用 ID 隔离，二者不可混用。
   final String? logicalPath;
 
+  /// 同分区内用户手动拖动排序后的顺序索引；空值表示尚未手动排序。
+  final int? sortOrder;
+
   ReadingDocument copyWith({
     String? id,
     String? title,
@@ -66,6 +70,7 @@ class ReadingDocument {
     String? folderId,
     String? relativePath,
     String? logicalPath,
+    int? sortOrder,
   }) => ReadingDocument(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -85,6 +90,7 @@ class ReadingDocument {
     folderId: folderId ?? this.folderId,
     relativePath: relativePath ?? this.relativePath,
     logicalPath: logicalPath ?? this.logicalPath,
+    sortOrder: sortOrder ?? this.sortOrder,
   );
 
   ReadingDocument get metadata => copyWith(content: '', contentLoaded: false);

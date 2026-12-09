@@ -2730,6 +2730,276 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
   });
+
+  test('reorderPartitionItems 支持单项与多选整组保持相对顺序重排并过滤无效落点', () {
+    final items = ['A', 'B', 'C', 'D', 'E'];
+    // 单项前移与后移
+    expect(
+      reorderPartitionItems<String, String>(
+        current: items,
+        movingKeys: const {'D'},
+        keyOf: (s) => s,
+        targetIndex: 1,
+        insertAfter: false,
+      ),
+      ['A', 'D', 'B', 'C', 'E'],
+    );
+    // 多选整组 {A, D} 移到 B 后面，保持 A 在 D 前的相对顺序
+    expect(
+      reorderPartitionItems<String, String>(
+        current: items,
+        movingKeys: const {'A', 'D'},
+        keyOf: (s) => s,
+        targetIndex: 1,
+        insertAfter: true,
+      ),
+      ['B', 'A', 'D', 'C', 'E'],
+    );
+    // 落点在自身选中项上或顺序无变化时返回 null
+    expect(
+      reorderPartitionItems<String, String>(
+        current: items,
+        movingKeys: const {'A', 'D'},
+        keyOf: (s) => s,
+        targetIndex: 3,
+        insertAfter: false,
+      ),
+      isNull,
+    );
+    expect(
+      reorderPartitionItems<String, String>(
+        current: items,
+        movingKeys: const {'A'},
+        keyOf: (s) => s,
+        targetIndex: 1,
+        insertAfter: false,
+      ),
+      isNull,
+    );
+  });
+
+  testWidgets('多选拖动展示堆叠数量角标并同步压暗所有选中项，支持整组同区排序且禁止跨区穿插', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    LibraryFolder makeFolder(String id, String name) => LibraryFolder(
+      id: id,
+      name: name,
+      documents: const [],
+      updatedAt: DateTime(2026),
+    );
+    ReadingDocument makeDoc(String id, String title) => ReadingDocument(
+      id: id,
+      title: title,
+      content: '# $title',
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+      relativePath: 'markdown/$id/$title.md',
+    );
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Scaffold(
+            body: LibraryPage(
+              folders: [
+                makeFolder('f1', '夹1'),
+                makeFolder('f2', '夹2'),
+                makeFolder('f3', '夹3'),
+              ],
+              documents: [
+                makeDoc('d1', '文1'),
+                makeDoc('d2', '文2'),
+                makeDoc('d3', '文3'),
+              ],
+              loading: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 多选 文1 + 文3，然后拖动 文1
+    await tester.longPress(find.text('文1'));
+    await tester.pump();
+    await tester.tap(find.text('文3'));
+    await tester.pump();
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text('文1')));
+    await tester.pump(const Duration(milliseconds: 650));
+    await gesture.moveBy(const Offset(0, 12));
+    await tester.pump();
+
+    // 浮卡显示多选数量角标「2」
+    final badge = find.byKey(const ValueKey('drag-selection-count-badge'));
+    expect(badge, findsOneWidget);
+    expect(find.descendant(of: badge, matching: find.text('2')), findsOneWidget);
+
+    // 另一项选中文档「文3」同步压暗到 0.35
+    final doc3Opacity = tester.widget<Opacity>(
+      find
+          .ancestor(
+            of: find.text('文3'),
+            matching: find.byType(Opacity),
+          )
+          .first,
+    );
+    expect(doc3Opacity.opacity, closeTo(0.35, 0.01));
+
+    // 拖到文件夹「夹2」上方：不允许文件排入文件夹区（不出现排序插入线）
+    final folder2Rect = tester.getRect(find.byKey(const ValueKey('lib-folder-row-f2')));
+    await gesture.moveTo(Offset(folder2Rect.center.dx, folder2Rect.top + 6));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsNothing);
+    expect(find.byKey(const ValueKey('reorder-insert-line-bottom')), findsNothing);
+
+    // 拖到「文2」下半区：亮起下缘插入线，松手后整组 [文1, 文3] 排到 文2 后面
+    final doc2Rect = tester.getRect(find.byKey(const ValueKey('lib-doc-row-d2')));
+    await gesture.moveTo(Offset(doc2Rect.center.dx, doc2Rect.bottom - 8));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reorder-insert-line-bottom')), findsOneWidget);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // 验证新顺序：文件夹仍在上方 [夹1, 夹2, 夹3]，文档整组重排为 [文2, 文1, 文3]
+    final yF1 = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f1'))).dy;
+    final yF3 = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f3'))).dy;
+    final yD2 = tester.getTopLeft(find.byKey(const ValueKey('lib-doc-row-d2'))).dy;
+    final yD1 = tester.getTopLeft(find.byKey(const ValueKey('lib-doc-row-d1'))).dy;
+    final yD3 = tester.getTopLeft(find.byKey(const ValueKey('lib-doc-row-d3'))).dy;
+    expect(yF1, lessThan(yF3));
+    expect(yF3, lessThan(yD2));
+    expect(yD2, lessThan(yD1));
+    expect(yD1, lessThan(yD3));
+
+    // 2. 拖动文件夹「夹3」到「夹1」上缘 20% 热区：亮起上缘插入线并排到最前
+    final f3Gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('lib-folder-row-f3'))),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    final folder1Rect = tester.getRect(find.byKey(const ValueKey('lib-folder-row-f1')));
+    await f3Gesture.moveTo(Offset(folder1Rect.center.dx, folder1Rect.top + 6));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsOneWidget);
+
+    // 拖到文件区「文2」上：文件夹不能穿插排入文件区
+    final doc2Now = tester.getRect(find.byKey(const ValueKey('lib-doc-row-d2')));
+    await f3Gesture.moveTo(Offset(doc2Now.center.dx, doc2Now.top + 6));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsNothing);
+    expect(find.byKey(const ValueKey('reorder-insert-line-bottom')), findsNothing);
+
+    // 回到「夹1」上缘松手，完成文件夹排序
+    await f3Gesture.moveTo(Offset(folder1Rect.center.dx, folder1Rect.top + 6));
+    await tester.pump();
+    await f3Gesture.up();
+    await tester.pumpAndSettle();
+
+    final yF3After = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f3'))).dy;
+    final yF1After = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f1'))).dy;
+    final yF2After = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f2'))).dy;
+    expect(yF3After, lessThan(yF1After));
+    expect(yF1After, lessThan(yF2After));
+  });
+
+  testWidgets('文件夹页支持子文件夹与文档各自独立拖动排序且不穿插', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    final folder = LibraryFolder(
+      id: 'sort-folder',
+      name: '排序书库',
+      updatedAt: DateTime(2026),
+      subfolderPaths: const ['子A', '子B', '子C'],
+      documents: [
+        ReadingDocument(
+          id: 'fd1',
+          title: '内文1',
+          content: '# 1',
+          kind: DocumentKind.markdown,
+          updatedAt: DateTime(2026, 1, 2),
+          folderId: 'sort-folder',
+          relativePath: 'markdown/sort-folder/fd1.md',
+          logicalPath: '内文1.md',
+        ),
+        ReadingDocument(
+          id: 'fd2',
+          title: '内文2',
+          content: '# 2',
+          kind: DocumentKind.markdown,
+          updatedAt: DateTime(2026, 1, 1),
+          folderId: 'sort-folder',
+          relativePath: 'markdown/sort-folder/fd2.md',
+          logicalPath: '内文2.md',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Scaffold(
+            body: LibraryPage(
+              documents: const [],
+              folders: [folder],
+              loading: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('排序书库'));
+    await tester.pumpAndSettle();
+
+    // 1. 拖动子文件夹「子C」到「子A」上缘排序
+    final dirGesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('sub-dir-row-子C'))),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    final dirARect = tester.getRect(find.byKey(const ValueKey('sub-dir-row-子A')));
+    await dirGesture.moveTo(Offset(dirARect.center.dx, dirARect.top + 6));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsOneWidget);
+    await dirGesture.up();
+    await tester.pumpAndSettle();
+
+    final yC = tester.getTopLeft(find.byKey(const ValueKey('sub-dir-row-子C'))).dy;
+    final yA = tester.getTopLeft(find.byKey(const ValueKey('sub-dir-row-子A'))).dy;
+    final yB = tester.getTopLeft(find.byKey(const ValueKey('sub-dir-row-子B'))).dy;
+    expect(yC, lessThan(yA));
+    expect(yA, lessThan(yB));
+
+    // 2. 拖动文档「内文2」到「内文1」上缘排序
+    final docGesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('folder-doc-row-fd2'))),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    final doc1Rect = tester.getRect(find.byKey(const ValueKey('folder-doc-row-fd1')));
+    await docGesture.moveTo(Offset(doc1Rect.center.dx, doc1Rect.top + 8));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsOneWidget);
+    await docGesture.up();
+    await tester.pumpAndSettle();
+
+    final yFd2 = tester.getTopLeft(find.byKey(const ValueKey('folder-doc-row-fd2'))).dy;
+    final yFd1 = tester.getTopLeft(find.byKey(const ValueKey('folder-doc-row-fd1'))).dy;
+    expect(yB, lessThan(yFd2));
+    expect(yFd2, lessThan(yFd1));
+  });
 }
 
 Future<void> _pumpIo(WidgetTester tester) async {
