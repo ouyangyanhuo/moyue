@@ -2,20 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Circular author avatar rendered from the bundled WebP asset.
-///
-/// Uses a restrained paper-thin border in standard/dark modes and applies a
-/// crisp monochrome ink filter in Ink Mode.
 class MoyueAuthorAvatar extends StatelessWidget {
   const MoyueAuthorAvatar({this.size = 52, super.key});
 
   static const String assetPath = 'assets/images/author_avatar.webp';
-
-  static const ColorFilter _inkGrayscaleFilter = ColorFilter.matrix(<double>[
-    0.2551, 0.8582, 0.0866, 0, -24,
-    0.2551, 0.8582, 0.0866, 0, -24,
-    0.2551, 0.8582, 0.0866, 0, -24,
-    0, 0, 0, 1, 0,
-  ]);
 
   final double size;
 
@@ -27,7 +17,7 @@ class MoyueAuthorAvatar extends StatelessWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final decodeWidth = (size * dpr).round().clamp(64, 512);
 
-    Widget image = Image.asset(
+    final image = Image.asset(
       assetPath,
       width: size,
       height: size,
@@ -47,10 +37,6 @@ class MoyueAuthorAvatar extends StatelessWidget {
         ),
       ),
     );
-
-    if (inkMode) {
-      image = ColorFiltered(colorFilter: _inkGrayscaleFilter, child: image);
-    }
 
     return DecoratedBox(
       decoration: BoxDecoration(
