@@ -18,6 +18,38 @@ enum MoyueFontFamily { system, claude, rounded, ink }
 
 enum MarkdownRenderingMode { segmented, wholeDocument }
 
+enum MoyuePaperStyle { daolin, cotton, xuan }
+
+@immutable
+class MoyuePaperAppearance {
+  const MoyuePaperAppearance({
+    this.style = MoyuePaperStyle.daolin,
+    this.strength = defaultStrength,
+  });
+
+  static const double defaultStrength = 0.60;
+
+  final MoyuePaperStyle style;
+
+  /// Normalized paper texture intensity in `0.0 .. 1.0` (`0% .. 100%`).
+  final double strength;
+
+  MoyuePaperAppearance copyWith({MoyuePaperStyle? style, double? strength}) =>
+      MoyuePaperAppearance(
+        style: style ?? this.style,
+        strength: strength ?? this.strength,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is MoyuePaperAppearance &&
+      other.style == style &&
+      other.strength == strength;
+
+  @override
+  int get hashCode => Object.hash(style, strength);
+}
+
 enum MoyueImageCompressionPreset {
   original(quality: 100, maxDimension: 0),
   high(quality: 90, maxDimension: 2560),
@@ -45,6 +77,9 @@ abstract interface class DisplayModeController implements Listenable {
   bool get effectiveReduceMotion;
   double get glassOpacity;
   ValueListenable<double> get glassOpacityChanges;
+  MoyuePaperStyle get paperStyle;
+  double get paperTextureStrength;
+  ValueListenable<MoyuePaperAppearance> get paperAppearanceChanges;
   bool get htmlWebViewEnabled;
   bool get saveRssImagesLocally;
   MoyueImageCompressionPreset get imageCompressionPreset;
@@ -78,6 +113,9 @@ abstract interface class DisplayModeController implements Listenable {
   Future<void> setAppFontScale(double value);
   void setGlassOpacity(double value);
   Future<void> saveGlassOpacity();
+  void setPaperStyle(MoyuePaperStyle value);
+  void setPaperTextureStrength(double value);
+  Future<void> savePaperTextureStrength();
   void setThemePreference(MoyueThemePreference value);
   void setLocalePreference(MoyueLocalePreference value);
   void setAppFontFamily(MoyueFontFamily value);
@@ -103,6 +141,11 @@ class MoyueDisplayPreferences extends ChangeNotifier
   final _glassOpacity = ValueNotifier<double>(0);
   bool _glassOpacityEdited = false;
   Future<void> _glassOpacityWrite = Future<void>.value();
+  final _paperAppearance = ValueNotifier<MoyuePaperAppearance>(
+    const MoyuePaperAppearance(),
+  );
+  bool _paperAppearanceEdited = false;
+  Future<void> _paperAppearanceWrite = Future<void>.value();
   MoyueThemePreference _themePreference = MoyueThemePreference.system;
   MoyueLocalePreference _localePreference = MoyueLocalePreference.system;
   MoyueFontFamily _appFontFamily = MoyueFontFamily.system;
@@ -125,6 +168,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const _reduceMotionKey = 'display.reduce_motion';
   static const _appFontScaleKey = 'display.app_font_scale';
   static const _glassOpacityKey = 'display.glass_opacity';
+  static const _paperStyleKey = 'display.paper_style';
+  static const _paperTextureStrengthKey = 'display.paper_texture_strength';
   static const _themePreferenceKey = 'display.theme_preference';
   static const _localePreferenceKey = 'i18n.locale_preference';
   static const _fontFamilyKey = 'display.app_font_family';
@@ -142,6 +187,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _reduceMotionKey,
     _appFontScaleKey,
     _glassOpacityKey,
+    _paperStyleKey,
+    _paperTextureStrengthKey,
     _themePreferenceKey,
     _localePreferenceKey,
     _fontFamilyKey,
@@ -165,6 +212,13 @@ class MoyueDisplayPreferences extends ChangeNotifier
   double get glassOpacity => _glassOpacity.value;
   @override
   ValueListenable<double> get glassOpacityChanges => _glassOpacity;
+  @override
+  MoyuePaperStyle get paperStyle => _paperAppearance.value.style;
+  @override
+  double get paperTextureStrength => _paperAppearance.value.strength;
+  @override
+  ValueListenable<MoyuePaperAppearance> get paperAppearanceChanges =>
+      _paperAppearance;
   @override
   bool get htmlWebViewEnabled => _htmlWebViewEnabled;
   @override
@@ -247,6 +301,14 @@ class MoyueDisplayPreferences extends ChangeNotifier
       final reduceMotionValue = read<bool>(_reduceMotionKey) ?? false;
       final fontValue = read<num>(_appFontScaleKey)?.toDouble() ?? 1.0;
       final storedOpacity = read<num>(_glassOpacityKey)?.toDouble() ?? 0.0;
+      final paperStyleValue = _enumByName(
+        MoyuePaperStyle.values,
+        read<String>(_paperStyleKey),
+        MoyuePaperStyle.daolin,
+      );
+      final storedPaperStrength =
+          read<num>(_paperTextureStrengthKey)?.toDouble() ??
+          MoyuePaperAppearance.defaultStrength;
       final themeValue = _enumByName(
         MoyueThemePreference.values,
         read<String>(_themePreferenceKey),
@@ -289,6 +351,14 @@ class MoyueDisplayPreferences extends ChangeNotifier
           : storedOpacity.isFinite
           ? storedOpacity.clamp(0.0, maxGlassOpacity)
           : 0.0;
+      final nextPaperAppearance = _paperAppearanceEdited
+          ? _paperAppearance.value
+          : MoyuePaperAppearance(
+              style: paperStyleValue,
+              strength: storedPaperStrength.isFinite
+                  ? storedPaperStrength.clamp(0.0, 1.0)
+                  : MoyuePaperAppearance.defaultStrength,
+            );
       final nextDynamicSupported =
           appearance?.dynamicColorSupported ?? _dynamicColorSupported;
       final nextDynamicSeed = appearance != null
@@ -333,6 +403,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _dynamicColorSupported = nextDynamicSupported;
       _dynamicSeedArgb = nextDynamicSeed;
       _glassOpacity.value = nextOpacity;
+      _paperAppearance.value = nextPaperAppearance;
       if (changed) notifyListeners();
     } on Object {
       // 测试环境或平台存储暂不可用时保留安全的原生 HTML 默认值。
@@ -444,8 +515,41 @@ class MoyueDisplayPreferences extends ChangeNotifier
   }
 
   @override
+  void setPaperStyle(MoyuePaperStyle value) {
+    if (paperStyle == value) return;
+    _paperAppearanceEdited = true;
+    _paperAppearance.value = _paperAppearance.value.copyWith(style: value);
+    unawaited(_saveString(_paperStyleKey, value.name));
+  }
+
+  @override
+  void setPaperTextureStrength(double value) {
+    if (!value.isFinite) return;
+    final next = value.clamp(0.0, 1.0);
+    if (paperTextureStrength == next) return;
+    _paperAppearanceEdited = true;
+    _paperAppearance.value = _paperAppearance.value.copyWith(strength: next);
+  }
+
+  @override
+  Future<void> savePaperTextureStrength() {
+    final value = paperTextureStrength;
+    return _paperAppearanceWrite = _paperAppearanceWrite.then((_) async {
+      try {
+        await SharedPreferencesAsync().setDouble(
+          _paperTextureStrengthKey,
+          value,
+        );
+      } on Object {
+        // Keep the live value if platform storage is temporarily unavailable.
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _glassOpacity.dispose();
+    _paperAppearance.dispose();
     super.dispose();
   }
 
@@ -617,7 +721,10 @@ class DisplayPreferencesScope extends StatelessWidget {
     notifier: controller,
     child: _GlassOpacityNotifier(
       notifier: controller.glassOpacityChanges,
-      child: child,
+      child: _PaperAppearanceNotifier(
+        notifier: controller.paperAppearanceChanges,
+        child: child,
+      ),
     ),
   );
 
@@ -637,6 +744,13 @@ class DisplayPreferencesScope extends StatelessWidget {
           ?.notifier
           ?.value ??
       0;
+
+  static MoyuePaperAppearance paperAppearanceOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_PaperAppearanceNotifier>()
+          ?.notifier
+          ?.value ??
+      const MoyuePaperAppearance();
 }
 
 class _DisplayPreferencesNotifier
@@ -649,4 +763,12 @@ class _DisplayPreferencesNotifier
 
 class _GlassOpacityNotifier extends InheritedNotifier<ValueListenable<double>> {
   const _GlassOpacityNotifier({required super.notifier, required super.child});
+}
+
+class _PaperAppearanceNotifier
+    extends InheritedNotifier<ValueListenable<MoyuePaperAppearance>> {
+  const _PaperAppearanceNotifier({
+    required super.notifier,
+    required super.child,
+  });
 }

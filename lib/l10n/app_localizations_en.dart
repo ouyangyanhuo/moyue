@@ -258,6 +258,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get glassPresetFrosted => 'Frosted';
 
   @override
+  String get paperAppearance => 'Paper appearance';
+
+  @override
+  String get paperStyleDaolin => 'Book paper';
+
+  @override
+  String get paperStyleCotton => 'Cotton';
+
+  @override
+  String get paperStyleXuan => 'Xuan paper';
+
+  @override
+  String get paperStyleDaolinDescription =>
+      'Warm ivory book stock with fine matte grain';
+
+  @override
+  String get paperStyleCottonDescription =>
+      'Cold-pressed cotton paper with tactile dimpled tooth';
+
+  @override
+  String get paperStyleXuanDescription =>
+      'Refined xuan paper with subtle horizontal laid lines';
+
+  @override
+  String get paperTextureStrength => 'Texture strength';
+
+  @override
+  String get paperPreviewTitle => 'Paper & Ink';
+
+  @override
+  String get paperPreviewSample =>
+      'Soft daylight settles across fine fibers with a calm matte finish.';
+
+  @override
   String get monetColors => 'Monet colors';
 
   @override

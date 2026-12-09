@@ -20,6 +20,7 @@ import 'package:moyue_application/services/app_version_service.dart';
 import 'package:moyue_application/services/debug_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
+import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/section_label.dart';
@@ -471,6 +472,15 @@ class SettingsPageState extends State<SettingsPage> {
         ),
       );
 
+  Future<void> _showPaperAppearanceSheet(DisplayModeController display) =>
+      _showSettingDetail(
+        listenable: display.paperAppearanceChanges,
+        contentBuilder: (context) => _PaperAppearanceSheet(
+          key: const ValueKey('paper-appearance-sheet'),
+          display: display,
+        ),
+      );
+
   Future<void> _showColorSettings(DisplayModeController display) =>
       _showSettingDetail(
         listenable: display,
@@ -663,6 +673,13 @@ class SettingsPageState extends State<SettingsPage> {
     MoyueImageCompressionPreset.compact => context.l10n.imageCompressionCompact,
   };
 
+  String _paperStyleLabel(BuildContext context, MoyuePaperStyle value) =>
+      switch (value) {
+        MoyuePaperStyle.daolin => context.l10n.paperStyleDaolin,
+        MoyuePaperStyle.cotton => context.l10n.paperStyleCotton,
+        MoyuePaperStyle.xuan => context.l10n.paperStyleXuan,
+      };
+
   String _fontFamilyLabel(BuildContext context, MoyueFontFamily value) =>
       switch (value) {
         MoyueFontFamily.system => context.l10n.systemSans,
@@ -762,6 +779,24 @@ class SettingsPageState extends State<SettingsPage> {
                             title: l10n.glassOpacity,
                           )
                         : _showGlassOpacitySheet(display),
+                  ),
+                  const Divider(indent: 56),
+                  ValueListenableBuilder<MoyuePaperAppearance>(
+                    valueListenable: display.paperAppearanceChanges,
+                    builder: (context, appearance, _) => _SettingSummaryTile(
+                      icon: Icons.texture_rounded,
+                      title: l10n.paperAppearance,
+                      status: display.isInkMode
+                          ? l10n.managedByInkMode
+                          : '${_paperStyleLabel(context, appearance.style)} ${(appearance.strength * 100).round()}%',
+                      managed: display.isInkMode,
+                      onTap: () => display.isInkMode
+                          ? _showInkManagedDetail(
+                              icon: Icons.texture_rounded,
+                              title: l10n.paperAppearance,
+                            )
+                          : _showPaperAppearanceSheet(display),
+                    ),
                   ),
                   const Divider(indent: 56),
                   _SettingSwitchTile(
@@ -1840,8 +1875,11 @@ class _GlassOpacitySheet extends StatelessWidget {
               color: colors.outlineVariant.withValues(alpha: 0.35),
             ),
             const SizedBox(height: 18),
-            _GlassOpacitySegmentedControl(
-              presets: presets,
+            _SegmentedPillControl(
+              items: [
+                for (final preset in presets)
+                  (key: preset.key, label: preset.label),
+              ],
               selectedIndex: activePreset,
               onSelected: (index) =>
                   applyLevel(presets[index].level, persist: true),
@@ -1873,14 +1911,207 @@ class _GlassOpacitySheet extends StatelessWidget {
   }
 }
 
-class _GlassOpacitySegmentedControl extends StatelessWidget {
-  const _GlassOpacitySegmentedControl({
-    required this.presets,
+class _PaperAppearanceSheet extends StatelessWidget {
+  const _PaperAppearanceSheet({required this.display, super.key});
+
+  final DisplayModeController display;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    final isDark = theme.brightness == Brightness.dark;
+    final appearance = display.paperAppearanceChanges.value;
+    final strength = appearance.strength.clamp(0.0, 1.0);
+    String percentage(double normalized) => '${(normalized * 100).round()}%';
+
+    final styles =
+        <({Key key, MoyuePaperStyle style, String label, String description})>[
+          (
+            key: const ValueKey('paper-style-daolin'),
+            style: MoyuePaperStyle.daolin,
+            label: l10n.paperStyleDaolin,
+            description: l10n.paperStyleDaolinDescription,
+          ),
+          (
+            key: const ValueKey('paper-style-cotton'),
+            style: MoyuePaperStyle.cotton,
+            label: l10n.paperStyleCotton,
+            description: l10n.paperStyleCottonDescription,
+          ),
+          (
+            key: const ValueKey('paper-style-xuan'),
+            style: MoyuePaperStyle.xuan,
+            label: l10n.paperStyleXuan,
+            description: l10n.paperStyleXuanDescription,
+          ),
+        ];
+    final selectedIndex = math.max(
+      0,
+      styles.indexWhere((item) => item.style == appearance.style),
+    );
+    final selectedMeta = styles[selectedIndex];
+    final previewInk = isDark
+        ? const Color(0xFFEAE6DC)
+        : const Color(0xFF28251F);
+    final previewMuted = isDark
+        ? const Color(0xFFB5AFA3)
+        : const Color(0xFF6B6357);
+
+    return SingleChildScrollView(
+      physics: const ClampingScrollPhysics(),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.paperAppearance,
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                  Text(
+                    percentage(strength),
+                    key: const ValueKey('paper-strength-percentage'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(
+                  color: colors.outlineVariant.withValues(alpha: 0.45),
+                  width: 0.8,
+                ),
+              ),
+              child: ClipRSuperellipse(
+                key: const ValueKey('paper-appearance-preview'),
+                borderRadius: BorderRadius.circular(28),
+                child: SizedBox(
+                  height: 148,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      MoyueBackdrop(appearanceOverride: appearance),
+                      IgnorePointer(
+                        child: Image.asset(
+                          'assets/textures/paper_preview_scene.png',
+                          key: const ValueKey('paper-appearance-preview-image'),
+                          fit: BoxFit.cover,
+                          filterQuality: FilterQuality.medium,
+                          gaplessPlayback: true,
+                          opacity: AlwaysStoppedAnimation<double>(
+                            isDark ? 0.52 : 1.0,
+                          ),
+                        ),
+                      ),
+                      IgnorePointer(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(28, 24, 28, 22),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                l10n.paperPreviewTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: previewInk,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                l10n.paperPreviewSample,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: previewMuted,
+                                  height: 1.65,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Divider(
+              height: 1,
+              color: colors.outlineVariant.withValues(alpha: 0.35),
+            ),
+            const SizedBox(height: 18),
+            _SegmentedPillControl(
+              items: [
+                for (final item in styles) (key: item.key, label: item.label),
+              ],
+              selectedIndex: selectedIndex,
+              onSelected: (index) => display.setPaperStyle(styles[index].style),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              selectedMeta.description,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: GlassSlider(
+                key: const ValueKey('paper-strength-slider'),
+                value: strength,
+                divisions: 100,
+                label: l10n.paperTextureStrength,
+                semanticFormatterCallback: percentage,
+                activeColor: colors.primary,
+                inactiveColor: colors.outlineVariant.withValues(alpha: 0.45),
+                thumbColor: Colors.white,
+                trackHeight: 6,
+                thumbRadius: 14,
+                useOwnLayer: true,
+                settings: moyueGlassSettings(context),
+                onChanged: display.setPaperTextureStrength,
+                onChangeEnd: (_) => unawaited(display.savePaperTextureStrength()),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SegmentedPillControl extends StatelessWidget {
+  const _SegmentedPillControl({
+    required this.items,
     required this.selectedIndex,
     required this.onSelected,
   });
 
-  final List<({Key key, String label, double level})> presets;
+  final List<({Key key, String label})> items;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
@@ -1893,9 +2124,9 @@ class _GlassOpacitySegmentedControl extends StatelessWidget {
       context,
       const Duration(milliseconds: 240),
     );
-    final alignmentX = presets.length <= 1
+    final alignmentX = items.length <= 1
         ? 0.0
-        : -1.0 + (2.0 * selectedIndex / (presets.length - 1));
+        : -1.0 + (2.0 * selectedIndex / (items.length - 1));
 
     return Container(
       height: 44,
@@ -1908,7 +2139,7 @@ class _GlassOpacitySegmentedControl extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final segmentWidth = constraints.maxWidth / presets.length;
+          final segmentWidth = constraints.maxWidth / items.length;
           return Stack(
             children: [
               AnimatedAlign(
@@ -1937,13 +2168,13 @@ class _GlassOpacitySegmentedControl extends StatelessWidget {
               ),
               Row(
                 children: [
-                  for (var i = 0; i < presets.length; i++)
+                  for (var i = 0; i < items.length; i++)
                     Expanded(
                       child: Semantics(
                         button: true,
                         selected: i == selectedIndex,
                         child: GestureDetector(
-                          key: presets[i].key,
+                          key: items[i].key,
                           behavior: HitTestBehavior.opaque,
                           onTap: () => onSelected(i),
                           child: Center(
@@ -1960,7 +2191,7 @@ class _GlassOpacitySegmentedControl extends StatelessWidget {
                                         : FontWeight.w500,
                                   ),
                               child: Text(
-                                presets[i].label,
+                                items[i].label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

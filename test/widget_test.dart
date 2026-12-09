@@ -1784,7 +1784,7 @@ void main() {
         of: find.byType(Card).first,
         matching: find.byType(Divider),
       ),
-      findsNWidgets(3),
+      findsNWidgets(4),
     );
 
     final inkSwitch = tester.widget<GlassSwitch>(
@@ -2304,6 +2304,66 @@ void main() {
       buttons.map((button) => button.settings?.glassColor.a),
       everyElement(display.glassOpacity),
     );
+  });
+
+  testWidgets('设置页点击纸纹外观打开含预览图、三种纸纹切换与强度滑块的弹层并实时同步背景', (
+    tester,
+  ) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    expect(display.paperStyle, MoyuePaperStyle.daolin);
+    expect(display.paperTextureStrength, MoyuePaperAppearance.defaultStrength);
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('纸纹外观'), findsOneWidget);
+    expect(find.text('轻型书纸 60%'), findsOneWidget);
+
+    await tester.tap(find.text('纸纹外观'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('paper-appearance-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('paper-appearance-preview')), findsOneWidget);
+    final previewImage = tester.widget<Image>(
+      find.byKey(const ValueKey('paper-appearance-preview-image')),
+    );
+    expect(
+      (previewImage.image as AssetImage).assetName,
+      'assets/textures/paper_preview_scene.png',
+    );
+    expect(find.byKey(const ValueKey('paper-style-daolin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('paper-style-cotton')), findsOneWidget);
+    expect(find.byKey(const ValueKey('paper-style-xuan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('paper-strength-slider')), findsOneWidget);
+
+    // 切换棉浆纸与玉版素宣
+    await tester.tap(find.byKey(const ValueKey('paper-style-cotton')));
+    await tester.pumpAndSettle();
+    expect(display.paperStyle, MoyuePaperStyle.cotton);
+    expect(find.text('冷压棉浆艺术纸，颗粒凹凸触感鲜明'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('paper-style-xuan')));
+    await tester.pumpAndSettle();
+    expect(display.paperStyle, MoyuePaperStyle.xuan);
+    expect(find.text('清雅玉版素宣，隐含极淡竹帘细纹'), findsOneWidget);
+
+    // 拖动纸纹强度滑块，实时更新强度值与百分比
+    final slider = find.byKey(const ValueKey('paper-strength-slider'));
+    expect(tester.widget(slider), isA<GlassSlider>());
+    final rect = tester.getRect(slider);
+    await tester.dragFrom(
+      Offset(rect.left + rect.width * 0.6, rect.center.dy),
+      Offset(rect.width * 0.3, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(display.paperTextureStrength, greaterThan(0.75));
+    expect(display.paperTextureStrength, lessThanOrEqualTo(1.0));
   });
 
   testWidgets('设置页提供保存 RSS 图片到本地开关并可切换', (tester) async {

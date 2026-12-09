@@ -6,7 +6,7 @@ import 'package:moyue_application/widgets/moyue_backdrop.dart';
 
 void main() {
   for (final brightness in Brightness.values) {
-    testWidgets('普通模式${brightness.name}背景使用静态纸纤维与平滑渐变', (tester) async {
+    testWidgets('普通模式${brightness.name}背景默认轻型书纸并使用静态无缝纸纹与漫射光', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
       final theme = buildMoyueTheme(
@@ -29,12 +29,24 @@ void main() {
       final gradient = decoration.gradient! as LinearGradient;
       final grain = decoration.image!;
       expect(grain.image, isA<AssetImage>());
+      expect(
+        (grain.image as AssetImage).assetName,
+        'assets/textures/paper_daolin.png',
+      );
       expect(grain.repeat, ImageRepeat.repeat);
       expect(grain.fit, BoxFit.none);
       expect(grain.scale, 2);
-      expect(grain.opacity, brightness == Brightness.dark ? 0.10 : 0.16);
-      expect(gradient.begin, Alignment.topCenter);
-      expect(gradient.end, Alignment.bottomCenter);
+      expect(
+        grain.opacity,
+        closeTo(
+          brightness == Brightness.dark
+              ? MoyuePaperAppearance.defaultStrength * 0.58
+              : MoyuePaperAppearance.defaultStrength,
+          0.001,
+        ),
+      );
+      expect(gradient.begin, Alignment.topLeft);
+      expect(gradient.end, Alignment.bottomRight);
       expect(gradient.colors, hasLength(3));
       expect(gradient.colors, everyElement(isNot(equals(Colors.white))));
       if (brightness == Brightness.light) {
@@ -67,6 +79,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('纸纹风格与强度变化会实时同步到背景且 0% 关闭纸纹', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: const MaterialApp(home: MoyueBackdrop()),
+      ),
+    );
+
+    DecorationImage? currentGrain() {
+      final backdrop = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('moyue-normal-backdrop')),
+      );
+      return (backdrop.decoration as BoxDecoration).image;
+    }
+
+    display.setPaperStyle(MoyuePaperStyle.cotton);
+    await tester.pump();
+    expect(
+      (currentGrain()!.image as AssetImage).assetName,
+      'assets/textures/paper_cotton.png',
+    );
+
+    display.setPaperStyle(MoyuePaperStyle.xuan);
+    display.setPaperTextureStrength(1.0);
+    await tester.pump();
+    expect(
+      (currentGrain()!.image as AssetImage).assetName,
+      'assets/textures/paper_xuan.png',
+    );
+    expect(currentGrain()!.opacity, closeTo(1.0, 0.001));
+
+    display.setPaperTextureStrength(0.0);
+    await tester.pump();
+    expect(currentGrain(), isNull);
+  });
 
   testWidgets('纸纹位于内容下方且不拦截点击', (tester) async {
     var taps = 0;

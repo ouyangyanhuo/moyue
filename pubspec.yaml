@@ -93,6 +93,10 @@ flutter:
   assets:
     - assets/images/author_avatar.webp
     - assets/textures/ink_paper_fibers.png
+    - assets/textures/paper_daolin.png
+    - assets/textures/paper_cotton.png
+    - assets/textures/paper_xuan.png
+    - assets/textures/paper_preview_scene.png
     - assets/textures/glass_preview_backdrop.jpg
     - assets/scripts/readability.js
 

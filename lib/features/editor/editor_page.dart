@@ -1071,8 +1071,7 @@ class _EditorCanvas extends StatelessWidget {
       child: DecoratedBox(
         key: const ValueKey('editor-writing-surface'),
         decoration: BoxDecoration(
-          color: theme.colorScheme.surface.withValues(alpha: 0.92),
-          image: inkMode ? null : moyuePaperGrain(theme.colorScheme.surface),
+          color: inkMode ? theme.colorScheme.surface : Colors.transparent,
         ),
         child: Column(
           children: [

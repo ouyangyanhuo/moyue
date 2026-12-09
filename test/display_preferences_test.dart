@@ -141,6 +141,34 @@ void main() {
     restored.dispose();
   });
 
+  test('纸纹外观默认轻型书纸 60%，支持切换风格、强度限幅与持久化恢复', () async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final first = MoyueDisplayPreferences();
+    expect(first.paperStyle, MoyuePaperStyle.daolin);
+    expect(first.paperTextureStrength, MoyuePaperAppearance.defaultStrength);
+
+    first.setPaperStyle(MoyuePaperStyle.xuan);
+    first.setPaperTextureStrength(0.25);
+    final earlyWrite = first.savePaperTextureStrength();
+    first.setPaperTextureStrength(0.85);
+    await Future.wait([earlyWrite, first.savePaperTextureStrength()]);
+
+    final restored = MoyueDisplayPreferences();
+    await restored.load();
+    expect(restored.paperStyle, MoyuePaperStyle.xuan);
+    expect(restored.paperTextureStrength, closeTo(0.85, 0.001));
+
+    restored.setPaperTextureStrength(2.5);
+    expect(restored.paperTextureStrength, 1.0);
+    restored.setPaperTextureStrength(-0.4);
+    expect(restored.paperTextureStrength, 0.0);
+    restored.setPaperTextureStrength(double.nan);
+    expect(restored.paperTextureStrength, 0.0);
+    first.dispose();
+    restored.dispose();
+  });
+
   test('减少动态效果会持久化并让应用页面路由立即切换', () async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
