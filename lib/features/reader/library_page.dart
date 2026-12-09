@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -91,12 +92,84 @@ List<T>? reorderPartitionItems<T, K>({
   return changed ? next : null;
 }
 
+@immutable
+class _DragHoverState {
+  const _DragHoverState({
+    this.folderKey,
+    this.folderZone,
+    this.docId,
+    this.docAfter = false,
+    this.partition,
+    this.insertGapIndex,
+  });
+
+  static const empty = _DragHoverState();
+
+  final String? folderKey;
+  final _FolderDropZone? folderZone;
+  final String? docId;
+  final bool docAfter;
+
+  /// `'folder'` or `'doc'` when hovering a reorder gap, `null` otherwise.
+  final String? partition;
+
+  /// Partition index immediately AFTER the active insertion gap (`0..len`).
+  /// Neighbor at `insertGapIndex - 1` nudges up (-4px);
+  /// neighbor at `insertGapIndex` nudges down (+4px).
+  final int? insertGapIndex;
+
+  bool get isEmpty => folderKey == null && docId == null;
+
+  double gapShiftFor({required String rowPartition, required int index}) {
+    if (partition != rowPartition || insertGapIndex == null) return 0;
+    if (index == insertGapIndex! - 1) return -4.0;
+    if (index == insertGapIndex) return 4.0;
+    return 0;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _DragHoverState &&
+      other.folderKey == folderKey &&
+      other.folderZone == folderZone &&
+      other.docId == docId &&
+      other.docAfter == docAfter &&
+      other.partition == partition &&
+      other.insertGapIndex == insertGapIndex;
+
+  @override
+  int get hashCode => Object.hash(
+    folderKey,
+    folderZone,
+    docId,
+    docAfter,
+    partition,
+    insertGapIndex,
+  );
+}
+
+class _HapticThrottler {
+  int _lastTriggerMs = 0;
+
+  void selectionClick() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastTriggerMs < 35) return;
+    _lastTriggerMs = now;
+    unawaited(HapticFeedback.selectionClick());
+  }
+}
+
+/// VSync-locked edge auto-scroller driven by [Ticker] so 60/90/120Hz screens
+/// scroll smoothly without timer-phase jitter during long drags.
 class _DragEdgeAutoScroller {
-  _DragEdgeAutoScroller(this.controller);
+  _DragEdgeAutoScroller(this.controller, TickerProvider vsync) {
+    _ticker = vsync.createTicker(_onTick);
+  }
 
   final ScrollController controller;
-  Timer? _timer;
-  double _step = 0;
+  late final Ticker _ticker;
+  Duration? _lastElapsed;
+  double _velocityPxPerSec = 0;
 
   void update({
     required double globalY,
@@ -104,34 +177,112 @@ class _DragEdgeAutoScroller {
     required double bottomThreshold,
   }) {
     const zoneExtent = 68.0;
-    const maxStep = 13.0;
+    const maxVelocity = 720.0;
     if (globalY < topThreshold) {
       final ratio = ((topThreshold - globalY) / zoneExtent).clamp(0.25, 1.0);
-      _step = -maxStep * ratio;
+      _velocityPxPerSec = -maxVelocity * ratio;
     } else if (globalY > bottomThreshold) {
       final ratio = ((globalY - bottomThreshold) / zoneExtent).clamp(0.25, 1.0);
-      _step = maxStep * ratio;
+      _velocityPxPerSec = maxVelocity * ratio;
     } else {
       stop();
       return;
     }
-    _timer ??= Timer.periodic(const Duration(milliseconds: 16), (_) {
-      if (!controller.hasClients || _step == 0) return;
-      final position = controller.position;
-      final next = (position.pixels + _step).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
-      );
-      if ((next - position.pixels).abs() >= 0.5) {
-        controller.jumpTo(next);
-      }
-    });
+    if (!_ticker.isActive) {
+      _lastElapsed = null;
+      _ticker.start();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final previous = _lastElapsed;
+    _lastElapsed = elapsed;
+    if (previous == null || !controller.hasClients || _velocityPxPerSec == 0) {
+      return;
+    }
+    final dt = ((elapsed - previous).inMicroseconds / 1000000.0).clamp(
+      0.0,
+      0.05,
+    );
+    if (dt <= 0) return;
+    final position = controller.position;
+    final next = (position.pixels + _velocityPxPerSec * dt).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if ((next - position.pixels).abs() >= 0.25) {
+      controller.jumpTo(next);
+    }
   }
 
   void stop() {
-    _timer?.cancel();
-    _timer = null;
-    _step = 0;
+    if (_ticker.isActive) _ticker.stop();
+    _lastElapsed = null;
+    _velocityPxPerSec = 0;
+  }
+
+  void dispose() {
+    _ticker.dispose();
+  }
+}
+
+/// Pure GPU-composited micro-motion for rows reacting to an active drag:
+/// - Neighbors around an insertion gap gently part (±4px via Transform.translate)
+/// - Folder targeted for drop-inside softly swells to 1.015x (Transform.scale)
+/// - Animated insertion hairline fades and extends cleanly without layout reflow
+class _ReorderRowMotion extends StatelessWidget {
+  const _ReorderRowMotion({
+    required this.shiftY,
+    required this.swell,
+    required this.showTopLine,
+    required this.showBottomLine,
+    required this.child,
+  });
+
+  final double shiftY;
+  final bool swell;
+  final bool showTopLine;
+  final bool showBottomLine;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    final motionDisabled = inkMode || reduced;
+    final targetScale = (!motionDisabled && swell) ? 1.015 : 1.0;
+    final targetShift = motionDisabled ? 0.0 : shiftY;
+    final duration = motionDisabled
+        ? Duration.zero
+        : const Duration(milliseconds: 120);
+
+    Widget movedChild;
+    if (motionDisabled) {
+      movedChild = child;
+    } else {
+      movedChild = TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: targetShift),
+        duration: duration,
+        curve: Curves.easeOutCubic,
+        builder: (context, dy, inner) =>
+            dy == 0 ? inner! : Transform.translate(offset: Offset(0, dy), child: inner),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: targetScale),
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          builder: (context, scale, inner) => scale == 1.0
+              ? inner!
+              : Transform.scale(scale: scale, child: inner),
+          child: child,
+        ),
+      );
+    }
+
+    return _ReorderInsertionOverlay(
+      showTop: showTopLine,
+      showBottom: showBottomLine,
+      child: movedChild,
+    );
   }
 }
 
@@ -151,40 +302,60 @@ class _ReorderInsertionOverlay extends StatelessWidget {
     if (!showTop && !showBottom) return child;
     final colors = Theme.of(context).colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
     final lineColor = inkMode ? colors.onSurface : colors.primary;
 
-    Widget indicator({required bool top}) => Positioned(
-      left: 6,
-      right: 6,
-      top: top ? 0 : null,
-      bottom: top ? null : 0,
-      child: IgnorePointer(
-        child: Row(
-          key: ValueKey(
-            top ? 'reorder-insert-line-top' : 'reorder-insert-line-bottom',
+    Widget indicator({required bool top}) {
+      final line = Row(
+        key: ValueKey(
+          top ? 'reorder-insert-line-top' : 'reorder-insert-line-bottom',
+        ),
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: lineColor,
+              shape: BoxShape.circle,
+            ),
           ),
-          children: [
-            Container(
-              width: 7,
-              height: 7,
+          Expanded(
+            child: Container(
+              height: 2,
               decoration: BoxDecoration(
                 color: lineColor,
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(1),
               ),
             ),
-            Expanded(
-              child: Container(
-                height: 2,
-                decoration: BoxDecoration(
-                  color: lineColor,
-                  borderRadius: BorderRadius.circular(1),
+          ),
+        ],
+      );
+      return Positioned(
+        left: 6,
+        right: 6,
+        top: top ? 0 : null,
+        bottom: top ? null : 0,
+        child: IgnorePointer(
+          child: inkMode || reduced
+              ? line
+              : TweenAnimationBuilder<double>(
+                  key: ValueKey(top ? 'anim-line-top' : 'anim-line-bottom'),
+                  tween: Tween<double>(begin: 0.0, end: 1.0),
+                  duration: const Duration(milliseconds: 110),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, t, built) => Opacity(
+                    opacity: t,
+                    child: Transform.scale(
+                      scaleX: 0.90 + 0.10 * t,
+                      alignment: Alignment.centerLeft,
+                      child: built,
+                    ),
+                  ),
+                  child: line,
                 ),
-              ),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    }
 
     return Stack(
       clipBehavior: Clip.none,
@@ -287,7 +458,7 @@ class LibraryPage extends StatefulWidget {
 }
 
 class LibraryPageState extends State<LibraryPage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   String _query = '';
   final Set<String> _selectedIds = {};
   final Set<String> _selectedFolderIds = {};
@@ -297,15 +468,16 @@ class LibraryPageState extends State<LibraryPage>
   final ScrollController _scrollController = ScrollController();
   late final _DragEdgeAutoScroller _edgeAutoScroller = _DragEdgeAutoScroller(
     _scrollController,
+    this,
   );
+  final ValueNotifier<_DragHoverState> _hoverState = ValueNotifier(
+    _DragHoverState.empty,
+  );
+  final _HapticThrottler _haptics = _HapticThrottler();
   bool _creatingSample = false;
   bool _deleting = false;
   bool _dragging = false;
   double _dragStartOffsetY = 0;
-  String? _hoverFolderId;
-  _FolderDropZone? _hoverFolderZone;
-  String? _hoverDocId;
-  bool _hoverDocAfter = false;
   List<LibraryFolder>? _optimisticFolders;
   List<ReadingDocument>? _optimisticDocuments;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
@@ -391,7 +563,8 @@ class LibraryPageState extends State<LibraryPage>
   @override
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
-    _edgeAutoScroller.stop();
+    _edgeAutoScroller.dispose();
+    _hoverState.dispose();
     _scrollController.dispose();
     _progress.dispose();
     _initialReveal.removeStatusListener(_onInitialRevealStatus);
@@ -607,13 +780,14 @@ class LibraryPageState extends State<LibraryPage>
                                 details.data.documents.isEmpty &&
                                 details.data.folders.isNotEmpty,
                           );
-                          _setHoverFolder(folder.id, zone);
+                          _setHoverFolder(folder.id, zone, index);
                         },
                         onLeave: (_) => _clearHoverFolder(folder.id),
                         onAcceptWithDetails: (details) {
+                          final currentHover = _hoverState.value;
                           final zone =
-                              (_hoverFolderId == folder.id
-                                  ? _hoverFolderZone
+                              (currentHover.folderKey == folder.id
+                                  ? currentHover.folderZone
                                   : null) ??
                               _resolveFolderDropZone(
                                 rowContext,
@@ -637,50 +811,65 @@ class LibraryPageState extends State<LibraryPage>
                             unawaited(_moveLibraryItems(details.data, folder));
                           }
                         },
-                        builder: (context, candidates, _) {
-                          final hoveringThis =
-                              candidates.isNotEmpty &&
-                              _hoverFolderId == folder.id;
-                          final zone = hoveringThis ? _hoverFolderZone : null;
-                          return _ReorderInsertionOverlay(
-                            showTop: zone == _FolderDropZone.before,
-                            showBottom: zone == _FolderDropZone.after,
-                            child: _DraggableFolderTile(
-                              folder: folder,
-                              titleHeroTag: folderHeroTag,
-                              dragData: () => _dragSelection(folder: folder),
-                              selected: selected,
-                              selecting: _selecting,
-                              dimmed: dimmed,
-                              feedbackCount: feedbackCount,
-                              dropTarget:
-                                  candidates.isNotEmpty &&
-                                  (zone == null ||
-                                      zone == _FolderDropZone.inside),
-                              onDragStarted: () => _selectFolderForDrag(folder),
-                              onDragStartOffset: (offset) =>
-                                  _dragStartOffsetY = offset.dy,
-                              onDragUpdate: _handleDragUpdate,
-                              onDragEnd: _finishDrag,
-                              onTap: () {
-                                if (_selecting) {
-                                  _toggleFolderSelection(folder);
-                                } else {
-                                  Navigator.of(context).push(
-                                    moyuePageRoute<void>(
-                                      context: context,
-                                      builder: (_) => _FolderPage(
-                                        folder: folder,
-                                        initialDestinations: _currentFolders,
-                                        titleHeroTag: folderHeroTag,
-                                      ),
-                                    ),
-                                  );
-                                }
+                        builder: (context, candidates, _) =>
+                            ValueListenableBuilder<_DragHoverState>(
+                              valueListenable: _hoverState,
+                              builder: (context, hover, _) {
+                                final hoveringThis =
+                                    candidates.isNotEmpty &&
+                                    hover.folderKey == folder.id;
+                                final zone =
+                                    hoveringThis ? hover.folderZone : null;
+                                final dropInside =
+                                    candidates.isNotEmpty &&
+                                    (zone == null ||
+                                        zone == _FolderDropZone.inside);
+                                final shiftY = hover.gapShiftFor(
+                                  rowPartition: 'folder',
+                                  index: index,
+                                );
+                                return _ReorderRowMotion(
+                                  shiftY: shiftY,
+                                  swell: dropInside,
+                                  showTopLine: zone == _FolderDropZone.before,
+                                  showBottomLine: zone == _FolderDropZone.after,
+                                  child: _DraggableFolderTile(
+                                    folder: folder,
+                                    titleHeroTag: folderHeroTag,
+                                    dragData: () =>
+                                        _dragSelection(folder: folder),
+                                    selected: selected,
+                                    selecting: _selecting,
+                                    dimmed: dimmed,
+                                    feedbackCount: feedbackCount,
+                                    dropTarget: dropInside,
+                                    onDragStarted: () =>
+                                        _selectFolderForDrag(folder),
+                                    onDragStartOffset: (offset) =>
+                                        _dragStartOffsetY = offset.dy,
+                                    onDragUpdate: _handleDragUpdate,
+                                    onDragEnd: _finishDrag,
+                                    onTap: () {
+                                      if (_selecting) {
+                                        _toggleFolderSelection(folder);
+                                      } else {
+                                        Navigator.of(context).push(
+                                          moyuePageRoute<void>(
+                                            context: context,
+                                            builder: (_) => _FolderPage(
+                                              folder: folder,
+                                              initialDestinations:
+                                                  _currentFolders,
+                                              titleHeroTag: folderHeroTag,
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                );
                               },
                             ),
-                          );
-                        },
                       ),
                     );
                     return MoyueAnimatedListItem(
@@ -699,7 +888,8 @@ class LibraryPageState extends State<LibraryPage>
                           : folderTile,
                     );
                   }
-                  final document = filtered[index - filteredFolders.length];
+                  final docIndex = index - filteredFolders.length;
+                  final document = filtered[docIndex];
                   final selected = _selectedIds.contains(document.id);
                   final dimmed =
                       _dragging && _activeDragDocumentIds.contains(document.id);
@@ -707,6 +897,34 @@ class LibraryPageState extends State<LibraryPage>
                       ? _selectionCount
                       : (_selecting ? _selectionCount + 1 : 1);
                   final docHeroTag = 'doc-title:root:${document.id}';
+                  final draggableDoc = _DraggableDocumentTile(
+                    document: document,
+                    titleHeroTag: docHeroTag,
+                    progress: _progress.watch(document.id),
+                    dragData: () => _dragSelection(document: document),
+                    selected: selected,
+                    selecting: _selecting,
+                    dimmed: dimmed,
+                    feedbackCount: feedbackCount,
+                    onDragStarted: () => _selectForDrag(document),
+                    onDragStartOffset: (offset) =>
+                        _dragStartOffsetY = offset.dy,
+                    onDragUpdate: _handleDragUpdate,
+                    onDragEnd: _finishDrag,
+                    onTap: () {
+                      if (_selecting) {
+                        _toggleSelection(document);
+                      } else {
+                        Navigator.of(context).push(
+                          readerDetailRoute(
+                            context,
+                            document,
+                            titleHeroTag: docHeroTag,
+                          ),
+                        );
+                      }
+                    },
+                  );
                   final docTile = Builder(
                     builder: (rowContext) => DragTarget<_LibraryMovePayload>(
                       onWillAcceptWithDetails: (details) =>
@@ -721,12 +939,13 @@ class LibraryPageState extends State<LibraryPage>
                           rowContext,
                           details.offset.dy,
                         );
-                        _setHoverDoc(document.id, insertAfter);
+                        _setHoverDoc(document.id, insertAfter, docIndex);
                       },
                       onLeave: (_) => _clearHoverDoc(document.id),
                       onAcceptWithDetails: (details) {
-                        final insertAfter = _hoverDocId == document.id
-                            ? _hoverDocAfter
+                        final currentHover = _hoverState.value;
+                        final insertAfter = currentHover.docId == document.id
+                            ? currentHover.docAfter
                             : _resolveInsertAfter(
                                 rowContext,
                                 details.offset.dy,
@@ -740,43 +959,27 @@ class LibraryPageState extends State<LibraryPage>
                           ),
                         );
                       },
-                      builder: (context, candidates, _) {
-                        final hoveringThis =
-                            candidates.isNotEmpty &&
-                            _hoverDocId == document.id;
-                        return _ReorderInsertionOverlay(
-                          showTop: hoveringThis && !_hoverDocAfter,
-                          showBottom: hoveringThis && _hoverDocAfter,
-                          child: _DraggableDocumentTile(
-                            document: document,
-                            titleHeroTag: docHeroTag,
-                            progress: _progress.watch(document.id),
-                            dragData: () => _dragSelection(document: document),
-                            selected: selected,
-                            selecting: _selecting,
-                            dimmed: dimmed,
-                            feedbackCount: feedbackCount,
-                            onDragStarted: () => _selectForDrag(document),
-                            onDragStartOffset: (offset) =>
-                                _dragStartOffsetY = offset.dy,
-                            onDragUpdate: _handleDragUpdate,
-                            onDragEnd: _finishDrag,
-                            onTap: () {
-                              if (_selecting) {
-                                _toggleSelection(document);
-                              } else {
-                                Navigator.of(context).push(
-                                  readerDetailRoute(
-                                    context,
-                                    document,
-                                    titleHeroTag: docHeroTag,
-                                  ),
-                                );
-                              }
+                      builder: (context, candidates, _) =>
+                          ValueListenableBuilder<_DragHoverState>(
+                            valueListenable: _hoverState,
+                            builder: (context, hover, child) {
+                              final hoveringThis =
+                                  candidates.isNotEmpty &&
+                                  hover.docId == document.id;
+                              final shiftY = hover.gapShiftFor(
+                                rowPartition: 'doc',
+                                index: docIndex,
+                              );
+                              return _ReorderRowMotion(
+                                shiftY: shiftY,
+                                swell: false,
+                                showTopLine: hoveringThis && !hover.docAfter,
+                                showBottomLine: hoveringThis && hover.docAfter,
+                                child: child!,
+                              );
                             },
+                            child: draggableDoc,
                           ),
-                        );
-                      },
                     ),
                   );
                   return MoyueAnimatedListItem(
@@ -923,66 +1126,57 @@ class LibraryPageState extends State<LibraryPage>
   bool _resolveInsertAfter(BuildContext rowContext, double fallbackGlobalY) =>
       _rowPointerFraction(rowContext, fallbackGlobalY) >= 0.5;
 
-  void _setHoverFolder(String folderId, _FolderDropZone zone) {
-    if (_hoverFolderId == folderId &&
-        _hoverFolderZone == zone &&
-        _hoverDocId == null) {
-      return;
-    }
+  void _setHoverFolder(String folderId, _FolderDropZone zone, int folderIndex) {
+    final next = _DragHoverState(
+      folderKey: folderId,
+      folderZone: zone,
+      partition: zone == _FolderDropZone.inside ? null : 'folder',
+      insertGapIndex: zone == _FolderDropZone.inside
+          ? null
+          : zone == _FolderDropZone.after
+          ? folderIndex + 1
+          : folderIndex,
+    );
+    if (_hoverState.value == next) return;
     if (zone != _FolderDropZone.inside) {
-      unawaited(HapticFeedback.selectionClick());
+      _haptics.selectionClick();
     }
-    setState(() {
-      _hoverFolderId = folderId;
-      _hoverFolderZone = zone;
-      _hoverDocId = null;
-    });
+    _hoverState.value = next;
   }
 
   void _clearHoverFolder(String folderId) {
-    if (_hoverFolderId != folderId) return;
-    setState(() {
-      _hoverFolderId = null;
-      _hoverFolderZone = null;
-    });
+    if (_hoverState.value.folderKey != folderId) return;
+    _hoverState.value = _DragHoverState.empty;
   }
 
-  void _setHoverDoc(String docId, bool insertAfter) {
-    if (_hoverDocId == docId &&
-        _hoverDocAfter == insertAfter &&
-        _hoverFolderId == null) {
-      return;
-    }
-    unawaited(HapticFeedback.selectionClick());
-    setState(() {
-      _hoverDocId = docId;
-      _hoverDocAfter = insertAfter;
-      _hoverFolderId = null;
-      _hoverFolderZone = null;
-    });
+  void _setHoverDoc(String docId, bool insertAfter, int docIndex) {
+    final next = _DragHoverState(
+      docId: docId,
+      docAfter: insertAfter,
+      partition: 'doc',
+      insertGapIndex: insertAfter ? docIndex + 1 : docIndex,
+    );
+    if (_hoverState.value == next) return;
+    _haptics.selectionClick();
+    _hoverState.value = next;
   }
 
   void _clearHoverDoc(String docId) {
-    if (_hoverDocId != docId) return;
-    setState(() => _hoverDocId = null);
+    if (_hoverState.value.docId != docId) return;
+    _hoverState.value = _DragHoverState.empty;
   }
 
   void _clearHoverState() {
-    if (_hoverFolderId == null && _hoverDocId == null) return;
-    setState(() {
-      _hoverFolderId = null;
-      _hoverFolderZone = null;
-      _hoverDocId = null;
-    });
+    if (_hoverState.value.isEmpty) return;
+    _hoverState.value = _DragHoverState.empty;
   }
 
   void _finishDrag() {
     _edgeAutoScroller.stop();
     _dragStartOffsetY = 0;
+    _hoverState.value = _DragHoverState.empty;
     if (!mounted) return;
     if (!_dragging &&
-        _hoverFolderId == null &&
-        _hoverDocId == null &&
         _activeDragDocumentIds.isEmpty &&
         _activeDragFolderIds.isEmpty) {
       return;
@@ -991,9 +1185,6 @@ class LibraryPageState extends State<LibraryPage>
       _dragging = false;
       _activeDragDocumentIds.clear();
       _activeDragFolderIds.clear();
-      _hoverFolderId = null;
-      _hoverFolderZone = null;
-      _hoverDocId = null;
     });
   }
 
@@ -1398,10 +1589,17 @@ class _LibraryFolderRow extends StatelessWidget {
                     tag: elevated ? null : titleHeroTag,
                     title: title,
                     style: theme.textTheme.titleMedium,
-                    child: ScrollingTitle(
-                      title,
-                      style: theme.textTheme.titleMedium,
-                    ),
+                    child: elevated
+                        ? Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium,
+                          )
+                        : ScrollingTitle(
+                            title,
+                            style: theme.textTheme.titleMedium,
+                          ),
                   ),
                   const SizedBox(height: 5),
                   Text(
@@ -1572,14 +1770,20 @@ class _FolderPage extends StatefulWidget {
   State<_FolderPage> createState() => _FolderPageState();
 }
 
-class _FolderPageState extends State<_FolderPage> {
+class _FolderPageState extends State<_FolderPage>
+    with SingleTickerProviderStateMixin {
   late LibraryFolder _folder;
   late String _subPath = widget.subPath;
   final _progress = _DocumentListProgress();
   final ScrollController _scrollController = ScrollController();
   late final _DragEdgeAutoScroller _edgeAutoScroller = _DragEdgeAutoScroller(
     _scrollController,
+    this,
   );
+  final ValueNotifier<_DragHoverState> _hoverState = ValueNotifier(
+    _DragHoverState.empty,
+  );
+  final _HapticThrottler _haptics = _HapticThrottler();
   int _reloadGeneration = 0;
   bool _indexReloading = false;
   bool _deleting = false;
@@ -1589,10 +1793,6 @@ class _FolderPageState extends State<_FolderPage> {
   final Set<String> _activeDragDirectories = {};
   bool _dragging = false;
   double _dragStartOffsetY = 0;
-  String? _hoverDirPath;
-  _FolderDropZone? _hoverDirZone;
-  String? _hoverDocId;
-  bool _hoverDocAfter = false;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
 
   bool get _selecting =>
@@ -1632,7 +1832,8 @@ class _FolderPageState extends State<_FolderPage> {
   @override
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
-    _edgeAutoScroller.stop();
+    _edgeAutoScroller.dispose();
+    _hoverState.dispose();
     _scrollController.dispose();
     _progress.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
@@ -1737,16 +1938,17 @@ class _FolderPageState extends State<_FolderPage> {
                             subDirDestination,
                           ),
                         );
-                        _setHoverDir(childPath, zone);
+                        _setHoverDir(childPath, zone, index);
                       },
                       onLeave: (_) => _clearHoverDir(childPath),
                       onAcceptWithDetails: (details) {
                         final canReorder =
                             details.data.documents.isEmpty &&
                             details.data.directories.isNotEmpty;
+                        final currentHover = _hoverState.value;
                         final zone =
-                            (_hoverDirPath == childPath
-                                ? _hoverDirZone
+                            (currentHover.folderKey == childPath
+                                ? currentHover.folderZone
                                 : null) ??
                             _resolveDirDropZone(
                               rowContext,
@@ -1771,61 +1973,75 @@ class _FolderPageState extends State<_FolderPage> {
                           unawaited(_moveItems(details.data, subDirDestination));
                         }
                       },
-                      builder: (context, candidates, _) {
-                        final hoveringThis =
-                            candidates.isNotEmpty &&
-                            _hoverDirPath == childPath;
-                        final zone = hoveringThis ? _hoverDirZone : null;
-                        return _ReorderInsertionOverlay(
-                          showTop: zone == _FolderDropZone.before,
-                          showBottom: zone == _FolderDropZone.after,
-                          child: _DraggableSubDirTile(
-                            name: name,
-                            titleHeroTag: subDirHeroTag,
-                            docCount: children.dirDocCounts[name] ?? 0,
-                            latestUpdatedAt: children.dirLatestUpdated[name],
-                            selected: selected,
-                            selecting: _selecting,
-                            dimmed: dimmed,
-                            feedbackCount: feedbackCount,
-                            dropTarget:
-                                candidates.isNotEmpty &&
-                                (zone == null ||
-                                    zone == _FolderDropZone.inside),
-                            dragData: () =>
-                                _dragSelection(directory: childPath),
-                            onDragStarted: () =>
-                                _selectDirectoryForDrag(childPath),
-                            onDragStartOffset: (offset) =>
-                                _dragStartOffsetY = offset.dy,
-                            onDragUpdate: _handleDragUpdate,
-                            onDragEnd: _finishDrag,
-                            onTap: () {
-                              if (_selecting) {
-                                _toggleDirectorySelection(childPath);
-                              } else {
-                                Navigator.of(context).push(
-                                  moyuePageRoute<void>(
-                                    context: context,
-                                    builder: (_) => _FolderPage(
-                                      folder: _folder,
-                                      subPath: childPath,
-                                      initialDestinations:
-                                          widget.initialDestinations,
-                                      titleHeroTag: subDirHeroTag,
-                                    ),
-                                  ),
-                                );
-                              }
+                      builder: (context, candidates, _) =>
+                          ValueListenableBuilder<_DragHoverState>(
+                            valueListenable: _hoverState,
+                            builder: (context, hover, _) {
+                              final hoveringThis =
+                                  candidates.isNotEmpty &&
+                                  hover.folderKey == childPath;
+                              final zone =
+                                  hoveringThis ? hover.folderZone : null;
+                              final dropInside =
+                                  candidates.isNotEmpty &&
+                                  (zone == null ||
+                                      zone == _FolderDropZone.inside);
+                              final shiftY = hover.gapShiftFor(
+                                rowPartition: 'folder',
+                                index: index,
+                              );
+                              return _ReorderRowMotion(
+                                shiftY: shiftY,
+                                swell: dropInside,
+                                showTopLine: zone == _FolderDropZone.before,
+                                showBottomLine: zone == _FolderDropZone.after,
+                                child: _DraggableSubDirTile(
+                                  name: name,
+                                  titleHeroTag: subDirHeroTag,
+                                  docCount: children.dirDocCounts[name] ?? 0,
+                                  latestUpdatedAt:
+                                      children.dirLatestUpdated[name],
+                                  selected: selected,
+                                  selecting: _selecting,
+                                  dimmed: dimmed,
+                                  feedbackCount: feedbackCount,
+                                  dropTarget: dropInside,
+                                  dragData: () =>
+                                      _dragSelection(directory: childPath),
+                                  onDragStarted: () =>
+                                      _selectDirectoryForDrag(childPath),
+                                  onDragStartOffset: (offset) =>
+                                      _dragStartOffsetY = offset.dy,
+                                  onDragUpdate: _handleDragUpdate,
+                                  onDragEnd: _finishDrag,
+                                  onTap: () {
+                                    if (_selecting) {
+                                      _toggleDirectorySelection(childPath);
+                                    } else {
+                                      Navigator.of(context).push(
+                                        moyuePageRoute<void>(
+                                          context: context,
+                                          builder: (_) => _FolderPage(
+                                            folder: _folder,
+                                            subPath: childPath,
+                                            initialDestinations:
+                                                widget.initialDestinations,
+                                            titleHeroTag: subDirHeroTag,
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ),
+                              );
                             },
                           ),
-                        );
-                      },
                     ),
                   ),
                 );
               }
-              final document = children.docs[index - children.dirs.length];
+              final docIndex = index - children.dirs.length;
+              final document = children.docs[docIndex];
               final selected = _selectedIds.contains(document.id);
               final dimmed =
                   _dragging && _activeDragDocumentIds.contains(document.id);
@@ -1834,6 +2050,33 @@ class _FolderPageState extends State<_FolderPage> {
                   : (_selecting ? _selectionCount + 1 : 1);
               final docHeroTag =
                   'doc-title:${_folder.id}:$_subPath:${document.id}';
+              final draggableDoc = _DraggableDocumentTile(
+                document: document,
+                progress: _progress.watch(document.id),
+                titleHeroTag: docHeroTag,
+                dragData: () => _dragSelection(document: document),
+                selected: selected,
+                selecting: _selecting,
+                dimmed: dimmed,
+                feedbackCount: feedbackCount,
+                onDragStarted: () => _selectForDrag(document),
+                onDragStartOffset: (offset) => _dragStartOffsetY = offset.dy,
+                onDragUpdate: _handleDragUpdate,
+                onDragEnd: _finishDrag,
+                onTap: () {
+                  if (_selecting) {
+                    _toggleSelection(document);
+                  } else {
+                    Navigator.of(context).push(
+                      readerDetailRoute(
+                        context,
+                        document,
+                        titleHeroTag: docHeroTag,
+                      ),
+                    );
+                  }
+                },
+              );
               return MoyueAnimatedListItem(
                 key: ValueKey('folder-doc-row-${document.id}'),
                 itemId: 'doc:${document.id}',
@@ -1851,12 +2094,13 @@ class _FolderPageState extends State<_FolderPage> {
                         rowContext,
                         details.offset.dy,
                       );
-                      _setHoverDoc(document.id, insertAfter);
+                      _setHoverDoc(document.id, insertAfter, docIndex);
                     },
                     onLeave: (_) => _clearHoverDoc(document.id),
                     onAcceptWithDetails: (details) {
-                      final insertAfter = _hoverDocId == document.id
-                          ? _hoverDocAfter
+                      final currentHover = _hoverState.value;
+                      final insertAfter = currentHover.docId == document.id
+                          ? currentHover.docAfter
                           : _resolveInsertAfter(rowContext, details.offset.dy);
                       _clearHoverState();
                       unawaited(
@@ -1868,42 +2112,27 @@ class _FolderPageState extends State<_FolderPage> {
                         ),
                       );
                     },
-                    builder: (context, candidates, _) {
-                      final hoveringThis =
-                          candidates.isNotEmpty && _hoverDocId == document.id;
-                      return _ReorderInsertionOverlay(
-                        showTop: hoveringThis && !_hoverDocAfter,
-                        showBottom: hoveringThis && _hoverDocAfter,
-                        child: _DraggableDocumentTile(
-                          document: document,
-                          progress: _progress.watch(document.id),
-                          titleHeroTag: docHeroTag,
-                          dragData: () => _dragSelection(document: document),
-                          selected: selected,
-                          selecting: _selecting,
-                          dimmed: dimmed,
-                          feedbackCount: feedbackCount,
-                          onDragStarted: () => _selectForDrag(document),
-                          onDragStartOffset: (offset) =>
-                              _dragStartOffsetY = offset.dy,
-                          onDragUpdate: _handleDragUpdate,
-                          onDragEnd: _finishDrag,
-                          onTap: () {
-                            if (_selecting) {
-                              _toggleSelection(document);
-                            } else {
-                              Navigator.of(context).push(
-                                readerDetailRoute(
-                                  context,
-                                  document,
-                                  titleHeroTag: docHeroTag,
-                                ),
-                              );
-                            }
+                    builder: (context, candidates, _) =>
+                        ValueListenableBuilder<_DragHoverState>(
+                          valueListenable: _hoverState,
+                          builder: (context, hover, child) {
+                            final hoveringThis =
+                                candidates.isNotEmpty &&
+                                hover.docId == document.id;
+                            final shiftY = hover.gapShiftFor(
+                              rowPartition: 'doc',
+                              index: docIndex,
+                            );
+                            return _ReorderRowMotion(
+                              shiftY: shiftY,
+                              swell: false,
+                              showTopLine: hoveringThis && !hover.docAfter,
+                              showBottomLine: hoveringThis && hover.docAfter,
+                              child: child!,
+                            );
                           },
+                          child: draggableDoc,
                         ),
-                      );
-                    },
                   ),
                 ),
               );
@@ -2194,66 +2423,57 @@ class _FolderPageState extends State<_FolderPage> {
   bool _resolveInsertAfter(BuildContext rowContext, double fallbackGlobalY) =>
       _rowPointerFraction(rowContext, fallbackGlobalY) >= 0.5;
 
-  void _setHoverDir(String dirPath, _FolderDropZone zone) {
-    if (_hoverDirPath == dirPath &&
-        _hoverDirZone == zone &&
-        _hoverDocId == null) {
-      return;
-    }
+  void _setHoverDir(String dirPath, _FolderDropZone zone, int dirIndex) {
+    final next = _DragHoverState(
+      folderKey: dirPath,
+      folderZone: zone,
+      partition: zone == _FolderDropZone.inside ? null : 'folder',
+      insertGapIndex: zone == _FolderDropZone.inside
+          ? null
+          : zone == _FolderDropZone.after
+          ? dirIndex + 1
+          : dirIndex,
+    );
+    if (_hoverState.value == next) return;
     if (zone != _FolderDropZone.inside) {
-      unawaited(HapticFeedback.selectionClick());
+      _haptics.selectionClick();
     }
-    setState(() {
-      _hoverDirPath = dirPath;
-      _hoverDirZone = zone;
-      _hoverDocId = null;
-    });
+    _hoverState.value = next;
   }
 
   void _clearHoverDir(String dirPath) {
-    if (_hoverDirPath != dirPath) return;
-    setState(() {
-      _hoverDirPath = null;
-      _hoverDirZone = null;
-    });
+    if (_hoverState.value.folderKey != dirPath) return;
+    _hoverState.value = _DragHoverState.empty;
   }
 
-  void _setHoverDoc(String docId, bool insertAfter) {
-    if (_hoverDocId == docId &&
-        _hoverDocAfter == insertAfter &&
-        _hoverDirPath == null) {
-      return;
-    }
-    unawaited(HapticFeedback.selectionClick());
-    setState(() {
-      _hoverDocId = docId;
-      _hoverDocAfter = insertAfter;
-      _hoverDirPath = null;
-      _hoverDirZone = null;
-    });
+  void _setHoverDoc(String docId, bool insertAfter, int docIndex) {
+    final next = _DragHoverState(
+      docId: docId,
+      docAfter: insertAfter,
+      partition: 'doc',
+      insertGapIndex: insertAfter ? docIndex + 1 : docIndex,
+    );
+    if (_hoverState.value == next) return;
+    _haptics.selectionClick();
+    _hoverState.value = next;
   }
 
   void _clearHoverDoc(String docId) {
-    if (_hoverDocId != docId) return;
-    setState(() => _hoverDocId = null);
+    if (_hoverState.value.docId != docId) return;
+    _hoverState.value = _DragHoverState.empty;
   }
 
   void _clearHoverState() {
-    if (_hoverDirPath == null && _hoverDocId == null) return;
-    setState(() {
-      _hoverDirPath = null;
-      _hoverDirZone = null;
-      _hoverDocId = null;
-    });
+    if (_hoverState.value.isEmpty) return;
+    _hoverState.value = _DragHoverState.empty;
   }
 
   void _finishDrag() {
     _edgeAutoScroller.stop();
     _dragStartOffsetY = 0;
+    _hoverState.value = _DragHoverState.empty;
     if (!mounted) return;
     if (!_dragging &&
-        _hoverDirPath == null &&
-        _hoverDocId == null &&
         _activeDragDocumentIds.isEmpty &&
         _activeDragDirectories.isEmpty) {
       return;
@@ -2262,9 +2482,6 @@ class _FolderPageState extends State<_FolderPage> {
       _dragging = false;
       _activeDragDocumentIds.clear();
       _activeDragDirectories.clear();
-      _hoverDirPath = null;
-      _hoverDirZone = null;
-      _hoverDocId = null;
     });
   }
 
@@ -3096,10 +3313,17 @@ class _DocumentTile extends StatelessWidget {
                           tag: elevated ? null : titleHeroTag,
                           title: document.title,
                           style: theme.textTheme.titleMedium,
-                          child: ScrollingTitle(
-                            document.title,
-                            style: theme.textTheme.titleMedium,
-                          ),
+                          child: elevated
+                              ? Text(
+                                  document.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium,
+                                )
+                              : ScrollingTitle(
+                                  document.title,
+                                  style: theme.textTheme.titleMedium,
+                                ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -3352,8 +3576,9 @@ class _DeferredLongPressDraggable<T extends Object>
   T get data => buildData();
 }
 
-/// Smoothly shrinks a lifted drag feedback card to 0.82 so drop targets stay
-/// legible while maintaining 1:1 pointer tracking.
+/// Gently lifts a dragged card to 0.96x (tight fingertip tracking) and caches
+/// its rasterized texture inside a [RepaintBoundary] so per-frame pointer moves
+/// are pure GPU transforms with zero shadow/text re-rasterization.
 class _DragFeedbackScale extends StatelessWidget {
   const _DragFeedbackScale({required this.child});
 
@@ -3361,19 +3586,23 @@ class _DragFeedbackScale extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cached = RepaintBoundary(
+      key: const ValueKey('drag-feedback-repaint-boundary'),
+      child: child,
+    );
     final disabled =
         moyueReduceMotionOf(context) || MoyueMotion.isInkModeOf(context);
-    if (disabled) return child;
+    if (disabled) return cached;
     return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 1.0, end: 0.82),
+      tween: Tween<double>(begin: 1.0, end: 0.96),
       duration: MoyueMotion.duration(
         context,
-        const Duration(milliseconds: 220),
+        const Duration(milliseconds: 160),
       ),
-      curve: MoyueMotion.continuityCurve,
+      curve: Curves.easeOutCubic,
       builder: (context, scale, builtChild) =>
           Transform.scale(scale: scale, child: builtChild),
-      child: child,
+      child: cached,
     );
   }
 }

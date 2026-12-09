@@ -77,26 +77,31 @@ class PaperSelectableRow extends StatelessWidget {
 
     final radius = BorderRadius.circular(inkMode ? 4 : 12);
 
+    final content = Padding(padding: padding, child: child);
     return Padding(
       padding: elevated
           ? EdgeInsets.zero
           : const EdgeInsets.symmetric(vertical: 3),
       child: Material(
-        animationDuration: moyueMotionDuration(
-          context,
-          const Duration(milliseconds: 180),
-        ),
+        animationDuration: elevated
+            ? Duration.zero
+            : moyueMotionDuration(
+                context,
+                const Duration(milliseconds: 180),
+              ),
         color: fillColor,
         elevation: elevated && !inkMode ? 5 : 0,
         shadowColor: Colors.black.withValues(alpha: 0.14),
         shape: RoundedRectangleBorder(borderRadius: radius, side: borderSide),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          borderRadius: radius,
-          child: Padding(padding: padding, child: child),
-        ),
+        child: elevated
+            ? content
+            : InkWell(
+                onTap: onTap,
+                onLongPress: onLongPress,
+                borderRadius: radius,
+                child: content,
+              ),
       ),
     );
   }

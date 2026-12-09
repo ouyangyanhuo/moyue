@@ -2838,10 +2838,19 @@ void main() {
     await gesture.moveBy(const Offset(0, 12));
     await tester.pump();
 
-    // 浮卡显示多选数量角标「2」
+    // 浮卡使用 RepaintBoundary 纹理缓存，并显示多选数量角标「2」
+    expect(
+      find.byKey(const ValueKey('drag-feedback-repaint-boundary')),
+      findsOneWidget,
+    );
     final badge = find.byKey(const ValueKey('drag-selection-count-badge'));
     expect(badge, findsOneWidget);
     expect(find.descendant(of: badge, matching: find.text('2')), findsOneWidget);
+
+    // 记录拖拽开始后的页面滚动视口实例：悬停跨行扫描期间不应触发整页 setState 重建
+    final shellBeforeSweep = tester.widget<CustomScrollView>(
+      find.byKey(const PageStorageKey('library-scroll')),
+    );
 
     // 另一项选中文档「文3」同步压暗到 0.35
     final doc3Opacity = tester.widget<Opacity>(
@@ -2861,11 +2870,17 @@ void main() {
     expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsNothing);
     expect(find.byKey(const ValueKey('reorder-insert-line-bottom')), findsNothing);
 
-    // 拖到「文2」下半区：亮起下缘插入线，松手后整组 [文1, 文3] 排到 文2 后面
+    // 拖到「文2」下半区：亮起下缘插入线，且全程未重建整页 CustomScrollView
     final doc2Rect = tester.getRect(find.byKey(const ValueKey('lib-doc-row-d2')));
     await gesture.moveTo(Offset(doc2Rect.center.dx, doc2Rect.bottom - 8));
     await tester.pump();
     expect(find.byKey(const ValueKey('reorder-insert-line-bottom')), findsOneWidget);
+    expect(
+      tester.widget<CustomScrollView>(
+        find.byKey(const PageStorageKey('library-scroll')),
+      ),
+      same(shellBeforeSweep),
+    );
 
     await gesture.up();
     await tester.pumpAndSettle();
