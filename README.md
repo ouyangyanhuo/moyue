@@ -36,9 +36,17 @@
 
 ## 界面截图
 
+### 纸模式
+
 | 本地书库 | Markdown 阅读 | Markdown 编辑 | RSS 订阅 |
 | :---: | :---: | :---: | :---: |
 | <a href="docs/screenshots/library.png"><img src="docs/screenshots/library.png" alt="本地书库中的文件夹和文档列表" width="180"></a> | <a href="docs/screenshots/reader.png"><img src="docs/screenshots/reader.png" alt="Markdown 阅读页的标题、引用和列表" width="180"></a> | <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" alt="Markdown 编辑器的正文与格式工具栏" width="180"></a> | <a href="docs/screenshots/rss.png"><img src="docs/screenshots/rss.png" alt="RSS 订阅页的最新文章和订阅源" width="180"></a> |
+
+### 墨模式
+
+| 本地书库 | Markdown 阅读 | Markdown 编辑 | RSS 订阅 |
+| :---: | :---: | :---: | :---: |
+| <a href="docs/screenshots/ink-library.png"><img src="docs/screenshots/ink-library.png" alt="墨模式下的本地书库" width="180"></a> | <a href="docs/screenshots/ink-reader.png"><img src="docs/screenshots/ink-reader.png" alt="墨模式下的 Markdown 阅读排版" width="180"></a> | <a href="docs/screenshots/ink-editor.png"><img src="docs/screenshots/ink-editor.png" alt="墨模式下的 Markdown 编辑器与格式工具栏" width="180"></a> | <a href="docs/screenshots/ink-rss.png"><img src="docs/screenshots/ink-rss.png" alt="墨模式下的 RSS 最新文章与订阅源" width="180"></a> |
 
 ## 下载与安装
 
