@@ -222,28 +222,28 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    if (controller == null ||
-        (!controller.isAnimating && controller.value >= 1.0)) {
-      return widget.child;
-    }
+    // Keep a strictly stable widget tree shape (AnimatedBuilder -> Transform ->
+    // Opacity -> widget.child) so starting or finishing a FLIP animation never
+    // unmounts stateful children such as LongPressDraggable.
     return AnimatedBuilder(
-      animation: controller,
+      animation: controller ?? kAlwaysCompleteAnimation,
       child: widget.child,
       builder: (context, child) {
-        final active = controller.isAnimating || controller.value < 1;
+        final active =
+            controller != null &&
+            (controller.isAnimating || controller.value < 1);
         final t = active
             ? MoyueMotion.inPlaceCurve.transform(controller.value)
             : 1.0;
         final dy = active ? _startOffsetY * (1.0 - t) : 0.0;
         final opacity = active && _fadeIn ? t.clamp(0.0, 1.0) : 1.0;
-        final translated = dy == 0
-            ? child!
-            : Transform.translate(offset: Offset(0, dy), child: child);
-        if (opacity >= 1.0) return translated;
-        return Opacity(
-          opacity: opacity,
-          alwaysIncludeSemantics: true,
-          child: translated,
+        return Transform.translate(
+          offset: Offset(0, dy),
+          child: Opacity(
+            opacity: opacity,
+            alwaysIncludeSemantics: true,
+            child: child,
+          ),
         );
       },
     );

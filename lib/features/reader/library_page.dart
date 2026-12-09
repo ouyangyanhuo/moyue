@@ -256,27 +256,24 @@ class _ReorderRowMotion extends StatelessWidget {
         ? Duration.zero
         : const Duration(milliseconds: 120);
 
-    Widget movedChild;
-    if (motionDisabled) {
-      movedChild = child;
-    } else {
-      movedChild = TweenAnimationBuilder<double>(
-        tween: Tween<double>(end: targetShift),
+    // Keep widget tree shape strictly constant (TweenAnimationBuilder ->
+    // Transform.translate -> TweenAnimationBuilder -> Transform.scale -> child)
+    // so hovering/animating never unmounts an active LongPressDraggable.
+    final movedChild = TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: targetShift),
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      builder: (context, dy, inner) =>
+          Transform.translate(offset: Offset(0, dy), child: inner),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: targetScale),
         duration: duration,
         curve: Curves.easeOutCubic,
-        builder: (context, dy, inner) =>
-            dy == 0 ? inner! : Transform.translate(offset: Offset(0, dy), child: inner),
-        child: TweenAnimationBuilder<double>(
-          tween: Tween<double>(end: targetScale),
-          duration: duration,
-          curve: Curves.easeOutCubic,
-          builder: (context, scale, inner) => scale == 1.0
-              ? inner!
-              : Transform.scale(scale: scale, child: inner),
-          child: child,
-        ),
-      );
-    }
+        builder: (context, scale, inner) =>
+            Transform.scale(scale: scale, child: inner),
+        child: child,
+      ),
+    );
 
     return _ReorderInsertionOverlay(
       showTop: showTopLine,
@@ -299,7 +296,11 @@ class _ReorderInsertionOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!showTop && !showBottom) return child;
+    if (!showTop && !showBottom) {
+      // Always keep the same Stack wrapper around child so toggling insertion
+      // lines never reparents or unmounts stateful descendants.
+      return Stack(clipBehavior: Clip.none, children: [child]);
+    }
     final colors = Theme.of(context).colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
@@ -493,14 +494,13 @@ class LibraryPageState extends State<LibraryPage>
   )..addStatusListener(_onInitialRevealStatus);
   bool _entrancePlayed = false;
   bool _entranceReduced = false;
+  bool _entranceSettled = false;
 
   bool get _selecting =>
       _selectedIds.isNotEmpty || _selectedFolderIds.isNotEmpty;
   int get _selectionCount => _selectedIds.length + _selectedFolderIds.length;
   bool get _entranceActive =>
-      !widget.loading &&
-      !widget.loadFailed &&
-      _initialReveal.status != AnimationStatus.completed;
+      !widget.loading && !widget.loadFailed && !_entranceSettled;
 
   @override
   void initState() {
@@ -541,6 +541,7 @@ class LibraryPageState extends State<LibraryPage>
     _entranceReduced = reduced;
     if (inkMode) {
       _initialReveal.value = 1;
+      _entranceSettled = true;
       return;
     }
     if (reduced) {
@@ -553,8 +554,8 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   void _onInitialRevealStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed && mounted) {
-      setState(() {});
+    if (status == AnimationStatus.completed && mounted && !_dragging) {
+      setState(() => _entranceSettled = true);
     }
   }
 
@@ -761,17 +762,18 @@ class LibraryPageState extends State<LibraryPage>
                         ? _selectionCount
                         : (_selecting ? _selectionCount + 1 : 1);
                     final folderHeroTag = 'folder-title:root:${folder.id}';
+                    bool canAcceptFolder(_LibraryMovePayload data) =>
+                        !data.folders.any((item) => item.id == folder.id) &&
+                        (data.documents.any(
+                              (document) => document.folderId != folder.id,
+                            ) ||
+                            data.folders.isNotEmpty);
                     final folderTile = Builder(
                       builder: (rowContext) => DragTarget<_LibraryMovePayload>(
                         onWillAcceptWithDetails: (details) =>
-                            !details.data.folders.any(
-                              (item) => item.id == folder.id,
-                            ) &&
-                            (details.data.documents.any(
-                                  (document) => document.folderId != folder.id,
-                                ) ||
-                                details.data.folders.isNotEmpty),
+                            canAcceptFolder(details.data),
                         onMove: (details) {
+                          if (!canAcceptFolder(details.data)) return;
                           final zone = _resolveFolderDropZone(
                             rowContext,
                             details,
@@ -824,10 +826,12 @@ class LibraryPageState extends State<LibraryPage>
                                     candidates.isNotEmpty &&
                                     (zone == null ||
                                         zone == _FolderDropZone.inside);
-                                final shiftY = hover.gapShiftFor(
-                                  rowPartition: 'folder',
-                                  index: index,
-                                );
+                                final shiftY = dimmed
+                                    ? 0.0
+                                    : hover.gapShiftFor(
+                                        rowPartition: 'folder',
+                                        index: index,
+                                      );
                                 return _ReorderRowMotion(
                                   shiftY: shiftY,
                                   swell: dropInside,
@@ -925,16 +929,17 @@ class LibraryPageState extends State<LibraryPage>
                       }
                     },
                   );
+                  bool canAcceptDoc(_LibraryMovePayload data) =>
+                      canReorder &&
+                      data.folders.isEmpty &&
+                      data.documents.isNotEmpty &&
+                      !data.documents.any((item) => item.id == document.id);
                   final docTile = Builder(
                     builder: (rowContext) => DragTarget<_LibraryMovePayload>(
                       onWillAcceptWithDetails: (details) =>
-                          canReorder &&
-                          details.data.folders.isEmpty &&
-                          details.data.documents.isNotEmpty &&
-                          !details.data.documents.any(
-                            (item) => item.id == document.id,
-                          ),
+                          canAcceptDoc(details.data),
                       onMove: (details) {
+                        if (!canAcceptDoc(details.data)) return;
                         final insertAfter = _resolveInsertAfter(
                           rowContext,
                           details.offset.dy,
@@ -966,10 +971,12 @@ class LibraryPageState extends State<LibraryPage>
                               final hoveringThis =
                                   candidates.isNotEmpty &&
                                   hover.docId == document.id;
-                              final shiftY = hover.gapShiftFor(
-                                rowPartition: 'doc',
-                                index: docIndex,
-                              );
+                              final shiftY = dimmed
+                                  ? 0.0
+                                  : hover.gapShiftFor(
+                                      rowPartition: 'doc',
+                                      index: docIndex,
+                                    );
                               return _ReorderRowMotion(
                                 shiftY: shiftY,
                                 swell: false,
@@ -1066,12 +1073,14 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   void _toggleSelection(ReadingDocument document) {
+    if (_dragging) _finishDrag();
     setState(() {
       if (!_selectedIds.add(document.id)) _selectedIds.remove(document.id);
     });
   }
 
   void _toggleFolderSelection(LibraryFolder folder) {
+    if (_dragging) _finishDrag();
     setState(() {
       if (!_selectedFolderIds.add(folder.id)) {
         _selectedFolderIds.remove(folder.id);
@@ -1176,15 +1185,20 @@ class LibraryPageState extends State<LibraryPage>
     _dragStartOffsetY = 0;
     _hoverState.value = _DragHoverState.empty;
     if (!mounted) return;
+    final shouldSettleEntrance =
+        !_entranceSettled &&
+        _initialReveal.status == AnimationStatus.completed;
     if (!_dragging &&
         _activeDragDocumentIds.isEmpty &&
-        _activeDragFolderIds.isEmpty) {
+        _activeDragFolderIds.isEmpty &&
+        !shouldSettleEntrance) {
       return;
     }
     setState(() {
       _dragging = false;
       _activeDragDocumentIds.clear();
       _activeDragFolderIds.clear();
+      if (shouldSettleEntrance) _entranceSettled = true;
     });
   }
 
@@ -1360,9 +1374,7 @@ class LibraryPageState extends State<LibraryPage>
 
   Future<void> _deleteDragPayload(_LibraryMovePayload payload) async {
     if (_deleting) return;
-    if (_dragging && mounted) {
-      setState(() => _dragging = false);
-    }
+    _finishDrag();
     final storage = MoyueStorageService.instance;
     final actions = <({Future<void> Function() delete, VoidCallback deselect})>[
       for (final document in payload.documents)
@@ -1730,6 +1742,8 @@ class _DraggableFolderTile extends StatelessWidget {
       onDragStarted: onDragStarted,
       onDragUpdate: onDragUpdate,
       onDragEnd: (_) => onDragEnd?.call(),
+      onDragCompleted: onDragEnd,
+      onDraggableCanceled: (_, _) => onDragEnd?.call(),
       feedback: _DragFeedbackScale(
         child: _DragFeedbackStack(
           count: feedbackCount,
@@ -1747,7 +1761,7 @@ class _DraggableFolderTile extends StatelessWidget {
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
-      child: dimmed ? Opacity(opacity: 0.35, child: tile) : tile,
+      child: Opacity(opacity: dimmed ? 0.35 : 1.0, child: tile),
     );
   }
 }
@@ -1910,23 +1924,24 @@ class _FolderPageState extends State<_FolderPage>
                   _folder,
                   logicalPath: childPath,
                 );
+                bool canAcceptSubDir(_FolderMovePayload data) {
+                  if (data.directories.contains(childPath)) {
+                    return false;
+                  }
+                  final canReorder =
+                      data.documents.isEmpty && data.directories.isNotEmpty;
+                  return canReorder || data.canMoveTo(subDirDestination);
+                }
                 return MoyueAnimatedListItem(
                   key: ValueKey('sub-dir-row-$childPath'),
                   itemId: 'dir:$name',
                   tracker: _reorderTracker,
                   child: Builder(
                     builder: (rowContext) => DragTarget<_FolderMovePayload>(
-                      onWillAcceptWithDetails: (details) {
-                        if (details.data.directories.contains(childPath)) {
-                          return false;
-                        }
-                        final canReorder =
-                            details.data.documents.isEmpty &&
-                            details.data.directories.isNotEmpty;
-                        return canReorder ||
-                            details.data.canMoveTo(subDirDestination);
-                      },
+                      onWillAcceptWithDetails: (details) =>
+                          canAcceptSubDir(details.data),
                       onMove: (details) {
+                        if (!canAcceptSubDir(details.data)) return;
                         final canReorder =
                             details.data.documents.isEmpty &&
                             details.data.directories.isNotEmpty;
@@ -1986,10 +2001,12 @@ class _FolderPageState extends State<_FolderPage>
                                   candidates.isNotEmpty &&
                                   (zone == null ||
                                       zone == _FolderDropZone.inside);
-                              final shiftY = hover.gapShiftFor(
-                                rowPartition: 'folder',
-                                index: index,
-                              );
+                              final shiftY = dimmed
+                                  ? 0.0
+                                  : hover.gapShiftFor(
+                                      rowPartition: 'folder',
+                                      index: index,
+                                    );
                               return _ReorderRowMotion(
                                 shiftY: shiftY,
                                 swell: dropInside,
@@ -2077,6 +2094,10 @@ class _FolderPageState extends State<_FolderPage>
                   }
                 },
               );
+              bool canAcceptDoc(_FolderMovePayload data) =>
+                  data.directories.isEmpty &&
+                  data.documents.isNotEmpty &&
+                  !data.documents.any((item) => item.id == document.id);
               return MoyueAnimatedListItem(
                 key: ValueKey('folder-doc-row-${document.id}'),
                 itemId: 'doc:${document.id}',
@@ -2084,12 +2105,9 @@ class _FolderPageState extends State<_FolderPage>
                 child: Builder(
                   builder: (rowContext) => DragTarget<_FolderMovePayload>(
                     onWillAcceptWithDetails: (details) =>
-                        details.data.directories.isEmpty &&
-                        details.data.documents.isNotEmpty &&
-                        !details.data.documents.any(
-                          (item) => item.id == document.id,
-                        ),
+                        canAcceptDoc(details.data),
                     onMove: (details) {
+                      if (!canAcceptDoc(details.data)) return;
                       final insertAfter = _resolveInsertAfter(
                         rowContext,
                         details.offset.dy,
@@ -2119,10 +2137,12 @@ class _FolderPageState extends State<_FolderPage>
                             final hoveringThis =
                                 candidates.isNotEmpty &&
                                 hover.docId == document.id;
-                            final shiftY = hover.gapShiftFor(
-                              rowPartition: 'doc',
-                              index: docIndex,
-                            );
+                            final shiftY = dimmed
+                                ? 0.0
+                                : hover.gapShiftFor(
+                                    rowPartition: 'doc',
+                                    index: docIndex,
+                                  );
                             return _ReorderRowMotion(
                               shiftY: shiftY,
                               swell: false,
@@ -2344,6 +2364,7 @@ class _FolderPageState extends State<_FolderPage>
   }
 
   void _toggleSelection(ReadingDocument document) {
+    if (_dragging) _finishDrag();
     setState(() {
       if (!_selectedIds.add(document.id)) {
         _selectedIds.remove(document.id);
@@ -2352,6 +2373,7 @@ class _FolderPageState extends State<_FolderPage>
   }
 
   void _toggleDirectorySelection(String logicalPath) {
+    if (_dragging) _finishDrag();
     setState(() {
       if (!_selectedDirectories.add(logicalPath)) {
         _selectedDirectories.remove(logicalPath);
@@ -2727,10 +2749,10 @@ class _FolderPageState extends State<_FolderPage>
         targetParentPath: target.logicalPath,
       );
       if (!mounted) return;
+      _finishDrag();
       setState(() {
         _selectedIds.clear();
         _selectedDirectories.clear();
-        _dragging = false;
       });
       final folders = await MoyueStorageService.instance.loadFolders();
       if (!mounted) return;
@@ -2743,7 +2765,7 @@ class _FolderPageState extends State<_FolderPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (!mounted) return;
-      setState(() => _dragging = false);
+      _finishDrag();
       await _showNotice(
         context,
         context.l10n.moveFailed,
@@ -2796,9 +2818,7 @@ class _FolderPageState extends State<_FolderPage>
 
   Future<void> _deleteDragPayload(_FolderMovePayload payload) async {
     if (_deleting) return;
-    if (_dragging && mounted) {
-      setState(() => _dragging = false);
-    }
+    _finishDrag();
     final storage = MoyueStorageService.instance;
     final folder = payload.sourceRoot;
     final includesFolders = payload.directories.isNotEmpty;
@@ -3141,6 +3161,8 @@ class _DraggableSubDirTile extends StatelessWidget {
       onDragStarted: onDragStarted,
       onDragUpdate: onDragUpdate,
       onDragEnd: (_) => onDragEnd(),
+      onDragCompleted: onDragEnd,
+      onDraggableCanceled: (_, _) => onDragEnd(),
       feedback: _DragFeedbackScale(
         child: _DragFeedbackStack(
           count: feedbackCount,
@@ -3159,7 +3181,7 @@ class _DraggableSubDirTile extends StatelessWidget {
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
-      child: dimmed ? Opacity(opacity: 0.35, child: tile) : tile,
+      child: Opacity(opacity: dimmed ? 0.35 : 1.0, child: tile),
     );
   }
 }
@@ -3445,6 +3467,8 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
       onDragStarted: onDragStarted,
       onDragUpdate: onDragUpdate,
       onDragEnd: (_) => onDragEnd?.call(),
+      onDragCompleted: onDragEnd,
+      onDraggableCanceled: (_, _) => onDragEnd?.call(),
       feedback: _DragFeedbackScale(
         child: _DragFeedbackStack(
           count: feedbackCount,
@@ -3463,7 +3487,7 @@ class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
-      child: dimmed ? Opacity(opacity: 0.35, child: tile) : tile,
+      child: Opacity(opacity: dimmed ? 0.35 : 1.0, child: tile),
     );
   }
 }
@@ -3561,6 +3585,9 @@ class _DeferredLongPressDraggable<T extends Object>
     super.onDragStarted,
     super.onDragUpdate,
     super.onDragEnd,
+    super.onDragCompleted,
+    super.onDraggableCanceled,
+    super.maxSimultaneousDrags = 1,
   }) : super(
          dragAnchorStrategy: (draggable, context, position) {
            final offset = childDragAnchorStrategy(draggable, context, position);

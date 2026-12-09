@@ -3015,6 +3015,107 @@ void main() {
     expect(yB, lessThan(yFd2));
     expect(yFd2, lessThan(yFd1));
   });
+
+  testWidgets('拖动后未移动位置或源条目离屏卸载时，松手与取消选择能彻底清理灰态和底部拖动胶囊', (
+    tester,
+  ) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final docs = [
+      for (var i = 1; i <= 24; i++)
+        ReadingDocument(
+          id: 'doc-$i',
+          title: '文稿 $i',
+          content: '# $i',
+          kind: DocumentKind.markdown,
+          updatedAt: DateTime(2026, 1, 25 - i),
+          folderId: 'single-doc-$i',
+          relativePath: 'markdown/single-doc-$i/doc-$i.md',
+          sortOrder: i - 1,
+        ),
+    ];
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Scaffold(body: LibraryPage(documents: docs, loading: false)),
+        ),
+      ),
+    );
+    // 刻意在入场动画尚未完成前就触发拖动，验证不会因树结构变化丢失 onDragEnd。
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final doc1Finder = find.byKey(const ValueKey('lib-doc-row-doc-1'));
+    final doc2Finder = find.byKey(const ValueKey('lib-doc-row-doc-2'));
+    final doc1Center = tester.getCenter(doc1Finder);
+
+    // 1. 拖起 doc-1 滑到 doc-2 上半（不改变排序），再拖回原地松手
+    final gesture1 = await tester.startGesture(doc1Center);
+    await tester.pump(const Duration(milliseconds: 650));
+    expect(find.byKey(const ValueKey('library-drag-delete')), findsOneWidget);
+    final doc2Rect = tester.getRect(doc2Finder);
+    await gesture1.moveTo(Offset(doc2Rect.center.dx, doc2Rect.top + 8));
+    await tester.pump(const Duration(milliseconds: 40));
+    await gesture1.moveTo(doc1Center);
+    await tester.pump(const Duration(milliseconds: 40));
+    await gesture1.up();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('library-drag-choose-target')),
+      findsNothing,
+    );
+    // 取消选择后，选中状态与压暗灰态全部清除
+    await tester.tap(find.text('文稿 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 1 项'), findsNothing);
+    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
+    final opacities = tester.widgetList<Opacity>(
+      find.descendant(of: doc1Finder, matching: find.byType(Opacity)),
+    );
+    for (final widget in opacities) {
+      expect(widget.opacity, 1.0);
+    }
+
+    // 2. 拖起 doc-1 并持续拉至底部边缘自动滚动，直到 doc-1 离屏卸载后再取消松手
+    final gesture2 = await tester.startGesture(tester.getCenter(doc1Finder));
+    await tester.pump(const Duration(milliseconds: 650));
+    expect(find.byKey(const ValueKey('library-drag-delete')), findsOneWidget);
+    await gesture2.moveTo(const Offset(400, 560));
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    // 拖回到非落点空白处并松手（此时 doc-1 已被 SliverList 回收卸载）
+    await gesture2.moveTo(const Offset(10, 10));
+    await tester.pump();
+    await gesture2.up();
+    await tester.pumpAndSettle();
+
+    // 即使源 Draggable 已卸载，onDraggableCanceled 仍必须关闭拖动胶囊与灰态
+    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('library-drag-choose-target')),
+      findsNothing,
+    );
+
+    // 滚回顶部后，doc-1 不可滞留灰态，轻点可干净取消选择
+    final scrollView = tester.widget<CustomScrollView>(
+      find.byKey(const PageStorageKey('library-scroll')),
+    );
+    scrollView.controller!.jumpTo(0);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('文稿 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 1 项'), findsNothing);
+    final restoredOpacities = tester.widgetList<Opacity>(
+      find.descendant(of: doc1Finder, matching: find.byType(Opacity)),
+    );
+    for (final widget in restoredOpacities) {
+      expect(widget.opacity, 1.0);
+    }
+  });
 }
 
 Future<void> _pumpIo(WidgetTester tester) async {
