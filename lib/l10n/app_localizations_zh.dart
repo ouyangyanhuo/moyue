@@ -248,22 +248,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paperStyleXuan => '玉版素宣';
 
   @override
-  String get paperStyleDaolinDescription => '温润象牙道林纸，细密哑光耐读';
-
-  @override
-  String get paperStyleCottonDescription => '冷压棉浆艺术纸，颗粒凹凸触感鲜明';
-
-  @override
-  String get paperStyleXuanDescription => '清雅玉版素宣，隐含极淡竹帘细纹';
-
-  @override
   String get paperTextureStrength => '纸纹强度';
-
-  @override
-  String get paperPreviewTitle => '山居秋暝';
-
-  @override
-  String get paperPreviewSample => '光线落在细密的植物纤维与微凸纸面上，散开温润克制的哑光。';
 
   @override
   String get monetColors => '莫奈取色';

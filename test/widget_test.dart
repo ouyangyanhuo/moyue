@@ -2346,12 +2346,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('paper-style-cotton')));
     await tester.pumpAndSettle();
     expect(display.paperStyle, MoyuePaperStyle.cotton);
-    expect(find.text('冷压棉浆艺术纸，颗粒凹凸触感鲜明'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('paper-style-xuan')));
     await tester.pumpAndSettle();
     expect(display.paperStyle, MoyuePaperStyle.xuan);
-    expect(find.text('清雅玉版素宣，隐含极淡竹帘细纹'), findsOneWidget);
 
     // 拖动纸纹强度滑块，实时更新强度值与百分比
     final slider = find.byKey(const ValueKey('paper-strength-slider'));

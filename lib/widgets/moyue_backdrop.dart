@@ -45,11 +45,19 @@ _paperPalette(MoyuePaperStyle style) => switch (style) {
 };
 
 class MoyueBackdrop extends StatelessWidget {
-  const MoyueBackdrop({this.appearanceOverride, super.key});
+  const MoyueBackdrop({
+    this.appearanceOverride,
+    this.textureScale = 2,
+    super.key,
+  });
 
   /// Optional override used by Settings preview cards to render a specific
   /// style/strength independently of the inherited scope.
   final MoyuePaperAppearance? appearanceOverride;
+
+  /// Tile scale passed to [DecorationImage.scale] (`2` for full pages; smaller
+  /// values zoom in slightly for preview swatches).
+  final double textureScale;
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +90,7 @@ class MoyueBackdrop extends StatelessWidget {
             top,
             style: appearance.style,
             strength: appearance.strength,
+            scale: textureScale,
           ),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -124,6 +133,7 @@ DecorationImage? moyuePaperGrain(
   Color surface, {
   MoyuePaperStyle style = MoyuePaperStyle.daolin,
   double strength = MoyuePaperAppearance.defaultStrength,
+  double scale = 2,
 }) {
   final clamped = strength.clamp(0.0, 1.0);
   if (clamped <= 0.001) return null;
@@ -134,7 +144,7 @@ DecorationImage? moyuePaperGrain(
     repeat: ImageRepeat.repeat,
     fit: BoxFit.none,
     alignment: Alignment.topLeft,
-    scale: 2,
+    scale: scale,
     opacity: (clamped * maxOpacity).clamp(0.0, 1.0),
     filterQuality: FilterQuality.medium,
   );

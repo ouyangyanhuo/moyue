@@ -554,41 +554,11 @@ abstract class AppLocalizations {
   /// **'Xuan paper'**
   String get paperStyleXuan;
 
-  /// No description provided for @paperStyleDaolinDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Warm ivory book stock with fine matte grain'**
-  String get paperStyleDaolinDescription;
-
-  /// No description provided for @paperStyleCottonDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Cold-pressed cotton paper with tactile dimpled tooth'**
-  String get paperStyleCottonDescription;
-
-  /// No description provided for @paperStyleXuanDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Refined xuan paper with subtle horizontal laid lines'**
-  String get paperStyleXuanDescription;
-
   /// No description provided for @paperTextureStrength.
   ///
   /// In en, this message translates to:
   /// **'Texture strength'**
   String get paperTextureStrength;
-
-  /// No description provided for @paperPreviewTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Paper & Ink'**
-  String get paperPreviewTitle;
-
-  /// No description provided for @paperPreviewSample.
-  ///
-  /// In en, this message translates to:
-  /// **'Soft daylight settles across fine fibers with a calm matte finish.'**
-  String get paperPreviewSample;
 
   /// No description provided for @monetColors.
   ///

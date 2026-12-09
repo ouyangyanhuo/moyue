@@ -1926,38 +1926,27 @@ class _PaperAppearanceSheet extends StatelessWidget {
     final strength = appearance.strength.clamp(0.0, 1.0);
     String percentage(double normalized) => '${(normalized * 100).round()}%';
 
-    final styles =
-        <({Key key, MoyuePaperStyle style, String label, String description})>[
-          (
-            key: const ValueKey('paper-style-daolin'),
-            style: MoyuePaperStyle.daolin,
-            label: l10n.paperStyleDaolin,
-            description: l10n.paperStyleDaolinDescription,
-          ),
-          (
-            key: const ValueKey('paper-style-cotton'),
-            style: MoyuePaperStyle.cotton,
-            label: l10n.paperStyleCotton,
-            description: l10n.paperStyleCottonDescription,
-          ),
-          (
-            key: const ValueKey('paper-style-xuan'),
-            style: MoyuePaperStyle.xuan,
-            label: l10n.paperStyleXuan,
-            description: l10n.paperStyleXuanDescription,
-          ),
-        ];
+    final styles = <({Key key, MoyuePaperStyle style, String label})>[
+      (
+        key: const ValueKey('paper-style-daolin'),
+        style: MoyuePaperStyle.daolin,
+        label: l10n.paperStyleDaolin,
+      ),
+      (
+        key: const ValueKey('paper-style-cotton'),
+        style: MoyuePaperStyle.cotton,
+        label: l10n.paperStyleCotton,
+      ),
+      (
+        key: const ValueKey('paper-style-xuan'),
+        style: MoyuePaperStyle.xuan,
+        label: l10n.paperStyleXuan,
+      ),
+    ];
     final selectedIndex = math.max(
       0,
       styles.indexWhere((item) => item.style == appearance.style),
     );
-    final selectedMeta = styles[selectedIndex];
-    final previewInk = isDark
-        ? const Color(0xFFEAE6DC)
-        : const Color(0xFF28251F);
-    final previewMuted = isDark
-        ? const Color(0xFFB5AFA3)
-        : const Color(0xFF6B6357);
 
     return SingleChildScrollView(
       physics: const ClampingScrollPhysics(),
@@ -1991,68 +1980,31 @@ class _PaperAppearanceSheet extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(
-                  color: colors.outlineVariant.withValues(alpha: 0.45),
-                  width: 0.8,
-                ),
-              ),
-              child: ClipRSuperellipse(
-                key: const ValueKey('paper-appearance-preview'),
-                borderRadius: BorderRadius.circular(28),
-                child: SizedBox(
-                  height: 148,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      MoyueBackdrop(appearanceOverride: appearance),
-                      IgnorePointer(
-                        child: Image.asset(
-                          'assets/textures/paper_preview_scene.png',
-                          key: const ValueKey('paper-appearance-preview-image'),
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.medium,
-                          gaplessPlayback: true,
-                          opacity: AlwaysStoppedAnimation<double>(
-                            isDark ? 0.52 : 1.0,
-                          ),
+            ClipRSuperellipse(
+              key: const ValueKey('paper-appearance-preview'),
+              borderRadius: BorderRadius.circular(28),
+              child: SizedBox(
+                height: 148,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    MoyueBackdrop(
+                      appearanceOverride: appearance,
+                      textureScale: 1.45,
+                    ),
+                    IgnorePointer(
+                      child: Image.asset(
+                        'assets/textures/paper_preview_scene.png',
+                        key: const ValueKey('paper-appearance-preview-image'),
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
+                        gaplessPlayback: true,
+                        opacity: AlwaysStoppedAnimation<double>(
+                          isDark ? 0.45 : 1.0,
                         ),
                       ),
-                      IgnorePointer(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(28, 24, 28, 22),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                l10n.paperPreviewTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  color: previewInk,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                l10n.paperPreviewSample,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: previewMuted,
-                                  height: 1.65,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2068,14 +2020,6 @@ class _PaperAppearanceSheet extends StatelessWidget {
               ],
               selectedIndex: selectedIndex,
               onSelected: (index) => display.setPaperStyle(styles[index].style),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              selectedMeta.description,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
             ),
             const SizedBox(height: 14),
             Padding(
