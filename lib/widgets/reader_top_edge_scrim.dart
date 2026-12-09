@@ -18,15 +18,23 @@ class ReaderTopEdgeScrim extends StatelessWidget {
   final double topPadding;
   final double extraHeight;
 
+  /// Resolves the feathered scrim tint so both light and dark readers show a
+  /// clear, soft transition from the page surface up into the status bar.
+  static Color resolveScrimColor(Color surfaceColor) {
+    final isDark =
+        ThemeData.estimateBrightnessForColor(surfaceColor) == Brightness.dark;
+    return isDark
+        ? Color.lerp(surfaceColor, Colors.black, 0.90)!
+        : Color.lerp(surfaceColor, Colors.white, 0.72)!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final totalHeight = math.max(0.0, topPadding + extraHeight);
     if (totalHeight <= 0) return const SizedBox.shrink();
     final isDark =
         ThemeData.estimateBrightnessForColor(surfaceColor) == Brightness.dark;
-    final scrimColor = isDark
-        ? surfaceColor
-        : Color.lerp(surfaceColor, Colors.white, 0.72)!;
+    final scrimColor = resolveScrimColor(surfaceColor);
     return IgnorePointer(
       child: SizedBox(
         height: totalHeight,
@@ -64,9 +72,9 @@ class _ReaderTopEdgeScrimPainter extends CustomPainter {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          scrimColor.withValues(alpha: isDark ? 0.62 : 0.46),
-          scrimColor.withValues(alpha: isDark ? 0.34 : 0.24),
-          scrimColor.withValues(alpha: isDark ? 0.11 : 0.08),
+          scrimColor.withValues(alpha: isDark ? 0.82 : 0.46),
+          scrimColor.withValues(alpha: isDark ? 0.46 : 0.24),
+          scrimColor.withValues(alpha: isDark ? 0.16 : 0.08),
           scrimColor.withValues(alpha: 0),
         ],
         stops: const [0.0, 0.36, 0.68, 1.0],
@@ -86,9 +94,9 @@ class _ReaderTopEdgeScrimPainter extends CustomPainter {
       final cornerPaint = Paint()
         ..shader = RadialGradient(
           colors: [
-            scrimColor.withValues(alpha: isDark ? 0.42 : 0.44),
-            scrimColor.withValues(alpha: isDark ? 0.22 : 0.22),
-            scrimColor.withValues(alpha: isDark ? 0.06 : 0.06),
+            scrimColor.withValues(alpha: isDark ? 0.48 : 0.44),
+            scrimColor.withValues(alpha: isDark ? 0.24 : 0.22),
+            scrimColor.withValues(alpha: isDark ? 0.07 : 0.06),
             scrimColor.withValues(alpha: 0),
           ],
           stops: const [0.0, 0.48, 0.78, 1.0],

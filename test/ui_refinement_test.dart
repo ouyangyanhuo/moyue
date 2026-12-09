@@ -622,6 +622,20 @@ void main() {
     expect(find.byType(ReaderTopEdgeScrim), findsNothing);
   });
 
+  test('ReaderTopEdgeScrim 在浅色与深色模式下都与页面底色形成可见渐变过渡', () {
+    const lightSurface = Color(0xFFECEEE7);
+    const darkSurface = Color(0xFF171A18);
+
+    final lightScrim = ReaderTopEdgeScrim.resolveScrimColor(lightSurface);
+    final darkScrim = ReaderTopEdgeScrim.resolveScrimColor(darkSurface);
+
+    expect(lightScrim, isNot(equals(lightSurface)));
+    expect(lightScrim.computeLuminance(), greaterThan(lightSurface.computeLuminance()));
+
+    expect(darkScrim, isNot(equals(darkSurface)));
+    expect(darkScrim.computeLuminance(), lessThan(darkSurface.computeLuminance()));
+  });
+
   testWidgets('长文章路由转场中即可见首屏内容且仅懒解析视口分块，不阻塞标题 Hero 动画', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
