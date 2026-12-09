@@ -2762,6 +2762,73 @@ class DocumentPackageService {
   Future<void> renameFolder(String folderId, String name) =>
       index.then((db) => db.renameFolder(folderId, name));
 
+  /// 重命名根文件夹内指定嵌套逻辑子目录（同时更新其全部后代文档与子目录路径）。
+  Future<String> renameSubfolder({
+    required LibraryFolder rootFolder,
+    required String logicalPath,
+    required String newName,
+  }) async {
+    final oldPath = _safeArchivePath(logicalPath.trim());
+    if (oldPath == '.') {
+      throw const FormatException('不能通过子文件夹操作重命名根文件夹');
+    }
+    final safeName = newName.trim();
+    if (safeName.isEmpty || safeName == '.' || safeName == '..') {
+      throw const FormatException('文件夹名称不能为空');
+    }
+    if (safeName.contains('/') || safeName.contains('\\')) {
+      throw const FormatException('文件夹名称不能包含路径分隔符');
+    }
+    final parentDir = p.posix.dirname(oldPath);
+    final newLogicalPath = parentDir == '.'
+        ? safeName
+        : '$parentDir/$safeName';
+    if (newLogicalPath == oldPath) return oldPath;
+
+    final db = await index;
+    final rootRow = await db.folder(rootFolder.id);
+    if (rootRow == null || rootRow['parent_id'] != null) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '根文件夹不存在',
+      );
+    }
+    final rootPath = rootRow['relative_path']! as String;
+    final documentRows = await db.packageDocuments(rootFolder.id);
+    final nestedRows = await db.nestedFolders(rootFolder.id);
+    final existingDirs = _logicalDirectories(
+      documentRows: documentRows,
+      nestedRows: nestedRows,
+      rootPath: rootPath,
+    );
+    if (!existingDirs.contains(oldPath)) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '要重命名的子文件夹不存在',
+      );
+    }
+    final lowerTarget = newLogicalPath.toLowerCase();
+    final lowerOld = oldPath.toLowerCase();
+    final conflict = existingDirs.any(
+      (dir) => dir.toLowerCase() == lowerTarget && dir.toLowerCase() != lowerOld,
+    );
+    if (conflict) {
+      throw const DocumentFailure(
+        DocumentFailureReason.duplicateFolder,
+        '目标位置已存在同名文件夹',
+      );
+    }
+
+    await db.renameSubfolderPaths(
+      rootId: rootFolder.id,
+      oldLogicalPath: oldPath,
+      newLogicalPath: newLogicalPath,
+      newName: safeName,
+      updatedAt: DateTime.now(),
+    );
+    return newLogicalPath;
+  }
+
   Future<void> deleteFolderById(String folderId) async {
     final db = await index;
     final folder = await db.folder(folderId);
@@ -3225,15 +3292,28 @@ class DocumentPackageService {
     }
   }
 
+  static const String _rssDefaultMarker = 'rss-feed';
+  static const String _rssCustomTitleMarker = 'rss-feed:custom-title';
+  static final String _emptyContentHash = sha256.convert(const []).toString();
+
   Future<List<FeedSource>> loadFeedSources() async {
     final rows = await (await index).rssDocuments();
     return rows
         .map((row) {
+          final marker = row['marker'] as String?;
+          final contentHash = row['content_hash'] as String?;
+          final updatedAtMs = row['updated_at'] as int?;
+          final hasCachedXml =
+              contentHash != null && contentHash != _emptyContentHash;
           return FeedSource(
             id: row['folder_id']! as String,
             title: row['name']! as String,
             url: Uri.parse(row['source_url']! as String),
             rawFilePath: row['relative_path']! as String,
+            hasCustomTitle: marker == _rssCustomTitleMarker,
+            lastRefreshedAt: hasCachedXml && updatedAtMs != null
+                ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs)
+                : null,
           );
         })
         .toList(growable: false);
@@ -3250,7 +3330,7 @@ class DocumentPackageService {
       category: 'rss',
       name: source.title,
       single: true,
-      marker: 'rss-feed',
+      marker: source.hasCustomTitle ? _rssCustomTitleMarker : _rssDefaultMarker,
       relativePath: folderPath,
       entryCount: 1,
       createdAt: now,
@@ -3274,7 +3354,11 @@ class DocumentPackageService {
       document: document,
       writeFile: () => _files.writeFiles({relativePath: data}),
     );
-    return source.copyWith(rawFilePath: relativePath);
+    return source.copyWith(
+      rawFilePath: relativePath,
+      lastRefreshedAt: xml.isEmpty ? null : now,
+      clearLastRefreshedAt: xml.isEmpty,
+    );
   }
 
   Future<String?> readFeed(FeedSource source) async {

@@ -84,11 +84,17 @@ class FakeStorage implements MoyueStorageService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Widget page(FakeRss rss, FakeStorage store) => MaterialApp(
-  home: Scaffold(
-    body: RssPage(initialSources: [source], rssService: rss, storage: store),
-  ),
-);
+Widget page(FakeRss rss, FakeStorage store, {bool autoRefresh = false}) =>
+    MaterialApp(
+      home: Scaffold(
+        body: RssPage(
+          initialSources: [source],
+          rssService: rss,
+          storage: store,
+          autoRefresh: autoRefresh,
+        ),
+      ),
+    );
 
 Future<void> deleteSource(WidgetTester tester) async {
   await tester.longPress(find.text('测试源'));
@@ -107,7 +113,11 @@ void main() {
     final rss = FakeRss();
     addTearDown(rss.dispose);
     final store = FakeStorage();
-    final rssPage = RssPage(rssService: rss, storage: store);
+    final rssPage = RssPage(
+      rssService: rss,
+      storage: store,
+      autoRefresh: false,
+    );
 
     Future<void> showTab({required bool active}) => tester.pumpWidget(
       MaterialApp(
@@ -294,10 +304,13 @@ void main() {
 
     expect(rss.loads, 1);
     expect(find.text('新文章'), findsOneWidget);
-    // Navigate back to directory -> updated host is displayed.
+    // Custom name set earlier is preserved across URL edit & refresh.
+    expect(find.text('我的周刊'), findsWidgets);
+    // Navigate back to directory -> updated host and preserved custom name are displayed.
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('new.example.com'), findsOneWidget);
+    expect(find.text('我的周刊'), findsWidgets);
   });
 
   testWidgets(
@@ -421,4 +434,243 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'custom RSS title persists across refreshes and reverts when cleared',
+    (tester) async {
+      final rss = _ImmediateRss(
+        (_) async => result,
+      );
+      addTearDown(rss.dispose);
+      final customSource = FeedSource(
+        id: 'custom-1',
+        title: '自定义周刊',
+        url: Uri.parse('https://example.com/custom'),
+        hasCustomTitle: true,
+      );
+      final store = _RecordingStorage([customSource]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RssPage(
+              initialSources: [customSource],
+              rssService: rss,
+              storage: store,
+              autoRefresh: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final state = tester.state<RssPageState>(find.byType(RssPage));
+      await state.refreshSource(customSource);
+      await tester.pumpAndSettle();
+
+      // Custom name must NOT be overwritten by feed's <title> ('更新源').
+      expect(find.text('自定义周刊'), findsWidgets);
+      expect(find.text('更新源'), findsNothing);
+      expect(store.savedSources.last.title, '自定义周刊');
+      expect(store.savedSources.last.hasCustomTitle, isTrue);
+
+      // Clear custom title in edit sheet -> reverts to following feed <title>.
+      await tester.longPress(
+        find.byKey(const ValueKey('rss-source-row-custom-1')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('rss-edit-selected-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '');
+      await tester.tap(find.widgetWithText(FilledButton, '保存'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('更新源'), findsWidgets);
+      expect(store.savedSources.last.hasCustomTitle, isFalse);
+      expect(store.savedSources.last.title, '更新源');
+    },
+  );
+
+  testWidgets(
+    'smart auto-refresh obeys 5h freshness, 2.5h cooldown, 5h failure backoff, and stays silent',
+    (tester) async {
+      var now = DateTime(2026, 12, 9, 12, 0);
+      final loadedIds = <String>[];
+      var failTargetId = '';
+      final rss = _ImmediateRss((feed) async {
+        loadedIds.add(feed.id);
+        if (feed.id == failTargetId) {
+          throw StateError('network down');
+        }
+        return FeedLoadResult(
+          title: '${feed.title}-新',
+          rawBody: '<rss/>',
+          articles: [
+            FeedArticle(
+              id: 'art-${feed.id}-${now.millisecondsSinceEpoch}',
+              sourceId: feed.id,
+              sourceTitle: feed.title,
+              title: '最新文章 ${feed.id}',
+              summary: '',
+              link: null,
+              publishedAt: now,
+            ),
+          ],
+        );
+      });
+      addTearDown(rss.dispose);
+
+      final freshSource = FeedSource(
+        id: 'fresh',
+        title: '新鲜源',
+        url: Uri.parse('https://example.com/fresh'),
+        lastRefreshedAt: now.subtract(const Duration(hours: 1)),
+      );
+      final staleSource = FeedSource(
+        id: 'stale',
+        title: '陈旧源',
+        url: Uri.parse('https://example.com/stale'),
+        lastRefreshedAt: now.subtract(const Duration(hours: 5, minutes: 1)),
+      );
+      final neverSource = FeedSource(
+        id: 'never',
+        title: '未刷源',
+        url: Uri.parse('https://example.com/never'),
+      );
+      final store = _RecordingStorage([freshSource, staleSource, neverSource]);
+      final activeTab = ValueNotifier<bool>(true);
+      addTearDown(activeTab.dispose);
+      final rssWidget = RssPage(
+        rssService: rss,
+        storage: store,
+        autoRefresh: true,
+        clock: () => now,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: activeTab,
+              builder: (_, active, child) =>
+                  TickerMode(enabled: active, child: child!),
+              child: rssWidget,
+            ),
+          ),
+        ),
+      );
+
+      Future<void> setTabActive(bool active) async {
+        activeTab.value = active;
+        await tester.pump();
+      }
+
+      // 1. Activate tab -> refreshes stale + never sources silently, skips fresh.
+      await tester.pump(); // completes initial loadFeedSources
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      expect(loadedIds, ['stale', 'never']);
+      expect(find.text('更新完成'), findsNothing);
+
+      // 2. Re-activate within 2.5h cooldown -> no refresh.
+      loadedIds.clear();
+      now = now.add(const Duration(hours: 1));
+      await setTabActive(false);
+      await setTabActive(true);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(loadedIds, isEmpty);
+
+      // 3. Past 2.5h cooldown (3h since last) but sources are still < 5h fresh -> no refresh.
+      now = now.add(const Duration(hours: 2));
+      await setTabActive(false);
+      await setTabActive(true);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      // freshSource was refreshed at T-1h, now T+3h -> 4h old (< 5h); stale/never at T -> 3h old (< 5h).
+      expect(loadedIds, isEmpty);
+
+      // 4. Advance +3h (now T+6h): all 3 sources >= 5h stale; simulate failure on 'fresh'.
+      failTargetId = 'fresh';
+      now = now.add(const Duration(hours: 3));
+      await setTabActive(false);
+      await setTabActive(true);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(loadedIds, ['fresh', 'stale', 'never']);
+      // Silent failure: no error toast or failure badge shown.
+      expect(find.textContaining('失败'), findsNothing);
+
+      // 5. Advance +3h (past 2.5h global cooldown, within 5h failure backoff for 'fresh'):
+      // 'fresh' must NOT retry yet.
+      loadedIds.clear();
+      failTargetId = '';
+      now = now.add(const Duration(hours: 3));
+      await setTabActive(false);
+      await setTabActive(true);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(loadedIds, isEmpty);
+
+      // 6. Advance +2h1m (5h1m since 'fresh' failed, 5h1m since 'stale'/'never' refreshed):
+      // all 3 are eligible again and succeed!
+      now = now.add(const Duration(hours: 2, minutes: 1));
+      await setTabActive(false);
+      await setTabActive(true);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(loadedIds, ['fresh', 'stale', 'never']);
+    },
+  );
+}
+
+class _ImmediateRss extends RssService {
+  _ImmediateRss(this.handler);
+
+  final Future<FeedLoadResult> Function(FeedSource source) handler;
+
+  @override
+  Future<FeedLoadResult> load(
+    FeedSource source, {
+    void Function(FeedRefreshProgress progress)? onProgress,
+  }) {
+    onProgress?.call(
+      const FeedRefreshProgress(phase: FeedRefreshPhase.connecting),
+    );
+    return handler(source);
+  }
+}
+
+class _RecordingStorage implements MoyueStorageService {
+  _RecordingStorage(this.sources);
+
+  final List<FeedSource> sources;
+  final List<FeedSource> savedSources = [];
+
+  @override
+  Future<List<FeedSource>> loadFeedSources() async => List.of(sources);
+
+  @override
+  Future<String?> readFeedXml(FeedSource source) async => null;
+
+  @override
+  Future<FeedSource> saveFeedXml(FeedSource source, String xml) async {
+    savedSources.add(source);
+    return source;
+  }
+
+  @override
+  Future<FeedSource> addFeed(FeedSource source) async {
+    sources.add(source);
+    return source;
+  }
+
+  @override
+  Future<void> deleteFeed(FeedSource source) async {
+    sources.removeWhere((item) => item.id == source.id);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

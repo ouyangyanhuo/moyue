@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/core/files/document_failure.dart';
+import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
@@ -1197,5 +1199,135 @@ void main() {
       await service.readLinkedResource(updated, 'images/rss_img1.png'),
       isNull,
     );
+  });
+
+  test('renameSubfolder 可重命名二级及更深子文件夹并同步文档路径与拒绝同级重名', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-rename-sub-');
+    final store = _IndexedMemoryStore(root);
+    var service = DocumentPackageService(store: store);
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+
+    await service.createFolder('书库');
+    var folder = (await service.loadFolders()).single;
+    await service.createSubfolder(
+      rootFolder: folder,
+      parentPath: '',
+      name: '第一卷',
+    );
+    folder = (await service.loadFolders()).single;
+    await service.createSubfolder(
+      rootFolder: folder,
+      parentPath: '第一卷',
+      name: '草稿',
+    );
+    folder = (await service.loadFolders()).single;
+    await service.createSubfolder(
+      rootFolder: folder,
+      parentPath: '第一卷',
+      name: '正式',
+    );
+    folder = (await service.loadFolders()).single;
+    await service.createSubfolder(
+      rootFolder: folder,
+      parentPath: '第一卷/草稿',
+      name: '子节',
+    );
+    folder = (await service.loadFolders()).single;
+
+    await service.importIntoFolder(
+      folder: folder,
+      fileName: '序章.md',
+      bytes: Uint8List.fromList(utf8.encode('# 序章')),
+      logicalDirectory: '第一卷/草稿',
+    );
+    await service.importIntoFolder(
+      folder: folder,
+      fileName: '附录.md',
+      bytes: Uint8List.fromList(utf8.encode('# 附录')),
+      logicalDirectory: '第一卷/草稿/子节',
+    );
+    folder = (await service.loadFolders()).single;
+
+    final renamedPath = await service.renameSubfolder(
+      rootFolder: folder,
+      logicalPath: '第一卷/草稿',
+      newName: '定稿',
+    );
+    expect(renamedPath, '第一卷/定稿');
+
+    // 重新打开数据库验证持久化一致
+    await service.close();
+    service = DocumentPackageService(store: store);
+    folder = (await service.loadFolders()).single;
+    expect(
+      folder.subfolderPaths,
+      containsAll(['第一卷', '第一卷/定稿', '第一卷/定稿/子节', '第一卷/正式']),
+    );
+    expect(folder.subfolderPaths, isNot(contains('第一卷/草稿')));
+    expect(
+      folder.documents.map((doc) => doc.logicalPath).toSet(),
+      {'第一卷/定稿/序章.md', '第一卷/定稿/子节/附录.md'},
+    );
+
+    // 同级重名应拒绝
+    await expectLater(
+      service.renameSubfolder(
+        rootFolder: folder,
+        logicalPath: '第一卷/定稿',
+        newName: '正式',
+      ),
+      throwsA(
+        isA<DocumentFailure>().having(
+          (e) => e.reason,
+          'reason',
+          DocumentFailureReason.duplicateFolder,
+        ),
+      ),
+    );
+  });
+
+  test('saveFeed 与 loadFeedSources 持久化自定义名称标记与最近刷新时间', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-rss-meta-');
+    final store = _IndexedMemoryStore(root);
+    var service = DocumentPackageService(store: store);
+    addTearDown(() async {
+      await service.close();
+      await root.delete(recursive: true);
+    });
+
+    final feed = FeedSource(
+      id: 'feed-1',
+      title: '默认源',
+      url: Uri.parse('https://example.com/rss.xml'),
+    );
+    await service.saveFeed(feed, '');
+
+    var loaded = (await service.loadFeedSources()).single;
+    expect(loaded.title, '默认源');
+    expect(loaded.hasCustomTitle, isFalse);
+    expect(loaded.lastRefreshedAt, isNull);
+
+    await service.saveFeed(
+      loaded.copyWith(title: '我的订阅', hasCustomTitle: true),
+      '<rss><channel><title>原始标题</title></channel></rss>',
+    );
+    await service.close();
+    service = DocumentPackageService(store: store);
+    loaded = (await service.loadFeedSources()).single;
+    expect(loaded.title, '我的订阅');
+    expect(loaded.hasCustomTitle, isTrue);
+    expect(loaded.lastRefreshedAt, isNotNull);
+
+    await service.saveFeed(
+      loaded.copyWith(title: '原始标题', hasCustomTitle: false),
+      '<rss><channel><title>原始标题</title></channel></rss>',
+    );
+    loaded = (await service.loadFeedSources()).single;
+    expect(loaded.title, '原始标题');
+    expect(loaded.hasCustomTitle, isFalse);
+    expect(loaded.lastRefreshedAt, isNotNull);
   });
 }

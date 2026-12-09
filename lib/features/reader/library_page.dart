@@ -514,6 +514,20 @@ class LibraryPageState extends State<LibraryPage>
                         active: candidates.isNotEmpty,
                       ),
                     ),
+                    DragTarget<_LibraryMovePayload>(
+                      key: const ValueKey('library-drag-delete'),
+                      onWillAcceptWithDetails: (details) =>
+                          details.data.documents.isNotEmpty ||
+                          details.data.folders.isNotEmpty,
+                      onAcceptWithDetails: (details) =>
+                          unawaited(_deleteDragPayload(details.data)),
+                      builder: (context, candidates, _) => _DragPillSegment(
+                        icon: Icons.delete_outline_rounded,
+                        label: l10n.delete,
+                        active: candidates.isNotEmpty,
+                        destructive: true,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -649,20 +663,34 @@ class LibraryPageState extends State<LibraryPage>
 
   Future<void> _deleteSelected() async {
     if (_deleting || !_selecting) return;
+    final payload = _LibraryMovePayload(
+      documents: widget.documents
+          .where((document) => _selectedIds.contains(document.id))
+          .toList(growable: false),
+      folders: widget.folders
+          .where((folder) => _selectedFolderIds.contains(folder.id))
+          .toList(growable: false),
+    );
+    await _deleteDragPayload(payload);
+  }
+
+  Future<void> _deleteDragPayload(_LibraryMovePayload payload) async {
+    if (_deleting) return;
+    if (_dragging && mounted) {
+      setState(() => _dragging = false);
+    }
     final storage = MoyueStorageService.instance;
     final actions = <({Future<void> Function() delete, VoidCallback deselect})>[
-      for (final document in widget.documents)
-        if (_selectedIds.contains(document.id))
-          (
-            delete: () => storage.deleteDocument(document),
-            deselect: () => _selectedIds.remove(document.id),
-          ),
-      for (final folder in widget.folders)
-        if (_selectedFolderIds.contains(folder.id))
-          (
-            delete: () => storage.deleteFolder(folder),
-            deselect: () => _selectedFolderIds.remove(folder.id),
-          ),
+      for (final document in payload.documents)
+        (
+          delete: () => storage.deleteDocument(document),
+          deselect: () => _selectedIds.remove(document.id),
+        ),
+      for (final folder in payload.folders)
+        (
+          delete: () => storage.deleteFolder(folder),
+          deselect: () => _selectedFolderIds.remove(folder.id),
+        ),
     ];
     if (actions.isEmpty) return;
     _deleting = true;
@@ -1040,6 +1068,7 @@ class _FolderPage extends StatefulWidget {
 
 class _FolderPageState extends State<_FolderPage> {
   late LibraryFolder _folder;
+  late String _subPath = widget.subPath;
   final _progress = _DocumentListProgress();
   int _reloadGeneration = 0;
   bool _indexReloading = false;
@@ -1069,8 +1098,8 @@ class _FolderPageState extends State<_FolderPage> {
   int get _selectionCount => _selectedIds.length + _selectedDirectories.length;
 
   String get _parentSubPath {
-    final slash = widget.subPath.lastIndexOf('/');
-    return slash < 0 ? '' : widget.subPath.substring(0, slash);
+    final slash = _subPath.lastIndexOf('/');
+    return slash < 0 ? '' : _subPath.substring(0, slash);
   }
 
   @override
@@ -1105,9 +1134,9 @@ class _FolderPageState extends State<_FolderPage> {
       for (final doc in children.docs) 'doc:${doc.id}',
     ]);
     final itemCount = children.dirs.length + children.docs.length;
-    final currentName = widget.subPath.isEmpty
+    final currentName = _subPath.isEmpty
         ? _folder.name
-        : widget.subPath.split('/').last;
+        : _subPath.split('/').last;
     final listContent = itemCount == 0
         ? Padding(
             padding: EdgeInsets.only(top: topInset),
@@ -1125,9 +1154,7 @@ class _FolderPageState extends State<_FolderPage> {
               bool isSelectedAt(int i) {
                 if (i < children.dirs.length) {
                   final name = children.dirs[i];
-                  final childPath = widget.subPath.isEmpty
-                      ? name
-                      : '${widget.subPath}/$name';
+                  final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
                   return _selectedDirectories.contains(childPath);
                 }
                 return _selectedIds.contains(
@@ -1150,9 +1177,7 @@ class _FolderPageState extends State<_FolderPage> {
             itemBuilder: (context, index) {
               if (index < children.dirs.length) {
                 final name = children.dirs[index];
-                final childPath = widget.subPath.isEmpty
-                    ? name
-                    : '${widget.subPath}/$name';
+                final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
                 final selected = _selectedDirectories.contains(childPath);
                 final subDirHeroTag = 'folder-title:${_folder.id}:$childPath';
                 final subDirDestination = MoveDestination.folder(
@@ -1202,8 +1227,7 @@ class _FolderPageState extends State<_FolderPage> {
               }
               final document = children.docs[index - children.dirs.length];
               final selected = _selectedIds.contains(document.id);
-              final docHeroTag =
-                  'doc-title:${_folder.id}:${widget.subPath}:${document.id}';
+              final docHeroTag = 'doc-title:${_folder.id}:$_subPath:${document.id}';
               return MoyueAnimatedListItem(
                 key: ValueKey('folder-doc-row-${document.id}'),
                 itemId: 'doc:${document.id}',
@@ -1234,7 +1258,7 @@ class _FolderPageState extends State<_FolderPage> {
               );
             },
           );
-    final parentDestination = widget.subPath.isNotEmpty
+    final parentDestination = _subPath.isNotEmpty
         ? MoveDestination.folder(_folder, logicalPath: _parentSubPath)
         : null;
     return Scaffold(
@@ -1299,6 +1323,20 @@ class _FolderPageState extends State<_FolderPage> {
                           active: candidates.isNotEmpty,
                         ),
                       ),
+                      DragTarget<_FolderMovePayload>(
+                        key: const ValueKey('folder-drag-delete'),
+                        onWillAcceptWithDetails: (details) =>
+                            details.data.documents.isNotEmpty ||
+                            details.data.directories.isNotEmpty,
+                        onAcceptWithDetails: (details) =>
+                            unawaited(_deleteDragPayload(details.data)),
+                        builder: (context, candidates, _) => _DragPillSegment(
+                          icon: Icons.delete_outline_rounded,
+                          label: l10n.delete,
+                          active: candidates.isNotEmpty,
+                          destructive: true,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1325,10 +1363,8 @@ class _FolderPageState extends State<_FolderPage> {
                       ? l10n.selectedItemActions
                       : l10n.newOrImportDocument,
                   onAction: _selecting ? _showSelectionActions : _showAddMenu,
-                  // 只有包根目录支持重命名整个文件夹。
-                  onTitleTap: _selecting || widget.subPath.isNotEmpty
-                      ? null
-                      : _renameFolder,
+                  // 根文件夹与任意深度的嵌套子文件夹均支持点击标题重命名。
+                  onTitleTap: _selecting ? null : _renameFolder,
                 ),
               ),
             ),
@@ -1348,9 +1384,7 @@ class _FolderPageState extends State<_FolderPage> {
     List<ReadingDocument> docs,
   })
   _childrenOf(List<ReadingDocument> documents) {
-    final prefix = widget.subPath.isEmpty
-        ? const <String>[]
-        : widget.subPath.split('/');
+    final prefix = _subPath.isEmpty ? const <String>[] : _subPath.split('/');
     final dirDocCounts = <String, int>{};
     final dirLatestUpdated = <String, DateTime>{};
     final docs = <ReadingDocument>[];
@@ -1453,10 +1487,20 @@ class _FolderPageState extends State<_FolderPage> {
       documents: selected,
       directories: _selectedDirectories.toList(growable: false),
     );
+    final singleSubfolder =
+        selected.isEmpty && _selectedDirectories.length == 1
+        ? _selectedDirectories.first
+        : null;
     final action = await showMoyueActionMenu<String>(
       context: context,
       title: context.l10n.selectedItems(_selectionCount),
       actions: [
+        if (singleSubfolder != null)
+          MoyueMenuAction(
+            value: 'rename-subfolder',
+            label: context.l10n.renameFolder,
+            icon: Icons.drive_file_rename_outline,
+          ),
         MoyueMenuAction(
           value: 'move',
           label: context.l10n.moveTo,
@@ -1483,7 +1527,9 @@ class _FolderPageState extends State<_FolderPage> {
       ],
     );
     if (!mounted || action == null) return;
-    if (action == 'move') {
+    if (action == 'rename-subfolder' && singleSubfolder != null) {
+      await _renameSubfolderPath(singleSubfolder);
+    } else if (action == 'move') {
       await _chooseMoveDestination(selection);
     } else if (action == 'share') {
       await _shareSelectedFolderItems(
@@ -1644,17 +1690,31 @@ class _FolderPageState extends State<_FolderPage> {
 
   Future<void> _deleteSelected() async {
     if (_deleting || !_selecting) return;
+    final payload = _FolderMovePayload(
+      sourceRoot: _folder,
+      documents: _folder.documents
+          .where((document) => _selectedIds.contains(document.id))
+          .toList(growable: false),
+      directories: _selectedDirectories.toList(growable: false),
+    );
+    await _deleteDragPayload(payload);
+  }
+
+  Future<void> _deleteDragPayload(_FolderMovePayload payload) async {
+    if (_deleting) return;
+    if (_dragging && mounted) {
+      setState(() => _dragging = false);
+    }
     final storage = MoyueStorageService.instance;
-    final folder = _folder;
-    final includesFolders = _selectedDirectories.isNotEmpty;
+    final folder = payload.sourceRoot;
+    final includesFolders = payload.directories.isNotEmpty;
     final actions = <({Future<void> Function() delete, VoidCallback deselect})>[
-      for (final document in folder.documents)
-        if (_selectedIds.contains(document.id))
-          (
-            delete: () => storage.deleteDocument(document),
-            deselect: () => _selectedIds.remove(document.id),
-          ),
-      for (final path in _selectedDirectories)
+      for (final document in payload.documents)
+        (
+          delete: () => storage.deleteDocument(document),
+          deselect: () => _selectedIds.remove(document.id),
+        ),
+      for (final path in payload.directories)
         (
           delete: () =>
               storage.deleteSubfolder(rootFolder: folder, logicalPath: path),
@@ -1709,6 +1769,10 @@ class _FolderPageState extends State<_FolderPage> {
 
   Future<void> _renameFolder() async {
     if (_selecting) return;
+    if (_subPath.isNotEmpty) {
+      await _renameSubfolderPath(_subPath, updateCurrentSubPath: true);
+      return;
+    }
     final name = await showDialog<String>(
       context: context,
       builder: (_) => _FolderNameDialog(
@@ -1721,6 +1785,46 @@ class _FolderPageState extends State<_FolderPage> {
     try {
       await MoyueStorageService.instance.renameFolder(_folder, name);
       if (mounted) setState(() => _folder = _folder.copyWith(name: name));
+    } on Object catch (error, stack) {
+      logMoyueFailure('Library operation', error, stack);
+      if (mounted) {
+        await _showNotice(
+          context,
+          context.l10n.renameFolderTitle,
+          documentFailureMessage(context, error),
+        );
+      }
+    }
+  }
+
+  Future<void> _renameSubfolderPath(
+    String logicalPath, {
+    bool updateCurrentSubPath = false,
+  }) async {
+    final currentSegment = logicalPath.split('/').last;
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _FolderNameDialog(
+        title: context.l10n.renameFolderTitle,
+        actionLabel: context.l10n.save,
+        initialValue: currentSegment,
+      ),
+    );
+    if (name == null || name == currentSegment || !mounted) return;
+    try {
+      final nextPath = await MoyueStorageService.instance.renameSubfolder(
+        rootFolder: _folder,
+        logicalPath: logicalPath,
+        newName: name,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (updateCurrentSubPath) {
+          _subPath = nextPath;
+        }
+        _selectedDirectories.remove(logicalPath);
+      });
+      await _reloadFolder();
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
@@ -1753,7 +1857,7 @@ class _FolderPageState extends State<_FolderPage> {
     try {
       await MoyueStorageService.instance.createSubfolder(
         rootFolder: _folder,
-        parentPath: widget.subPath,
+        parentPath: _subPath,
         name: name,
       );
       await _reloadFolder();
@@ -1772,38 +1876,14 @@ class _FolderPageState extends State<_FolderPage> {
   }
 
   Future<void> _createMarkdown() async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _FolderNameDialog(
-        title: context.l10n.newMarkdown,
-        actionLabel: context.l10n.create,
+    Navigator.of(context).restorablePush<ReadingDocument?>(
+      markdownEditorRoute,
+      arguments: markdownEditorArguments(
+        null,
+        targetFolder: _folder,
+        targetLogicalDirectory: _subPath,
       ),
     );
-    if (name == null || !mounted) return;
-    try {
-      final document = await MoyueStorageService.instance
-          .createMarkdownInFolder(
-            folder: _folder,
-            title: name,
-            logicalDirectory: widget.subPath,
-          );
-      await _reloadFolder();
-      if (!mounted) return;
-      Navigator.of(context).restorablePush<ReadingDocument?>(
-        markdownEditorRoute,
-        arguments: markdownEditorArguments(document),
-      );
-    } on Object catch (error, stack) {
-      logMoyueFailure('Library operation', error, stack);
-      if (mounted) {
-        showMoyueSnackBar(
-          context,
-          context.l10n.createMarkdownFailed(
-            documentFailureMessage(context, error),
-          ),
-        );
-      }
-    }
   }
 
   Future<void> _importDocument() async {
@@ -1841,7 +1921,7 @@ class _FolderPageState extends State<_FolderPage> {
           folder: _folder,
           fileName: file.name,
           bytes: bytes,
-          logicalDirectory: widget.subPath,
+          logicalDirectory: _subPath,
         );
         await _reloadFolder();
       } finally {
@@ -2407,34 +2487,41 @@ class _DragPillSegment extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.active,
+    this.destructive = false,
   });
 
   final IconData icon;
   final String label;
   final bool active;
+  final bool destructive;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
+    final foreground = destructive && !inkMode
+        ? colors.error
+        : colors.onSurface;
+    final iconColor = destructive && !inkMode
+        ? colors.error
+        : active
+        ? colors.onSurface
+        : colors.onSurfaceVariant;
+    final activeBg = destructive && !inkMode
+        ? colors.error.withValues(alpha: 0.14)
+        : colors.onSurface.withValues(alpha: inkMode ? 0.14 : 0.09);
     return AnimatedContainer(
       duration: inkMode
           ? Duration.zero
           : moyueMotionDuration(context, const Duration(milliseconds: 120)),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      color: active
-          ? colors.onSurface.withValues(alpha: inkMode ? 0.14 : 0.09)
-          : Colors.transparent,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      color: active ? activeBg : Colors.transparent,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            icon,
-            size: 17,
-            color: active ? colors.onSurface : colors.onSurfaceVariant,
-          ),
+          Icon(icon, size: 17, color: iconColor),
           const SizedBox(width: 6),
           Text(
             label,
@@ -2442,7 +2529,7 @@ class _DragPillSegment extends StatelessWidget {
             style: theme.textTheme.labelLarge?.copyWith(
               fontSize: 13.5,
               fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              color: colors.onSurface,
+              color: foreground,
             ),
           ),
         ],

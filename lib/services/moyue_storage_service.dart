@@ -133,6 +133,20 @@ class MoyueStorageService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<String> renameSubfolder({
+    required LibraryFolder rootFolder,
+    required String logicalPath,
+    required String newName,
+  }) async {
+    final nextPath = await _packages.renameSubfolder(
+      rootFolder: rootFolder,
+      logicalPath: logicalPath,
+      newName: newName,
+    );
+    notifyListeners();
+    return nextPath;
+  }
+
   Future<ReadingDocument> importIntoFolder({
     required LibraryFolder folder,
     required String fileName,
@@ -152,6 +166,7 @@ class MoyueStorageService extends ChangeNotifier {
   Future<ReadingDocument> createMarkdownInFolder({
     required LibraryFolder folder,
     required String title,
+    String content = '',
     String logicalDirectory = '',
   }) async {
     final trimmed = title.trim();
@@ -161,7 +176,9 @@ class MoyueStorageService extends ChangeNotifier {
     final document = await _packages.importIntoFolder(
       folder: folder,
       fileName: fileName,
-      bytes: Uint8List(0),
+      bytes: content.isEmpty
+          ? Uint8List(0)
+          : Uint8List.fromList(utf8.encode(content)),
       logicalDirectory: logicalDirectory,
       origin: DocumentOrigin.created,
     );

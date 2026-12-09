@@ -708,6 +708,85 @@ class MoyueIndexDatabase {
     );
   }
 
+  /// 原子重命名根文件夹内的嵌套逻辑子目录及其全部后代文档与显式子目录路径。
+  Future<void> renameSubfolderPaths({
+    required String rootId,
+    required String oldLogicalPath,
+    required String newLogicalPath,
+    required String newName,
+    required DateTime updatedAt,
+  }) async {
+    final db = await _db;
+    final ts = updatedAt.millisecondsSinceEpoch;
+    final oldPrefix = '$oldLogicalPath/';
+    final newPrefix = '$newLogicalPath/';
+    await db.transaction((transaction) async {
+      final docRows = await transaction.query(
+        'documents',
+        columns: const ['id', 'logical_path'],
+        where: 'folder_id = ?',
+        whereArgs: [rootId],
+      );
+      for (final row in docRows) {
+        final logical = row['logical_path'] as String?;
+        if (logical == null || !logical.startsWith(oldPrefix)) continue;
+        final updatedLogical = '$newPrefix${logical.substring(oldPrefix.length)}';
+        await transaction.update(
+          'documents',
+          {'logical_path': updatedLogical, 'updated_at': ts},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
+
+      final nestedRows = await transaction.rawQuery(
+        '''
+        WITH RECURSIVE descendants AS (
+          SELECT id, name, logical_path FROM folders WHERE parent_id = ?
+          UNION ALL
+          SELECT child.id, child.name, child.logical_path
+          FROM folders child
+          JOIN descendants parent ON child.parent_id = parent.id
+        )
+        SELECT id, name, logical_path FROM descendants
+        ''',
+        [rootId],
+      );
+      for (final row in nestedRows) {
+        final logical = row['logical_path'] as String?;
+        if (logical == null) continue;
+        if (logical == oldLogicalPath) {
+          await transaction.update(
+            'folders',
+            {
+              'name': newName,
+              'logical_path': newLogicalPath,
+              'updated_at': ts,
+            },
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+        } else if (logical.startsWith(oldPrefix)) {
+          final updatedLogical =
+              '$newPrefix${logical.substring(oldPrefix.length)}';
+          await transaction.update(
+            'folders',
+            {'logical_path': updatedLogical, 'updated_at': ts},
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+        }
+      }
+
+      await transaction.update(
+        'folders',
+        {'updated_at': ts},
+        where: 'id = ?',
+        whereArgs: [rootId],
+      );
+    });
+  }
+
   Future<void> deleteFolder(String folderId) async {
     final db = await _db;
     await db.delete('folders', where: 'id = ?', whereArgs: [folderId]);

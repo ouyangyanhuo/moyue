@@ -828,8 +828,9 @@ void main() {
     expect(find.byTooltip('支持的文件格式'), findsOneWidget);
     await tester.tap(find.text('新建 Markdown'));
     await tester.pumpAndSettle();
-    expect(find.text('新建 Markdown'), findsOneWidget);
-    await tester.tap(find.text('取消'));
+    // 文件夹内新建 Markdown 与首页统一：直接打开空白编辑器，不先弹文件名输入框
+    expect(find.byType(MarkdownEditorPage), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('返回').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('资料夹'));
     await tester.pumpAndSettle();
@@ -2376,6 +2377,173 @@ void main() {
       ImageCompressionService.instance.preset,
       MoyueImageCompressionPreset.original,
     );
+  });
+
+  testWidgets('编辑器正文区最小高度覆盖剩余屏幕而非仅有一行', (tester) async {
+    _mockLegacyKeyboard();
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: const MaterialApp(home: MarkdownEditorPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final bodyBox = find.byKey(const ValueKey('editor-body-min-height'));
+    expect(bodyBox, findsOneWidget);
+    expect(tester.getSize(bodyBox).height, greaterThanOrEqualTo(500));
+  });
+
+  testWidgets('二级子文件夹支持点击顶栏标题重命名，单选菜单也提供重命名入口', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final folder = LibraryFolder(
+      id: 'nested-rename-root',
+      name: '书库',
+      documents: const [],
+      updatedAt: DateTime(2026),
+      subfolderPaths: const ['第一卷', '第一卷/草稿'],
+    );
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Scaffold(
+            body: LibraryPage(
+              documents: const [],
+              folders: [folder],
+              loading: false,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // 进入一级文件夹 -> 单选子文件夹检查重命名入口
+    await tester.tap(find.text('书库'));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('第一卷'));
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('所选项目操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改文件夹名称'), findsOneWidget);
+    // 关闭菜单并退出多选
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('第一卷'));
+    await tester.pump();
+
+    // 进入二级子文件夹 -> 点击顶栏标题即可弹出修改文件夹名称
+    await tester.tap(find.text('第一卷'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('草稿'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('草稿'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改文件夹名称'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    // 在二级子文件夹内点击新建 Markdown 同样直接打开编辑器
+    await tester.tap(find.bySemanticsLabel('新建或导入文档'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建 Markdown'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownEditorPage), findsOneWidget);
+  });
+
+  testWidgets('首页与文件夹页拖动文件或文件夹到删除区会弹出删除确认框', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final rootDoc = ReadingDocument(
+      id: 'home-drag-del',
+      title: '首页待删文档',
+      content: '# 首页',
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+      relativePath: 'markdown/home-drag-del/首页待删文档.md',
+    );
+    final folder = LibraryFolder(
+      id: 'folder-drag-del',
+      name: '待删目录',
+      updatedAt: DateTime(2026),
+      documents: [
+        ReadingDocument(
+          id: 'inside-drag-del',
+          title: '目录待删文档',
+          content: '# 目录',
+          kind: DocumentKind.markdown,
+          updatedAt: DateTime(2026),
+          folderId: 'folder-drag-del',
+          relativePath: 'markdown/folder-drag-del/inside.md',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Scaffold(
+            body: LibraryPage(
+              documents: [rootDoc],
+              folders: [folder],
+              loading: false,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // 1. 首页拖动文档至底部删除目标
+    final homeGesture = await tester.startGesture(
+      tester.getCenter(find.text('首页待删文档')),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    await homeGesture.moveBy(const Offset(0, -20));
+    await tester.pump();
+    final homeDeleteTarget = find.byKey(const ValueKey('library-drag-delete'));
+    expect(homeDeleteTarget, findsOneWidget);
+    await homeGesture.moveTo(tester.getCenter(homeDeleteTarget));
+    await tester.pump();
+    await homeGesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('删除 1 个项目？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    // 取消删除后退出多选态，再进入文件夹页测试文件夹内拖动删除
+    await tester.tap(find.text('首页待删文档'));
+    await tester.pump();
+
+    // 2. 文件夹内拖动文档至底部删除目标
+    await tester.tap(find.text('待删目录'));
+    await tester.pumpAndSettle();
+    final folderGesture = await tester.startGesture(
+      tester.getCenter(find.text('目录待删文档')),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    await folderGesture.moveBy(const Offset(0, -20));
+    await tester.pump();
+    final folderDeleteTarget = find.byKey(const ValueKey('folder-drag-delete'));
+    expect(folderDeleteTarget, findsOneWidget);
+    await folderGesture.moveTo(tester.getCenter(folderDeleteTarget));
+    await tester.pump();
+    await folderGesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('删除 1 个项目？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
   });
 }
 

@@ -31,20 +31,34 @@ class RssPage extends StatefulWidget {
     this.articleExtractor,
     this.storage,
     this.iconService,
+    this.autoRefresh = true,
+    this.clock,
     super.key,
   });
+
+  /// 智能自动刷新阈值（10 倍长周期，减少无谓请求与电量消耗）：
+  /// - 全局冷却：2.5 小时内不重复触发自动刷新；
+  /// - 单源新鲜度：距上次成功刷新满 5 小时（或从未成功拉取）才自动刷新；
+  /// - 失败退避：单源刷新失败后 5 小时内不再自动重试（手动下拉仍可立即重试）。
+  static const Duration autoRefreshCooldown = Duration(minutes: 150);
+  static const Duration sourceStaleThreshold = Duration(minutes: 300);
+  static const Duration failureBackoffDuration = Duration(minutes: 300);
+  static const Duration _autoRefreshSettleDelay = Duration(milliseconds: 350);
 
   final List<FeedSource> initialSources;
   final RssService? rssService;
   final RssArticleExtractor? articleExtractor;
   final MoyueStorageService? storage;
   final FeedIconService? iconService;
+  final bool autoRefresh;
+  final DateTime Function()? clock;
 
   @override
   State<RssPage> createState() => RssPageState();
 }
 
-class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
+class RssPageState extends State<RssPage>
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   static final ValueNotifier<FeedRefreshProgress?> _idleProgress =
       ValueNotifier<FeedRefreshProgress?>(null);
 
@@ -62,11 +76,18 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   Timer? _completionHoldTimer;
   final Set<String> _selectedSourceIds = {};
   final Map<String, FeedLoadFailure> _failedSources = {};
+  final Map<String, DateTime> _failedAt = {};
   bool _storedFeedsFailed = false;
   bool _readingStoredFeeds = false;
   final Set<String> _pendingDeletes = {};
   Future<void>? _refreshCompletion;
   bool _deleting = false;
+  bool _modalOpen = false;
+  bool _wasTabActive = false;
+  bool _isTabActive = false;
+  bool _autoRefreshing = false;
+  DateTime? _lastAutoRefreshAt;
+  Timer? _autoRefreshTimer;
   int _revision = 0;
   Future<void>? _storedFeedLoad;
   final MoyueListReorderTracker _sourceReorderTracker =
@@ -75,6 +96,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       MoyueListReorderTracker();
   MoyueStorageService get _storage =>
       widget.storage ?? MoyueStorageService.instance;
+  DateTime _now() => widget.clock?.call() ?? DateTime.now();
 
   bool _canRefresh(String id) =>
       mounted &&
@@ -89,6 +111,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _rssService = widget.rssService ?? RssService();
     _iconService = widget.iconService ?? FeedIconService.instance;
     _sources.addAll(widget.initialSources);
@@ -116,8 +139,91 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (TickerMode.valuesOf(context).enabled) {
-      unawaited(_ensureStoredFeedLoad());
+    final active = TickerMode.valuesOf(context).enabled;
+    final becameActive = active && !_wasTabActive;
+    _wasTabActive = active;
+    _isTabActive = active;
+    if (active) {
+      final loadFuture = _ensureStoredFeedLoad();
+      if (becameActive) {
+        unawaited(
+          loadFuture.whenComplete(() {
+            if (mounted && _isTabActive) {
+              _scheduleAutoRefresh();
+            }
+          }),
+        );
+      }
+    } else {
+      _autoRefreshTimer?.cancel();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && _isTabActive) {
+      _scheduleAutoRefresh();
+    }
+  }
+
+  void _scheduleAutoRefresh() {
+    if (!widget.autoRefresh || !mounted || !_isTabActive) return;
+    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = Timer(
+      RssPage._autoRefreshSettleDelay,
+      () => unawaited(_maybeAutoRefresh()),
+    );
+  }
+
+  bool _canAutoRefreshNow() =>
+      mounted &&
+      widget.autoRefresh &&
+      _isTabActive &&
+      !_selecting &&
+      _query.trim().isEmpty &&
+      !_modalOpen &&
+      !_deleting &&
+      !_readingStoredFeeds;
+
+  Future<void> _maybeAutoRefresh() async {
+    if (_autoRefreshing || _refreshCompletion != null || !_canAutoRefreshNow()) {
+      return;
+    }
+    if (_sources.isEmpty) return;
+    final now = _now();
+    final lastAuto = _lastAutoRefreshAt;
+    if (lastAuto != null &&
+        now.difference(lastAuto) < RssPage.autoRefreshCooldown) {
+      return;
+    }
+    final staleSources = <FeedSource>[];
+    for (final source in List<FeedSource>.of(_sources)) {
+      final failedTime = _failedAt[source.id];
+      if (failedTime != null &&
+          now.difference(failedTime) < RssPage.failureBackoffDuration) {
+        continue;
+      }
+      final refreshedAt = source.lastRefreshedAt;
+      final isStale =
+          refreshedAt == null ||
+          now.difference(refreshedAt) >= RssPage.sourceStaleThreshold;
+      if (isStale) {
+        staleSources.add(source);
+      }
+    }
+    if (staleSources.isEmpty) return;
+
+    _autoRefreshing = true;
+    _lastAutoRefreshAt = now;
+    try {
+      for (final source in staleSources) {
+        if (!_canAutoRefreshNow()) break;
+        final current = _findSourceById(source.id);
+        if (current == null) continue;
+        await _refreshSource(current, silent: true);
+      }
+    } finally {
+      _autoRefreshing = false;
     }
   }
 
@@ -231,6 +337,8 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _autoRefreshTimer?.cancel();
     _completionHoldTimer?.cancel();
     _loadingProgress.dispose();
     _directoryVersion.dispose();
@@ -632,13 +740,13 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   Future<bool> _refreshSource(
     FeedSource source, {
-    bool preserveTitle = false,
+    bool silent = false,
   }) {
     if (_refreshCompletion != null || !_canRefresh(source.id)) {
       return Future.value(false);
     }
     _revision++;
-    final future = _refreshSourceImpl(source, preserveTitle: preserveTitle);
+    final future = _refreshSourceImpl(source, silent: silent);
     _refreshCompletion = future.whenComplete(() {
       _refreshCompletion = null;
     });
@@ -647,7 +755,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   Future<bool> _refreshSourceImpl(
     FeedSource source, {
-    bool preserveTitle = false,
+    bool silent = false,
   }) async {
     _completionHoldTimer?.cancel();
     _completionHoldTimer = null;
@@ -671,20 +779,28 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
       );
       if (!mounted || !_canRefresh(source.id)) return false;
       if (result.failure case final failure?) {
-        _setDirectoryState(() => _failedSources[source.id] = failure);
-        final message = _localizedFailureMessage(context, failure);
-        showMoyueSnackBar(
-          context,
-          context.l10n.refreshSourceFailed(source.title, message),
-        );
+        _failedAt[source.id] = _now();
+        if (!silent) {
+          _setDirectoryState(() => _failedSources[source.id] = failure);
+          final message = _localizedFailureMessage(context, failure);
+          showMoyueSnackBar(
+            context,
+            context.l10n.refreshSourceFailed(source.title, message),
+          );
+        }
         return false;
       }
-      final resolvedTitle = preserveTitle ? source.title : result.title;
-      final updatedSource = source.copyWith(
+      final latestSource = _findSourceById(source.id) ?? source;
+      final keepCustomTitle = latestSource.hasCustomTitle;
+      final resolvedTitle = keepCustomTitle ? latestSource.title : result.title;
+      final refreshedAt = _now();
+      final updatedSource = latestSource.copyWith(
         title: resolvedTitle,
         unreadCount: result.articles.length,
         siteUrl: result.siteUrl,
         iconUrl: result.iconUrl,
+        hasCustomTitle: keepCustomTitle,
+        lastRefreshedAt: refreshedAt,
       );
       final stored = await _storage.saveFeedXml(updatedSource, result.rawBody);
       if (!_canRefresh(source.id)) return false;
@@ -693,23 +809,23 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         unreadCount: result.articles.length,
         siteUrl: result.siteUrl,
         iconUrl: result.iconUrl,
+        hasCustomTitle: keepCustomTitle,
+        lastRefreshedAt: refreshedAt,
       );
-      final normalizedArticles = preserveTitle
-          ? [
-              for (final item in result.articles)
-                FeedArticle(
-                  id: item.id,
-                  sourceId: item.sourceId,
-                  sourceTitle: resolvedTitle,
-                  title: item.title,
-                  summary: item.summary,
-                  link: item.link,
-                  publishedAt: item.publishedAt,
-                  contentHtml: item.contentHtml,
-                  author: item.author,
-                ),
-            ]
-          : result.articles;
+      final normalizedArticles = [
+        for (final item in result.articles)
+          FeedArticle(
+            id: item.id,
+            sourceId: source.id,
+            sourceTitle: resolvedTitle,
+            title: item.title,
+            summary: item.summary,
+            link: item.link,
+            publishedAt: item.publishedAt,
+            contentHtml: item.contentHtml,
+            author: item.author,
+          ),
+      ];
       final sourceIndex = _sources.indexWhere((item) => item.id == source.id);
       if (sourceIndex >= 0) {
         _sources[sourceIndex] = refreshedSource;
@@ -718,6 +834,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         phase: FeedRefreshPhase.completed,
         fraction: 1.0,
       );
+      _failedAt.remove(source.id);
       _setDirectoryState(() {
         _failedSources.remove(source.id);
         _articles = _sortArticlesByDate([
@@ -754,16 +871,19 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     } on Object catch (error, stack) {
       logMoyueFailure('Refresh RSS subscription', error, stack);
       if (mounted && _canRefresh(source.id)) {
-        _setDirectoryState(
-          () => _failedSources[source.id] = FeedLoadFailure.network,
-        );
-        showMoyueSnackBar(
-          context,
-          context.l10n.refreshSourceFailed(
-            source.title,
-            context.l10n.operationRetryHint,
-          ),
-        );
+        _failedAt[source.id] = _now();
+        if (!silent) {
+          _setDirectoryState(
+            () => _failedSources[source.id] = FeedLoadFailure.network,
+          );
+          showMoyueSnackBar(
+            context,
+            context.l10n.refreshSourceFailed(
+              source.title,
+              context.l10n.operationRetryHint,
+            ),
+          );
+        }
       }
       return false;
     } finally {
@@ -810,18 +930,25 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
 
   Future<void> _showAddSource() async {
     if (!mounted) return;
-    final result = await showModalBottomSheet<_FeedFormResult>(
-      context: context,
-      sheetAnimationStyle: moyueSheetAnimationStyle(context),
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => const _FeedSourceFormSheet(),
-    );
+    _modalOpen = true;
+    final _FeedFormResult? result;
+    try {
+      result = await showModalBottomSheet<_FeedFormResult>(
+        context: context,
+        sheetAnimationStyle: moyueSheetAnimationStyle(context),
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => const _FeedSourceFormSheet(),
+      );
+    } finally {
+      _modalOpen = false;
+    }
     if (result == null || !mounted) return;
     final source = FeedSource(
       id: 'feed-${DateTime.now().microsecondsSinceEpoch}',
       title: result.title,
       url: result.url,
+      hasCustomTitle: result.hasCustomTitle,
     );
     // Opening the form needs no disk access. Only merging/persisting its
     // result requires the previous subscriptions to have finished loading.
@@ -830,9 +957,10 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     try {
       final stored = await _storage.addFeed(source);
       if (!mounted) return;
+      final added = stored.copyWith(hasCustomTitle: result.hasCustomTitle);
       _revision++;
-      _setDirectoryState(() => _sources.insert(0, stored));
-      await _refreshSource(stored, preserveTitle: result.customTitle);
+      _setDirectoryState(() => _sources.insert(0, added));
+      await _refreshSource(added);
     } on Object catch (error, stack) {
       logMoyueFailure('Save RSS subscription', error, stack);
       if (mounted) {
@@ -850,13 +978,19 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
   }) async {
     final hostContext = sheetContext ?? context;
     if (!mounted || !hostContext.mounted) return;
-    final result = await showModalBottomSheet<_FeedFormResult>(
-      context: hostContext,
-      sheetAnimationStyle: moyueSheetAnimationStyle(hostContext),
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _FeedSourceFormSheet(initialSource: source),
-    );
+    _modalOpen = true;
+    final _FeedFormResult? result;
+    try {
+      result = await showModalBottomSheet<_FeedFormResult>(
+        context: hostContext,
+        sheetAnimationStyle: moyueSheetAnimationStyle(hostContext),
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => _FeedSourceFormSheet(initialSource: source),
+      );
+    } finally {
+      _modalOpen = false;
+    }
     if (result == null || !mounted) return;
     await _ensureStoredFeedLoad();
     if (!mounted) return;
@@ -864,21 +998,31 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
     final current = _findSourceById(source.id);
     if (current == null) return;
     final urlChanged = result.url.toString() != current.url.toString();
-    final titleChanged = result.title != current.title;
+    final titleChanged =
+        result.title != current.title ||
+        result.hasCustomTitle != current.hasCustomTitle;
     if (!urlChanged && !titleChanged) return;
 
     try {
       _revision++;
       if (!urlChanged) {
+        final revertedToFeedTitle =
+            current.hasCustomTitle && !result.hasCustomTitle;
         final existingXml = await _storage.readFeedXml(current) ?? '';
         if (!mounted) return;
-        final updated = current.copyWith(title: result.title);
+        final updated = current.copyWith(
+          title: result.title,
+          hasCustomTitle: result.hasCustomTitle,
+        );
         final stored = await _storage.saveFeedXml(updated, existingXml);
         if (!mounted) return;
         final synced = stored.copyWith(
           unreadCount: current.unreadCount,
           siteUrl: current.siteUrl,
           iconUrl: current.iconUrl,
+          hasCustomTitle: result.hasCustomTitle,
+          lastRefreshedAt: current.lastRefreshedAt,
+          clearLastRefreshedAt: current.lastRefreshedAt == null,
         );
         final index = _sources.indexWhere((item) => item.id == current.id);
         if (index < 0) return;
@@ -902,6 +1046,9 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
                 article,
           ];
         });
+        if (revertedToFeedTitle) {
+          await _refreshSource(synced);
+        }
         return;
       }
 
@@ -913,21 +1060,27 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         id: current.id,
         title: result.title,
         url: result.url,
+        hasCustomTitle: result.hasCustomTitle,
       );
       final stored = await _storage.saveFeedXml(resetSource, '');
       if (!mounted) return;
+      final savedReset = stored.copyWith(
+        hasCustomTitle: result.hasCustomTitle,
+        clearLastRefreshedAt: true,
+      );
       final index = _sources.indexWhere((item) => item.id == current.id);
       if (index < 0) return;
       _iconService.evict(current.id);
+      _failedAt.remove(current.id);
       _setDirectoryState(() {
-        _sources[index] = stored;
+        _sources[index] = savedReset;
         _failedSources.remove(current.id);
         _sourceIcons.remove(current.id);
         _articles = _articles
             .where((article) => article.sourceId != current.id)
             .toList(growable: false);
       });
-      await _refreshSource(stored, preserveTitle: result.customTitle);
+      await _refreshSource(savedReset);
     } on Object catch (error, stack) {
       logMoyueFailure('Update RSS subscription', error, stack);
       if (mounted) {
@@ -1052,6 +1205,7 @@ class RssPageState extends State<RssPage> with AutomaticKeepAliveClientMixin {
         await _storage.deleteFeed(source);
         _sources.removeWhere((item) => item.id == source.id);
         _failedSources.remove(source.id);
+        _failedAt.remove(source.id);
         _sourceIcons.remove(source.id);
         _iconService.evict(source.id);
         _articles.removeWhere((item) => item.sourceId == source.id);
@@ -1080,12 +1234,12 @@ class _FeedFormResult {
   const _FeedFormResult({
     required this.url,
     required this.title,
-    required this.customTitle,
+    required this.hasCustomTitle,
   });
 
   final Uri url;
   final String title;
-  final bool customTitle;
+  final bool hasCustomTitle;
 }
 
 class _FeedSourceFormSheet extends StatefulWidget {
@@ -1176,15 +1330,23 @@ class _FeedSourceFormSheetState extends State<_FeedSourceFormSheet> {
     }
     final rawTitle = _title.text.trim();
     final initial = widget.initialSource;
-    final hasCustomTitle =
-        rawTitle.isNotEmpty &&
-        (initial == null || rawTitle != initial.title);
+    final bool hasCustomTitle;
+    if (rawTitle.isEmpty) {
+      // 清空名称表示恢复跟随源站标题。
+      hasCustomTitle = false;
+    } else if (initial == null) {
+      hasCustomTitle = true;
+    } else if (rawTitle != initial.title) {
+      hasCustomTitle = true;
+    } else {
+      hasCustomTitle = initial.hasCustomTitle;
+    }
     Navigator.pop(
       context,
       _FeedFormResult(
         url: uri,
         title: rawTitle.isEmpty ? uri.host : rawTitle,
-        customTitle: hasCustomTitle,
+        hasCustomTitle: hasCustomTitle,
       ),
     );
   }

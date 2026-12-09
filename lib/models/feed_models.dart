@@ -7,6 +7,8 @@ class FeedSource {
     this.rawFilePath,
     this.siteUrl,
     this.iconUrl,
+    this.hasCustomTitle = false,
+    this.lastRefreshedAt,
   });
 
   final String id;
@@ -16,6 +18,8 @@ class FeedSource {
   final String? rawFilePath;
   final Uri? siteUrl;
   final Uri? iconUrl;
+  final bool hasCustomTitle;
+  final DateTime? lastRefreshedAt;
 
   FeedSource copyWith({
     String? title,
@@ -24,6 +28,9 @@ class FeedSource {
     String? rawFilePath,
     Uri? siteUrl,
     Uri? iconUrl,
+    bool? hasCustomTitle,
+    DateTime? lastRefreshedAt,
+    bool clearLastRefreshedAt = false,
   }) => FeedSource(
     id: id,
     title: title ?? this.title,
@@ -32,6 +39,10 @@ class FeedSource {
     rawFilePath: rawFilePath ?? this.rawFilePath,
     siteUrl: siteUrl ?? this.siteUrl,
     iconUrl: iconUrl ?? this.iconUrl,
+    hasCustomTitle: hasCustomTitle ?? this.hasCustomTitle,
+    lastRefreshedAt: clearLastRefreshedAt
+        ? null
+        : (lastRefreshedAt ?? this.lastRefreshedAt),
   );
 }
 

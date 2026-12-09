@@ -14,6 +14,7 @@ import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
@@ -31,7 +32,8 @@ Route<ReadingDocument?> markdownEditorRoute(
   Object? arguments,
 ) {
   final value = arguments as Map<Object?, Object?>?;
-  final document = value == null
+  final hasDocument = value != null && value['id'] is String;
+  final document = !hasDocument
       ? null
       : ReadingDocument(
           id: value['id']! as String,
@@ -47,10 +49,25 @@ Route<ReadingDocument?> markdownEditorRoute(
           relativePath: value['relativePath'] as String?,
           logicalPath: value['logicalPath'] as String?,
         );
+  final targetFolderId = value?['targetFolderId'] as String?;
+  final targetFolder = targetFolderId == null
+      ? null
+      : LibraryFolder(
+          id: targetFolderId,
+          name: (value?['targetFolderName'] as String?) ?? '',
+          documents: const [],
+          updatedAt: DateTime.now(),
+        );
+  final targetLogicalDirectory =
+      (value?['targetLogicalDirectory'] as String?) ?? '';
   return moyuePageRoute<ReadingDocument?>(
     context: context,
     builder: (_) => document == null || document.contentLoaded
-        ? MarkdownEditorPage(document: document)
+        ? MarkdownEditorPage(
+            document: document,
+            targetFolder: targetFolder,
+            targetLogicalDirectory: targetLogicalDirectory,
+          )
         : DocumentContentLoader(
             document: document,
             builder: (loaded) => MarkdownEditorPage(document: loaded),
@@ -58,24 +75,43 @@ Route<ReadingDocument?> markdownEditorRoute(
   );
 }
 
-Map<String, Object?>? markdownEditorArguments(ReadingDocument? document) =>
-    document == null
-    ? null
-    : {
-        'id': document.id,
-        'title': document.title,
-        'content': document.content,
-        'contentLoaded': document.contentLoaded,
-        'updatedAt': document.updatedAt.millisecondsSinceEpoch,
-        'filePath': document.filePath,
-        'folderId': document.folderId,
-        'relativePath': document.relativePath,
-        'logicalPath': document.logicalPath,
-      };
+Map<String, Object?>? markdownEditorArguments(
+  ReadingDocument? document, {
+  LibraryFolder? targetFolder,
+  String targetLogicalDirectory = '',
+}) {
+  if (document == null) {
+    if (targetFolder == null) return null;
+    return {
+      'targetFolderId': targetFolder.id,
+      'targetFolderName': targetFolder.name,
+      'targetLogicalDirectory': targetLogicalDirectory,
+    };
+  }
+  return {
+    'id': document.id,
+    'title': document.title,
+    'content': document.content,
+    'contentLoaded': document.contentLoaded,
+    'updatedAt': document.updatedAt.millisecondsSinceEpoch,
+    'filePath': document.filePath,
+    'folderId': document.folderId,
+    'relativePath': document.relativePath,
+    'logicalPath': document.logicalPath,
+  };
+}
 
 class MarkdownEditorPage extends StatefulWidget {
-  const MarkdownEditorPage({this.document, this.storage, super.key});
+  const MarkdownEditorPage({
+    this.document,
+    this.targetFolder,
+    this.targetLogicalDirectory = '',
+    this.storage,
+    super.key,
+  });
   final ReadingDocument? document;
+  final LibraryFolder? targetFolder;
+  final String targetLogicalDirectory;
   final MoyueStorageService? storage;
 
   @override
@@ -808,12 +844,19 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     if (mounted) setState(() => _saving = true);
     var saved = false;
     try {
-      final document = await _storage.saveDocument(
-        title: title,
-        content: contentSnapshot,
-        kind: DocumentKind.markdown,
-        existingDocument: _currentDocument,
-      );
+      final document = _currentDocument == null && widget.targetFolder != null
+          ? await _storage.createMarkdownInFolder(
+              folder: widget.targetFolder!,
+              title: title,
+              content: contentSnapshot,
+              logicalDirectory: widget.targetLogicalDirectory,
+            )
+          : await _storage.saveDocument(
+              title: title,
+              content: contentSnapshot,
+              kind: DocumentKind.markdown,
+              existingDocument: _currentDocument,
+            );
       _currentDocument = document;
       saved = true;
       unawaited(
@@ -1016,52 +1059,58 @@ class _EditorCanvas extends StatelessWidget {
                         parent: AlwaysScrollableScrollPhysics(),
                       ),
                 slivers: [
-                  SliverToBoxAdapter(
-                    child: TextField(
-                      controller: body,
-                      focusNode: bodyFocus,
-                      undoController: bodyUndo,
-                      maxLines: null,
-                      minLines: 1,
-                      scrollPhysics: const NeverScrollableScrollPhysics(),
-                      textAlignVertical: TextAlignVertical.top,
-                      keyboardType: TextInputType.multiline,
-                      textCapitalization: TextCapitalization.sentences,
-                      scrollPadding: const EdgeInsets.fromLTRB(20, 24, 20, 96),
-                      style: theme.textTheme.bodyLarge?.copyWith(height: 1.7),
-                      decoration: InputDecoration(
-                        hintText: l10n.startWriting,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        // 保持固定的内边距，不再在 InputDecorator 外部叠加
-                        // 键盘高度裁剪视口，彻底消除键盘升降时的空白遮罩层。
-                        contentPadding: const EdgeInsets.fromLTRB(
-                          20,
-                          16,
-                          20,
-                          24,
+                  SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      final minBodyHeight = math.max(
+                        240.0,
+                        constraints.viewportMainAxisExtent,
+                      );
+                      return SliverToBoxAdapter(
+                        child: ConstrainedBox(
+                          key: const ValueKey('editor-body-min-height'),
+                          constraints: BoxConstraints(minHeight: minBodyHeight),
+                          child: TextField(
+                            controller: body,
+                            focusNode: bodyFocus,
+                            undoController: bodyUndo,
+                            maxLines: null,
+                            minLines: null,
+                            scrollPhysics: const NeverScrollableScrollPhysics(),
+                            textAlignVertical: TextAlignVertical.top,
+                            keyboardType: TextInputType.multiline,
+                            textCapitalization: TextCapitalization.sentences,
+                            scrollPadding: const EdgeInsets.fromLTRB(
+                              20,
+                              24,
+                              20,
+                              96,
+                            ),
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              height: 1.7,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: l10n.startWriting,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              // 保持固定的内边距，不再在 InputDecorator 外部叠加
+                              // 键盘高度裁剪视口，彻底消除键盘升降时的空白遮罩层。
+                              contentPadding: const EdgeInsets.fromLTRB(
+                                20,
+                                16,
+                                20,
+                                24,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                   SliverToBoxAdapter(
                     child: ValueListenableBuilder<double>(
                       valueListenable: bottomScrollClearance,
                       builder: (_, clearance, _) => SizedBox(height: clearance),
-                    ),
-                  ),
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        body.selection = TextSelection.collapsed(
-                          offset: body.text.length,
-                        );
-                        bodyFocus.requestFocus();
-                      },
-                      child: const SizedBox.shrink(),
                     ),
                   ),
                 ],
