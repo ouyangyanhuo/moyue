@@ -2286,6 +2286,7 @@ class _FolderPageState extends State<_FolderPage>
         : null;
     return Scaffold(
       backgroundColor: Colors.transparent,
+      resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
           const Positioned.fill(child: MoyueBackdrop()),

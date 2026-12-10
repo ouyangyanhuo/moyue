@@ -1106,5 +1106,113 @@ void main() {
       await epubGesture.up();
       await tester.pumpAndSettle();
     });
+
+    testWidgets('阅读器弹出重命名键盘时直接覆盖下层内容，不挤压页面与工具栏', (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      final viewInsets = ValueNotifier<EdgeInsets>(EdgeInsets.zero);
+      addTearDown(viewInsets.dispose);
+
+      Widget wrapWithKeyboard(Widget home) => ValueListenableBuilder<EdgeInsets>(
+        valueListenable: viewInsets,
+        builder: (context, insets, child) => MediaQuery(
+          data: MediaQueryData(
+            size: const Size(400, 800),
+            viewInsets: insets,
+          ),
+          child: child!,
+        ),
+        child: DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: home,
+          ),
+        ),
+      );
+
+      // 1. BookReaderPage (TXT/EPUB)
+      final txtDoc = ReadingDocument(
+        id: 'widget-book-keyboard-overlay',
+        title: '测试书籍',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.txt,
+        folderId: 'root-folder',
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        wrapWithKeyboard(
+          BookReaderPage(
+            key: const ValueKey('book-keyboard-overlay'),
+            document: txtDoc,
+            initialBytes: Uint8List.fromList(utf8.encode('第一章 序幕\n正文内容。')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bookScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(bookScaffold.resizeToAvoidBottomInset, isFalse);
+      final bookToolbarBefore = tester.getRect(
+        find.byKey(const ValueKey('book-chrome-toolbar')),
+      );
+
+      await tester.tap(find.text('测试书籍'));
+      await tester.pumpAndSettle();
+      viewInsets.value = const EdgeInsets.only(bottom: 300);
+      await tester.pumpAndSettle();
+
+      expect(find.text('重命名文件'), findsOneWidget);
+      final bookToolbarAfter = tester.getRect(
+        find.byKey(const ValueKey('book-chrome-toolbar')),
+      );
+      expect(bookToolbarAfter, bookToolbarBefore);
+
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      viewInsets.value = EdgeInsets.zero;
+      await tester.pumpAndSettle();
+
+      // 2. ReaderDetailPage (Markdown)
+      final mdDoc = ReadingDocument(
+        id: 'widget-md-keyboard-overlay',
+        title: '测试文稿',
+        content: '# 标题\n\n一段用于验证键盘直接覆盖下层而不挤压的正文。',
+        kind: DocumentKind.markdown,
+        folderId: 'root-folder',
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        wrapWithKeyboard(
+          ReaderDetailPage(
+            key: const ValueKey('md-keyboard-overlay'),
+            document: mdDoc,
+            initialProgress: Future.value(null),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final mdScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(mdScaffold.resizeToAvoidBottomInset, isFalse);
+      final mdContentBefore = tester.getRect(
+        find.byKey(ValueKey('reader-content-${mdDoc.id}')),
+      );
+
+      await tester.tap(find.text('测试文稿'));
+      await tester.pumpAndSettle();
+      viewInsets.value = const EdgeInsets.only(bottom: 300);
+      await tester.pumpAndSettle();
+
+      expect(find.text('重命名文件'), findsOneWidget);
+      final mdContentAfter = tester.getRect(
+        find.byKey(ValueKey('reader-content-${mdDoc.id}')),
+      );
+      expect(mdContentAfter, mdContentBefore);
+    });
   });
 }

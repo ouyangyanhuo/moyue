@@ -653,7 +653,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final fallbackBrightness = ThemeData.estimateBrightnessForColor(
       readerSurface,
     );
-    final mediaQuery = MediaQuery.of(context);
+    final mediaSize = MediaQuery.sizeOf(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
     _usesWebView = useWebView;
     _inkBookLayout = inkBookLayout;
     _layout = [
@@ -665,8 +666,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           : _expandedMarkdownSelection
           ? MarkdownRenderingMode.wholeDocument.name
           : display?.markdownRenderingMode.name ?? 'segmented',
-      mediaQuery.size.width,
-      mediaQuery.size.height,
+      mediaSize.width,
+      mediaSize.height,
       readerTopInset,
       readerBottomInset,
       _textScale,
@@ -675,7 +676,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       display?.effectiveMarkdownThemeId,
       display?.effectiveCodeThemeId,
     ].join(':');
-    final viewportWidth = math.max(1.0, mediaQuery.size.width);
+    final viewportWidth = math.max(1.0, mediaSize.width);
     final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
     final topActionXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
         .clamp(0.65, 0.97);
@@ -707,9 +708,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         topInset: readerTopInset,
       );
     }
-    final nativeContent = MediaQuery(
+    final nativeContent = _ReaderTextScaleScope(
       key: ValueKey('reader-content-${_document.id}'),
-      data: mediaQuery.copyWith(textScaler: TextScaler.linear(_textScale)),
+      textScale: _textScale,
       child: _document.kind == DocumentKind.markdown
           ? _MarkdownDocument(
               data: _document.content,
@@ -859,6 +860,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       child: RepaintBoundary(
         child: Scaffold(
           backgroundColor: readerSurface,
+          resizeToAvoidBottomInset: false,
           body: Stack(
             fit: StackFit.expand,
             children: [
@@ -974,7 +976,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                     enabledListenable: _chromeVisible,
                                     topSampleY: readerTopInset - 43,
                                     bottomSampleY:
-                                        mediaQuery.size.height -
+                                        mediaSize.height -
                                         readerBottomInset +
                                         48,
                                     topLeadingXRatio: topLeadingXRatio,
@@ -994,7 +996,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                               right: 0,
                               child: ReaderTopEdgeScrim(
                                 surfaceColor: readerSurface,
-                                topPadding: mediaQuery.padding.top,
+                                topPadding: mediaPadding.top,
                               ),
                             ),
                         ],
@@ -2649,4 +2651,30 @@ class _MarkdownHeadingBuilder extends MarkdownElementBuilder {
     key: allocator.take(),
     child: Text(element.textContent, style: preferredStyle),
   );
+}
+
+/// Applies the reader's [textScale] while normalizing [MediaQueryData.viewInsets]
+/// to zero so opening the soft keyboard over a modal rename dialog never causes
+/// the heavy Markdown/HTML reader subtree underneath to rebuild or relayout.
+class _ReaderTextScaleScope extends StatelessWidget {
+  const _ReaderTextScaleScope({
+    required this.textScale,
+    required this.child,
+    super.key,
+  });
+
+  final double textScale;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = MediaQuery.of(context);
+    return MediaQuery(
+      data: data.copyWith(
+        textScaler: TextScaler.linear(textScale),
+        viewInsets: EdgeInsets.zero,
+      ),
+      child: child,
+    );
+  }
 }

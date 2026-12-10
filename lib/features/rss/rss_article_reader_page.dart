@@ -1398,6 +1398,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     );
     return Scaffold(
       backgroundColor: palette.surface,
+      resizeToAvoidBottomInset: false,
       body: Stack(
         fit: StackFit.expand,
         children: [

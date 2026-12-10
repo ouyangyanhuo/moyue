@@ -1119,7 +1119,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
     final settings = _settings.value;
-    final media = MediaQuery.of(context);
+    final padding = MediaQuery.paddingOf(context);
     final zh = _isChinese;
 
     final bodyStyle = bookBodyTextStyle(
@@ -1135,8 +1135,8 @@ class _BookReaderPageState extends State<BookReaderPage>
           color: colors.onSurface,
         );
 
-    final topInset = media.padding.top;
-    final bottomInset = media.padding.bottom;
+    final topInset = padding.top;
+    final bottomInset = padding.bottom;
     final isBookmarked = _matchingCurrentBookmark() != null;
     final displayFraction = _sliderPreviewFraction ?? _bookFraction;
     final displayChapterTitle = _sliderPreviewFraction != null
@@ -1553,6 +1553,7 @@ class _BookReaderPageState extends State<BookReaderPage>
 
     return Scaffold(
       backgroundColor: Colors.transparent,
+      resizeToAvoidBottomInset: false,
       body: ValueListenableBuilder<bool>(
         valueListenable: _chromeBackdropActive,
         child: readerBackdrop,
