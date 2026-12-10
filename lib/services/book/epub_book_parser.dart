@@ -337,20 +337,26 @@ ParsedEpubBook _parseEpubSync((Uint8List, String) request) {
 
   final spine = <BookSpineItem>[];
   var totalChars = 0;
+  final headingPattern = RegExp(
+    r'<(?:h[1-3]|title)\b[^>]*>(.*?)</(?:h[1-3]|title)>',
+    caseSensitive: false,
+    dotAll: true,
+  );
   for (var i = 0; i < spineHrefs.length; i++) {
     final href = spineHrefs[i];
     final chapterBytes = readEpubArchiveBytes(files, href);
     var charCount = 0;
     String? detectedTitle;
     if (chapterBytes != null) {
-      final doc = html_parser.parse(_decodeXmlBytes(chapterBytes));
-      final bodyText = doc.body?.text ?? '';
-      charCount = _countNonWhitespace(bodyText);
+      final rawHtml = _decodeXmlBytes(chapterBytes);
+      charCount = _fastHtmlVisibleCharCount(rawHtml);
       if (!tocTitleByIndex.containsKey(i)) {
-        final heading = doc.querySelector('h1, h2, h3, title');
-        final candidate = heading?.text.trim();
-        if (candidate != null && candidate.isNotEmpty && candidate.length <= 60) {
-          detectedTitle = candidate;
+        final match = headingPattern.firstMatch(rawHtml);
+        if (match != null) {
+          final candidate = _stripHtml(match.group(1) ?? '');
+          if (candidate.isNotEmpty && candidate.length <= 60) {
+            detectedTitle = candidate;
+          }
         }
       }
     }
@@ -558,6 +564,47 @@ int _countNonWhitespace(String text) {
   for (var i = 0; i < text.length; i++) {
     final u = text.codeUnitAt(i);
     if (u > 0x20 && u != 0x3000) count++;
+  }
+  return count;
+}
+
+/// Fast single-pass visible character counter for XHTML chapter bodies without
+/// allocating a full DOM tree during EPUB import.
+int _fastHtmlVisibleCharCount(String html) {
+  final lower = html.toLowerCase();
+  final bodyStart = lower.indexOf('<body');
+  var i = bodyStart >= 0 ? bodyStart : 0;
+  final end = lower.indexOf('</body', i);
+  final limit = end >= 0 ? end : html.length;
+  var inTag = false;
+  var count = 0;
+  while (i < limit) {
+    final u = html.codeUnitAt(i);
+    if (u == 0x3c) {
+      // Skip <style> / <script> blocks cleanly.
+      if (i + 6 < limit) {
+        final peek = lower.substring(i, i + 7);
+        if (peek.startsWith('<style')) {
+          final close = lower.indexOf('</style', i + 6);
+          if (close >= 0) {
+            i = close + 7;
+            continue;
+          }
+        } else if (peek.startsWith('<script')) {
+          final close = lower.indexOf('</script', i + 7);
+          if (close >= 0) {
+            i = close + 8;
+            continue;
+          }
+        }
+      }
+      inTag = true;
+    } else if (u == 0x3e) {
+      inTag = false;
+    } else if (!inTag && u > 0x20 && u != 0x3000) {
+      count++;
+    }
+    i++;
   }
   return count;
 }

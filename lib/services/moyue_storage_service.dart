@@ -100,8 +100,14 @@ class MoyueStorageService extends ChangeNotifier {
       _packages.loadDocuments(includeContent: false),
       _backend.loadDocuments(includeContent: false),
     ]);
-    return [...results[0], ...results[1]]
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return [...results[0], ...results[1]]..sort((a, b) {
+      final ao = a.sortOrder;
+      final bo = b.sortOrder;
+      if (ao == null && bo != null) return -1;
+      if (ao != null && bo == null) return 1;
+      if (ao != null && bo != null && ao != bo) return ao.compareTo(bo);
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
   }
 
   Future<List<LibraryFolder>> loadFolders() {
@@ -168,6 +174,15 @@ class MoyueStorageService extends ChangeNotifier {
   Future<void> renameFolder(LibraryFolder folder, String name) async {
     await _packages.renameFolder(folder.id, name);
     notifyListeners();
+  }
+
+  Future<ReadingDocument> renameDocument(
+    ReadingDocument document,
+    String newTitle,
+  ) async {
+    final renamed = await _packages.renameDocument(document, newTitle);
+    notifyListeners();
+    return renamed;
   }
 
   Future<String> renameSubfolder({

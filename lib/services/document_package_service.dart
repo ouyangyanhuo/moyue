@@ -3070,6 +3070,62 @@ class DocumentPackageService {
   Future<void> renameFolder(String folderId, String name) =>
       index.then((db) => db.renameFolder(folderId, name));
 
+  /// 重命名任意文件（Markdown / HTML / EPUB / TXT），保留原文件 ID、
+  /// 物理路径、书籍索引、书签、阅读进度与当前排序位置。
+  Future<ReadingDocument> renameDocument(
+    ReadingDocument document,
+    String newTitle,
+  ) async {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty || trimmed == '.' || trimmed == '..') {
+      throw const FormatException('文件名称不能为空');
+    }
+    if (trimmed.contains('/') || trimmed.contains('\\')) {
+      throw const FormatException('文件名称不能包含路径分隔符');
+    }
+    if (trimmed == document.title) return document;
+    final folderId = document.folderId;
+    if (folderId == null) {
+      throw StateError('未索引的文档无法直接重命名');
+    }
+    final db = await index;
+    final row = await db.packageDocument(folderId, document.id);
+    if (row == null) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '要重命名的文件不存在',
+      );
+    }
+    final now = DateTime.now();
+    final logicalPath = _renamedLogicalPath(
+      document,
+      trimmed,
+      document.kind.extension,
+    );
+    final record = DocumentRecord(
+      id: document.id,
+      folderId: folderId,
+      name: trimmed,
+      kind: document.kind.name,
+      relativePath: row['relative_path']! as String,
+      logicalPath: logicalPath,
+      isPrimary: row['is_primary'] == 1,
+      contentHash: row['content_hash']! as String,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at']! as int),
+      updatedAt: now,
+      sourceUrl: row['source_url'] as String?,
+      origin: row.documentOrigin,
+      editedAt: row.documentDate('edited_at'),
+      sortOrder: row['sort_order'] as int?,
+    );
+    await db.updateDocument(record);
+    return document.copyWith(
+      title: trimmed,
+      logicalPath: logicalPath,
+      updatedAt: now,
+    );
+  }
+
   /// 重命名根文件夹内指定嵌套逻辑子目录（同时更新其全部后代文档与子目录路径）。
   Future<String> renameSubfolder({
     required LibraryFolder rootFolder,

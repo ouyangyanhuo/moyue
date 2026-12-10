@@ -10,8 +10,6 @@ import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
 
-Archive _decodeZipArchive(Uint8List bytes) => ZipDecoder().decodeBytes(bytes);
-
 ({String text, String encoding}) _decodeTxtInBackground(
   (Uint8List, String) args,
 ) {
@@ -55,13 +53,11 @@ class BookReaderEngine {
     BookIndexData? existingIndex,
   }) async {
     if (document.kind == DocumentKind.epub) {
-      final archive = rawBytes.length < 128 * 1024
-          ? _decodeZipArchive(rawBytes)
-          : await compute(
-              _decodeZipArchive,
-              rawBytes,
-              debugLabel: 'Decode EPUB archive',
-            );
+      // ZipDecoder.decodeBytes only parses the ZIP central directory lazily
+      // (~1–3ms, zero entry decompression). Never send the resulting Archive
+      // across Isolate boundaries (compute) because Dart deep-copies the
+      // backing InputMemoryStream for every ArchiveFile handle.
+      final archive = ZipDecoder().decodeBytes(rawBytes);
       final epubFiles = indexEpubArchiveFiles(archive);
       var index = existingIndex;
       if (index == null || index.spine.isEmpty) {

@@ -647,6 +647,22 @@ class LibraryPageState extends State<LibraryPage>
                   builder: (context) => Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (_selectionCount == 1) ...[
+                        MoyueGlassIconButton(
+                          key: const ValueKey('library-rename-selected'),
+                          icon: const Icon(Icons.drive_file_rename_outline),
+                          onPressed: _renameSelected,
+                          semanticLabel:
+                              Localizations.localeOf(context).languageCode ==
+                                  'zh'
+                              ? '重命名所选项目'
+                              : 'Rename selected item',
+                          size: 44,
+                          useOwnLayer: true,
+                          settings: moyueGlassSettings(context),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       MoyueGlassIconButton(
                         icon: const Icon(Icons.drive_file_move_outline),
                         onPressed: _moveSelected,
@@ -1284,6 +1300,76 @@ class LibraryPageState extends State<LibraryPage>
     final payload = _dragSelection();
     if (payload.documents.isEmpty && payload.folders.isEmpty) return;
     await _chooseLibraryDestination(payload);
+  }
+
+  Future<void> _renameSelected() async {
+    if (_selectionCount != 1) return;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_selectedFolderIds.length == 1) {
+      final folderId = _selectedFolderIds.first;
+      final folder = _currentFolders.where((f) => f.id == folderId).firstOrNull;
+      if (folder == null) return;
+      final nextName = await showDialog<String>(
+        context: context,
+        builder: (_) => _FolderNameDialog(
+          title: context.l10n.renameFolderTitle,
+          actionLabel: context.l10n.save,
+          initialValue: folder.name,
+        ),
+      );
+      if (nextName == null || nextName == folder.name || !mounted) return;
+      try {
+        await MoyueStorageService.instance.renameFolder(folder, nextName);
+        if (mounted) {
+          setState(() {
+            _selectedFolderIds.clear();
+          });
+        }
+      } on Object catch (error, stack) {
+        logMoyueFailure('Rename folder', error, stack);
+        if (mounted) {
+          await _showNotice(
+            context,
+            context.l10n.renameFolderTitle,
+            documentFailureMessage(context, error),
+          );
+        }
+      }
+      return;
+    }
+
+    if (_selectedIds.length == 1) {
+      final docId = _selectedIds.first;
+      final doc = _currentDocuments.where((d) => d.id == docId).firstOrNull;
+      if (doc == null) return;
+      final nextName = await showDialog<String>(
+        context: context,
+        builder: (_) => _FolderNameDialog(
+          title: zh ? '重命名文件' : 'Rename file',
+          actionLabel: context.l10n.save,
+          initialValue: doc.title,
+          hintText: zh ? '文件名称' : 'File name',
+        ),
+      );
+      if (nextName == null || nextName == doc.title || !mounted) return;
+      try {
+        await MoyueStorageService.instance.renameDocument(doc, nextName);
+        if (mounted) {
+          setState(() {
+            _selectedIds.clear();
+          });
+        }
+      } on Object catch (error, stack) {
+        logMoyueFailure('Rename document', error, stack);
+        if (mounted) {
+          await _showNotice(
+            context,
+            zh ? '重命名文件' : 'Rename file',
+            documentFailureMessage(context, error),
+          );
+        }
+      }
+    }
   }
 
   Future<void> _chooseLibraryDestination(_LibraryMovePayload payload) async {
@@ -2644,6 +2730,11 @@ class _FolderPageState extends State<_FolderPage>
         selected.isEmpty && _selectedDirectories.length == 1
         ? _selectedDirectories.first
         : null;
+    final singleDocument =
+        selected.length == 1 && _selectedDirectories.isEmpty
+        ? selected.first
+        : null;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
     final action = await showMoyueActionMenu<String>(
       context: context,
       title: context.l10n.selectedItems(_selectionCount),
@@ -2652,6 +2743,12 @@ class _FolderPageState extends State<_FolderPage>
           MoyueMenuAction(
             value: 'rename-subfolder',
             label: context.l10n.renameFolder,
+            icon: Icons.drive_file_rename_outline,
+          ),
+        if (singleDocument != null)
+          MoyueMenuAction(
+            value: 'rename-document',
+            label: zh ? '重命名' : 'Rename',
             icon: Icons.drive_file_rename_outline,
           ),
         MoyueMenuAction(
@@ -2682,6 +2779,8 @@ class _FolderPageState extends State<_FolderPage>
     if (!mounted || action == null) return;
     if (action == 'rename-subfolder' && singleSubfolder != null) {
       await _renameSubfolderPath(singleSubfolder);
+    } else if (action == 'rename-document' && singleDocument != null) {
+      await _renameFolderDocument(singleDocument);
     } else if (action == 'move') {
       await _chooseMoveDestination(selection);
     } else if (action == 'share') {
@@ -2942,6 +3041,37 @@ class _FolderPageState extends State<_FolderPage>
         await _showNotice(
           context,
           context.l10n.renameFolderTitle,
+          documentFailureMessage(context, error),
+        );
+      }
+    }
+  }
+
+  Future<void> _renameFolderDocument(ReadingDocument document) async {
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _FolderNameDialog(
+        title: zh ? '重命名文件' : 'Rename file',
+        actionLabel: context.l10n.save,
+        initialValue: document.title,
+        hintText: zh ? '文件名称' : 'File name',
+      ),
+    );
+    if (name == null || name == document.title || !mounted) return;
+    try {
+      await MoyueStorageService.instance.renameDocument(document, name);
+      if (!mounted) return;
+      setState(() {
+        _selectedIds.remove(document.id);
+      });
+      await _reloadFolder();
+    } on Object catch (error, stack) {
+      logMoyueFailure('Rename folder document', error, stack);
+      if (mounted) {
+        await _showNotice(
+          context,
+          zh ? '重命名文件' : 'Rename file',
           documentFailureMessage(context, error),
         );
       }
@@ -3245,11 +3375,13 @@ class _FolderNameDialog extends StatefulWidget {
     required this.title,
     required this.actionLabel,
     this.initialValue = '',
+    this.hintText,
   });
 
   final String title;
   final String actionLabel;
   final String initialValue;
+  final String? hintText;
 
   @override
   State<_FolderNameDialog> createState() => _FolderNameDialogState();
@@ -3286,7 +3418,9 @@ class _FolderNameDialogState extends State<_FolderNameDialog> {
       controller: _controller,
       autofocus: true,
       maxLength: 80,
-      decoration: InputDecoration(hintText: context.l10n.folderName),
+      decoration: InputDecoration(
+        hintText: widget.hintText ?? context.l10n.folderName,
+      ),
       onSubmitted: (_) => _submit(),
     ),
     actions: [

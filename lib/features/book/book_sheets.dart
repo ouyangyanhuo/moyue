@@ -803,14 +803,17 @@ Future<void> showBookFootnoteCard({
   );
 }
 
+/// Action returned when the user picks an operation from [showBookDetailsSheet].
+enum BookDetailsAction { rename, exportOriginal }
+
 /// Shows the paper-styled Book Details sheet (cover, metadata, stats,
-/// description, and original file export).
-Future<void> showBookDetailsSheet({
+/// description, rename trigger, and original file export).
+Future<BookDetailsAction?> showBookDetailsSheet({
   required BuildContext context,
   required ReadingDocument document,
   required BookIndexData? index,
   required double progressFraction,
-  required VoidCallback onExportOriginal,
+  bool canRename = false,
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
@@ -825,7 +828,7 @@ Future<void> showBookDetailsSheet({
   final fileSize = index?.fileSizeBytes ?? document.bookFileSizeBytes ?? 0;
   final formatTag = document.kind == DocumentKind.epub ? 'EPUB' : 'TXT';
 
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<BookDetailsAction>(
     context: context,
     isScrollControlled: true,
     backgroundColor: inkMode ? colors.surface : colors.surfaceContainerLow,
@@ -856,12 +859,37 @@ Future<void> showBookDetailsSheet({
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        document.title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          height: 1.3,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              document.title,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                          if (canRename)
+                            IconButton(
+                              key: const ValueKey('book-detail-rename-button'),
+                              icon: const Icon(
+                                Icons.drive_file_rename_outline,
+                                size: 19,
+                              ),
+                              tooltip: zh ? '重命名' : 'Rename',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 30,
+                                height: 30,
+                              ),
+                              onPressed: () => Navigator.of(
+                                context,
+                              ).pop(BookDetailsAction.rename),
+                            ),
+                        ],
                       ),
                       if (author != null && author.trim().isNotEmpty) ...[
                         const SizedBox(height: 5),
@@ -965,10 +993,9 @@ Future<void> showBookDetailsSheet({
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      onExportOriginal();
-                    },
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).pop(BookDetailsAction.exportOriginal),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 42),
                       shape: RoundedRectangleBorder(

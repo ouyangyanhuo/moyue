@@ -71,6 +71,9 @@ List<TxtBookPage> paginateTxtChapter({
     ];
   }
 
+  // Reserve a small vertical safety buffer so font-metric rounding, half-leading,
+  // and justified glyph widths never trigger a bottom RenderFlex overflow.
+  final usableHeight = maxHeight - 8.0;
   final paragraphSpacing = (bodyStyle.fontSize ?? 17.0) * 0.65;
   final titleBottomSpacing = (titleStyle.fontSize ?? 20.0) * 0.85;
   final indentPrefix = firstLineIndent ? '\u3000\u3000' : '';
@@ -91,7 +94,7 @@ List<TxtBookPage> paginateTxtChapter({
   var currentSegments = <TxtPageSegment>[];
   var currentStartOffset = 0;
   var currentEndOffset = 0;
-  var remainingHeight = maxHeight;
+  var remainingHeight = usableHeight;
   var showTitleOnCurrent = chapterTitle.trim().isNotEmpty;
   if (showTitleOnCurrent) {
     remainingHeight -= measureTitleHeight();
@@ -110,7 +113,7 @@ List<TxtBookPage> paginateTxtChapter({
     );
     currentSegments = <TxtPageSegment>[];
     showTitleOnCurrent = false;
-    remainingHeight = maxHeight;
+    remainingHeight = usableHeight;
     currentStartOffset = currentEndOffset;
   }
 
@@ -126,6 +129,7 @@ List<TxtBookPage> paginateTxtChapter({
       final displayText = isFirstSlice ? '$indentPrefix$sliceRaw' : sliceRaw;
       final painter = TextPainter(
         text: TextSpan(text: displayText, style: bodyStyle),
+        textAlign: TextAlign.justify,
         textDirection: textDirection,
         textScaler: textScaler,
       )..layout(maxWidth: maxWidth);
@@ -136,8 +140,14 @@ List<TxtBookPage> paginateTxtChapter({
         break;
       }
 
+      // Account for the paragraph gap preceding this paragraph when the page
+      // already has a finished paragraph above it.
+      final needsLeadingGap =
+          currentSegments.isNotEmpty && currentSegments.last.isParagraphEnd;
+      final leadingGap = needsLeadingGap ? paragraphSpacing : 0.0;
+
       final fullHeight = painter.height;
-      if (fullHeight <= remainingHeight) {
+      if (leadingGap + fullHeight <= remainingHeight) {
         currentSegments.add(
           TxtPageSegment(
             text: sliceRaw,
@@ -146,17 +156,18 @@ List<TxtBookPage> paginateTxtChapter({
           ),
         );
         currentEndOffset = charCursor + paragraph.length;
-        remainingHeight -= fullHeight + paragraphSpacing;
+        remainingHeight -= leadingGap + fullHeight;
         painter.dispose();
         localStart = paragraph.length;
         break;
       }
 
-      // Count how many full lines fit into remainingHeight.
+      // Count how many full lines fit into remainingHeight after leadingGap.
+      final availableForLines = remainingHeight - leadingGap;
       var usedHeight = 0.0;
       var fittingLines = 0;
       for (final line in lines) {
-        if (usedHeight + line.height <= remainingHeight + 0.5) {
+        if (usedHeight + line.height <= availableForLines) {
           usedHeight += line.height;
           fittingLines++;
         } else {
@@ -224,7 +235,7 @@ List<TxtBookPage> paginateTxtChapter({
       if (localStart < paragraph.length) {
         flushPage();
       } else {
-        remainingHeight -= usedHeight + paragraphSpacing;
+        remainingHeight -= leadingGap + usedHeight;
       }
     }
 
@@ -238,11 +249,12 @@ List<TxtBookPage> paginateTxtChapter({
   return pages;
 }
 
-/// Finds the page index whose character range contains [charOffset].
+/// Finds the page index whose half-open character range
+/// `[startCharOffset, endCharOffset)` contains [charOffset].
 int findPageForCharOffset(List<TxtBookPage> pages, int charOffset) {
   if (pages.isEmpty) return 0;
   for (var i = 0; i < pages.length; i++) {
-    if (charOffset <= pages[i].endCharOffset || i == pages.length - 1) {
+    if (charOffset < pages[i].endCharOffset || i == pages.length - 1) {
       return i;
     }
   }

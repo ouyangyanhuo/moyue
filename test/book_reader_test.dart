@@ -323,12 +323,53 @@ void main() {
       await service.deleteBookBookmark(bookmark.id);
       expect(await service.loadBookBookmarks(imported.id), isEmpty);
 
+      // 重命名电子书并验证原顺序、书籍元数据保留
+      final movedFolders = await service.loadFolders(includeContent: false);
+      final movedBook = movedFolders.first.documents.single;
+      final renamed = await service.renameDocument(movedBook, '三体典藏版');
+      expect(renamed.title, '三体典藏版');
+      expect((await service.loadBookIndex(renamed))?.author, '刘慈欣');
+
       // 删除书籍后，孤儿封面 blob 也被自动回收
       final updatedFolders = await service.loadFolders(includeContent: false);
-      final movedBook = updatedFolders.first.documents.single;
-      final coverPath = movedBook.bookCoverBlobPath!;
-      await service.deleteDocument(movedBook);
+      final latestBook = updatedFolders.first.documents.single;
+      expect(latestBook.title, '三体典藏版');
+      final coverPath = latestBook.bookCoverBlobPath!;
+      await service.deleteDocument(latestBook);
       expect(await store.exists(coverPath), isFalse);
+    });
+
+    test('EPUB、TXT、Markdown 与 HTML 属于同一文件分区，可跨格式混排且重载保留顺序', () async {
+      final tempDir = await Directory.systemTemp.createTemp('moyue_mix_sort_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final store = _MemoryBookStore(tempDir);
+      final service = DocumentPackageService(store: store);
+      addTearDown(service.close);
+
+      final md = await service.importFile(
+        'note.md',
+        Uint8List.fromList(utf8.encode('# 笔记')),
+      );
+      final html = await service.importFile(
+        'page.html',
+        Uint8List.fromList(utf8.encode('<p>网页</p>')),
+      );
+      final txt = await service.importFile(
+        'novel.txt',
+        Uint8List.fromList(utf8.encode('第一章 启程\n正文内容')),
+      );
+      final epub = await service.importFile(
+        'book.epub',
+        _buildSampleEpubBytes(),
+      );
+
+      // 把 EPUB 排到第一位，再依次排 TXT、MD、HTML
+      await service.reorderDocuments([epub.id, txt.id, md.id, html.id]);
+      final loaded = await service.loadDocuments(includeContent: false);
+      expect(
+        loaded.map((d) => d.id).toList(),
+        [epub.id, txt.id, md.id, html.id],
+      );
     });
 
     test('v9 数据库平滑升级至 v10 时保留旧书库并支持写入 EPUB 与 TXT', () async {
@@ -538,14 +579,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 常驻页眉页脚显示当前章与页码
+      // 打开默认即显示工具栏（无需再轻点中央），且顶栏为只读居中胶囊
       expect(find.byKey(const ValueKey('book-running-header')), findsOneWidget);
       expect(find.text('第一章 黎明前夕'), findsWidgets);
       expect(find.byKey(const ValueKey('book-page-indicator')), findsOneWidget);
-
-      // 轻点中央呼出顶栏与底栏玻璃工具条
-      await tester.tapAt(const Offset(400, 300));
-      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book-chrome-backdrop-group')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book-chrome-header')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book-chrome-toolbar')), findsOneWidget);
       expect(find.text('长夜来信'), findsOneWidget);
       expect(find.byKey(const ValueKey('book-dock-toc')), findsOneWidget);
       expect(find.byKey(const ValueKey('book-dock-typography')), findsOneWidget);
@@ -573,9 +613,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('信封上没有落款'), findsOneWidget);
 
-      // 呼出工具栏应出现「返回原处」撤销按钮，点击回到第一章
-      await tester.tapAt(const Offset(400, 300));
-      await tester.pumpAndSettle();
+      // 此时工具栏仍保持可见且出现「返回原处」撤销按钮，点击回到第一章
       expect(find.byKey(const ValueKey('book-undo-jump-button')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('book-undo-jump-button')));
       await tester.pumpAndSettle();
@@ -596,7 +634,93 @@ void main() {
       );
     });
 
-    testWidgets('EPUB 阅读页展示正文并在更多菜单中展示书籍详情卡', (tester) async {
+    testWidgets('单章多页 TXT 无溢出，工具栏弹出时支持翻页，书签与进度条可同章精确定位', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+
+      final buf = StringBuffer('第一章 超长单章\n');
+      for (var i = 1; i <= 45; i++) {
+        buf.writeln(
+          '第 $i 段正文内容：这是一段用于测试单章节多页排版、工具栏弹出态翻页、进度条同章拖动与书签精准跳转的示例文字，确保底部绝不发生像素溢出。',
+        );
+      }
+      final doc = ReadingDocument(
+        id: 'single-chapter-txt',
+        title: '单章测试',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.txt,
+        updatedAt: DateTime(2026),
+      );
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              document: doc,
+              initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 确认没有布局溢出异常且被拆分为多页
+      expect(tester.takeException(), isNull);
+      final initialIndicator =
+          tester.widget<Text>(find.byKey(const ValueKey('book-page-indicator'))).data!;
+      expect(initialIndicator.startsWith('1 / '), isTrue);
+      final totalPages = int.parse(initialIndicator.split('/').last.trim());
+      expect(totalPages, greaterThan(2));
+
+      // 工具栏默认弹出状态下，轻点右侧即可翻至第 2 页
+      await tester.tapAt(const Offset(720, 300));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('book-page-indicator'))).data,
+        '2 / $totalPages',
+      );
+
+      // 在第 2 页添加书签
+      await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
+      await tester.pumpAndSettle();
+
+      // 拖动进度条到末尾附近 -> 应真正翻到后面的页码而非留在第 1 页
+      final slider = find.byKey(const ValueKey('book-progress-slider'));
+      final sliderRect = tester.getRect(slider);
+      await tester.tapAt(
+        Offset(sliderRect.left + sliderRect.width * 0.85, sliderRect.center.dy),
+      );
+      await tester.pumpAndSettle();
+      final afterSliderIndicator =
+          tester.widget<Text>(find.byKey(const ValueKey('book-page-indicator'))).data!;
+      final pageAfterSlider = int.parse(afterSliderIndicator.split('/').first.trim());
+      expect(pageAfterSlider, greaterThan(2));
+
+      // 打开目录 -> 书签 -> 点击刚才第 2 页的书签 -> 精准跳回第 2 页
+      await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('书签 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('第一章 超长单章').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('book-page-indicator'))).data,
+        '2 / $totalPages',
+      );
+    });
+
+    testWidgets('EPUB 阅读页默认显示工具栏、支持翻页提示线并在更多菜单中展示书籍详情卡', (
+      tester,
+    ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
       await BookReaderPreferences.instance.update(const BookReaderSettings());
@@ -630,15 +754,125 @@ void main() {
         findsOneWidget,
       );
 
-      // 呼出工具栏 -> 点击更多打开书籍详情卡
-      await tester.tapAt(const Offset(400, 300));
-      await tester.pumpAndSettle();
+      // 默认已显示工具栏，直接点击更多打开书籍详情卡
       await tester.tap(find.byKey(const ValueKey('book-dock-more')));
       await tester.pumpAndSettle();
 
       expect(find.text('刘慈欣'), findsOneWidget);
       expect(find.text('导出原文件'), findsOneWidget);
       expect(find.text('继续阅读'), findsOneWidget);
+    });
+
+    testWidgets('书籍详情卡重命名弹窗关闭与保存不会触发 TextEditingController 提前释放或 _dependents 断言', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+
+      final epubBytes = _buildSampleEpubBytes();
+      final doc = ReadingDocument(
+        id: 'widget-epub-rename-1',
+        title: '三体测试本',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.epub,
+        folderId: 'root-folder',
+        updatedAt: DateTime(2026),
+        bookAuthor: '刘慈欣',
+      );
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              document: doc,
+              initialBytes: epubBytes,
+              onRenameDocument: (target, newTitle) async =>
+                  target.copyWith(title: newTitle),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 打开详情卡 -> 点击重命名 -> 取消关闭
+      await tester.tap(find.byKey(const ValueKey('book-dock-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book-detail-rename-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名文件'), findsOneWidget);
+
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名文件'), findsNothing);
+
+      // 2. 再次打开详情卡 -> 点击重命名 -> 输入新名称并保存
+      await tester.tap(find.byKey(const ValueKey('book-dock-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book-detail-rename-button')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), '三体修订版');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名文件'), findsNothing);
+      expect(find.text('三体修订版'), findsOneWidget);
+    });
+
+    testWidgets('首页长按选中单文件触发重命名弹窗关闭无框架断言异常', (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      final docs = [
+        ReadingDocument(
+          id: 'doc-rename-lib',
+          title: '原文件名',
+          content: '# 标题',
+          kind: DocumentKind.markdown,
+          folderId: 'root-folder',
+          updatedAt: DateTime(2026),
+        ),
+      ];
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: LibraryPage(
+                documents: docs,
+                folders: const [],
+                loading: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.text('原文件名'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('library-rename-selected')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('library-rename-selected')));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名文件'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '新文件名');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名文件'), findsNothing);
     });
   });
 }
