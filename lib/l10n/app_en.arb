@@ -236,7 +236,7 @@
   "folderCreateFailed": "Could not create folder: {error}",
   "@folderCreateFailed": {"placeholders": {"error": {"type": "String"}}},
   "documentTextLimit": "Text documents cannot exceed 8 MB",
-  "chooseSupportedDocument": "Choose a .zip, .moyue, .md, .html, or .htm file",
+  "chooseSupportedDocument": "Choose a .zip, .moyue, .md, .html, .htm, .epub, or .txt file",
   "unsupportedImportFileTitle": "Unsupported file",
   "unsupportedImportFileDescription": "Cannot import \"{fileName}\".",
   "@unsupportedImportFileDescription": {"placeholders": {"fileName": {"type": "String"}}},

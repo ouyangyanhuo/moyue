@@ -689,7 +689,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get documentTextLimit => '文本文档不能超过 8 MB';
 
   @override
-  String get chooseSupportedDocument => '请选择 .zip、.moyue、.md、.html 或 .htm 文件';
+  String get chooseSupportedDocument =>
+      '请选择 .zip、.moyue、.md、.html、.htm、.epub 或 .txt 文件';
 
   @override
   String get unsupportedImportFileTitle => '不支持此文件';

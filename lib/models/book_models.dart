@@ -1,0 +1,430 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+enum BookReadingMode { paged, scroll }
+
+@immutable
+class BookTocEntry {
+  const BookTocEntry({
+    required this.title,
+    required this.chapterIndex,
+    this.anchor,
+    this.level = 0,
+    this.children = const [],
+  });
+
+  final String title;
+  final int chapterIndex;
+  final String? anchor;
+  final int level;
+  final List<BookTocEntry> children;
+
+  Map<String, Object?> toJson() => {
+    't': title,
+    'c': chapterIndex,
+    if (anchor != null && anchor!.isNotEmpty) 'a': anchor,
+    if (level > 0) 'l': level,
+    if (children.isNotEmpty)
+      'k': [for (final child in children) child.toJson()],
+  };
+
+  static BookTocEntry fromJson(Map<String, Object?> json) {
+    final rawChildren = json['k'];
+    return BookTocEntry(
+      title: (json['t'] as String?) ?? '',
+      chapterIndex: (json['c'] as num?)?.toInt() ?? 0,
+      anchor: json['a'] as String?,
+      level: (json['l'] as num?)?.toInt() ?? 0,
+      children: rawChildren is List
+          ? [
+              for (final item in rawChildren)
+                if (item is Map)
+                  BookTocEntry.fromJson(item.cast<String, Object?>()),
+            ]
+          : const [],
+    );
+  }
+
+  /// Flattens the nested TOC tree into display order with resolved indentation
+  /// depth (`0..3`).
+  static List<BookTocEntry> flatten(List<BookTocEntry> entries, [int depth = 0]) {
+    final out = <BookTocEntry>[];
+    for (final entry in entries) {
+      final resolvedLevel = entry.level > 0 ? entry.level : depth;
+      out.add(
+        BookTocEntry(
+          title: entry.title,
+          chapterIndex: entry.chapterIndex,
+          anchor: entry.anchor,
+          level: resolvedLevel.clamp(0, 3),
+        ),
+      );
+      if (entry.children.isNotEmpty) {
+        out.addAll(flatten(entry.children, resolvedLevel + 1));
+      }
+    }
+    return out;
+  }
+
+  static String encodeList(List<BookTocEntry> entries) =>
+      jsonEncode([for (final entry in entries) entry.toJson()]);
+
+  static List<BookTocEntry> decodeList(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map) BookTocEntry.fromJson(item.cast<String, Object?>()),
+      ];
+    } on Object {
+      return const [];
+    }
+  }
+}
+
+@immutable
+class BookSpineItem {
+  const BookSpineItem({
+    required this.index,
+    required this.title,
+    required this.charCount,
+    this.href,
+    this.startOffset = 0,
+    this.endOffset = 0,
+  });
+
+  final int index;
+  final String title;
+  final int charCount;
+
+  /// EPUB archive-relative path for this chapter (null for TXT).
+  final String? href;
+
+  /// Inclusive start character offset for TXT chapters.
+  final int startOffset;
+
+  /// Exclusive end character offset for TXT chapters.
+  final int endOffset;
+
+  Map<String, Object?> toJson() => {
+    'i': index,
+    't': title,
+    'n': charCount,
+    if (href != null) 'h': href,
+    if (startOffset > 0) 's': startOffset,
+    if (endOffset > 0) 'e': endOffset,
+  };
+
+  static BookSpineItem fromJson(Map<String, Object?> json) => BookSpineItem(
+    index: (json['i'] as num?)?.toInt() ?? 0,
+    title: (json['t'] as String?) ?? '',
+    charCount: (json['n'] as num?)?.toInt() ?? 0,
+    href: json['h'] as String?,
+    startOffset: (json['s'] as num?)?.toInt() ?? 0,
+    endOffset: (json['e'] as num?)?.toInt() ?? 0,
+  );
+
+  static String encodeList(List<BookSpineItem> items) =>
+      jsonEncode([for (final item in items) item.toJson()]);
+
+  static List<BookSpineItem> decodeList(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map) BookSpineItem.fromJson(item.cast<String, Object?>()),
+      ];
+    } on Object {
+      return const [];
+    }
+  }
+}
+
+@immutable
+class BookIndexData {
+  const BookIndexData({
+    required this.documentId,
+    this.author,
+    this.description,
+    this.coverBlobPath,
+    this.encoding,
+    required this.chapterCount,
+    required this.totalChars,
+    required this.fileSizeBytes,
+    required this.toc,
+    required this.spine,
+  });
+
+  final String documentId;
+  final String? author;
+  final String? description;
+  final String? coverBlobPath;
+  final String? encoding;
+  final int chapterCount;
+  final int totalChars;
+  final int fileSizeBytes;
+  final List<BookTocEntry> toc;
+  final List<BookSpineItem> spine;
+
+  /// Cumulative character offset before [chapterIndex], used to map chapter +
+  /// intra-chapter fraction to a monotonic `0.0..1.0` whole-book progress.
+  double bookFractionFor({
+    required int chapterIndex,
+    required double chapterFraction,
+  }) {
+    if (spine.isEmpty) return 0;
+    final clampedIndex = chapterIndex.clamp(0, spine.length - 1);
+    final total = totalChars > 0
+        ? totalChars
+        : spine.fold<int>(0, (sum, item) => sum + item.charCount);
+    if (total <= 0) {
+      return ((clampedIndex + chapterFraction.clamp(0.0, 1.0)) / spine.length)
+          .clamp(0.0, 1.0);
+    }
+    var before = 0;
+    for (var i = 0; i < clampedIndex; i++) {
+      before += spine[i].charCount;
+    }
+    final current = spine[clampedIndex].charCount;
+    return ((before + current * chapterFraction.clamp(0.0, 1.0)) / total).clamp(
+      0.0,
+      1.0,
+    );
+  }
+
+  /// Resolves a whole-book fraction (`0.0..1.0`) back to a chapter index and
+  /// intra-chapter fraction (`0.0..1.0`).
+  ({int chapterIndex, double chapterFraction}) locateFraction(double fraction) {
+    if (spine.isEmpty) return (chapterIndex: 0, chapterFraction: 0);
+    final f = fraction.clamp(0.0, 1.0);
+    final total = totalChars > 0
+        ? totalChars
+        : spine.fold<int>(0, (sum, item) => sum + item.charCount);
+    if (total <= 0) {
+      final scaled = f * spine.length;
+      final index = scaled.floor().clamp(0, spine.length - 1);
+      return (
+        chapterIndex: index,
+        chapterFraction: (scaled - index).clamp(0.0, 1.0),
+      );
+    }
+    final targetChar = f * total;
+    var acc = 0;
+    for (var i = 0; i < spine.length; i++) {
+      final len = spine[i].charCount;
+      if (i == spine.length - 1 || acc + len >= targetChar) {
+        final local = len > 0 ? ((targetChar - acc) / len).clamp(0.0, 1.0) : 0.0;
+        return (chapterIndex: i, chapterFraction: local);
+      }
+      acc += len;
+    }
+    return (chapterIndex: spine.length - 1, chapterFraction: 1.0);
+  }
+}
+
+@immutable
+class BookFootnote {
+  const BookFootnote({
+    required this.id,
+    required this.label,
+    required this.text,
+  });
+
+  final String id;
+  final String label;
+  final String text;
+}
+
+@immutable
+class BookChapterContent {
+  const BookChapterContent({
+    required this.chapterIndex,
+    required this.title,
+    required this.charCount,
+    this.html,
+    this.paragraphs = const [],
+    this.baseDir = '',
+    this.footnotes = const {},
+  });
+
+  final int chapterIndex;
+  final String title;
+  final int charCount;
+
+  /// Cleaned XHTML markup for EPUB chapters.
+  final String? html;
+
+  /// Normalized paragraph list for TXT chapters (also populated as plain text
+  /// excerpts for EPUB when needed for bookmark previews).
+  final List<String> paragraphs;
+
+  /// Archive-relative base directory of the chapter XHTML (for resolving
+  /// relative image paths in EPUB).
+  final String baseDir;
+
+  /// Map from footnote ID (without leading `#`) to resolved footnote entry.
+  final Map<String, BookFootnote> footnotes;
+}
+
+@immutable
+class BookBookmark {
+  const BookBookmark({
+    required this.id,
+    required this.documentId,
+    required this.chapterIndex,
+    required this.charOffset,
+    required this.fraction,
+    required this.chapterTitle,
+    required this.excerpt,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String documentId;
+  final int chapterIndex;
+  final int charOffset;
+  final double fraction;
+  final String chapterTitle;
+  final String excerpt;
+  final DateTime createdAt;
+}
+
+@immutable
+class BookReaderSettings {
+  const BookReaderSettings({
+    this.readingMode = BookReadingMode.paged,
+    this.fontSize = 17.0,
+    this.lineHeight = 1.82,
+    this.horizontalPadding = 22.0,
+    this.firstLineIndent = true,
+    this.showHeaderFooter = true,
+  });
+
+  final BookReadingMode readingMode;
+  final double fontSize;
+  final double lineHeight;
+  final double horizontalPadding;
+  final bool firstLineIndent;
+  final bool showHeaderFooter;
+
+  BookReaderSettings copyWith({
+    BookReadingMode? readingMode,
+    double? fontSize,
+    double? lineHeight,
+    double? horizontalPadding,
+    bool? firstLineIndent,
+    bool? showHeaderFooter,
+  }) => BookReaderSettings(
+    readingMode: readingMode ?? this.readingMode,
+    fontSize: fontSize ?? this.fontSize,
+    lineHeight: lineHeight ?? this.lineHeight,
+    horizontalPadding: horizontalPadding ?? this.horizontalPadding,
+    firstLineIndent: firstLineIndent ?? this.firstLineIndent,
+    showHeaderFooter: showHeaderFooter ?? this.showHeaderFooter,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is BookReaderSettings &&
+      other.readingMode == readingMode &&
+      other.fontSize == fontSize &&
+      other.lineHeight == lineHeight &&
+      other.horizontalPadding == horizontalPadding &&
+      other.firstLineIndent == firstLineIndent &&
+      other.showHeaderFooter == showHeaderFooter;
+
+  @override
+  int get hashCode => Object.hash(
+    readingMode,
+    fontSize,
+    lineHeight,
+    horizontalPadding,
+    firstLineIndent,
+    showHeaderFooter,
+  );
+}
+
+class BookReaderPreferences {
+  BookReaderPreferences._();
+  static final instance = BookReaderPreferences._();
+
+  static const _storageKey = 'reader.book.settings.v1';
+  SharedPreferencesAsync get _store => SharedPreferencesAsync();
+  final ValueNotifier<BookReaderSettings> notifier = ValueNotifier(
+    const BookReaderSettings(),
+  );
+  bool _loaded = false;
+
+  BookReaderSettings get current => notifier.value;
+
+  Future<BookReaderSettings> load() async {
+    if (_loaded) return notifier.value;
+    try {
+      final raw = await _store.getString(_storageKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final mode = decoded['mode'] == 'scroll'
+              ? BookReadingMode.scroll
+              : BookReadingMode.paged;
+          final fontSize = ((decoded['fontSize'] as num?)?.toDouble() ?? 17.0)
+              .clamp(13.0, 26.0);
+          final lineHeight =
+              ((decoded['lineHeight'] as num?)?.toDouble() ?? 1.82).clamp(
+                1.4,
+                2.3,
+              );
+          final horizontalPadding =
+              ((decoded['padding'] as num?)?.toDouble() ?? 22.0).clamp(
+                12.0,
+                38.0,
+              );
+          final indent = decoded['indent'] is bool
+              ? decoded['indent'] as bool
+              : true;
+          final showHeaderFooter = decoded['headerFooter'] is bool
+              ? decoded['headerFooter'] as bool
+              : true;
+          notifier.value = BookReaderSettings(
+            readingMode: mode,
+            fontSize: fontSize,
+            lineHeight: lineHeight,
+            horizontalPadding: horizontalPadding,
+            firstLineIndent: indent,
+            showHeaderFooter: showHeaderFooter,
+          );
+        }
+      }
+    } on Object {
+      // Fall back to defaults on corrupt or unavailable preferences.
+    }
+    _loaded = true;
+    return notifier.value;
+  }
+
+  Future<void> update(BookReaderSettings next) async {
+    notifier.value = next;
+    _loaded = true;
+    try {
+      await _store.setString(
+        _storageKey,
+        jsonEncode({
+          'mode': next.readingMode.name,
+          'fontSize': next.fontSize,
+          'lineHeight': next.lineHeight,
+          'padding': next.horizontalPadding,
+          'indent': next.firstLineIndent,
+          'headerFooter': next.showHeaderFooter,
+        }),
+      );
+    } on Object {
+      // Ignore persistence failures in ephemeral test bindings.
+    }
+  }
+}

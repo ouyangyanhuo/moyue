@@ -1385,7 +1385,7 @@ abstract class AppLocalizations {
   /// No description provided for @chooseSupportedDocument.
   ///
   /// In en, this message translates to:
-  /// **'Choose a .zip, .moyue, .md, .html, or .htm file'**
+  /// **'Choose a .zip, .moyue, .md, .html, .htm, .epub, or .txt file'**
   String get chooseSupportedDocument;
 
   /// No description provided for @unsupportedImportFileTitle.

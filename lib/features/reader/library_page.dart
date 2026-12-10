@@ -18,6 +18,8 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
+import 'package:moyue_application/features/book/book_reader_page.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/move_destination_sheet.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
@@ -589,7 +591,9 @@ class LibraryPageState extends State<LibraryPage>
         : sourceDocs
               .where((document) {
                 return document.title.toLowerCase().contains(query) ||
-                    document.kind.label.toLowerCase().contains(query);
+                    document.kind.label.toLowerCase().contains(query) ||
+                    (document.bookAuthor?.toLowerCase().contains(query) ??
+                        false);
               })
               .toList(growable: false);
     _visibleFolders = query.isEmpty
@@ -920,11 +924,17 @@ class LibraryPageState extends State<LibraryPage>
                         _toggleSelection(document);
                       } else {
                         Navigator.of(context).push(
-                          readerDetailRoute(
-                            context,
-                            document,
-                            titleHeroTag: docHeroTag,
-                          ),
+                          document.isBook
+                              ? bookReaderRoute(
+                                  context,
+                                  document,
+                                  titleHeroTag: docHeroTag,
+                                )
+                              : readerDetailRoute(
+                                  context,
+                                  document,
+                                  titleHeroTag: docHeroTag,
+                                ),
                         );
                       }
                     },
@@ -1495,10 +1505,13 @@ class LibraryPageState extends State<LibraryPage>
       final isPackage = DocumentImportPolicy.packageExtensions.contains(
         extension,
       );
-      if (isPackage) {
+      final isBook = DocumentImportPolicy.bookExtensions.contains(extension);
+      final showImportToast = isPackage || isBook;
+      if (showImportToast) {
+        final zh = Localizations.localeOf(context).languageCode == 'zh';
         showMoyueSnackBar(
           context,
-          l10n.importingPackage,
+          isBook ? (zh ? '正在导入电子书…' : 'Importing book…') : l10n.importingPackage,
           autoDismiss: false,
           owner: _importToastOwner,
         );
@@ -1514,17 +1527,35 @@ class LibraryPageState extends State<LibraryPage>
             l10n.documentTextLimit,
           );
         }
+        if (DocumentImportPolicy.epubExtensions.contains(extension) &&
+            bytes.length > 80 * 1024 * 1024) {
+          throw const DocumentFailure(
+            DocumentFailureReason.textTooLarge,
+            'EPUB 电子书不能超过 80 MB',
+          );
+        }
+        if (DocumentImportPolicy.txtExtensions.contains(extension) &&
+            bytes.length > 40 * 1024 * 1024) {
+          throw const DocumentFailure(
+            DocumentFailureReason.textTooLarge,
+            'TXT 电子书不能超过 40 MB',
+          );
+        }
         document = await MoyueStorageService.instance.importDocumentPackage(
           fileName: file.name,
           bytes: bytes,
         );
       } finally {
-        if (isPackage) {
+        if (showImportToast) {
           dismissMoyueOverlayMessage(owner: _importToastOwner);
         }
       }
       if (!mounted) return;
-      await Navigator.of(context).push(readerDetailRoute(context, document));
+      await Navigator.of(context).push(
+        document.isBook
+            ? bookReaderRoute(context, document)
+            : readerDetailRoute(context, document),
+      );
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
@@ -2085,11 +2116,17 @@ class _FolderPageState extends State<_FolderPage>
                     _toggleSelection(document);
                   } else {
                     Navigator.of(context).push(
-                      readerDetailRoute(
-                        context,
-                        document,
-                        titleHeroTag: docHeroTag,
-                      ),
+                      document.isBook
+                          ? bookReaderRoute(
+                              context,
+                              document,
+                              titleHeroTag: docHeroTag,
+                            )
+                          : readerDetailRoute(
+                              context,
+                              document,
+                              titleHeroTag: docHeroTag,
+                            ),
                     );
                   }
                 },
@@ -3013,10 +3050,13 @@ class _FolderPageState extends State<_FolderPage>
       final isPackage = DocumentImportPolicy.packageExtensions.contains(
         extension,
       );
-      if (isPackage) {
+      final isBook = DocumentImportPolicy.bookExtensions.contains(extension);
+      final showImportToast = isPackage || isBook;
+      if (showImportToast) {
+        final zh = Localizations.localeOf(context).languageCode == 'zh';
         showMoyueSnackBar(
           context,
-          l10n.importingPackage,
+          isBook ? (zh ? '正在导入电子书…' : 'Importing book…') : l10n.importingPackage,
           autoDismiss: false,
           owner: _importToastOwner,
         );
@@ -3031,6 +3071,20 @@ class _FolderPageState extends State<_FolderPage>
             l10n.documentTextLimit,
           );
         }
+        if (DocumentImportPolicy.epubExtensions.contains(extension) &&
+            bytes.length > 80 * 1024 * 1024) {
+          throw const DocumentFailure(
+            DocumentFailureReason.textTooLarge,
+            'EPUB 电子书不能超过 80 MB',
+          );
+        }
+        if (DocumentImportPolicy.txtExtensions.contains(extension) &&
+            bytes.length > 40 * 1024 * 1024) {
+          throw const DocumentFailure(
+            DocumentFailureReason.textTooLarge,
+            'TXT 电子书不能超过 40 MB',
+          );
+        }
         await MoyueStorageService.instance.importDocumentPackageIntoFolder(
           folder: _folder,
           fileName: file.name,
@@ -3039,7 +3093,7 @@ class _FolderPageState extends State<_FolderPage>
         );
         await _reloadFolder();
       } finally {
-        if (isPackage) {
+        if (showImportToast) {
           dismissMoyueOverlayMessage(owner: _importToastOwner);
         }
       }
@@ -3282,6 +3336,37 @@ String _documentActivityLabel(BuildContext context, ReadingDocument document) {
   return _formatDocumentTime(context, document.updatedAt);
 }
 
+String _documentSubtitleLabel(BuildContext context, ReadingDocument document) {
+  final zh = Localizations.localeOf(context).languageCode == 'zh';
+  if (document.kind == DocumentKind.epub) {
+    final parts = <String>[];
+    final author = document.bookAuthor?.trim();
+    if (author != null && author.isNotEmpty) {
+      parts.add(author);
+    }
+    final chapters = document.bookChapterCount ?? 0;
+    if (parts.isEmpty && chapters > 0) {
+      parts.add(zh ? '共 $chapters 章' : '$chapters chapters');
+    }
+    if (parts.isNotEmpty) return parts.join('  ');
+    return _documentActivityLabel(context, document);
+  }
+  if (document.kind == DocumentKind.txt) {
+    final parts = <String>[];
+    final chars = document.bookTotalChars ?? 0;
+    final chapters = document.bookChapterCount ?? 0;
+    if (chars > 0) {
+      parts.add(formatBookWordCount(chars, chinese: zh));
+    }
+    if (chapters > 0) {
+      parts.add(zh ? '共 $chapters 章' : '$chapters chapters');
+    }
+    if (parts.isNotEmpty) return parts.join('  ');
+    return _documentActivityLabel(context, document);
+  }
+  return _documentActivityLabel(context, document);
+}
+
 class _DocumentTile extends StatelessWidget {
   const _DocumentTile({
     required this.document,
@@ -3307,7 +3392,13 @@ class _DocumentTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final formatTag = document.kind == DocumentKind.markdown ? 'MD' : 'HTML';
+    final formatTag = switch (document.kind) {
+      DocumentKind.markdown => 'MD',
+      DocumentKind.html => 'HTML',
+      DocumentKind.epub => 'EPUB',
+      DocumentKind.txt => 'TXT',
+    };
+    final isEpub = document.kind == DocumentKind.epub;
     final metaStyle = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
@@ -3320,9 +3411,18 @@ class _DocumentTile extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
+        constraints: BoxConstraints(minHeight: isEpub ? 58 : 48),
         child: Row(
           children: [
+            if (isEpub) ...[
+              BookCoverThumbnail(
+                title: document.title,
+                coverBlobPath: document.bookCoverBlobPath,
+                width: 42,
+                height: 58,
+              ),
+              const SizedBox(width: 12),
+            ],
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -3377,7 +3477,7 @@ class _DocumentTile extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          _documentActivityLabel(context, document),
+                          _documentSubtitleLabel(context, document),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: metaStyle,

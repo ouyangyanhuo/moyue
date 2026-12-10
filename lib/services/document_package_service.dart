@@ -7,9 +7,12 @@ import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
+import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/book/epub_book_parser.dart';
+import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
@@ -367,15 +370,15 @@ class DocumentPackageService {
     for (final row in rows) {
       final path = row['relative_path']! as String;
       if (p.posix.dirname(path) != documentDir) continue;
+      final kind = DocumentKind.fromStorage(row['kind']);
+      if (kind.isBook) continue;
       // If a sibling cannot be read, abort cleanup instead of risking its images.
       siblings.add(
         ReadingDocument(
           id: row['id']! as String,
           title: row['name']! as String,
           content: decodeImportedText(await _files.readBytes(path)),
-          kind: row['kind'] == 'html'
-              ? DocumentKind.html
-              : DocumentKind.markdown,
+          kind: kind,
           updatedAt: DateTime.fromMillisecondsSinceEpoch(
             row['updated_at']! as int,
           ),
@@ -417,10 +420,185 @@ class DocumentPackageService {
   }
 
   Future<ReadingDocument> readDocument(ReadingDocument document) async {
+    if (document.kind.isBook) return document;
     if (document.contentLoaded) return document;
     final path = document.relativePath;
     if (path == null) throw StateError('文档路径不存在');
     return decodeReadingDocument(document, await _files.readBytes(path));
+  }
+
+  Future<Uint8List> readDocumentBytes(ReadingDocument document) async {
+    final path = document.relativePath;
+    if (path == null) throw StateError('文档路径不存在');
+    return _files.readBytes(path);
+  }
+
+  Future<Uint8List?> readBlobBytes(String blobPath) async {
+    if (blobPath.isEmpty) return null;
+    try {
+      if (!await _files.exists(blobPath)) return null;
+      return await _files.readBytes(blobPath);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<BookIndexData?> loadBookIndex(ReadingDocument document) async {
+    final row = await (await index).bookByDocumentId(document.id);
+    if (row == null) return null;
+    return BookIndexData(
+      documentId: row['document_id']! as String,
+      author: row['author'] as String?,
+      description: row['description'] as String?,
+      coverBlobPath: row['cover_blob_path'] as String?,
+      encoding: row['encoding'] as String?,
+      chapterCount: (row['chapter_count'] as num?)?.toInt() ?? 0,
+      totalChars: (row['total_chars'] as num?)?.toInt() ?? 0,
+      fileSizeBytes: (row['file_size_bytes'] as num?)?.toInt() ?? 0,
+      toc: BookTocEntry.decodeList(row['toc_json'] as String?),
+      spine: BookSpineItem.decodeList(row['spine_json'] as String?),
+    );
+  }
+
+  Future<void> saveBookIndex(BookIndexData data) async {
+    await (await index).upsertBook(
+      BookRecord(
+        documentId: data.documentId,
+        author: data.author,
+        description: data.description,
+        coverBlobPath: data.coverBlobPath,
+        encoding: data.encoding,
+        chapterCount: data.chapterCount,
+        totalChars: data.totalChars,
+        fileSizeBytes: data.fileSizeBytes,
+        tocJson: BookTocEntry.encodeList(data.toc),
+        spineJson: BookSpineItem.encodeList(data.spine),
+      ),
+    );
+  }
+
+  Future<List<BookBookmark>> loadBookBookmarks(String documentId) async {
+    final rows = await (await index).bookmarksForDocument(documentId);
+    return [
+      for (final row in rows)
+        BookBookmark(
+          id: row['id']! as String,
+          documentId: row['document_id']! as String,
+          chapterIndex: (row['chapter_index'] as num).toInt(),
+          charOffset: (row['char_offset'] as num).toInt(),
+          fraction: (row['fraction'] as num).toDouble(),
+          chapterTitle: (row['chapter_title'] as String?) ?? '',
+          excerpt: (row['excerpt'] as String?) ?? '',
+          createdAt: DateTime.fromMillisecondsSinceEpoch(
+            row['created_at']! as int,
+          ),
+        ),
+    ];
+  }
+
+  Future<BookBookmark> addBookBookmark({
+    required String documentId,
+    required int chapterIndex,
+    required int charOffset,
+    required double fraction,
+    required String chapterTitle,
+    required String excerpt,
+  }) async {
+    final now = DateTime.now();
+    final id = '${now.microsecondsSinceEpoch}-$chapterIndex-$charOffset';
+    final record = BookBookmarkRecord(
+      id: id,
+      documentId: documentId,
+      chapterIndex: chapterIndex,
+      charOffset: charOffset,
+      fraction: fraction.clamp(0.0, 1.0),
+      chapterTitle: chapterTitle,
+      excerpt: excerpt,
+      createdAt: now,
+    );
+    await (await index).insertBookmark(record);
+    return BookBookmark(
+      id: id,
+      documentId: documentId,
+      chapterIndex: chapterIndex,
+      charOffset: charOffset,
+      fraction: record.fraction,
+      chapterTitle: chapterTitle,
+      excerpt: excerpt,
+      createdAt: now,
+    );
+  }
+
+  Future<void> deleteBookBookmark(String bookmarkId) async {
+    await (await index).deleteBookmark(bookmarkId);
+  }
+
+  Future<({String title, BookRecord book})> _prepareBookRecord({
+    required String documentId,
+    required DocumentKind kind,
+    required String fallbackTitle,
+    required Uint8List bytes,
+    required Map<String, Uint8List> filesToWrite,
+    required Set<String> pendingBlobWrites,
+  }) async {
+    if (kind == DocumentKind.epub) {
+      final parsed = await parseEpubBookBytes(
+        bytes: bytes,
+        fallbackTitle: fallbackTitle,
+      );
+      String? coverBlobPath;
+      if (parsed.coverBytes != null && parsed.coverBytes!.isNotEmpty) {
+        try {
+          final prepared = await _prepareImageBlob(
+            fileName: 'cover.${parsed.coverExtension ?? 'jpg'}',
+            bytes: parsed.coverBytes!,
+            compress: true,
+            pendingBlobWrites: pendingBlobWrites,
+          );
+          coverBlobPath = prepared.blobPath;
+          if (prepared.needsWrite) {
+            filesToWrite[prepared.blobPath] = prepared.bytes;
+          }
+        } on Object {
+          // Ignore malformed cover image bytes; book still imports cleanly.
+        }
+      }
+      return (
+        title: parsed.title,
+        book: BookRecord(
+          documentId: documentId,
+          author: parsed.author,
+          description: parsed.description,
+          coverBlobPath: coverBlobPath,
+          encoding: null,
+          chapterCount: parsed.spine.length,
+          totalChars: parsed.totalChars,
+          fileSizeBytes: bytes.length,
+          tocJson: BookTocEntry.encodeList(parsed.toc),
+          spineJson: BookSpineItem.encodeList(parsed.spine),
+        ),
+      );
+    }
+
+    final parsed = await parseTxtBookBytes(
+      bytes: bytes,
+      fallbackTitle: fallbackTitle,
+    );
+    return (
+      title: parsed.title,
+      book: BookRecord(
+        documentId: documentId,
+        author: null,
+        description: null,
+        coverBlobPath: null,
+        encoding: parsed.encoding,
+        chapterCount: parsed.spine.length,
+        totalChars: parsed.totalChars,
+        fileSizeBytes: bytes.length,
+        tocJson: BookTocEntry.encodeList(parsed.toc),
+        spineJson: BookSpineItem.encodeList(parsed.spine),
+      ),
+    );
   }
 
   Future<List<ReadingDocument>> loadDocuments({
@@ -430,21 +608,20 @@ class DocumentPackageService {
     final documents = <ReadingDocument>[];
     for (final row in rows) {
       final relativePath = row['relative_path']! as String;
+      final kind = DocumentKind.fromStorage(row['kind']);
       try {
         documents.add(
           ReadingDocument(
             id: row['id']! as String,
             title: row['name']! as String,
-            content: includeContent
+            content: includeContent && !kind.isBook
                 ? decodeImportedText(await _files.readBytes(relativePath))
                 : '',
-            contentLoaded: includeContent,
+            contentLoaded: includeContent && !kind.isBook,
             createdAt: row.documentDate('created_at'),
             editedAt: row.documentDate('edited_at'),
             origin: row.documentOrigin,
-            kind: row['kind'] == 'html'
-                ? DocumentKind.html
-                : DocumentKind.markdown,
+            kind: kind,
             updatedAt: DateTime.fromMillisecondsSinceEpoch(
               row['updated_at']! as int,
             ),
@@ -457,6 +634,13 @@ class DocumentPackageService {
               folderPath: row['folder_path']! as String,
             ),
             sortOrder: row['sort_order'] as int?,
+            bookAuthor: row['book_author'] as String?,
+            bookDescription: row['book_description'] as String?,
+            bookCoverBlobPath: row['book_cover_blob_path'] as String?,
+            bookChapterCount: (row['book_chapter_count'] as num?)?.toInt(),
+            bookTotalChars: (row['book_total_chars'] as num?)?.toInt(),
+            bookEncoding: row['book_encoding'] as String?,
+            bookFileSizeBytes: (row['book_file_size_bytes'] as num?)?.toInt(),
           ),
         );
       } on Object {
@@ -490,21 +674,20 @@ class DocumentPackageService {
       final rows = documentsByFolder[folderId] ?? const <Map<String, Object?>>[];
       for (final row in rows) {
         final relativePath = row['relative_path']! as String;
+        final kind = DocumentKind.fromStorage(row['kind']);
         try {
           documents.add(
             ReadingDocument(
               id: row['id']! as String,
               title: row['name']! as String,
-              content: includeContent
+              content: includeContent && !kind.isBook
                   ? decodeImportedText(await _files.readBytes(relativePath))
                   : '',
-              contentLoaded: includeContent,
+              contentLoaded: includeContent && !kind.isBook,
               createdAt: row.documentDate('created_at'),
               editedAt: row.documentDate('edited_at'),
               origin: row.documentOrigin,
-              kind: row['kind'] == 'html'
-                  ? DocumentKind.html
-                  : DocumentKind.markdown,
+              kind: kind,
               updatedAt: DateTime.fromMillisecondsSinceEpoch(
                 row['updated_at']! as int,
               ),
@@ -517,6 +700,13 @@ class DocumentPackageService {
                 folderPath: folderRow['relative_path']! as String,
               ),
               sortOrder: row['sort_order'] as int?,
+              bookAuthor: row['book_author'] as String?,
+              bookDescription: row['book_description'] as String?,
+              bookCoverBlobPath: row['book_cover_blob_path'] as String?,
+              bookChapterCount: (row['book_chapter_count'] as num?)?.toInt(),
+              bookTotalChars: (row['book_total_chars'] as num?)?.toInt(),
+              bookEncoding: row['book_encoding'] as String?,
+              bookFileSizeBytes: (row['book_file_size_bytes'] as num?)?.toInt(),
             ),
           );
         } on Object {
@@ -673,10 +863,11 @@ class DocumentPackageService {
     DocumentOrigin origin = DocumentOrigin.imported,
   }) async {
     final extension = _extension(fileName);
-    if (!DocumentImportPolicy.textExtensions.contains(extension)) {
+    if (!DocumentImportPolicy.textExtensions.contains(extension) &&
+        !DocumentImportPolicy.bookExtensions.contains(extension)) {
       throw const DocumentFailure(
         DocumentFailureReason.unsupportedType,
-        '文件夹内仅支持导入 .md、.html 或 .htm 文件',
+        '文件夹内仅支持导入 .md、.html、.htm、.epub 或 .txt 文件',
       );
     }
     final folderRow = await (await index).folder(folder.id);
@@ -704,13 +895,28 @@ class DocumentPackageService {
     final logicalPath = normalizedDirectory == '.'
         ? safeName
         : p.posix.join(normalizedDirectory, safeName);
+    final kind = _kindFor(safeName);
+    var title = p.posix.basenameWithoutExtension(safeName);
+    final filesToWrite = <String, Uint8List>{relativePath: bytes};
+    final newlyWrittenBlobs = <String>{};
+    BookRecord? bookRecord;
+    if (kind.isBook) {
+      final prepared = await _prepareBookRecord(
+        documentId: documentId,
+        kind: kind,
+        fallbackTitle: title,
+        bytes: bytes,
+        filesToWrite: filesToWrite,
+        pendingBlobWrites: newlyWrittenBlobs,
+      );
+      title = prepared.title;
+      bookRecord = prepared.book;
+    }
     final record = DocumentRecord(
       id: documentId,
       folderId: folder.id,
-      name: p.posix.basenameWithoutExtension(safeName),
-      kind: DocumentImportPolicy.htmlExtensions.contains(extension)
-          ? 'html'
-          : 'markdown',
+      name: title,
+      kind: kind.name,
       relativePath: relativePath,
       logicalPath: logicalPath,
       isPrimary: existing.isEmpty,
@@ -721,15 +927,15 @@ class DocumentPackageService {
     );
     await (await index).insertDocument(
       document: record,
-      writeFile: () => _files.writeFiles({relativePath: bytes}),
+      book: bookRecord,
+      writeFile: () => _files.writeFiles(filesToWrite),
     );
     return ReadingDocument(
       id: record.id,
       title: record.name,
-      content: decodeImportedText(bytes),
-      kind: DocumentImportPolicy.htmlExtensions.contains(extension)
-          ? DocumentKind.html
-          : DocumentKind.markdown,
+      content: kind.isBook ? '' : decodeImportedText(bytes),
+      contentLoaded: !kind.isBook,
+      kind: kind,
       updatedAt: now,
       createdAt: now,
       origin: origin,
@@ -738,6 +944,13 @@ class DocumentPackageService {
       folderId: folder.id,
       relativePath: relativePath,
       logicalPath: logicalPath,
+      bookAuthor: bookRecord?.author,
+      bookDescription: bookRecord?.description,
+      bookCoverBlobPath: bookRecord?.coverBlobPath,
+      bookChapterCount: bookRecord?.chapterCount,
+      bookTotalChars: bookRecord?.totalChars,
+      bookEncoding: bookRecord?.encoding,
+      bookFileSizeBytes: bookRecord?.fileSizeBytes,
     );
   }
 
@@ -756,7 +969,8 @@ class DocumentPackageService {
     Map<String, int?> attachedImageCompressionQualities = const {},
   }) async {
     final extension = _extension(fileName);
-    if (DocumentImportPolicy.textExtensions.contains(extension)) {
+    if (DocumentImportPolicy.textExtensions.contains(extension) ||
+        DocumentImportPolicy.bookExtensions.contains(extension)) {
       final path = _safeArchivePath(fileName);
       final entries = <String, Uint8List>{path: bytes};
       for (final entry in attachedImages.entries) {
@@ -780,7 +994,7 @@ class DocumentPackageService {
     if (extension != 'zip' && extension != 'moyue') {
       throw const DocumentFailure(
         DocumentFailureReason.unsupportedType,
-        '仅支持 .zip、.moyue、.md、.html 或 .htm 文件',
+        '仅支持 .zip、.moyue、.md、.html、.htm、.epub 或 .txt 文件',
       );
     }
     final decoded = await PackageArchiveCodec.decode(bytes);
@@ -809,7 +1023,8 @@ class DocumentPackageService {
     String logicalDirectory = '',
   }) async {
     final extension = _extension(fileName);
-    if (DocumentImportPolicy.textExtensions.contains(extension)) {
+    if (DocumentImportPolicy.textExtensions.contains(extension) ||
+        DocumentImportPolicy.bookExtensions.contains(extension)) {
       return [
         await importIntoFolder(
           folder: folder,
@@ -822,7 +1037,7 @@ class DocumentPackageService {
     if (extension != 'zip' && extension != 'moyue') {
       throw const DocumentFailure(
         DocumentFailureReason.unsupportedType,
-        '仅支持 .zip、.moyue、.md、.html 或 .htm 文件',
+        '仅支持 .zip、.moyue、.md、.html、.htm、.epub 或 .txt 文件',
       );
     }
 
@@ -839,14 +1054,16 @@ class DocumentPackageService {
     final sourceDocuments = <ReadingDocument>[];
     for (final row in await db.packageDocuments(sourceFolderId)) {
       final relativePath = row['relative_path']! as String;
+      final kind = DocumentKind.fromStorage(row['kind']);
       sourceDocuments.add(
         ReadingDocument(
           id: row['id']! as String,
           title: row['name']! as String,
-          content: decodeImportedText(await _files.readBytes(relativePath)),
-          kind: row['kind'] == 'html'
-              ? DocumentKind.html
-              : DocumentKind.markdown,
+          content: kind.isBook
+              ? ''
+              : decodeImportedText(await _files.readBytes(relativePath)),
+          contentLoaded: !kind.isBook,
+          kind: kind,
           updatedAt: DateTime.fromMillisecondsSinceEpoch(
             row['updated_at']! as int,
           ),
@@ -1106,7 +1323,7 @@ class DocumentPackageService {
     final folderId =
         '${now.microsecondsSinceEpoch}-${sha256.convert(bytesForId(sourceName, entries)).toString().substring(0, 10)}';
     final kind = _kindFor(primaryEntry.logicalPath);
-    final category = kind == DocumentKind.html ? 'html' : 'markdown';
+    final category = _categoryFor(kind);
     final folderPath = '$category/$folderId';
     final displayName = (meta['display_name'] as String?)?.trim();
     final folderName = displayName == null || displayName.isEmpty
@@ -1117,7 +1334,10 @@ class DocumentPackageService {
 
     final documents = <DocumentRecord>[];
     final resources = <ResourceRecord>[];
+    final books = <BookRecord>[];
+    final booksByDocId = <String, BookRecord>{};
     final files = <String, Uint8List>{};
+    final newlyWrittenBlobs = <String>{};
     final sourceDocumentIds = <String, DocumentRecord>{};
 
     for (final entry in documentEntries) {
@@ -1129,13 +1349,26 @@ class DocumentPackageService {
         p.posix.basename(entry.logicalPath),
       );
       final data = entries[entry.archivePath]!;
+      final entryKind = _kindFor(entry.logicalPath);
+      var entryName = p.posix.basenameWithoutExtension(entry.logicalPath);
+      if (entryKind.isBook) {
+        final prepared = await _prepareBookRecord(
+          documentId: documentId,
+          kind: entryKind,
+          fallbackTitle: entryName,
+          bytes: data,
+          filesToWrite: files,
+          pendingBlobWrites: newlyWrittenBlobs,
+        );
+        entryName = prepared.title;
+        books.add(prepared.book);
+        booksByDocId[documentId] = prepared.book;
+      }
       final record = DocumentRecord(
         id: documentId,
         folderId: folderId,
-        name: p.posix.basenameWithoutExtension(entry.logicalPath),
-        kind: _kindFor(entry.logicalPath) == DocumentKind.html
-            ? 'html'
-            : 'markdown',
+        name: entryName,
+        kind: entryKind.name,
         relativePath: relativePath,
         logicalPath: entry.logicalPath,
         isPrimary: entry == primaryEntry,
@@ -1154,7 +1387,6 @@ class DocumentPackageService {
       if (documents.length % 64 == 0) await Future<void>.delayed(Duration.zero);
     }
 
-    final newlyWrittenBlobs = <String>{};
     // 同一包内多个资源引用同一 blob 时，复用同一份解析/压缩结果，零重复计算。
     final resolvedBlobs =
         <
@@ -1289,6 +1521,7 @@ class DocumentPackageService {
       folder: folder,
       documents: documents,
       resources: resources,
+      books: books,
       writeFiles: () async {
         try {
           await _files.writeFiles(files);
@@ -1320,10 +1553,14 @@ class DocumentPackageService {
     }
 
     final primary = documents.firstWhere((item) => item.isPrimary);
+    final primaryBook = booksByDocId[primary.id];
     return ReadingDocument(
       id: primary.id,
       title: primary.name,
-      content: decodeImportedText(entries[primaryEntry.archivePath]!),
+      content: kind.isBook
+          ? ''
+          : decodeImportedText(entries[primaryEntry.archivePath]!),
+      contentLoaded: !kind.isBook,
       kind: kind,
       updatedAt: now,
       createdAt: primary.createdAt,
@@ -1334,10 +1571,17 @@ class DocumentPackageService {
       folderId: folderId,
       relativePath: primary.relativePath,
       logicalPath: primary.logicalPath,
+      bookAuthor: primaryBook?.author,
+      bookDescription: primaryBook?.description,
+      bookCoverBlobPath: primaryBook?.coverBlobPath,
+      bookChapterCount: primaryBook?.chapterCount,
+      bookTotalChars: primaryBook?.totalChars,
+      bookEncoding: primaryBook?.encoding,
+      bookFileSizeBytes: primaryBook?.fileSizeBytes,
     );
   }
 
-  /// 导入普通 `.zip` 或单文件（`.md` / `.html` / RSS 离线保存）。
+  /// 导入普通 `.zip` 或单文件（`.md` / `.html` / `.epub` / `.txt` / RSS 离线保存）。
   Future<ReadingDocument> _importEntries({
     required String sourceName,
     required Map<String, Uint8List> entries,
@@ -1362,7 +1606,7 @@ class DocumentPackageService {
     if (documentEntries.isEmpty) {
       throw const DocumentFailure(
         DocumentFailureReason.noDocuments,
-        '没有找到 Markdown 或 HTML 文件',
+        '没有找到支持的文档或电子书文件',
       );
     }
     final primaryEntry = documentEntries.first;
@@ -1371,25 +1615,41 @@ class DocumentPackageService {
     final folderId =
         '${now.microsecondsSinceEpoch}-${sha256.convert(bytesForId(sourceName, entries)).toString().substring(0, 10)}';
     final kind = _kindFor(primaryEntry.logicalPath);
-    final category = kind == DocumentKind.html ? 'html' : 'markdown';
+    final category = _categoryFor(kind);
     final folderPath = '$category/$folderId';
     final folderName = p.posix.basenameWithoutExtension(sourceName);
     final documents = <DocumentRecord>[];
     final resources = <ResourceRecord>[];
+    final books = <BookRecord>[];
+    final booksByDocId = <String, BookRecord>{};
     final files = <String, Uint8List>{};
+    final newlyWrittenBlobs = <String>{};
 
     final sourceDocumentIds = <String, DocumentRecord>{};
     for (final entry in documentEntries) {
       final documentId = '$folderId-doc-${documents.length + 1}';
       final relativePath = '$folderPath/${entry.logicalPath}';
       final data = entries[entry.archivePath]!;
+      final entryKind = _kindFor(entry.logicalPath);
+      var entryName = p.posix.basenameWithoutExtension(entry.logicalPath);
+      if (entryKind.isBook) {
+        final prepared = await _prepareBookRecord(
+          documentId: documentId,
+          kind: entryKind,
+          fallbackTitle: entryName,
+          bytes: data,
+          filesToWrite: files,
+          pendingBlobWrites: newlyWrittenBlobs,
+        );
+        entryName = prepared.title;
+        books.add(prepared.book);
+        booksByDocId[documentId] = prepared.book;
+      }
       final record = DocumentRecord(
         id: documentId,
         folderId: folderId,
-        name: p.posix.basenameWithoutExtension(entry.logicalPath),
-        kind: _kindFor(entry.logicalPath) == DocumentKind.html
-            ? 'html'
-            : 'markdown',
+        name: entryName,
+        kind: entryKind.name,
         relativePath: relativePath,
         logicalPath: entry.logicalPath,
         isPrimary: entry == primaryEntry,
@@ -1423,7 +1683,6 @@ class DocumentPackageService {
                 documentId: primarySourceId,
               ),
         ];
-    final newlyWrittenBlobs = <String>{};
     for (final entry in resourceEntries) {
       final attachedDocument = entry.documentId == null
           ? null
@@ -1499,6 +1758,7 @@ class DocumentPackageService {
       folder: folder,
       documents: documents,
       resources: resources,
+      books: books,
       writeFiles: () async {
         try {
           await _files.writeFiles(files);
@@ -1516,12 +1776,15 @@ class DocumentPackageService {
       },
     );
     final primary = documents.firstWhere((item) => item.isPrimary);
+    final primaryBook = booksByDocId[primary.id];
     return ReadingDocument(
       id: primary.id,
       title: primary.name,
-      content:
-          decodedPrimaryContent ??
-          decodeImportedText(entries[primaryEntry.archivePath]!),
+      content: kind.isBook
+          ? ''
+          : (decodedPrimaryContent ??
+                decodeImportedText(entries[primaryEntry.archivePath]!)),
+      contentLoaded: !kind.isBook,
       kind: kind,
       updatedAt: now,
       createdAt: primary.createdAt,
@@ -1532,6 +1795,13 @@ class DocumentPackageService {
       folderId: folderId,
       relativePath: primary.relativePath,
       logicalPath: primary.logicalPath,
+      bookAuthor: primaryBook?.author,
+      bookDescription: primaryBook?.description,
+      bookCoverBlobPath: primaryBook?.coverBlobPath,
+      bookChapterCount: primaryBook?.chapterCount,
+      bookTotalChars: primaryBook?.totalChars,
+      bookEncoding: primaryBook?.encoding,
+      bookFileSizeBytes: primaryBook?.fileSizeBytes,
     );
   }
 
@@ -1747,7 +2017,7 @@ class DocumentPackageService {
         id: document.id,
         folderId: sourceFolderId,
         name: document.title,
-        kind: document.kind == DocumentKind.html ? 'html' : 'markdown',
+        kind: document.kind.name,
         relativePath: sourcePath,
         logicalPath: requestedLogicalPath,
         isPrimary: currentRow['is_primary'] == 1,
@@ -1841,7 +2111,9 @@ class DocumentPackageService {
         // 缺失的资源保持为正文中的断裂链接，不阻断文档本身移动。
       }
     }
-    for (final link in _localAssetReferences(document.content)) {
+    for (final link in document.kind.isBook
+        ? const <String>{}
+        : _localAssetReferences(document.content)) {
       final sourceResource = p.posix.normalize(
         p.posix.join(p.posix.dirname(sourcePath), link),
       );
@@ -1918,7 +2190,7 @@ class DocumentPackageService {
       id: document.id,
       folderId: target.id,
       name: document.title,
-      kind: document.kind == DocumentKind.html ? 'html' : 'markdown',
+      kind: document.kind.name,
       relativePath: targetPath,
       logicalPath: requestedLogicalPath,
       isPrimary: targetDocuments.isEmpty,
@@ -1977,7 +2249,7 @@ class DocumentPackageService {
       throw StateError('未索引的旧文档不能从文件夹移出');
     }
     final now = DateTime.now();
-    final category = document.kind == DocumentKind.html ? 'html' : 'markdown';
+    final category = _categoryFor(document.kind);
     final digest = sha256
         .convert(utf8.encode('${document.id}-${now.microsecondsSinceEpoch}'))
         .toString()
@@ -2158,6 +2430,7 @@ class DocumentPackageService {
 
     for (final row in descendantRows) {
       final relativePath = row['relative_path']! as String;
+      final kind = DocumentKind.fromStorage(row['kind']);
       final oldLogicalPath = _logicalPath(
         row,
         folderPath: sourceRootRow['relative_path']! as String,
@@ -2166,10 +2439,11 @@ class DocumentPackageService {
         document: ReadingDocument(
           id: row['id']! as String,
           title: row['name']! as String,
-          content: decodeImportedText(await _files.readBytes(relativePath)),
-          kind: row['kind'] == 'html'
-              ? DocumentKind.html
-              : DocumentKind.markdown,
+          content: kind.isBook
+              ? ''
+              : decodeImportedText(await _files.readBytes(relativePath)),
+          contentLoaded: !kind.isBook,
+          kind: kind,
           updatedAt: DateTime.fromMillisecondsSinceEpoch(
             row['updated_at']! as int,
           ),
@@ -2442,6 +2716,7 @@ class DocumentPackageService {
     try {
       for (final row in descendantRows) {
         final relativePath = row['relative_path']! as String;
+        final kind = DocumentKind.fromStorage(row['kind']);
         final oldLogicalPath = _logicalPath(row, folderPath: sourceBase);
         final newLogicalPath = p.posix.relative(
           oldLogicalPath,
@@ -2451,10 +2726,11 @@ class DocumentPackageService {
           document: ReadingDocument(
             id: row['id']! as String,
             title: row['name']! as String,
-            content: decodeImportedText(await _files.readBytes(relativePath)),
-            kind: row['kind'] == 'html'
-                ? DocumentKind.html
-                : DocumentKind.markdown,
+            content: kind.isBook
+                ? ''
+                : decodeImportedText(await _files.readBytes(relativePath)),
+            contentLoaded: !kind.isBook,
+            kind: kind,
             updatedAt: DateTime.fromMillisecondsSinceEpoch(
               row['updated_at']! as int,
             ),
@@ -2696,16 +2972,18 @@ class DocumentPackageService {
     final sourceBase = sourceRow['relative_path']! as String;
     for (final row in await db.packageDocuments(sourceRoot.id)) {
       final relativePath = row['relative_path']! as String;
+      final kind = DocumentKind.fromStorage(row['kind']);
       final logicalPath = _logicalPath(row, folderPath: sourceBase);
       final visibleName = p.posix.basename(logicalPath);
       await moveDocument(
         document: ReadingDocument(
           id: row['id']! as String,
           title: row['name']! as String,
-          content: decodeImportedText(await _files.readBytes(relativePath)),
-          kind: row['kind'] == 'html'
-              ? DocumentKind.html
-              : DocumentKind.markdown,
+          content: kind.isBook
+              ? ''
+              : decodeImportedText(await _files.readBytes(relativePath)),
+          contentLoaded: !kind.isBook,
+          kind: kind,
           updatedAt: DateTime.fromMillisecondsSinceEpoch(
             row['updated_at']! as int,
           ),
@@ -2900,9 +3178,7 @@ class DocumentPackageService {
           id: row['id']! as String,
           title: row['name']! as String,
           content: '',
-          kind: row['kind'] == 'html'
-              ? DocumentKind.html
-              : DocumentKind.markdown,
+          kind: DocumentKind.fromStorage(row['kind']),
           updatedAt: DateTime.fromMillisecondsSinceEpoch(
             row['updated_at']! as int,
           ),
@@ -3535,12 +3811,31 @@ class DocumentPackageService {
 
   String _extension(String value) =>
       p.extension(value).replaceFirst('.', '').toLowerCase();
-  bool _isDocument(String value) =>
-      DocumentImportPolicy.textExtensions.contains(_extension(value));
-  DocumentKind _kindFor(String value) =>
-      DocumentImportPolicy.htmlExtensions.contains(_extension(value))
-      ? DocumentKind.html
-      : DocumentKind.markdown;
+  bool _isDocument(String value) {
+    final ext = _extension(value);
+    return DocumentImportPolicy.textExtensions.contains(ext) ||
+        DocumentImportPolicy.bookExtensions.contains(ext);
+  }
+
+  DocumentKind _kindFor(String value) {
+    final ext = _extension(value);
+    if (DocumentImportPolicy.htmlExtensions.contains(ext)) {
+      return DocumentKind.html;
+    }
+    if (DocumentImportPolicy.epubExtensions.contains(ext)) {
+      return DocumentKind.epub;
+    }
+    if (DocumentImportPolicy.txtExtensions.contains(ext)) {
+      return DocumentKind.txt;
+    }
+    return DocumentKind.markdown;
+  }
+
+  String _categoryFor(DocumentKind kind) => switch (kind) {
+    DocumentKind.html => 'html',
+    DocumentKind.epub || DocumentKind.txt => 'book',
+    DocumentKind.markdown => 'markdown',
+  };
 
   String _safeFileName(String value) =>
       value.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');

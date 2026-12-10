@@ -746,7 +746,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chooseSupportedDocument =>
-      'Choose a .zip, .moyue, .md, .html, or .htm file';
+      'Choose a .zip, .moyue, .md, .html, .htm, .epub, or .txt file';
 
   @override
   String get unsupportedImportFileTitle => 'Unsupported file';

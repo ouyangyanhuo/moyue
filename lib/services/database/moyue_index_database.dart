@@ -10,7 +10,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 9,
+      version: 10,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -21,7 +21,7 @@ class MoyueIndexDatabase {
     await db.execute('''
       CREATE TABLE folders (
         id TEXT PRIMARY KEY,
-        category TEXT NOT NULL CHECK(category IN ('markdown','html','rss')),
+        category TEXT NOT NULL CHECK(category IN ('markdown','html','rss','book')),
         name TEXT NOT NULL,
         single INTEGER NOT NULL CHECK(single IN (0,1)),
         marker TEXT NOT NULL,
@@ -39,7 +39,7 @@ class MoyueIndexDatabase {
         id TEXT PRIMARY KEY,
         folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
         name TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK(kind IN ('markdown','html','rss')),
+        kind TEXT NOT NULL CHECK(kind IN ('markdown','html','rss','epub','txt')),
         relative_path TEXT NOT NULL UNIQUE,
         logical_path TEXT NOT NULL,
         is_primary INTEGER NOT NULL DEFAULT 0 CHECK(is_primary IN (0,1)),
@@ -66,17 +66,61 @@ class MoyueIndexDatabase {
         compression_quality INTEGER
       )
     ''');
+    await _createBookTables(db);
+    await _createCoreIndexes(db);
+  }
+
+  static Future<void> _createCoreIndexes(Database db) async {
     await db.execute(
-      'CREATE INDEX idx_documents_folder ON documents(folder_id)',
+      'CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(folder_id)',
     );
     await db.execute(
-      'CREATE INDEX idx_resources_folder ON resources(folder_id)',
+      'CREATE INDEX IF NOT EXISTS idx_resources_folder ON resources(folder_id)',
     );
     await db.execute(
-      'CREATE INDEX idx_resources_blob_path ON resources(blob_path)',
+      'CREATE INDEX IF NOT EXISTS idx_resources_blob_path ON resources(blob_path)',
     );
-    await db.execute('CREATE INDEX idx_folders_category ON folders(category)');
-    await db.execute('CREATE INDEX idx_folders_parent ON folders(parent_id)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_folders_category ON folders(category)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders(parent_id)',
+    );
+  }
+
+  static Future<void> _createBookTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS books (
+        document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+        author TEXT,
+        description TEXT,
+        cover_blob_path TEXT,
+        encoding TEXT,
+        chapter_count INTEGER NOT NULL DEFAULT 0,
+        total_chars INTEGER NOT NULL DEFAULT 0,
+        file_size_bytes INTEGER NOT NULL DEFAULT 0,
+        toc_json TEXT NOT NULL DEFAULT '[]',
+        spine_json TEXT NOT NULL DEFAULT '[]'
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS book_bookmarks (
+        id TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        chapter_index INTEGER NOT NULL,
+        char_offset INTEGER NOT NULL DEFAULT 0,
+        fraction REAL NOT NULL DEFAULT 0,
+        chapter_title TEXT NOT NULL DEFAULT '',
+        excerpt TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_books_cover_blob ON books(cover_blob_path)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_book_bookmarks_doc ON book_bookmarks(document_id, created_at DESC)',
+    );
   }
 
   static Future<void> _upgrade(
@@ -159,12 +203,115 @@ class MoyueIndexDatabase {
         await db.execute('ALTER TABLE documents ADD COLUMN sort_order INTEGER');
       }
     }
+    if (oldVersion < 10) {
+      // Relax CHECK constraints on folders.category and documents.kind to
+      // allow book/epub/txt while preserving referential integrity under
+      // PRAGMA foreign_keys = ON by dropping child-to-parent and restoring
+      // parent-to-child.
+      await db.execute('CREATE TABLE resources_v10_tmp AS SELECT * FROM resources');
+      await db.execute('CREATE TABLE documents_v10_tmp AS SELECT * FROM documents');
+      await db.execute('CREATE TABLE folders_v10_tmp AS SELECT * FROM folders');
+
+      await db.execute('DROP TABLE resources');
+      await db.execute('DROP TABLE documents');
+      await db.execute('DROP TABLE folders');
+
+      await db.execute('''
+        CREATE TABLE folders (
+          id TEXT PRIMARY KEY,
+          category TEXT NOT NULL CHECK(category IN ('markdown','html','rss','book')),
+          name TEXT NOT NULL,
+          single INTEGER NOT NULL CHECK(single IN (0,1)),
+          marker TEXT NOT NULL,
+          relative_path TEXT NOT NULL UNIQUE,
+          entry_count INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
+          logical_path TEXT NOT NULL DEFAULT '',
+          sort_order INTEGER
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE documents (
+          id TEXT PRIMARY KEY,
+          folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK(kind IN ('markdown','html','rss','epub','txt')),
+          relative_path TEXT NOT NULL UNIQUE,
+          logical_path TEXT NOT NULL,
+          is_primary INTEGER NOT NULL DEFAULT 0 CHECK(is_primary IN (0,1)),
+          content_hash TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          source_url TEXT,
+          origin TEXT,
+          edited_at INTEGER,
+          sort_order INTEGER
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE resources (
+          id TEXT PRIMARY KEY,
+          folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+          document_id TEXT REFERENCES documents(id) ON DELETE SET NULL,
+          name TEXT NOT NULL,
+          mime_type TEXT NOT NULL,
+          relative_path TEXT NOT NULL UNIQUE,
+          content_hash TEXT NOT NULL,
+          size_bytes INTEGER NOT NULL,
+          blob_path TEXT,
+          compression_quality INTEGER
+        )
+      ''');
+
+      await db.execute('''
+        INSERT INTO folders (
+          id, category, name, single, marker, relative_path, entry_count,
+          created_at, updated_at, parent_id, logical_path, sort_order
+        )
+        SELECT id, category, name, single, marker, relative_path, entry_count,
+               created_at, updated_at, parent_id,
+               COALESCE(logical_path, ''), sort_order
+        FROM folders_v10_tmp
+        ORDER BY CASE WHEN parent_id IS NULL THEN 0 ELSE 1 END,
+                 LENGTH(COALESCE(logical_path, '')) ASC
+      ''');
+      await db.execute('''
+        INSERT INTO documents (
+          id, folder_id, name, kind, relative_path, logical_path, is_primary,
+          content_hash, created_at, updated_at, source_url, origin, edited_at,
+          sort_order
+        )
+        SELECT id, folder_id, name, kind, relative_path, logical_path,
+               is_primary, content_hash, created_at, updated_at, source_url,
+               origin, edited_at, sort_order
+        FROM documents_v10_tmp
+      ''');
+      await db.execute('''
+        INSERT INTO resources (
+          id, folder_id, document_id, name, mime_type, relative_path,
+          content_hash, size_bytes, blob_path, compression_quality
+        )
+        SELECT id, folder_id, document_id, name, mime_type, relative_path,
+               content_hash, size_bytes, blob_path, compression_quality
+        FROM resources_v10_tmp
+      ''');
+
+      await db.execute('DROP TABLE resources_v10_tmp');
+      await db.execute('DROP TABLE documents_v10_tmp');
+      await db.execute('DROP TABLE folders_v10_tmp');
+
+      await _createBookTables(db);
+      await _createCoreIndexes(db);
+    }
   }
 
   Future<void> insertPackage({
     required FolderRecord folder,
     required List<DocumentRecord> documents,
     required List<ResourceRecord> resources,
+    List<BookRecord> books = const [],
     required Future<void> Function() writeFiles,
   }) async {
     final db = await _db;
@@ -176,6 +323,13 @@ class MoyueIndexDatabase {
       for (final resource in resources) {
         await transaction.insert('resources', resource.toMap());
       }
+      for (final book in books) {
+        await transaction.insert(
+          'books',
+          book.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
       // SQL rows are staged first; a disk failure throws and rolls back them.
       await writeFiles();
     });
@@ -183,11 +337,19 @@ class MoyueIndexDatabase {
 
   Future<void> insertDocument({
     required DocumentRecord document,
+    BookRecord? book,
     required Future<void> Function() writeFile,
   }) async {
     final db = await _db;
     await db.transaction((transaction) async {
       await transaction.insert('documents', document.toMap());
+      if (book != null) {
+        await transaction.insert(
+          'books',
+          book.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
       await transaction.rawUpdate(
         '''
         UPDATE folders
@@ -211,11 +373,19 @@ class MoyueIndexDatabase {
       )
       SELECT d.*, f.name AS folder_name, f.single, f.marker,
              f.relative_path AS folder_path,
-             c.document_count
+             c.document_count,
+             b.author AS book_author,
+             b.description AS book_description,
+             b.cover_blob_path AS book_cover_blob_path,
+             b.encoding AS book_encoding,
+             b.chapter_count AS book_chapter_count,
+             b.total_chars AS book_total_chars,
+             b.file_size_bytes AS book_file_size_bytes
       FROM documents d
       JOIN folders f ON f.id = d.folder_id
       JOIN folder_counts c ON c.folder_id = f.id
-      WHERE d.kind IN ('markdown','html')
+      LEFT JOIN books b ON b.document_id = d.id
+      WHERE d.kind IN ('markdown','html','epub','txt')
         AND f.marker != 'user-folder'
       ORDER BY CASE WHEN d.sort_order IS NULL THEN 0 ELSE 1 END,
                d.sort_order ASC,
@@ -227,8 +397,8 @@ class MoyueIndexDatabase {
       SELECT f.*, COUNT(d.id) AS document_count
       FROM folders f
       LEFT JOIN documents d
-        ON d.folder_id = f.id AND d.kind IN ('markdown','html')
-      WHERE f.category IN ('markdown','html')
+        ON d.folder_id = f.id AND d.kind IN ('markdown','html','epub','txt')
+      WHERE f.category IN ('markdown','html','book')
         AND f.parent_id IS NULL
       GROUP BY f.id
       HAVING f.marker = 'user-folder' OR COUNT(d.id) > 2
@@ -257,9 +427,18 @@ class MoyueIndexDatabase {
       if (rootIds.length <= 500) {
         final placeholders = List.filled(rootIds.length, '?').join(',');
         final documents = await transaction.rawQuery('''
-          SELECT d.* FROM documents d
+          SELECT d.*,
+                 b.author AS book_author,
+                 b.description AS book_description,
+                 b.cover_blob_path AS book_cover_blob_path,
+                 b.encoding AS book_encoding,
+                 b.chapter_count AS book_chapter_count,
+                 b.total_chars AS book_total_chars,
+                 b.file_size_bytes AS book_file_size_bytes
+          FROM documents d
+          LEFT JOIN books b ON b.document_id = d.id
           WHERE d.folder_id IN ($placeholders)
-            AND d.kind IN ('markdown','html')
+            AND d.kind IN ('markdown','html','epub','txt')
           ORDER BY CASE WHEN d.sort_order IS NULL THEN 0 ELSE 1 END,
                    d.sort_order ASC,
                    d.updated_at DESC,
@@ -284,8 +463,18 @@ class MoyueIndexDatabase {
       }
       final documents = await transaction.rawQuery('''
         WITH roots AS ($_libraryRootsQuery)
-        SELECT d.* FROM documents d JOIN roots r ON r.id = d.folder_id
-        WHERE d.kind IN ('markdown','html')
+        SELECT d.*,
+               b.author AS book_author,
+               b.description AS book_description,
+               b.cover_blob_path AS book_cover_blob_path,
+               b.encoding AS book_encoding,
+               b.chapter_count AS book_chapter_count,
+               b.total_chars AS book_total_chars,
+               b.file_size_bytes AS book_file_size_bytes
+        FROM documents d
+        JOIN roots r ON r.id = d.folder_id
+        LEFT JOIN books b ON b.document_id = d.id
+        WHERE d.kind IN ('markdown','html','epub','txt')
         ORDER BY CASE WHEN d.sort_order IS NULL THEN 0 ELSE 1 END,
                  d.sort_order ASC,
                  d.updated_at DESC,
@@ -425,8 +614,13 @@ class MoyueIndexDatabase {
       SELECT DISTINCT blob_path
       FROM resources
       WHERE folder_id = ? AND blob_path IS NOT NULL
+      UNION
+      SELECT DISTINCT b.cover_blob_path AS blob_path
+      FROM books b
+      JOIN documents d ON d.id = b.document_id
+      WHERE d.folder_id = ? AND b.cover_blob_path IS NOT NULL
       ''',
-      [folderId],
+      [folderId, folderId],
     );
     return [for (final row in rows) row['blob_path']! as String];
   }
@@ -438,8 +632,12 @@ class MoyueIndexDatabase {
       SELECT DISTINCT blob_path
       FROM resources
       WHERE document_id = ? AND blob_path IS NOT NULL
+      UNION
+      SELECT DISTINCT cover_blob_path AS blob_path
+      FROM books
+      WHERE document_id = ? AND cover_blob_path IS NOT NULL
       ''',
-      [documentId],
+      [documentId, documentId],
     );
     return [for (final row in rows) row['blob_path']! as String];
   }
@@ -453,15 +651,75 @@ class MoyueIndexDatabase {
       whereArgs: [blobPath],
       limit: 1,
     );
-    return rows.isNotEmpty;
+    if (rows.isNotEmpty) return true;
+    final coverRows = await db.query(
+      'books',
+      columns: const ['document_id'],
+      where: 'cover_blob_path = ?',
+      whereArgs: [blobPath],
+      limit: 1,
+    );
+    return coverRows.isNotEmpty;
   }
 
   Future<Set<String>> referencedBlobPaths() async {
     final db = await _db;
-    final rows = await db.rawQuery(
-      'SELECT DISTINCT blob_path FROM resources WHERE blob_path IS NOT NULL',
-    );
+    final rows = await db.rawQuery('''
+      SELECT DISTINCT blob_path FROM resources WHERE blob_path IS NOT NULL
+      UNION
+      SELECT DISTINCT cover_blob_path AS blob_path FROM books WHERE cover_blob_path IS NOT NULL
+    ''');
     return {for (final row in rows) row['blob_path']! as String};
+  }
+
+  Future<void> upsertBook(BookRecord book) async {
+    final db = await _db;
+    await db.insert(
+      'books',
+      book.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<Map<String, Object?>?> bookByDocumentId(String documentId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'books',
+      where: 'document_id = ?',
+      whereArgs: [documentId],
+      limit: 1,
+    );
+    return rows.singleOrNull;
+  }
+
+  Future<List<Map<String, Object?>>> bookmarksForDocument(
+    String documentId,
+  ) async {
+    final db = await _db;
+    return db.query(
+      'book_bookmarks',
+      where: 'document_id = ?',
+      whereArgs: [documentId],
+      orderBy: 'created_at DESC',
+    );
+  }
+
+  Future<void> insertBookmark(BookBookmarkRecord record) async {
+    final db = await _db;
+    await db.insert(
+      'book_bookmarks',
+      record.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteBookmark(String bookmarkId) async {
+    final db = await _db;
+    await db.delete(
+      'book_bookmarks',
+      where: 'id = ?',
+      whereArgs: [bookmarkId],
+    );
   }
 
   Future<List<Map<String, Object?>>> rssDocuments() async {

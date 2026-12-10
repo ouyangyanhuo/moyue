@@ -13,11 +13,24 @@ class SystemShareService {
   @visibleForTesting
   static Future<ShareResult> Function(ShareParams params)? debugShareOverride;
 
+  static String _mimeTypeFor(DocumentKind kind) => switch (kind) {
+    DocumentKind.html => 'text/html',
+    DocumentKind.epub => 'application/epub+zip',
+    DocumentKind.txt => 'text/plain',
+    DocumentKind.markdown => 'text/markdown',
+  };
+
   static Future<ShareResult> shareDocument(
     BuildContext context,
     ReadingDocument document,
   ) async {
-    document = await MoyueStorageService.instance.readDocument(document);
+    final Uint8List bytes;
+    if (document.kind.isBook) {
+      bytes = await MoyueStorageService.instance.readDocumentBytes(document);
+    } else {
+      document = await MoyueStorageService.instance.readDocument(document);
+      bytes = Uint8List.fromList(utf8.encode(document.content));
+    }
     if (!context.mounted) throw StateError('分享页面已关闭');
     final extension = document.kind.extension;
     final safeTitle = document.title
@@ -29,11 +42,9 @@ class SystemShareService {
         : '$baseName.$extension';
     return shareBytes(
       context,
-      bytes: Uint8List.fromList(utf8.encode(document.content)),
+      bytes: bytes,
       fileName: fileName,
-      mimeType: document.kind == DocumentKind.html
-          ? 'text/html'
-          : 'text/markdown',
+      mimeType: _mimeTypeFor(document.kind),
     );
   }
 
@@ -44,17 +55,23 @@ class SystemShareService {
   }) async {
     final files = <({Uint8List bytes, String name, String mimeType})>[];
     for (final entry in documents) {
-      final document = await MoyueStorageService.instance.readDocument(entry);
+      final Uint8List bytes;
+      final ReadingDocument document;
+      if (entry.kind.isBook) {
+        document = entry;
+        bytes = await MoyueStorageService.instance.readDocumentBytes(entry);
+      } else {
+        document = await MoyueStorageService.instance.readDocument(entry);
+        bytes = Uint8List.fromList(utf8.encode(document.content));
+      }
       final extension = document.kind.extension;
       final safeTitle = _safeName(document.title, fallback: document.id);
       files.add((
-        bytes: Uint8List.fromList(utf8.encode(document.content)),
+        bytes: bytes,
         name: safeTitle.toLowerCase().endsWith('.$extension')
             ? safeTitle
             : '$safeTitle.$extension',
-        mimeType: document.kind == DocumentKind.html
-            ? 'text/html'
-            : 'text/markdown',
+        mimeType: _mimeTypeFor(document.kind),
       ));
     }
     for (final folder in folders) {

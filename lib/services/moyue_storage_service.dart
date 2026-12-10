@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -49,6 +50,42 @@ class MoyueStorageService extends ChangeNotifier {
       document.folderId == null
       ? _backend.readDocument(document)
       : _packages.readDocument(document);
+
+  Future<Uint8List> readDocumentBytes(ReadingDocument document) =>
+      _packages.readDocumentBytes(document);
+
+  Future<Uint8List?> readBlobBytes(String blobPath) =>
+      _packages.readBlobBytes(blobPath);
+
+  Future<BookIndexData?> loadBookIndex(ReadingDocument document) =>
+      _packages.loadBookIndex(document);
+
+  Future<void> saveBookIndex(BookIndexData data) async {
+    await _packages.saveBookIndex(data);
+    notifyListeners();
+  }
+
+  Future<List<BookBookmark>> loadBookBookmarks(String documentId) =>
+      _packages.loadBookBookmarks(documentId);
+
+  Future<BookBookmark> addBookBookmark({
+    required String documentId,
+    required int chapterIndex,
+    required int charOffset,
+    required double fraction,
+    required String chapterTitle,
+    required String excerpt,
+  }) => _packages.addBookBookmark(
+    documentId: documentId,
+    chapterIndex: chapterIndex,
+    charOffset: charOffset,
+    fraction: fraction,
+    chapterTitle: chapterTitle,
+    excerpt: excerpt,
+  );
+
+  Future<void> deleteBookBookmark(String bookmarkId) =>
+      _packages.deleteBookBookmark(bookmarkId);
 
   Future<List<ReadingDocument>> loadDocuments() {
     final generation = _indexGeneration;

@@ -5,11 +5,16 @@ abstract final class DocumentImportPolicy {
     'md',
     'html',
     'htm',
+    'epub',
+    'txt',
   };
 
   static const packageExtensions = <String>{'zip', 'moyue'};
   static const textExtensions = <String>{'md', 'html', 'htm'};
   static const htmlExtensions = <String>{'html', 'htm'};
+  static const bookExtensions = <String>{'epub', 'txt'};
+  static const epubExtensions = <String>{'epub'};
+  static const txtExtensions = <String>{'txt'};
 
   static String extensionOf(String fileName) {
     final normalized = fileName.replaceAll('\\', '/');
@@ -30,4 +35,13 @@ abstract final class DocumentImportPolicy {
 
   static bool isHtmlFileName(String fileName) =>
       htmlExtensions.contains(extensionOf(fileName));
+
+  static bool isBookFileName(String fileName) =>
+      bookExtensions.contains(extensionOf(fileName));
+
+  static bool isEpubFileName(String fileName) =>
+      epubExtensions.contains(extensionOf(fileName));
+
+  static bool isTxtFileName(String fileName) =>
+      txtExtensions.contains(extensionOf(fileName));
 }

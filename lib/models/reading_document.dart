@@ -1,10 +1,21 @@
 enum DocumentKind {
   markdown('Markdown', 'md'),
-  html('HTML', 'html');
+  html('HTML', 'html'),
+  epub('EPUB', 'epub'),
+  txt('TXT', 'txt');
 
   const DocumentKind(this.label, this.extension);
   final String label;
   final String extension;
+
+  bool get isBook => this == epub || this == txt;
+
+  static DocumentKind fromStorage(Object? raw) => switch (raw) {
+    'html' => DocumentKind.html,
+    'epub' => DocumentKind.epub,
+    'txt' => DocumentKind.txt,
+    _ => DocumentKind.markdown,
+  };
 }
 
 enum DocumentOrigin { created, imported }
@@ -27,6 +38,13 @@ class ReadingDocument {
     this.relativePath,
     this.logicalPath,
     this.sortOrder,
+    this.bookAuthor,
+    this.bookDescription,
+    this.bookCoverBlobPath,
+    this.bookChapterCount,
+    this.bookTotalChars,
+    this.bookEncoding,
+    this.bookFileSizeBytes,
   });
 
   final String id;
@@ -54,6 +72,17 @@ class ReadingDocument {
   /// 同分区内用户手动拖动排序后的顺序索引；空值表示尚未手动排序。
   final int? sortOrder;
 
+  /// 电子书元数据（仅 EPUB / TXT 书籍填充，便于书库列表零额外查询渲染）。
+  final String? bookAuthor;
+  final String? bookDescription;
+  final String? bookCoverBlobPath;
+  final int? bookChapterCount;
+  final int? bookTotalChars;
+  final String? bookEncoding;
+  final int? bookFileSizeBytes;
+
+  bool get isBook => kind.isBook;
+
   ReadingDocument copyWith({
     String? id,
     String? title,
@@ -71,6 +100,13 @@ class ReadingDocument {
     String? relativePath,
     String? logicalPath,
     int? sortOrder,
+    String? bookAuthor,
+    String? bookDescription,
+    String? bookCoverBlobPath,
+    int? bookChapterCount,
+    int? bookTotalChars,
+    String? bookEncoding,
+    int? bookFileSizeBytes,
   }) => ReadingDocument(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -91,6 +127,13 @@ class ReadingDocument {
     relativePath: relativePath ?? this.relativePath,
     logicalPath: logicalPath ?? this.logicalPath,
     sortOrder: sortOrder ?? this.sortOrder,
+    bookAuthor: bookAuthor ?? this.bookAuthor,
+    bookDescription: bookDescription ?? this.bookDescription,
+    bookCoverBlobPath: bookCoverBlobPath ?? this.bookCoverBlobPath,
+    bookChapterCount: bookChapterCount ?? this.bookChapterCount,
+    bookTotalChars: bookTotalChars ?? this.bookTotalChars,
+    bookEncoding: bookEncoding ?? this.bookEncoding,
+    bookFileSizeBytes: bookFileSizeBytes ?? this.bookFileSizeBytes,
   );
 
   ReadingDocument get metadata => copyWith(content: '', contentLoaded: false);

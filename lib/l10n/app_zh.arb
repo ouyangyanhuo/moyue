@@ -235,7 +235,7 @@
   "folderCreateFailed": "创建文件夹失败：{error}",
   "@folderCreateFailed": {"placeholders": {"error": {"type": "String"}}},
   "documentTextLimit": "文本文档不能超过 8 MB",
-  "chooseSupportedDocument": "请选择 .zip、.moyue、.md、.html 或 .htm 文件",
+  "chooseSupportedDocument": "请选择 .zip、.moyue、.md、.html、.htm、.epub 或 .txt 文件",
   "unsupportedImportFileTitle": "不支持此文件",
   "unsupportedImportFileDescription": "无法导入“{fileName}”。",
   "@unsupportedImportFileDescription": {"placeholders": {"fileName": {"type": "String"}}},

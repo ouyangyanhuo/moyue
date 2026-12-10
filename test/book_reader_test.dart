@@ -1,0 +1,644 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:charset/charset.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
+import 'package:moyue_application/features/book/book_reader_page.dart';
+import 'package:moyue_application/features/reader/library_page.dart';
+import 'package:moyue_application/l10n/app_localizations.dart';
+import 'package:moyue_application/models/book_models.dart';
+import 'package:moyue_application/models/library_folder.dart';
+import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/book/book_reader_engine.dart';
+import 'package:moyue_application/services/book/epub_book_parser.dart';
+import 'package:moyue_application/services/book/txt_book_parser.dart';
+import 'package:moyue_application/services/database/moyue_index_database.dart';
+import 'package:moyue_application/services/document_package_service.dart';
+import 'package:moyue_application/services/storage/package_file_store_base.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart' as sqflite;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+// 1x1 opaque PNG bytes
+final Uint8List _tinyPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+);
+
+class _MemoryBookStore implements PackageFileStore {
+  _MemoryBookStore(this.root);
+
+  final Directory root;
+  final Map<String, Uint8List> files = {};
+
+  @override
+  Future<String> databasePath() async => p.join(root.path, 'books_index.db');
+
+  @override
+  Future<void> createFolder(String relativePath) async {
+    files['$relativePath/'] = Uint8List(0);
+  }
+
+  @override
+  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
+    files.addAll(newFiles);
+  }
+
+  @override
+  Future<Uint8List> readBytes(String relativePath) async {
+    final bytes = files[relativePath];
+    if (bytes == null) throw StateError('missing $relativePath');
+    return bytes;
+  }
+
+  @override
+  Future<String> readText(String relativePath) async =>
+      utf8.decode(await readBytes(relativePath));
+
+  @override
+  Future<bool> exists(String relativePath) async =>
+      files.containsKey(relativePath);
+
+  @override
+  Future<void> deleteFile(String relativePath) async {
+    files.remove(relativePath);
+  }
+
+  @override
+  Future<void> deleteFolder(String relativePath) async {
+    final prefix = '$relativePath/';
+    files.removeWhere((key, _) => key == relativePath || key.startsWith(prefix));
+  }
+
+  @override
+  Future<List<String>> listFiles(String relativeDir) async {
+    final prefix = relativeDir.endsWith('/') ? relativeDir : '$relativeDir/';
+    return [
+      for (final key in files.keys)
+        if (key.startsWith(prefix) && !key.endsWith('/')) key,
+    ];
+  }
+}
+
+Uint8List _buildSampleEpubBytes() {
+  final archive = Archive();
+  void addText(String name, String content) {
+    final data = utf8.encode(content);
+    archive.addFile(ArchiveFile(name, data.length, data));
+  }
+
+  addText('mimetype', 'application/epub+zip');
+  addText(
+    'META-INF/container.xml',
+    '''<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>''',
+  );
+  addText(
+    'OEBPS/content.opf',
+    '''<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>三体测试本</dc:title>
+    <dc:creator>刘慈欣</dc:creator>
+    <dc:description>一部关于宇宙与文明的科幻长篇。</dc:description>
+    <meta name="cover" content="cover-img"/>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="cover-img" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="ch1"/>
+    <itemref idref="ch2"/>
+  </spine>
+</package>''',
+  );
+  addText(
+    'OEBPS/nav.xhtml',
+    '''<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<body>
+  <nav epub:type="toc">
+    <ol>
+      <li>
+        <a href="text/ch1.xhtml">第一部 科学边界</a>
+        <ol>
+          <li><a href="text/ch1.xhtml">第一章 农场主假说</a></li>
+          <li><a href="text/ch2.xhtml">第二章 宇宙闪烁</a></li>
+        </ol>
+      </li>
+    </ol>
+  </nav>
+</body>
+</html>''',
+  );
+  addText(
+    'OEBPS/text/ch1.xhtml',
+    '''<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<body>
+  <h1 style="text-align: center; color: #000000; background-color: #ffffff;">第一章 农场主假说</h1>
+  <p style="color: red; font-size: 9px;">农场里有一群火鸡<a epub:type="noteref" href="#fn1">1</a>，每天上午十一点都会迎来食物。</p>
+  <p><img src="../images/cover.png" alt="插图"/></p>
+  <aside epub:type="footnote" id="fn1">这是关于物理规律普适性的著名思想实验。</aside>
+</body>
+</html>''',
+  );
+  addText(
+    'OEBPS/text/ch2.xhtml',
+    '''<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<body>
+  <h1>第二章 宇宙闪烁</h1>
+  <p>整个宇宙将为你闪烁，汪淼抬头望向北京静谧的夜空。</p>
+</body>
+</html>''',
+  );
+  archive.addFile(
+    ArchiveFile('OEBPS/images/cover.png', _tinyPng.length, _tinyPng),
+  );
+  return Uint8List.fromList(ZipEncoder().encode(archive));
+}
+
+void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    sqflite.databaseFactory = databaseFactoryFfi;
+  });
+
+  group('TXT 解析、编码与智能分章', () {
+    test('自动识别 GBK 编码并准确切分中文前言与章节', () async {
+      const sample = '''这是写在正文之前的一段较长楔子内容，用来介绍整个故事发生的背景与人物来历。
+
+第一章 初入书海
+清晨的阳光洒在书桌上，空气中带着淡淡的纸墨香气。
+主角翻开了第一页。
+
+第二章 风起云涌
+夜幕降临，远处的山谷传来阵阵风声。''';
+      final gbkBytes = Uint8List.fromList(gbk.encode(sample));
+      final parsed = await parseTxtBookBytes(
+        bytes: gbkBytes,
+        fallbackTitle: '测试小说',
+      );
+      expect(parsed.encoding, TxtEncodingOption.gbkName);
+      expect(parsed.spine.length, 3);
+      expect(parsed.spine[0].title, '前言');
+      expect(parsed.spine[1].title, '第一章 初入书海');
+      expect(parsed.spine[2].title, '第二章 风起云涌');
+      expect(parsed.totalChars, greaterThan(40));
+
+      final engine = await BookReaderEngine.open(
+        document: ReadingDocument(
+          id: 'txt-1',
+          title: '测试小说',
+          content: '',
+          kind: DocumentKind.txt,
+          updatedAt: DateTime(2026),
+        ),
+        rawBytes: gbkBytes,
+      );
+      addTearDown(engine.dispose);
+
+      final ch1 = await engine.loadChapter(1);
+      expect(ch1.title, '第一章 初入书海');
+      expect(ch1.paragraphs.length, 2);
+      expect(ch1.paragraphs.first, contains('清晨的阳光'));
+    });
+
+    test('无章节标题的长文本按自然段自动切分章节', () {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 600; i++) {
+        buffer.writeln('这是一段没有明显章节标题的散文随笔内容，用来验证自动按自然段切分章节的能力，编号为 $i。');
+      }
+      final split = splitTxtChapters(buffer.toString(), fallbackTitle: '散文集');
+      expect(split.spine.length, greaterThanOrEqualTo(2));
+      expect(split.spine.first.title, '第 1 节');
+      expect(split.spine[1].title, '第 2 节');
+    });
+  });
+
+  group('EPUB 3 解析与样式清洗', () {
+    test('提取元数据、封面、多级目录、脚注并清洗冲突样式与相对图片路径', () async {
+      final epubBytes = _buildSampleEpubBytes();
+      final parsed = await parseEpubBookBytes(
+        bytes: epubBytes,
+        fallbackTitle: '默认书名',
+      );
+
+      expect(parsed.title, '三体测试本');
+      expect(parsed.author, '刘慈欣');
+      expect(parsed.description, contains('科幻长篇'));
+      expect(parsed.coverBytes, isNotNull);
+      expect(parsed.spine.length, 2);
+      expect(parsed.toc.length, 1);
+      expect(parsed.toc.first.children.length, 2);
+
+      final engine = await BookReaderEngine.open(
+        document: ReadingDocument(
+          id: 'epub-1',
+          title: parsed.title,
+          content: '',
+          kind: DocumentKind.epub,
+          updatedAt: DateTime(2026),
+        ),
+        rawBytes: epubBytes,
+      );
+      addTearDown(engine.dispose);
+
+      final ch1 = await engine.loadChapter(0);
+      expect(ch1.html, isNotNull);
+      // 冲突颜色与字号被剥离，合理居中保留
+      expect(ch1.html, isNot(contains('background-color')));
+      expect(ch1.html, isNot(contains('font-size')));
+      expect(ch1.html, contains('text-align: center'));
+      // 相对图片路径归一化为归档根路径
+      expect(ch1.html, contains('OEBPS/images/cover.png'));
+      // 脚注被抽取并改写为 moyue-footnote:// 协议
+      expect(ch1.html, contains('moyue-footnote://fn1'));
+      expect(ch1.footnotes['fn1']?.text, contains('思想实验'));
+
+      final coverResource = await engine.loadResource('OEBPS/images/cover.png');
+      expect(coverResource, equals(_tinyPng));
+    });
+  });
+
+  group('SQLite v10 存储、迁移与书签持久化', () {
+    test('导入 EPUB 提取封面至 CAS 池，移动保留书籍索引与书签，删除回收孤儿封面', () async {
+      final tempDir = await Directory.systemTemp.createTemp('moyue_book_test_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final store = _MemoryBookStore(tempDir);
+      final service = DocumentPackageService(store: store);
+      addTearDown(service.close);
+
+      final imported = await service.importFile(
+        'three_body.epub',
+        _buildSampleEpubBytes(),
+      );
+      expect(imported.kind, DocumentKind.epub);
+      expect(imported.title, '三体测试本');
+      expect(imported.bookAuthor, '刘慈欣');
+      expect(imported.bookChapterCount, 2);
+      expect(imported.bookCoverBlobPath, isNotNull);
+      expect(await store.exists(imported.bookCoverBlobPath!), isTrue);
+
+      // 首页索引查询直接携带书籍元数据
+      final docs = await service.loadDocuments(includeContent: false);
+      expect(docs.length, 1);
+      expect(docs.first.kind, DocumentKind.epub);
+      expect(docs.first.bookAuthor, '刘慈欣');
+      expect(docs.first.bookCoverBlobPath, imported.bookCoverBlobPath);
+
+      // 添加书签
+      final bookmark = await service.addBookBookmark(
+        documentId: imported.id,
+        chapterIndex: 0,
+        charOffset: 120,
+        fraction: 0.34,
+        chapterTitle: '第一章 农场主假说',
+        excerpt: '农场里有一群火鸡',
+      );
+      expect((await service.loadBookBookmarks(imported.id)).length, 1);
+
+      // 移入新建文件夹后，书籍索引与书签完整保留
+      await service.createFolder('科幻书架');
+      final folders = await service.loadFolders(includeContent: false);
+      await service.moveDocument(document: imported, target: folders.first);
+      final afterMoveIndex = await service.loadBookIndex(imported);
+      expect(afterMoveIndex, isNotNull);
+      expect(afterMoveIndex!.author, '刘慈欣');
+      expect((await service.loadBookBookmarks(imported.id)).length, 1);
+
+      // 删除书签
+      await service.deleteBookBookmark(bookmark.id);
+      expect(await service.loadBookBookmarks(imported.id), isEmpty);
+
+      // 删除书籍后，孤儿封面 blob 也被自动回收
+      final updatedFolders = await service.loadFolders(includeContent: false);
+      final movedBook = updatedFolders.first.documents.single;
+      final coverPath = movedBook.bookCoverBlobPath!;
+      await service.deleteDocument(movedBook);
+      expect(await store.exists(coverPath), isFalse);
+    });
+
+    test('v9 数据库平滑升级至 v10 时保留旧书库并支持写入 EPUB 与 TXT', () async {
+      final tempDir = await Directory.systemTemp.createTemp('moyue_v9_mig_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final dbPath = p.join(tempDir.path, 'legacy_v9.db');
+
+      // 先手动构造一个真实的 v9 数据库并写入旧记录
+      final legacy = await sqflite.openDatabase(
+        dbPath,
+        version: 9,
+        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+        onCreate: (db, version) async {
+          await db.execute('''
+            CREATE TABLE folders (
+              id TEXT PRIMARY KEY,
+              category TEXT NOT NULL CHECK(category IN ('markdown','html','rss')),
+              name TEXT NOT NULL,
+              single INTEGER NOT NULL CHECK(single IN (0,1)),
+              marker TEXT NOT NULL,
+              relative_path TEXT NOT NULL UNIQUE,
+              entry_count INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
+              logical_path TEXT NOT NULL DEFAULT '',
+              sort_order INTEGER
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE documents (
+              id TEXT PRIMARY KEY,
+              folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+              name TEXT NOT NULL,
+              kind TEXT NOT NULL CHECK(kind IN ('markdown','html','rss')),
+              relative_path TEXT NOT NULL UNIQUE,
+              logical_path TEXT NOT NULL,
+              is_primary INTEGER NOT NULL DEFAULT 0 CHECK(is_primary IN (0,1)),
+              content_hash TEXT NOT NULL,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              source_url TEXT,
+              origin TEXT,
+              edited_at INTEGER,
+              sort_order INTEGER
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE resources (
+              id TEXT PRIMARY KEY,
+              folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+              document_id TEXT REFERENCES documents(id) ON DELETE SET NULL,
+              name TEXT NOT NULL,
+              mime_type TEXT NOT NULL,
+              relative_path TEXT NOT NULL UNIQUE,
+              content_hash TEXT NOT NULL,
+              size_bytes INTEGER NOT NULL,
+              blob_path TEXT,
+              compression_quality INTEGER
+            )
+          ''');
+          await db.insert('folders', {
+            'id': 'f-old',
+            'category': 'markdown',
+            'name': '旧笔记',
+            'single': 1,
+            'marker': 'imported',
+            'relative_path': 'markdown/f-old',
+            'entry_count': 1,
+            'created_at': 1000,
+            'updated_at': 1000,
+            'logical_path': '',
+          });
+          await db.insert('documents', {
+            'id': 'd-old',
+            'folder_id': 'f-old',
+            'name': '历史文档',
+            'kind': 'markdown',
+            'relative_path': 'markdown/f-old/历史文档.md',
+            'logical_path': '历史文档.md',
+            'is_primary': 1,
+            'content_hash': 'abc',
+            'created_at': 1000,
+            'updated_at': 1000,
+          });
+        },
+      );
+      await legacy.close();
+
+      // 用新版 MoyueIndexDatabase 打开触发 v9 -> v10 升级
+      final migrated = MoyueIndexDatabase(dbPath);
+      addTearDown(migrated.close);
+      final existingDocs = await migrated.primaryDocuments();
+      expect(existingDocs.length, 1);
+      expect(existingDocs.first['name'], '历史文档');
+      expect(await migrated.bookmarksForDocument('d-old'), isEmpty);
+    });
+  });
+
+  group('电子书 UI 融合与沉浸阅读交互', () {
+    testWidgets('书库列表自然融合文件夹、EPUB 封面行、清爽 TXT 行与 Markdown 文稿', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      final folders = [
+        LibraryFolder(
+          id: 'f1',
+          name: '科幻与文学',
+          updatedAt: DateTime(2026),
+          documents: const [],
+        ),
+      ];
+      final docs = [
+        ReadingDocument(
+          id: 'book-epub',
+          title: '设计中的设计',
+          content: '',
+          contentLoaded: false,
+          kind: DocumentKind.epub,
+          updatedAt: DateTime(2026),
+          bookAuthor: '原研哉',
+          bookChapterCount: 12,
+          bookTotalChars: 85000,
+        ),
+        ReadingDocument(
+          id: 'book-txt',
+          title: '诡秘之主',
+          content: '',
+          contentLoaded: false,
+          kind: DocumentKind.txt,
+          updatedAt: DateTime(2026),
+          bookChapterCount: 1432,
+          bookTotalChars: 4460000,
+        ),
+        ReadingDocument(
+          id: 'doc-md',
+          title: '读书随笔',
+          content: '# 随笔',
+          kind: DocumentKind.markdown,
+          updatedAt: DateTime(2026),
+        ),
+      ];
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: LibraryPage(
+                documents: docs,
+                folders: folders,
+                loading: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 仅 EPUB 渲染封面缩略图，TXT 保持纯文字列表行
+      expect(find.byType(BookCoverThumbnail), findsOneWidget);
+      expect(find.text('EPUB'), findsOneWidget);
+      expect(find.text('TXT'), findsOneWidget);
+      expect(find.text('MD'), findsOneWidget);
+      expect(find.text('原研哉'), findsOneWidget);
+      expect(find.textContaining('446 万字'), findsOneWidget);
+    });
+
+    testWidgets('TXT 阅读页支持呼出只读顶栏、添加书签、目录正倒序跳转与返回原处以及实时排版面板', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+
+      final txtBytes = Uint8List.fromList(
+        utf8.encode(
+          '第一章 黎明前夕\n'
+          '清晨的微光透进窗棂，桌面上的纸页泛着温润的质感。\n\n'
+          '第二章 远方来信\n'
+          '信封上没有落款，只有一行工整的钢笔字迹。\n',
+        ),
+      );
+      final doc = ReadingDocument(
+        id: 'widget-txt-1',
+        title: '长夜来信',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.txt,
+        updatedAt: DateTime(2026),
+      );
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(document: doc, initialBytes: txtBytes),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 常驻页眉页脚显示当前章与页码
+      expect(find.byKey(const ValueKey('book-running-header')), findsOneWidget);
+      expect(find.text('第一章 黎明前夕'), findsWidgets);
+      expect(find.byKey(const ValueKey('book-page-indicator')), findsOneWidget);
+
+      // 轻点中央呼出顶栏与底栏玻璃工具条
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pumpAndSettle();
+      expect(find.text('长夜来信'), findsOneWidget);
+      expect(find.byKey(const ValueKey('book-dock-toc')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book-dock-typography')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book-dock-bookmark')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book-dock-more')), findsOneWidget);
+
+      // 添加书签
+      await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
+      await tester.pumpAndSettle();
+
+      // 打开目录与书签弹层，验证书签 Tab 与目录跳转
+      await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
+      await tester.pumpAndSettle();
+      expect(find.text('书签 1'), findsOneWidget);
+      await tester.tap(find.text('书签 1'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('清晨的微光'), findsWidgets);
+
+      // 切回目录，测试倒序与跳转到第二章
+      await tester.tap(find.text('目录').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book-toc-reverse-order')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('第二章 远方来信').last);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('信封上没有落款'), findsOneWidget);
+
+      // 呼出工具栏应出现「返回原处」撤销按钮，点击回到第一章
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book-undo-jump-button')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('book-undo-jump-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('清晨的微光'), findsOneWidget);
+
+      // 打开排版面板，调大字号并切换上下滚动模式
+      await tester.tap(find.byKey(const ValueKey('book-dock-typography')));
+      await tester.pumpAndSettle();
+      expect(find.text('TXT 编码'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('book-font-increase')));
+      await tester.pumpAndSettle();
+      expect(BookReaderPreferences.instance.current.fontSize, 18.0);
+      await tester.tap(find.text('上下滚动'));
+      await tester.pumpAndSettle();
+      expect(
+        BookReaderPreferences.instance.current.readingMode,
+        BookReadingMode.scroll,
+      );
+    });
+
+    testWidgets('EPUB 阅读页展示正文并在更多菜单中展示书籍详情卡', (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+
+      final epubBytes = _buildSampleEpubBytes();
+      final doc = ReadingDocument(
+        id: 'widget-epub-1',
+        title: '三体测试本',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.epub,
+        updatedAt: DateTime(2026),
+        bookAuthor: '刘慈欣',
+      );
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(document: doc, initialBytes: epubBytes),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('农场里有一群火鸡', findRichText: true),
+        findsOneWidget,
+      );
+
+      // 呼出工具栏 -> 点击更多打开书籍详情卡
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book-dock-more')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('刘慈欣'), findsOneWidget);
+      expect(find.text('导出原文件'), findsOneWidget);
+      expect(find.text('继续阅读'), findsOneWidget);
+    });
+  });
+}

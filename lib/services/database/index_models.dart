@@ -157,3 +157,75 @@ class ResourceRecord {
     'compression_quality': compressionQuality,
   };
 }
+
+class BookRecord {
+  const BookRecord({
+    required this.documentId,
+    this.author,
+    this.description,
+    this.coverBlobPath,
+    this.encoding,
+    required this.chapterCount,
+    required this.totalChars,
+    required this.fileSizeBytes,
+    required this.tocJson,
+    required this.spineJson,
+  });
+
+  final String documentId;
+  final String? author;
+  final String? description;
+  final String? coverBlobPath;
+  final String? encoding;
+  final int chapterCount;
+  final int totalChars;
+  final int fileSizeBytes;
+  final String tocJson;
+  final String spineJson;
+
+  Map<String, Object?> toMap() => {
+    'document_id': documentId,
+    'author': author,
+    'description': description,
+    'cover_blob_path': coverBlobPath,
+    'encoding': encoding,
+    'chapter_count': chapterCount,
+    'total_chars': totalChars,
+    'file_size_bytes': fileSizeBytes,
+    'toc_json': tocJson,
+    'spine_json': spineJson,
+  };
+}
+
+class BookBookmarkRecord {
+  const BookBookmarkRecord({
+    required this.id,
+    required this.documentId,
+    required this.chapterIndex,
+    required this.charOffset,
+    required this.fraction,
+    required this.chapterTitle,
+    required this.excerpt,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String documentId;
+  final int chapterIndex;
+  final int charOffset;
+  final double fraction;
+  final String chapterTitle;
+  final String excerpt;
+  final DateTime createdAt;
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'document_id': documentId,
+    'chapter_index': chapterIndex,
+    'char_offset': charOffset,
+    'fraction': fraction,
+    'chapter_title': chapterTitle,
+    'excerpt': excerpt,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
+}
