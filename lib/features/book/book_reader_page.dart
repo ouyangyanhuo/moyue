@@ -12,8 +12,10 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/book/book_sheets.dart';
 import 'package:moyue_application/features/book/txt_paginator.dart';
+import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/book/book_reader_engine.dart';
@@ -86,9 +88,11 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   // Open EPUB / TXT with chrome visible by default, matching Markdown reader.
   bool _chromeVisible = true;
+  final _chromeVisibleNotifier = ValueNotifier<bool>(true);
   bool _headerBackdropActive = true;
   bool _toolbarBackdropActive = true;
   final _chromeBackdropActive = ValueNotifier<bool>(true);
+  final _overlayTone = ValueNotifier<ReaderOverlayTone?>(null);
 
   int _chapterIndex = 0;
   int _txtPageIndex = 0;
@@ -175,7 +179,9 @@ class _BookReaderPageState extends State<BookReaderPage>
     _pageTurnGuide.dispose();
     _disposeTurnSnapshot();
     _coverTurnAnim.dispose();
+    _chromeVisibleNotifier.dispose();
     _chromeBackdropActive.dispose();
+    _overlayTone.dispose();
     _settings.removeListener(_onSettingsChanged);
     _engine?.dispose();
     super.dispose();
@@ -1076,8 +1082,36 @@ class _BookReaderPageState extends State<BookReaderPage>
   void _toggleChrome() {
     setState(() {
       _chromeVisible = !_chromeVisible;
+      _chromeVisibleNotifier.value = _chromeVisible;
       _sliderPreviewFraction = null;
     });
+  }
+
+  void _updateOverlayTone(ReaderOverlayTone tone) {
+    if (!mounted || _overlayTone.value == tone) return;
+    _overlayTone.value = tone;
+  }
+
+  Color _overlayForeground(BuildContext context, Brightness background) {
+    final ink = Theme.of(context).extension<MoyueInkTheme>();
+    if (ink?.enabled ?? false) {
+      return background == Brightness.dark
+          ? ink!.grayRamp[14]
+          : ink!.grayRamp[0];
+    }
+    return moyueGlassForeground(context, background);
+  }
+
+  List<Shadow>? _glassContrastShadows(Color foreground, {required bool inkMode}) {
+    if (inkMode) return null;
+    return [
+      Shadow(
+        color: foreground.computeLuminance() > 0.5
+            ? const Color(0x55000000)
+            : const Color(0x45FFFFFF),
+        blurRadius: 4,
+      ),
+    ];
   }
 
   Future<void> _turnPreviousPage() async {
@@ -1592,7 +1626,11 @@ class _BookReaderPageState extends State<BookReaderPage>
     final reduced = moyueReduceMotionOf(context);
     final settings = _settings.value;
     final padding = MediaQuery.paddingOf(context);
+    final viewportSize = MediaQuery.sizeOf(context);
     final zh = _isChinese;
+    final fallbackBrightness = ThemeData.estimateBrightnessForColor(
+      colors.surface,
+    );
 
     final bodyStyle = bookBodyTextStyle(
       theme.textTheme.bodyLarge,
@@ -1766,7 +1804,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       ),
     );
 
-    final readerBackdrop = Stack(
+    final readerViewportStack = Stack(
       fit: StackFit.expand,
       children: [
         Positioned.fill(
@@ -1921,6 +1959,41 @@ class _BookReaderPageState extends State<BookReaderPage>
       ],
     );
 
+    final viewportWidth = math.max(1.0, viewportSize.width);
+    final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final topActionXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
+        .clamp(0.65, 0.97);
+    final dockSampleY = (viewportSize.height - bottomInset - 14 - 28).clamp(
+      0.0,
+      viewportSize.height,
+    );
+    final progressSampleY =
+        (viewportSize.height - bottomInset - 14 - 56 - 10 - 38).clamp(
+          0.0,
+          viewportSize.height,
+        );
+    final sampleRevision =
+        '$_chapterIndex:$_txtPageIndex:$_epubPageIndex:'
+        '${_chapterFraction.toStringAsFixed(2)}:'
+        '${settings.readingMode.name}:${_loading ? 0 : 1}';
+
+    final Widget readerBackdrop = inkMode
+        ? readerViewportStack
+        : ReaderOverlayToneSampler(
+            key: const ValueKey('book-overlay-tone-sampler'),
+            backgroundColor: colors.surface,
+            enabledListenable: _chromeVisibleNotifier,
+            topSampleY: topInset + 8 + 22,
+            bottomSampleY: dockSampleY,
+            secondaryBottomSampleY: progressSampleY,
+            sampleRevision: sampleRevision,
+            topLeadingXRatio: topLeadingXRatio,
+            topActionXRatio: topActionXRatio,
+            bottomSlotXRatios: const [0.16, 0.39, 0.61, 0.84],
+            onChanged: _updateOverlayTone,
+            child: readerViewportStack,
+          );
+
     final chromeOverlay = Positioned.fill(
       child: Stack(
         fit: StackFit.expand,
@@ -1941,13 +2014,28 @@ class _BookReaderPageState extends State<BookReaderPage>
                 bottom: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: FloatingDocumentHeader(
-                    title: _document.title,
-                    titleHeroTag: widget.titleHeroTag,
-                    onBack: () => moyuePopCurrentRoute(context),
-                    onTitleTap: _document.folderId == null
-                        ? null
-                        : _renameCurrentBook,
+                  child: ValueListenableBuilder<ReaderOverlayTone?>(
+                    valueListenable: _overlayTone,
+                    builder: (context, tone, _) {
+                      final titleFg = _overlayForeground(
+                        context,
+                        tone?.topTitle ?? fallbackBrightness,
+                      );
+                      return FloatingDocumentHeader(
+                        title: _document.title,
+                        titleHeroTag: widget.titleHeroTag,
+                        onBack: () => moyuePopCurrentRoute(context),
+                        onTitleTap: _document.folderId == null
+                            ? null
+                            : _renameCurrentBook,
+                        foregroundColor: titleFg,
+                        leadingForegroundColor: _overlayForeground(
+                          context,
+                          tone?.topLeading ?? fallbackBrightness,
+                        ),
+                        titleForegroundColor: titleFg,
+                      );
+                    },
                   ),
                 ),
               ),
@@ -1965,192 +2053,259 @@ class _BookReaderPageState extends State<BookReaderPage>
               reverseDuration: chromeHideDuration,
               onBackdropNeededChanged: (needed) =>
                   _updateChromeBackdrop(toolbar: needed),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _BookFloatingSurface(
+              child: ValueListenableBuilder<ReaderOverlayTone?>(
+                valueListenable: _overlayTone,
+                builder: (context, tone, _) {
+                  final progressFg = inkMode
+                      ? colors.onSurface
+                      : _overlayForeground(
+                          context,
+                          tone?.secondaryBottom ??
+                              tone?.bottom ??
+                              fallbackBrightness,
+                        );
+                  final progressMuted = inkMode
+                      ? colors.onSurfaceVariant
+                      : progressFg.withValues(alpha: 0.78);
+                  final progressShadows = _glassContrastShadows(
+                    progressFg,
                     inkMode: inkMode,
-                    borderRadius: inkMode ? 4 : 20,
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
+                  );
+                  Color dockSlotFg(int slot) => inkMode
+                      ? colors.onSurface
+                      : _overlayForeground(
+                          context,
+                          tone?.bottomAt(slot) ?? fallbackBrightness,
+                        );
+
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _BookFloatingSurface(
+                        inkMode: inkMode,
+                        borderRadius: inkMode ? 4 : 20,
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Expanded(
-                              child: Text(
-                                displayChapterTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${(displayFraction * 100).toStringAsFixed(1)}%',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                            if (_undoJumpTarget != null) ...[
-                              const SizedBox(width: 8),
-                              InkWell(
-                                key: const ValueKey('book-undo-jump-button'),
-                                onTap: _undoLastJump,
-                                borderRadius: BorderRadius.circular(
-                                  inkMode ? 2 : 999,
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2.5,
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    displayChapterTitle,
+                                    key: const ValueKey(
+                                      'book-toolbar-chapter-title',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: progressFg,
+                                          shadows: progressShadows,
+                                        ),
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: inkMode
-                                        ? colors.surface
-                                        : colors.primary.withValues(
-                                            alpha: 0.12,
-                                          ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${(displayFraction * 100).toStringAsFixed(1)}%',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: progressMuted,
+                                    shadows: progressShadows,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                if (_undoJumpTarget != null) ...[
+                                  const SizedBox(width: 8),
+                                  InkWell(
+                                    key: const ValueKey(
+                                      'book-undo-jump-button',
+                                    ),
+                                    onTap: _undoLastJump,
                                     borderRadius: BorderRadius.circular(
                                       inkMode ? 2 : 999,
                                     ),
-                                    border: inkMode
-                                        ? Border.all(color: colors.onSurface)
-                                        : null,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: inkMode
+                                            ? colors.surface
+                                            : progressFg.withValues(
+                                                alpha: 0.14,
+                                              ),
+                                        borderRadius: BorderRadius.circular(
+                                          inkMode ? 2 : 999,
+                                        ),
+                                        border: inkMode
+                                            ? Border.all(
+                                                color: colors.onSurface,
+                                              )
+                                            : null,
+                                      ),
+                                      child: Text(
+                                        zh ? '返回原处' : 'Undo jump',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: progressFg,
+                                              fontWeight: FontWeight.w600,
+                                              shadows: progressShadows,
+                                            ),
+                                      ),
+                                    ),
                                   ),
-                                  child: Text(
-                                    zh ? '返回原处' : 'Undo jump',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: inkMode
-                                          ? colors.onSurface
-                                          : colors.primary,
-                                      fontWeight: FontWeight.w600,
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                IconButton(
+                                  key: const ValueKey(
+                                    'book-prev-chapter-button',
+                                  ),
+                                  icon: Icon(
+                                    Icons.chevron_left_rounded,
+                                    size: 20,
+                                    shadows: progressShadows,
+                                  ),
+                                  color: progressFg,
+                                  disabledColor: progressFg.withValues(
+                                    alpha: 0.34,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 28,
+                                    height: 28,
+                                  ),
+                                  onPressed: _chapterIndex <= 0
+                                      ? null
+                                      : () {
+                                          _recordJumpOrigin();
+                                          unawaited(
+                                            _openChapter(_chapterIndex - 1),
+                                          );
+                                        },
+                                ),
+                                Expanded(
+                                  child: SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(
+                                      trackHeight: 2.8,
+                                      activeTrackColor: progressFg,
+                                      inactiveTrackColor: progressFg.withValues(
+                                        alpha: 0.24,
+                                      ),
+                                      thumbColor: progressFg,
+                                      overlayColor: progressFg.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 6.5,
+                                      ),
+                                      overlayShape:
+                                          const RoundSliderOverlayShape(
+                                            overlayRadius: 14,
+                                          ),
+                                    ),
+                                    child: Slider(
+                                      key: const ValueKey(
+                                        'book-progress-slider',
+                                      ),
+                                      value: displayFraction.clamp(0.0, 1.0),
+                                      onChangeStart: _onSliderChangeStart,
+                                      onChanged: _onSliderChanged,
+                                      onChangeEnd: _onSliderChangeEnd,
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                                IconButton(
+                                  key: const ValueKey(
+                                    'book-next-chapter-button',
+                                  ),
+                                  icon: Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 20,
+                                    shadows: progressShadows,
+                                  ),
+                                  color: progressFg,
+                                  disabledColor: progressFg.withValues(
+                                    alpha: 0.34,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 28,
+                                    height: 28,
+                                  ),
+                                  onPressed:
+                                      _engine == null ||
+                                          _chapterIndex + 1 >=
+                                              _engine!.chapterCount
+                                      ? null
+                                      : () {
+                                          _recordJumpOrigin();
+                                          unawaited(
+                                            _openChapter(_chapterIndex + 1),
+                                          );
+                                        },
+                                ),
+                              ],
+                            ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        Row(
+                      ),
+                      const SizedBox(height: 10),
+                      _BookFloatingSurface(
+                        inkMode: inkMode,
+                        borderRadius: inkMode ? 4 : 26,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        child: Row(
                           children: [
-                            IconButton(
-                              key: const ValueKey('book-prev-chapter-button'),
-                              icon: const Icon(
-                                Icons.chevron_left_rounded,
-                                size: 20,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 28,
-                                height: 28,
-                              ),
-                              onPressed: _chapterIndex <= 0
-                                  ? null
-                                  : () {
-                                      _recordJumpOrigin();
-                                      unawaited(
-                                        _openChapter(_chapterIndex - 1),
-                                      );
-                                    },
+                            _BookDockAction(
+                              key: const ValueKey('book-dock-toc'),
+                              icon: Icons.format_list_bulleted_rounded,
+                              label: zh ? '目录' : 'Contents',
+                              foregroundColor: dockSlotFg(0),
+                              onTap: _openTocSheet,
                             ),
-                            Expanded(
-                              child: SliderTheme(
-                                data: SliderTheme.of(context).copyWith(
-                                  trackHeight: 2.8,
-                                  thumbShape: const RoundSliderThumbShape(
-                                    enabledThumbRadius: 6.5,
-                                  ),
-                                  overlayShape: const RoundSliderOverlayShape(
-                                    overlayRadius: 14,
-                                  ),
-                                ),
-                                child: Slider(
-                                  key: const ValueKey('book-progress-slider'),
-                                  value: displayFraction.clamp(0.0, 1.0),
-                                  onChangeStart: _onSliderChangeStart,
-                                  onChanged: _onSliderChanged,
-                                  onChangeEnd: _onSliderChangeEnd,
-                                ),
-                              ),
+                            _BookDockAction(
+                              key: const ValueKey('book-dock-typography'),
+                              icon: Icons.text_fields_rounded,
+                              label: zh ? '排版' : 'Layout',
+                              foregroundColor: dockSlotFg(1),
+                              onTap: _openTypographySheet,
                             ),
-                            IconButton(
-                              key: const ValueKey('book-next-chapter-button'),
-                              icon: const Icon(
-                                Icons.chevron_right_rounded,
-                                size: 20,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 28,
-                                height: 28,
-                              ),
-                              onPressed:
-                                  _engine == null ||
-                                      _chapterIndex + 1 >=
-                                          _engine!.chapterCount
-                                  ? null
-                                  : () {
-                                      _recordJumpOrigin();
-                                      unawaited(
-                                        _openChapter(_chapterIndex + 1),
-                                      );
-                                    },
+                            _BookDockAction(
+                              key: const ValueKey('book-dock-bookmark'),
+                              icon: isBookmarked
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_outline_rounded,
+                              label: zh ? '书签' : 'Bookmark',
+                              active: isBookmarked,
+                              foregroundColor: dockSlotFg(2),
+                              onTap: _toggleBookmark,
+                            ),
+                            _BookDockAction(
+                              key: const ValueKey('book-dock-more'),
+                              icon: Icons.more_horiz_rounded,
+                              label: zh ? '更多' : 'More',
+                              foregroundColor: dockSlotFg(3),
+                              onTap: _openBookDetails,
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _BookFloatingSurface(
-                    inkMode: inkMode,
-                    borderRadius: inkMode ? 4 : 26,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
-                    ),
-                    child: Row(
-                      children: [
-                        _BookDockAction(
-                          key: const ValueKey('book-dock-toc'),
-                          icon: Icons.format_list_bulleted_rounded,
-                          label: zh ? '目录' : 'Contents',
-                          onTap: _openTocSheet,
-                        ),
-                        _BookDockAction(
-                          key: const ValueKey('book-dock-typography'),
-                          icon: Icons.text_fields_rounded,
-                          label: zh ? '排版' : 'Layout',
-                          onTap: _openTypographySheet,
-                        ),
-                        _BookDockAction(
-                          key: const ValueKey('book-dock-bookmark'),
-                          icon: isBookmarked
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_outline_rounded,
-                          label: zh ? '书签' : 'Bookmark',
-                          active: isBookmarked,
-                          onTap: _toggleBookmark,
-                        ),
-                        _BookDockAction(
-                          key: const ValueKey('book-dock-more'),
-                          icon: Icons.more_horiz_rounded,
-                          label: zh ? '更多' : 'More',
-                          onTap: _openBookDetails,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -2529,6 +2684,7 @@ class _BookDockAction extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.active = false,
+    this.foregroundColor,
     super.key,
   });
 
@@ -2536,15 +2692,28 @@ class _BookDockAction extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final bool active;
+  final Color? foregroundColor;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
-    final color = active
-        ? (inkMode ? colors.onSurface : colors.primary)
-        : colors.onSurface;
+    final color =
+        foregroundColor ??
+        (active
+            ? (inkMode ? colors.onSurface : colors.primary)
+            : colors.onSurface);
+    final shadows = inkMode || foregroundColor == null
+        ? null
+        : [
+            Shadow(
+              color: color.computeLuminance() > 0.5
+                  ? const Color(0x55000000)
+                  : const Color(0x45FFFFFF),
+              blurRadius: 4,
+            ),
+          ];
     return Expanded(
       child: InkWell(
         onTap: onTap,
@@ -2554,7 +2723,7 @@ class _BookDockAction extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 19, color: color),
+              Icon(icon, size: 19, color: color, shadows: shadows),
               const SizedBox(height: 2),
               Text(
                 label,
@@ -2563,6 +2732,7 @@ class _BookDockAction extends StatelessWidget {
                   fontSize: 10.5,
                   fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   color: color,
+                  shadows: shadows,
                 ),
               ),
             ],

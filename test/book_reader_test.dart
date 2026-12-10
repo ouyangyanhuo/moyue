@@ -11,6 +11,7 @@ import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
 import 'package:moyue_application/features/book/book_reader_page.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
@@ -1593,6 +1594,129 @@ void main() {
       await inkDrag.up();
       await tester.pumpAndSettle();
       expect(pageNum(), 3);
+    });
+
+    testWidgets('重命名使用方案 B 全宽贴键盘底卡且支持清空，电子书工具栏文字随背景明暗自适应变色', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+
+      final doc = ReadingDocument(
+        id: 'widget-rename-sheet-and-tone',
+        title: '测试书名很长很长用来验证全宽底部输入卡',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.txt,
+        folderId: 'root-folder',
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              key: const ValueKey('rename-sheet-tone-reader'),
+              document: doc,
+              initialBytes: Uint8List.fromList(utf8.encode('第一章 序言\n正文段落。')),
+              onRenameDocument: (target, newTitle) async =>
+                  target.copyWith(title: newTitle),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 验证工具栏自适应采样器已接入，并按采样明暗切换工具栏文字颜色
+      final samplerFinder = find.byKey(
+        const ValueKey('book-overlay-tone-sampler'),
+      );
+      expect(samplerFinder, findsOneWidget);
+      final sampler = tester.widget<ReaderOverlayToneSampler>(samplerFinder);
+
+      sampler.onChanged(
+        const ReaderOverlayTone(
+          top: Brightness.dark,
+          bottom: Brightness.dark,
+          secondaryBottom: Brightness.dark,
+          bottomSlots: [
+            Brightness.dark,
+            Brightness.dark,
+            Brightness.dark,
+            Brightness.dark,
+          ],
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('book-toolbar-chapter-title')),
+            )
+            .style
+            ?.color,
+        Colors.white,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byKey(const ValueKey('book-dock-toc')),
+                matching: find.text('目录'),
+              ),
+            )
+            .style
+            ?.color,
+        Colors.white,
+      );
+
+      sampler.onChanged(
+        const ReaderOverlayTone(
+          top: Brightness.light,
+          bottom: Brightness.light,
+          secondaryBottom: Brightness.light,
+          bottomSlots: [
+            Brightness.light,
+            Brightness.light,
+            Brightness.light,
+            Brightness.light,
+          ],
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('book-toolbar-chapter-title')),
+            )
+            .style
+            ?.color,
+        Colors.black,
+      );
+
+      // 2. 点击顶部标题弹出方案 B 全宽底部输入卡，支持清空并保存
+      await tester.tap(find.text('测试书名很长很长用来验证全宽底部输入卡'));
+      await tester.pumpAndSettle();
+      final sheetRect = tester.getRect(
+        find.byKey(const ValueKey('moyue-rename-input-sheet')),
+      );
+      final screenRect = tester.getRect(find.byType(Scaffold));
+      expect(
+        sheetRect.width,
+        closeTo(screenRect.width.clamp(0.0, 640.0), 1.0),
+      );
+      expect(find.byType(AlertDialog), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('moyue-rename-clear-button')));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '全宽重命名新书名');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.text('全宽重命名新书名'), findsOneWidget);
     });
   });
 }

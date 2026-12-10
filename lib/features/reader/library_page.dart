@@ -35,6 +35,7 @@ import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
+import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 
 enum _FolderDropZone { before, inside, after }
@@ -1309,13 +1310,15 @@ class LibraryPageState extends State<LibraryPage>
       final folderId = _selectedFolderIds.first;
       final folder = _currentFolders.where((f) => f.id == folderId).firstOrNull;
       if (folder == null) return;
-      final nextName = await showDialog<String>(
-        context: context,
-        builder: (_) => _FolderNameDialog(
-          title: context.l10n.renameFolderTitle,
-          actionLabel: context.l10n.save,
-          initialValue: folder.name,
-        ),
+      final nextName = await showRenameDocumentDialog(
+        context,
+        title: context.l10n.renameFolderTitle,
+        saveLabel: context.l10n.save,
+        cancelLabel: context.l10n.cancel,
+        initialValue: folder.name,
+        hintText: context.l10n.folderName,
+        helperText: '',
+        maxLength: 80,
       );
       if (nextName == null || nextName == folder.name || !mounted) return;
       try {
@@ -1342,14 +1345,13 @@ class LibraryPageState extends State<LibraryPage>
       final docId = _selectedIds.first;
       final doc = _currentDocuments.where((d) => d.id == docId).firstOrNull;
       if (doc == null) return;
-      final nextName = await showDialog<String>(
-        context: context,
-        builder: (_) => _FolderNameDialog(
-          title: zh ? '重命名文件' : 'Rename file',
-          actionLabel: context.l10n.save,
-          initialValue: doc.title,
-          hintText: zh ? '文件名称' : 'File name',
-        ),
+      final nextName = await showRenameDocumentDialog(
+        context,
+        title: zh ? '重命名文件' : 'Rename file',
+        saveLabel: context.l10n.save,
+        cancelLabel: context.l10n.cancel,
+        initialValue: doc.title,
+        hintText: zh ? '文件名称' : 'File name',
       );
       if (nextName == null || nextName == doc.title || !mounted) return;
       try {
@@ -3024,13 +3026,15 @@ class _FolderPageState extends State<_FolderPage>
       await _renameSubfolderPath(_subPath, updateCurrentSubPath: true);
       return;
     }
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _FolderNameDialog(
-        title: context.l10n.renameFolderTitle,
-        actionLabel: context.l10n.save,
-        initialValue: _folder.name,
-      ),
+    final name = await showRenameDocumentDialog(
+      context,
+      title: context.l10n.renameFolderTitle,
+      saveLabel: context.l10n.save,
+      cancelLabel: context.l10n.cancel,
+      initialValue: _folder.name,
+      hintText: context.l10n.folderName,
+      helperText: '',
+      maxLength: 80,
     );
     if (name == null || name == _folder.name || !mounted) return;
     try {
@@ -3050,14 +3054,13 @@ class _FolderPageState extends State<_FolderPage>
 
   Future<void> _renameFolderDocument(ReadingDocument document) async {
     final zh = Localizations.localeOf(context).languageCode == 'zh';
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _FolderNameDialog(
-        title: zh ? '重命名文件' : 'Rename file',
-        actionLabel: context.l10n.save,
-        initialValue: document.title,
-        hintText: zh ? '文件名称' : 'File name',
-      ),
+    final name = await showRenameDocumentDialog(
+      context,
+      title: zh ? '重命名文件' : 'Rename file',
+      saveLabel: context.l10n.save,
+      cancelLabel: context.l10n.cancel,
+      initialValue: document.title,
+      hintText: zh ? '文件名称' : 'File name',
     );
     if (name == null || name == document.title || !mounted) return;
     try {
@@ -3084,13 +3087,15 @@ class _FolderPageState extends State<_FolderPage>
     bool updateCurrentSubPath = false,
   }) async {
     final currentSegment = logicalPath.split('/').last;
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _FolderNameDialog(
-        title: context.l10n.renameFolderTitle,
-        actionLabel: context.l10n.save,
-        initialValue: currentSegment,
-      ),
+    final name = await showRenameDocumentDialog(
+      context,
+      title: context.l10n.renameFolderTitle,
+      saveLabel: context.l10n.save,
+      cancelLabel: context.l10n.cancel,
+      initialValue: currentSegment,
+      hintText: context.l10n.folderName,
+      helperText: '',
+      maxLength: 80,
     );
     if (name == null || name == currentSegment || !mounted) return;
     try {
@@ -3375,31 +3380,17 @@ class _FolderNameDialog extends StatefulWidget {
   const _FolderNameDialog({
     required this.title,
     required this.actionLabel,
-    this.initialValue = '',
-    this.hintText,
   });
 
   final String title;
   final String actionLabel;
-  final String initialValue;
-  final String? hintText;
 
   @override
   State<_FolderNameDialog> createState() => _FolderNameDialogState();
 }
 
 class _FolderNameDialogState extends State<_FolderNameDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialValue);
-    _controller.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: _controller.text.length,
-    );
-  }
+  final TextEditingController _controller = TextEditingController();
 
   @override
   void dispose() {
@@ -3419,9 +3410,7 @@ class _FolderNameDialogState extends State<_FolderNameDialog> {
       controller: _controller,
       autofocus: true,
       maxLength: 80,
-      decoration: InputDecoration(
-        hintText: widget.hintText ?? context.l10n.folderName,
-      ),
+      decoration: InputDecoration(hintText: context.l10n.folderName),
       onSubmitted: (_) => _submit(),
     ),
     actions: [

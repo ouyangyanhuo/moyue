@@ -11,6 +11,7 @@ class ReaderOverlayTone {
   const ReaderOverlayTone({
     required this.top,
     required this.bottom,
+    this.secondaryBottom,
     Brightness? topLeading,
     Brightness? topTitle,
     Brightness? topAction,
@@ -22,6 +23,7 @@ class ReaderOverlayTone {
 
   final Brightness top;
   final Brightness bottom;
+  final Brightness? secondaryBottom;
   final Brightness topLeading;
   final Brightness topTitle;
   final Brightness topAction;
@@ -35,6 +37,7 @@ class ReaderOverlayTone {
       other is ReaderOverlayTone &&
       top == other.top &&
       bottom == other.bottom &&
+      secondaryBottom == other.secondaryBottom &&
       topLeading == other.topLeading &&
       topTitle == other.topTitle &&
       topAction == other.topAction &&
@@ -44,6 +47,7 @@ class ReaderOverlayTone {
   int get hashCode => Object.hash(
     top,
     bottom,
+    secondaryBottom,
     topLeading,
     topTitle,
     topAction,
@@ -110,6 +114,8 @@ class ReaderOverlayToneSampler extends StatefulWidget {
     required this.bottomSampleY,
     required this.onChanged,
     required this.child,
+    this.secondaryBottomSampleY,
+    this.sampleRevision,
     this.enabledListenable,
     this.topLeadingXRatio = 0.08,
     this.topActionXRatio = 0.92,
@@ -120,6 +126,8 @@ class ReaderOverlayToneSampler extends StatefulWidget {
   final Color backgroundColor;
   final double topSampleY;
   final double bottomSampleY;
+  final double? secondaryBottomSampleY;
+  final Object? sampleRevision;
   final ValueListenable<bool>? enabledListenable;
   final double topLeadingXRatio;
   final double topActionXRatio;
@@ -252,6 +260,8 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     if (oldWidget.backgroundColor != widget.backgroundColor ||
         oldWidget.topSampleY != widget.topSampleY ||
         oldWidget.bottomSampleY != widget.bottomSampleY ||
+        oldWidget.secondaryBottomSampleY != widget.secondaryBottomSampleY ||
+        oldWidget.sampleRevision != widget.sampleRevision ||
         oldWidget.topLeadingXRatio != widget.topLeadingXRatio ||
         oldWidget.topActionXRatio != widget.topActionXRatio ||
         !listEquals(oldWidget.bottomSlotXRatios, widget.bottomSlotXRatios)) {
@@ -397,9 +407,31 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
         previous: prev?.bottom,
       );
 
+      Brightness? secondaryBottom;
+      if (widget.secondaryBottomSampleY != null) {
+        final secondaryLuminances = await _sampleBand(
+          renderObject,
+          size,
+          pixelRatio: pixelRatio,
+          sampleY: widget.secondaryBottomSampleY!,
+          background: background,
+          spots: const [
+            [0.2, 0.5, 0.8],
+          ],
+        );
+        if (!_canSample) return;
+        if (secondaryLuminances != null && secondaryLuminances.isNotEmpty) {
+          secondaryBottom = readerSurfaceBrightness(
+            secondaryLuminances.first,
+            previous: prev?.secondaryBottom ?? prev?.bottom,
+          );
+        }
+      }
+
       final nextTone = ReaderOverlayTone(
         top: topTitle,
         bottom: bottom,
+        secondaryBottom: secondaryBottom,
         topLeading: topLeading,
         topTitle: topTitle,
         topAction: topAction,
