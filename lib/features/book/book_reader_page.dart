@@ -25,6 +25,7 @@ import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
+import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 
 Route<void> bookReaderRoute(
@@ -103,13 +104,18 @@ class _BookReaderPageState extends State<BookReaderPage>
   );
   int _epubTurnDirection = 1;
 
-  // Progress slider drag preview + undo-jump anchor
+  // Progress slider live scrubbing + undo-jump anchor
   double? _sliderPreviewFraction;
+  Timer? _scrubThrottleTimer;
+  double? _pendingScrubFraction;
+  bool _scrubInFlight = false;
+  int _openChapterGeneration = 0;
   ({int chapterIndex, int charOffset, double chapterFraction})? _undoJumpTarget;
   int _turnsSinceJump = 0;
 
   // Cached TXT pagination for current chapter & viewport
   List<TxtBookPage> _txtPages = const [];
+  final Map<String, List<TxtBookPage>> _txtPaginationCache = {};
   String _txtPaginationSignature = '';
   int _txtPageViewGeneration = 0;
   bool _pendingJumpToLastPage = false;
@@ -131,6 +137,7 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   @override
   void dispose() {
+    _scrubThrottleTimer?.cancel();
     _flushProgressNow();
     _progressSession.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -255,6 +262,7 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   void _onSettingsChanged() {
     if (!mounted) return;
+    _txtPaginationCache.clear();
     _txtPaginationSignature = '';
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -274,6 +282,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   }) async {
     final engine = _engine;
     if (engine == null || engine.chapterCount == 0) return;
+    final generation = ++_openChapterGeneration;
     final clamped = index.clamp(0, engine.chapterCount - 1);
     final sameChapter = clamped == _chapterIndex && _chapter != null;
     final clampedFraction = jumpToLastPage
@@ -295,7 +304,9 @@ class _BookReaderPageState extends State<BookReaderPage>
                 _txtPages.length - 1,
               )
             : findPageForCharOffset(_txtPages, initialCharOffset);
-        _jumpTxtToPage(targetPage, recordProgress: recordProgress);
+        if (targetPage != _txtPageIndex || recordProgress) {
+          _jumpTxtToPage(targetPage, recordProgress: recordProgress);
+        }
         return;
       }
 
@@ -321,7 +332,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
 
     final chapter = await engine.loadChapter(clamped);
-    if (!mounted) return;
+    if (!mounted || generation != _openChapterGeneration) return;
 
     _pageTurnGuide.clear();
     _txtPaginationSignature = '';
@@ -346,7 +357,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || generation != _openChapterGeneration) return;
       if (_scrollController.hasClients) {
         final max = _scrollController.position.maxScrollExtent;
         final target = jumpToLastPage
@@ -358,6 +369,91 @@ class _BookReaderPageState extends State<BookReaderPage>
     });
 
     if (recordProgress) _scheduleProgressSave();
+  }
+
+  void _onSliderChangeStart(double value) {
+    _recordJumpOrigin();
+    _scrubThrottleTimer?.cancel();
+    _scrubThrottleTimer = null;
+    _pendingScrubFraction = null;
+    setState(() => _sliderPreviewFraction = value);
+  }
+
+  void _onSliderChanged(double value) {
+    setState(() => _sliderPreviewFraction = value);
+    final engine = _engine;
+    if (engine == null || engine.chapterCount == 0) return;
+    final located = engine.index.locateFraction(value);
+    if (located.chapterIndex == _chapterIndex && _chapter != null) {
+      // Same chapter: update viewport synchronously for immediate tracking.
+      _pendingScrubFraction = null;
+      _scrubThrottleTimer?.cancel();
+      _scrubThrottleTimer = null;
+      unawaited(
+        _openChapter(
+          located.chapterIndex,
+          initialFraction: located.chapterFraction,
+          useFractionForTxt: true,
+          recordProgress: false,
+        ),
+      );
+      return;
+    }
+    // Cross-chapter: coalesce to latest target with light throttling so rapid
+    // drags across many chapters stay fluid and never show stale chapters.
+    _pendingScrubFraction = value;
+    if (_scrubInFlight || (_scrubThrottleTimer?.isActive ?? false)) return;
+    _dispatchPendingCrossChapterScrub();
+  }
+
+  void _dispatchPendingCrossChapterScrub() {
+    final target = _pendingScrubFraction;
+    final engine = _engine;
+    if (target == null || engine == null || !mounted) return;
+    _pendingScrubFraction = null;
+    final located = engine.index.locateFraction(target);
+    _scrubInFlight = true;
+    _scrubThrottleTimer?.cancel();
+    _scrubThrottleTimer = Timer(const Duration(milliseconds: 48), () {
+      _scrubThrottleTimer = null;
+      if (!_scrubInFlight && _pendingScrubFraction != null) {
+        _dispatchPendingCrossChapterScrub();
+      }
+    });
+    unawaited(
+      _openChapter(
+        located.chapterIndex,
+        initialFraction: located.chapterFraction,
+        useFractionForTxt: true,
+        recordProgress: false,
+      ).whenComplete(() {
+        _scrubInFlight = false;
+        if (!mounted) return;
+        if (_pendingScrubFraction != null &&
+            !(_scrubThrottleTimer?.isActive ?? false)) {
+          _dispatchPendingCrossChapterScrub();
+        }
+      }),
+    );
+  }
+
+  void _onSliderChangeEnd(double value) {
+    _scrubThrottleTimer?.cancel();
+    _scrubThrottleTimer = null;
+    _pendingScrubFraction = null;
+    final engine = _engine;
+    setState(() => _sliderPreviewFraction = null);
+    if (engine == null) return;
+    _recordJumpOrigin();
+    final located = engine.index.locateFraction(value);
+    unawaited(
+      _openChapter(
+        located.chapterIndex,
+        initialFraction: located.chapterFraction,
+        useFractionForTxt: true,
+        recordProgress: true,
+      ),
+    );
   }
 
   void _jumpTxtToPage(int targetPage, {bool recordProgress = true}) {
@@ -425,7 +521,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         _epubPageIndex = pageIdx;
         _epubTotalPages = totalPages;
       });
-      _scheduleProgressSave();
+      if (_sliderPreviewFraction == null) _scheduleProgressSave();
     }
   }
 
@@ -657,7 +753,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       _chapterFraction = localFraction;
       _bookFraction = bookFrac;
     });
-    _scheduleProgressSave();
+    if (_sliderPreviewFraction == null) _scheduleProgressSave();
   }
 
   int _currentBookmarkAnchorOffset() {
@@ -825,6 +921,8 @@ class _BookReaderPageState extends State<BookReaderPage>
                 }
               }
               if (!mounted) return;
+              _txtPaginationCache.clear();
+              _txtPaginationSignature = '';
               final located = updatedIndex.locateFraction(_bookFraction);
               await _openChapter(
                 located.chapterIndex,
@@ -859,16 +957,10 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   Future<void> _renameCurrentBook() async {
-    final zh = _isChinese;
-    final nextName = await showDialog<String>(
-      context: context,
-      builder: (_) => _BookRenameDialog(
-        title: zh ? '重命名文件' : 'Rename file',
-        hintText: zh ? '输入新名称' : 'Enter new name',
-        cancelLabel: zh ? '取消' : 'Cancel',
-        saveLabel: zh ? '保存' : 'Save',
-        initialValue: _document.title,
-      ),
+    if (_document.folderId == null) return;
+    final nextName = await showRenameDocumentDialog(
+      context,
+      initialValue: _document.title,
     );
     if (!mounted || nextName == null || nextName == _document.title) return;
     try {
@@ -962,17 +1054,24 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (_txtPaginationSignature == signature && _txtPages.isNotEmpty) return;
     _txtPaginationSignature = signature;
 
-    final pages = paginateTxtChapter(
-      chapterTitle: chapter.title,
-      paragraphs: chapter.paragraphs,
-      maxWidth: maxWidth,
-      maxHeight: maxHeight,
-      bodyStyle: bodyStyle,
-      titleStyle: titleStyle,
-      firstLineIndent: settings.firstLineIndent,
-      textDirection: textDirection,
-      textScaler: textScaler,
-    );
+    final pages = _txtPaginationCache[signature] ??
+        paginateTxtChapter(
+          chapterTitle: chapter.title,
+          paragraphs: chapter.paragraphs,
+          maxWidth: maxWidth,
+          maxHeight: maxHeight,
+          bodyStyle: bodyStyle,
+          titleStyle: titleStyle,
+          firstLineIndent: settings.firstLineIndent,
+          textDirection: textDirection,
+          textScaler: textScaler,
+        );
+    if (!_txtPaginationCache.containsKey(signature)) {
+      if (_txtPaginationCache.length >= 12) {
+        _txtPaginationCache.remove(_txtPaginationCache.keys.first);
+      }
+      _txtPaginationCache[signature] = pages;
+    }
     _txtPages = pages;
     final int targetPage;
     if (_pendingJumpToLastPage) {
@@ -987,9 +1086,14 @@ class _BookReaderPageState extends State<BookReaderPage>
     _pendingJumpToLastPage = false;
     _pendingJumpFraction = null;
     _txtPageIndex = targetPage.clamp(0, math.max(0, pages.length - 1));
-    _txtPageController?.dispose();
+    final previousController = _txtPageController;
     _txtPageController = PageController(initialPage: _txtPageIndex);
     _txtPageViewGeneration++;
+    if (previousController != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => previousController.dispose(),
+      );
+    }
     if (pages.isNotEmpty) {
       _txtCharOffset = pages[_txtPageIndex].startCharOffset;
       _chapterFraction = pages.length <= 1
@@ -1234,6 +1338,9 @@ class _BookReaderPageState extends State<BookReaderPage>
                     title: _document.title,
                     titleHeroTag: widget.titleHeroTag,
                     onBack: () => moyuePopCurrentRoute(context),
+                    onTitleTap: _document.folderId == null
+                        ? null
+                        : _renameCurrentBook,
                   ),
                 ),
               ),
@@ -1361,30 +1468,9 @@ class _BookReaderPageState extends State<BookReaderPage>
                                 child: Slider(
                                   key: const ValueKey('book-progress-slider'),
                                   value: displayFraction.clamp(0.0, 1.0),
-                                  onChanged: (value) {
-                                    setState(
-                                      () => _sliderPreviewFraction = value,
-                                    );
-                                  },
-                                  onChangeEnd: (value) {
-                                    final engine = _engine;
-                                    setState(
-                                      () => _sliderPreviewFraction = null,
-                                    );
-                                    if (engine == null) return;
-                                    _recordJumpOrigin();
-                                    final located = engine.index.locateFraction(
-                                      value,
-                                    );
-                                    unawaited(
-                                      _openChapter(
-                                        located.chapterIndex,
-                                        initialFraction:
-                                            located.chapterFraction,
-                                        useFractionForTxt: true,
-                                      ),
-                                    );
-                                  },
+                                  onChangeStart: _onSliderChangeStart,
+                                  onChanged: _onSliderChanged,
+                                  onChangeEnd: _onSliderChangeEnd,
                                 ),
                               ),
                             ),
@@ -1871,67 +1957,4 @@ class _BookDockAction extends StatelessWidget {
       ),
     );
   }
-}
-
-class _BookRenameDialog extends StatefulWidget {
-  const _BookRenameDialog({
-    required this.title,
-    required this.hintText,
-    required this.cancelLabel,
-    required this.saveLabel,
-    required this.initialValue,
-  });
-
-  final String title;
-  final String hintText;
-  final String cancelLabel;
-  final String saveLabel;
-  final String initialValue;
-
-  @override
-  State<_BookRenameDialog> createState() => _BookRenameDialogState();
-}
-
-class _BookRenameDialogState extends State<_BookRenameDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialValue);
-    _controller.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: _controller.text.length,
-    );
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final trimmed = _controller.text.trim();
-    if (trimmed.isNotEmpty) Navigator.pop(context, trimmed);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      maxLength: 100,
-      decoration: InputDecoration(hintText: widget.hintText),
-      onSubmitted: (_) => _submit(),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(widget.cancelLabel),
-      ),
-      FilledButton(onPressed: _submit, child: Text(widget.saveLabel)),
-    ],
-  );
 }

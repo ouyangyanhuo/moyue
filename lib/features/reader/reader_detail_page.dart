@@ -41,6 +41,7 @@ import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
+import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
@@ -52,6 +53,7 @@ class ReaderDetailPage extends StatefulWidget {
     this.initialProgress,
     this.initialDocument,
     this.readOnly = false,
+    this.onRenameDocument,
     super.key,
   });
   final ReadingDocument document;
@@ -59,6 +61,11 @@ class ReaderDetailPage extends StatefulWidget {
   final Future<ReadingProgress?>? initialProgress;
   final Future<ReadingDocument>? initialDocument;
   final bool readOnly;
+  final Future<ReadingDocument> Function(
+    ReadingDocument document,
+    String newTitle,
+  )?
+  onRenameDocument;
 
   @override
   State<ReaderDetailPage> createState() => _ReaderDetailPageState();
@@ -896,10 +903,13 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                     valueListenable: _chromeVisible,
                     builder: (context, visible, _) {
                       if (!visible) return const SizedBox.shrink();
+                      final canRename =
+                          !widget.readOnly && _document.folderId != null;
                       return _InkReaderHeader(
                         key: const ValueKey('ink-reader-header'),
                         title: _document.title,
                         onBack: _leaveReader,
+                        onTitleTap: canRename ? _renameCurrentDocument : null,
                         onEdit:
                             !widget.readOnly &&
                                 _document.kind == DocumentKind.markdown
@@ -1049,12 +1059,18 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                                   !widget.readOnly &&
                                                   _document.kind ==
                                                       DocumentKind.markdown;
+                                              final canRename =
+                                                  !widget.readOnly &&
+                                                  _document.folderId != null;
                                               return FloatingDocumentHeader(
                                                 title: _document.title,
                                                 titleHeroTag:
                                                     widget.titleHeroTag,
                                                 shareBackdrop: false,
                                                 onBack: _leaveReader,
+                                                onTitleTap: canRename
+                                                    ? _renameCurrentDocument
+                                                    : null,
                                                 actionIcon: canEdit
                                                     ? Icons.edit_outlined
                                                     : null,
@@ -1300,6 +1316,29 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (!mounted || _overlayTone.value == tone) return;
     // Changing the glass foreground must not reparse/rebuild the document.
     _overlayTone.value = tone;
+  }
+
+  Future<void> _renameCurrentDocument() async {
+    if (widget.readOnly || _document.folderId == null) return;
+    final nextName = await showRenameDocumentDialog(
+      context,
+      initialValue: _document.title,
+    );
+    if (!mounted || nextName == null || nextName == _document.title) return;
+    try {
+      final renameFn =
+          widget.onRenameDocument ??
+          MoyueStorageService.instance.renameDocument;
+      final renamed = await renameFn(_document, nextName);
+      if (mounted) {
+        setState(() => _document = renamed);
+      }
+    } on Object catch (error, stack) {
+      logMoyueFailure('Rename document', error, stack);
+      if (mounted) {
+        showMoyueSnackBar(context, documentFailureMessage(context, error));
+      }
+    }
   }
 
   Future<void> _editDocument() async {
@@ -2017,12 +2056,14 @@ class _InkReaderHeader extends StatelessWidget {
     required this.title,
     required this.onBack,
     required this.onEdit,
+    this.onTitleTap,
     super.key,
   });
 
   final String title;
   final VoidCallback onBack;
   final VoidCallback? onEdit;
+  final VoidCallback? onTitleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -2051,16 +2092,39 @@ class _InkReaderHeader extends StatelessWidget {
                     onPressed: onBack,
                   ),
                   Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
-                      ),
-                    ),
+                    child: onTitleTap == null
+                        ? Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: colors.onSurface,
+                            ),
+                          )
+                        : InkWell(
+                            onTap: onTitleTap,
+                            borderRadius: BorderRadius.circular(4),
+                            child: Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 8,
+                                ),
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                   ),
                   if (onEdit != null)
                     IconButton(

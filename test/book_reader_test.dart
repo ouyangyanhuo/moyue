@@ -10,6 +10,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
 import 'package:moyue_application/features/book/book_reader_page.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
+import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
@@ -873,6 +874,237 @@ void main() {
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(find.text('重命名文件'), findsNothing);
+    });
+
+    testWidgets('点击阅读页顶部标题直接弹出重命名框（覆盖电子书与 Markdown，只读文稿不弹出）', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+
+      // 1. 电子书阅读页点击顶部标题重命名
+      final epubBytes = _buildSampleEpubBytes();
+      final bookDoc = ReadingDocument(
+        id: 'widget-epub-title-tap',
+        title: '三体原题',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.epub,
+        folderId: 'root-folder',
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              document: bookDoc,
+              initialBytes: epubBytes,
+              onRenameDocument: (target, newTitle) async =>
+                  target.copyWith(title: newTitle),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('三体原题'));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名文件'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '三体典藏版');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.text('三体典藏版'), findsOneWidget);
+
+      // 2. Markdown 阅读页点击顶部标题重命名
+      final mdDoc = ReadingDocument(
+        id: 'widget-md-title-tap',
+        title: '旧笔记标题',
+        content: '# 正文内容\n\n一段用于验证点击标题重命名的测试文字。',
+        kind: DocumentKind.markdown,
+        folderId: 'root-folder',
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: ReaderDetailPage(
+              document: mdDoc,
+              initialProgress: Future.value(null),
+              onRenameDocument: (target, newTitle) async =>
+                  target.copyWith(title: newTitle),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('旧笔记标题'));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名文件'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '新笔记标题');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.text('新笔记标题'), findsOneWidget);
+
+      // 3. 只读文稿点击顶部标题不会弹出重命名框
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: ReaderDetailPage(
+              key: const ValueKey('readonly-md-reader'),
+              document: mdDoc.copyWith(title: '只读预览标题'),
+              initialProgress: Future.value(null),
+              readOnly: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('只读预览标题'));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名文件'), findsNothing);
+    });
+
+    testWidgets('进度条拖动过程中无需松手即可实时跟手预览页面与切换章节，且返回原处回到拖动前位置', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+
+      // 1. TXT 同章多页实时跟手拖动
+      final buf = StringBuffer('第一章 长卷\n');
+      for (var i = 1; i <= 45; i++) {
+        buf.writeln('第 $i 段正文内容：用于验证拖动进度条过程中未松手时页面内容与页码指示实时跟手更新。');
+      }
+      final txtDoc = ReadingDocument(
+        id: 'widget-txt-live-scrub',
+        title: '长卷测试',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.txt,
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              document: txtDoc,
+              initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      int currentPage() {
+        final raw = tester
+            .widget<Text>(find.byKey(const ValueKey('book-page-indicator')))
+            .data!;
+        return int.parse(raw.split('/').first.trim());
+      }
+
+      expect(currentPage(), 1);
+      final sliderFinder = find.byKey(const ValueKey('book-progress-slider'));
+      final sliderRect = tester.getRect(sliderFinder);
+
+      // 按住进度条向右拖动但暂不松手
+      final gesture = await tester.startGesture(
+        Offset(sliderRect.left + 8, sliderRect.center.dy),
+      );
+      await tester.pump();
+      await gesture.moveTo(
+        Offset(sliderRect.left + sliderRect.width * 0.85, sliderRect.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+
+      // 未松手时页面已经实时更新到后方页码
+      final midDragHighPage = currentPage();
+      expect(midDragHighPage, greaterThan(2));
+
+      // 继续按住向左拖回，未松手时页面立刻跟手回退
+      await gesture.moveTo(
+        Offset(sliderRect.left + sliderRect.width * 0.35, sliderRect.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      final midDragMidPage = currentPage();
+      expect(midDragMidPage, lessThan(midDragHighPage));
+      expect(midDragMidPage, greaterThan(1));
+
+      // 松手定格，再点击「返回原处」应直接回到拖动前的第 1 页
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book-undo-jump-button')));
+      await tester.pumpAndSettle();
+      expect(currentPage(), 1);
+
+      // 2. EPUB 跨章拖动未松手即实时切换章节正文
+      final epubBytes = _buildSampleEpubBytes();
+      final epubDoc = ReadingDocument(
+        id: 'widget-epub-live-scrub',
+        title: '三体跟手测试',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.epub,
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              key: const ValueKey('epub-live-scrub-reader'),
+              document: epubDoc,
+              initialBytes: epubBytes,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('农场里有一群火鸡', findRichText: true),
+        findsOneWidget,
+      );
+      final epubSliderRect = tester.getRect(sliderFinder);
+      final epubGesture = await tester.startGesture(
+        Offset(epubSliderRect.left + 8, epubSliderRect.center.dy),
+      );
+      await tester.pump();
+      await epubGesture.moveTo(
+        Offset(epubSliderRect.right - 8, epubSliderRect.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+
+      // 未松手时已经加载并渲染第二章正文
+      expect(
+        find.textContaining('整个宇宙将为你闪烁', findRichText: true),
+        findsOneWidget,
+      );
+
+      await epubGesture.up();
+      await tester.pumpAndSettle();
     });
   });
 }
