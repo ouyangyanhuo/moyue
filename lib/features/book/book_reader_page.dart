@@ -715,6 +715,16 @@ class _BookReaderPageState extends State<BookReaderPage>
         : _chapterIndex > 0;
   }
 
+  bool _reduceCoverTurnOf(BuildContext context) {
+    final display = DisplayPreferencesScope.maybeOf(context);
+    if (display != null) {
+      // Ink Mode intentionally keeps the tactile cover page-turn animation;
+      // only honor an explicit user reduce-motion setting outside Ink Mode.
+      return !display.isInkMode && display.reduceMotion;
+    }
+    return MediaQuery.disableAnimationsOf(context);
+  }
+
   void _onPageDragStart(DragStartDetails details) {
     final engine = _engine;
     if (engine == null || _loading) return;
@@ -735,7 +745,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       bookFraction: _bookFraction,
     );
     _turnSnapshot = snapshot;
-    _turnReduced = moyueReduceMotionOf(context);
+    _turnReduced = _reduceCoverTurnOf(context);
     _draggingPage = true;
     _dragDirection = 0;
     _dragDx = 0.0;
@@ -1080,14 +1090,11 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
     _noteManualTurn();
     final inkMode = MoyueMotion.isInkModeOf(context);
-    final reduced = moyueReduceMotionOf(context);
-    ui.Image? snapshot;
-    if (!inkMode) {
-      if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
-        _finishOrClearTurnAnimation();
-      }
-      snapshot = _captureCurrentPageSnapshot();
+    final reduced = _reduceCoverTurnOf(context);
+    if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
+      _finishOrClearTurnAnimation();
     }
+    final snapshot = _captureCurrentPageSnapshot();
 
     final isTxt = _document.kind == DocumentKind.txt;
     if (isTxt) {
@@ -1096,7 +1103,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       } else if (_chapterIndex > 0) {
         await _openChapter(_chapterIndex - 1, jumpToLastPage: true);
       }
-      if (!inkMode && mounted) {
+      if (mounted) {
         _startCoverTurnAnimation(snapshot, direction: -1, reduced: reduced);
       } else {
         snapshot?.dispose();
@@ -1108,7 +1115,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (plan != null && _scrollController.hasClients) {
       _scrollController.jumpTo(plan.targetPixels);
       if (inkMode) _pageTurnGuide.show(plan);
-      if (!inkMode && mounted) {
+      if (mounted) {
         _startCoverTurnAnimation(snapshot, direction: -1, reduced: reduced);
       } else {
         snapshot?.dispose();
@@ -1117,7 +1124,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
     if (_chapterIndex > 0) {
       await _openChapter(_chapterIndex - 1, jumpToLastPage: true);
-      if (!inkMode && mounted) {
+      if (mounted) {
         _startCoverTurnAnimation(snapshot, direction: -1, reduced: reduced);
       } else {
         snapshot?.dispose();
@@ -1137,14 +1144,11 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
     _noteManualTurn();
     final inkMode = MoyueMotion.isInkModeOf(context);
-    final reduced = moyueReduceMotionOf(context);
-    ui.Image? snapshot;
-    if (!inkMode) {
-      if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
-        _finishOrClearTurnAnimation();
-      }
-      snapshot = _captureCurrentPageSnapshot();
+    final reduced = _reduceCoverTurnOf(context);
+    if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
+      _finishOrClearTurnAnimation();
     }
+    final snapshot = _captureCurrentPageSnapshot();
 
     final isTxt = _document.kind == DocumentKind.txt;
     if (isTxt) {
@@ -1153,7 +1157,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       } else if (_chapterIndex + 1 < engine.chapterCount) {
         await _openChapter(_chapterIndex + 1);
       }
-      if (!inkMode && mounted) {
+      if (mounted) {
         _startCoverTurnAnimation(snapshot, direction: 1, reduced: reduced);
       } else {
         snapshot?.dispose();
@@ -1165,7 +1169,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (plan != null && _scrollController.hasClients) {
       _scrollController.jumpTo(plan.targetPixels);
       if (inkMode) _pageTurnGuide.show(plan);
-      if (!inkMode && mounted) {
+      if (mounted) {
         _startCoverTurnAnimation(snapshot, direction: 1, reduced: reduced);
       } else {
         snapshot?.dispose();
@@ -1174,7 +1178,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
     if (_chapterIndex + 1 < engine.chapterCount) {
       await _openChapter(_chapterIndex + 1);
-      if (!inkMode && mounted) {
+      if (mounted) {
         _startCoverTurnAnimation(snapshot, direction: 1, reduced: reduced);
       } else {
         snapshot?.dispose();
@@ -1635,7 +1639,6 @@ class _BookReaderPageState extends State<BookReaderPage>
     final canCoverDrag =
         !_loading &&
         _error == null &&
-        !inkMode &&
         settings.readingMode == BookReadingMode.paged;
     final isDark = theme.brightness == Brightness.dark;
 
@@ -1808,24 +1811,40 @@ class _BookReaderPageState extends State<BookReaderPage>
                     final shadowAlpha =
                         (shadowFade * (isDark ? 0.34 : 0.14)).clamp(0.0, 0.4);
 
-                    Widget buildEdgeShadow(double edgeX) => Positioned(
-                      left: edgeX,
-                      top: 0,
-                      bottom: 0,
-                      width: 18,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                Colors.black.withValues(alpha: shadowAlpha),
-                                Colors.transparent,
-                              ],
+                    Widget buildEdgeShadow(double edgeX) => inkMode
+                        ? Positioned(
+                            left: edgeX,
+                            top: 0,
+                            bottom: 0,
+                            width: 1.2,
+                            child: IgnorePointer(
+                              child: ColoredBox(
+                                color: colors.onSurface.withValues(
+                                  alpha: (0.72 * shadowFade).clamp(0.0, 0.72),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
-                    );
+                          )
+                        : Positioned(
+                            left: edgeX,
+                            top: 0,
+                            bottom: 0,
+                            width: 18,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Colors.black.withValues(
+                                        alpha: shadowAlpha,
+                                      ),
+                                      Colors.transparent,
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
 
                     Widget buildSnapshotLayer() => IgnorePointer(
                       child: RawImage(

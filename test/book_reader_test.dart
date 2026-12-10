@@ -1544,6 +1544,55 @@ void main() {
       await backGesture.up();
       await tester.pumpAndSettle();
       expect(pageNum(), 2);
+
+      // 5. 墨模式下同样保留覆盖翻页动画与跟手滑动翻页
+      final inkDisplay = MoyueDisplayPreferences();
+      await inkDisplay.setMode(ReadingDisplayMode.ink);
+      addTearDown(inkDisplay.dispose);
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: inkDisplay,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              key: const ValueKey('cover-turn-ink-reader'),
+              document: doc.copyWith(id: 'widget-cover-turn-ink'),
+              initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(pageNum(), 1);
+
+      await tester.tapAt(const Offset(720, 300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(pageNum(), 2);
+      if (find
+          .byKey(const ValueKey('book-cover-snapshot-transform'))
+          .evaluate()
+          .isNotEmpty) {
+        final tx = tester.widget<Transform>(
+          find.byKey(const ValueKey('book-cover-snapshot-transform')),
+        );
+        expect(tx.transform.getTranslation().x, lessThan(0));
+      }
+      await tester.pumpAndSettle();
+
+      final inkDrag = await tester.startGesture(const Offset(600, 300));
+      await tester.pump();
+      await inkDrag.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await inkDrag.moveBy(const Offset(-160, 0));
+      await tester.pump();
+      await inkDrag.moveBy(const Offset(-160, 0));
+      await tester.pump();
+      await inkDrag.up();
+      await tester.pumpAndSettle();
+      expect(pageNum(), 3);
     });
   });
 }
