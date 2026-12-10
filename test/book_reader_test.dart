@@ -1710,6 +1710,15 @@ void main() {
         closeTo(screenRect.width.clamp(0.0, 640.0), 1.0),
       );
       expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        find.byKey(const ValueKey('moyue-rename-sheet-handle')),
+        findsOneWidget,
+      );
+      final inputBoxRect = tester.getRect(
+        find.byKey(const ValueKey('moyue-rename-input-box')),
+      );
+      expect(inputBoxRect.height, 48.0);
+      expect(tester.widget<TextField>(find.byType(TextField)).maxLines, 1);
 
       await tester.tap(find.byKey(const ValueKey('moyue-rename-clear-button')));
       await tester.pump();
