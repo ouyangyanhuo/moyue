@@ -608,22 +608,32 @@ void main() {
       );
       expect(switcherRect.height, locateRect.height);
       final tocTabBox = tester.getRect(
-        find.ancestor(
-          of: find.text('目录').last,
-          matching: find.byType(AnimatedContainer),
-        ),
+        find.byKey(const ValueKey('book-toc-tab-0')),
       );
       final bookmarkTabBox = tester.getRect(
-        find.ancestor(
-          of: find.text('书签 1'),
-          matching: find.byType(AnimatedContainer),
-        ),
+        find.byKey(const ValueKey('book-toc-tab-1')),
+      );
+      final thumbBefore = tester.getRect(
+        find.byKey(const ValueKey('book-toc-tab-thumb')),
       );
       expect(tocTabBox.height, bookmarkTabBox.height);
+      expect(tocTabBox.width, bookmarkTabBox.width);
       expect(bookmarkTabBox.left - tocTabBox.right, greaterThanOrEqualTo(6));
+      expect(thumbBefore.left, closeTo(tocTabBox.left, 0.5));
       expect(find.text('书签 1'), findsOneWidget);
       await tester.tap(find.text('书签 1'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final thumbMid = tester.getRect(
+        find.byKey(const ValueKey('book-toc-tab-thumb')),
+      );
+      expect(thumbMid.left, greaterThan(tocTabBox.left));
+      expect(thumbMid.left, lessThan(bookmarkTabBox.left));
       await tester.pumpAndSettle();
+      final thumbAfter = tester.getRect(
+        find.byKey(const ValueKey('book-toc-tab-thumb')),
+      );
+      expect(thumbAfter.left, closeTo(bookmarkTabBox.left, 0.5));
       expect(find.textContaining('清晨的微光'), findsWidgets);
 
       // 切回目录，测试倒序与跳转到第二章
@@ -1234,6 +1244,306 @@ void main() {
         find.byKey(ValueKey('reader-content-${mdDoc.id}')),
       );
       expect(mdContentAfter, mdContentBefore);
+    });
+
+    testWidgets('EPUB 跨章书签与 TXT 滚动模式书签均可精准跳回加入书签的那一页而非章节开头', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+
+      // 1. 构造第一章多页的 EPUB，翻至第 3 页加书签 -> 切去第二章 -> 点书签精准回第 3 页
+      final archive = Archive();
+      void addText(String name, String content) {
+        final data = utf8.encode(content);
+        archive.addFile(ArchiveFile(name, data.length, data));
+      }
+
+      addText('mimetype', 'application/epub+zip');
+      addText(
+        'META-INF/container.xml',
+        '''<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>''',
+      );
+      addText(
+        'OEBPS/content.opf',
+        '''<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>跨章书签测试</dc:title>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="ch1"/>
+    <itemref idref="ch2"/>
+  </spine>
+</package>''',
+      );
+      addText(
+        'OEBPS/nav.xhtml',
+        '''<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<body><nav epub:type="toc"><ol>
+  <li><a href="text/ch1.xhtml">第一章 漫长序章</a></li>
+  <li><a href="text/ch2.xhtml">第二章 新的起点</a></li>
+</ol></nav></body></html>''',
+      );
+      final ch1Paragraphs = List.generate(
+        42,
+        (i) =>
+            '<p>第一章第 ${i + 1} 段：这是一段用于验证 EPUB 多页章节书签在跨章返回后仍能精准落回书签页而非跳回章节开头的测试正文。</p>',
+      ).join('\n');
+      addText(
+        'OEBPS/text/ch1.xhtml',
+        '<?xml version="1.0" encoding="UTF-8"?>'
+            '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+            '<h1>第一章 漫长序章</h1>$ch1Paragraphs</body></html>',
+      );
+      addText(
+        'OEBPS/text/ch2.xhtml',
+        '<?xml version="1.0" encoding="UTF-8"?>'
+            '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+            '<h1>第二章 新的起点</h1><p>这里是第二章正文。</p></body></html>',
+      );
+      final epubBytes = Uint8List.fromList(ZipEncoder().encode(archive));
+      final epubDoc = ReadingDocument(
+        id: 'widget-epub-cross-bookmark',
+        title: '跨章书签测试',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.epub,
+        updatedAt: DateTime(2026),
+      );
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              key: const ValueKey('epub-cross-bookmark-reader'),
+              document: epubDoc,
+              initialBytes: epubBytes,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      int epubPage() {
+        final raw = tester
+            .widget<Text>(find.byKey(const ValueKey('book-page-indicator')))
+            .data!;
+        return int.parse(raw.split('/').first.trim());
+      }
+
+      // 在第一章连续向后翻 2 页 -> 第 3 页，加入书签
+      await tester.tapAt(const Offset(720, 300));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(720, 300));
+      await tester.pumpAndSettle();
+      final bookmarkedPage = epubPage();
+      expect(bookmarkedPage, greaterThanOrEqualTo(3));
+
+      await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
+      await tester.pumpAndSettle();
+
+      // 跳到第二章
+      await tester.tap(find.byKey(const ValueKey('book-next-chapter-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('这里是第二章正文', findRichText: true), findsOneWidget);
+
+      // 打开目录与书签弹层 -> 切书签 -> 点击第一章书签 -> 应精准回到 bookmarkedPage 而非第 1 页
+      await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('书签 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('第一章 漫长序章').last);
+      await tester.pumpAndSettle();
+      expect(epubPage(), bookmarkedPage);
+
+      // 2. TXT 滚动模式下滚到中段加书签 -> 切到第二章 -> 点击书签精准回到中段而非 0%
+      await BookReaderPreferences.instance.update(
+        const BookReaderSettings(readingMode: BookReadingMode.scroll),
+      );
+      final txtBuf = StringBuffer('第一章 长卷滚动\n');
+      for (var i = 1; i <= 40; i++) {
+        txtBuf.writeln('第 $i 段滚动正文：确保 TXT 滚动模式下添加书签会准确记录当前偏移，跳转时不会落回章节开头。');
+      }
+      txtBuf.writeln('\n第二章 结尾章节\n这里是第二章结尾正文。');
+      final txtDoc = ReadingDocument(
+        id: 'widget-txt-scroll-bookmark',
+        title: '滚动书签测试',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.txt,
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              key: const ValueKey('txt-scroll-bookmark-reader'),
+              document: txtDoc,
+              initialBytes: Uint8List.fromList(utf8.encode(txtBuf.toString())),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.drag(
+        find.byKey(const ValueKey('txt-scroll-view-0')),
+        const Offset(0, -600),
+      );
+      await tester.pumpAndSettle();
+      final scrollableBefore = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('txt-scroll-view-0')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      final savedPixels = scrollableBefore.position.pixels;
+      expect(savedPixels, greaterThan(200));
+
+      await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('book-next-chapter-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('这里是第二章结尾正文'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('书签 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('第一章 长卷滚动').last);
+      await tester.pumpAndSettle();
+
+      final scrollableAfter = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('txt-scroll-view-0')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(scrollableAfter.position.pixels, closeTo(savedPixels, 40));
+    });
+
+    testWidgets('翻页模式支持覆盖翻页动画以及跟手左右滑页（达阈值翻页、未达阈值回弹取消）', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+
+      final buf = StringBuffer('第一章 覆盖翻页\n');
+      for (var i = 1; i <= 35; i++) {
+        buf.writeln('第 $i 段测试内容：验证点按覆盖翻页动画以及手指拖动实时跟手覆盖翻页与半途取消回弹。');
+      }
+      final doc = ReadingDocument(
+        id: 'widget-cover-turn-txt',
+        title: '覆盖翻页测试',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.txt,
+        updatedAt: DateTime(2026),
+      );
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              key: const ValueKey('cover-turn-txt-reader'),
+              document: doc,
+              initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      int pageNum() {
+        final raw = tester
+            .widget<Text>(find.byKey(const ValueKey('book-page-indicator')))
+            .data!;
+        return int.parse(raw.split('/').first.trim());
+      }
+
+      expect(pageNum(), 1);
+
+      // 1. 点击右侧翻到第 2 页，验证覆盖快照层在中段平滑向左滑出并在结束后自动释放
+      await tester.tapAt(const Offset(720, 300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(pageNum(), 2);
+      if (find.byKey(const ValueKey('book-cover-snapshot-transform')).evaluate().isNotEmpty) {
+        final tx = tester.widget<Transform>(
+          find.byKey(const ValueKey('book-cover-snapshot-transform')),
+        );
+        expect(tx.transform.getTranslation().x, lessThan(0));
+      }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book-cover-turn-snapshot')), findsNothing);
+
+      // 2. 向左轻滑未达阈值（仅 60px < 22%）松手 -> 应回弹并留在第 2 页
+      final cancelGesture = await tester.startGesture(const Offset(500, 300));
+      await tester.pump();
+      await cancelGesture.moveBy(const Offset(-25, 0));
+      await tester.pump();
+      await cancelGesture.moveBy(const Offset(-35, 0));
+      await tester.pump();
+      await cancelGesture.up();
+      await tester.pumpAndSettle();
+      expect(pageNum(), 2);
+
+      // 3. 向左拖动超过阈值（320px > 22%）松手 -> 翻到第 3 页
+      final commitGesture = await tester.startGesture(const Offset(600, 300));
+      await tester.pump();
+      await commitGesture.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await commitGesture.moveBy(const Offset(-140, 0));
+      await tester.pump();
+      await commitGesture.moveBy(const Offset(-150, 0));
+      await tester.pump();
+      await commitGesture.up();
+      await tester.pumpAndSettle();
+      expect(pageNum(), 3);
+
+      // 4. 向右拖动超过阈值（320px）松手 -> 翻回第 2 页
+      final backGesture = await tester.startGesture(const Offset(200, 300));
+      await tester.pump();
+      await backGesture.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await backGesture.moveBy(const Offset(140, 0));
+      await tester.pump();
+      await backGesture.moveBy(const Offset(150, 0));
+      await tester.pump();
+      await backGesture.up();
+      await tester.pumpAndSettle();
+      expect(pageNum(), 2);
     });
   });
 }

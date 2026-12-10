@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
 import 'package:moyue_application/models/book_models.dart';
@@ -95,6 +99,7 @@ class _BookTocBookmarksSheet extends StatefulWidget {
 class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
   int _tab = 0; // 0 = TOC, 1 = Bookmarks
   bool _reversed = false;
+  bool _switchingViaTap = false;
   late final List<BookTocEntry> _flatToc = BookTocEntry.flatten(
     widget.index.toc.isNotEmpty
         ? widget.index.toc
@@ -105,17 +110,61 @@ class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
   );
   late final List<BookBookmark> _bookmarks = List.of(widget.initialBookmarks);
   final ScrollController _tocScroll = ScrollController();
+  final PageController _pageController = PageController();
+  final ValueNotifier<double> _pageProgress = ValueNotifier<double>(0.0);
 
   @override
   void initState() {
     super.initState();
+    _pageController.addListener(_handlePageScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrent());
   }
 
   @override
   void dispose() {
+    _pageController.removeListener(_handlePageScroll);
+    _pageController.dispose();
+    _pageProgress.dispose();
     _tocScroll.dispose();
     super.dispose();
+  }
+
+  void _handlePageScroll() {
+    if (!_pageController.hasClients) return;
+    final page = (_pageController.page ?? _tab.toDouble()).clamp(0.0, 1.0);
+    if ((page - _pageProgress.value).abs() > 0.001 ||
+        page == 0.0 ||
+        page == 1.0) {
+      _pageProgress.value = page;
+    }
+  }
+
+  void _selectTab(int index, {required bool inkMode, required bool reduced}) {
+    if (index == _tab) return;
+    setState(() => _tab = index);
+    if (!_pageController.hasClients) {
+      _pageProgress.value = index.toDouble();
+      return;
+    }
+    if (inkMode) {
+      _pageController.jumpToPage(index);
+      _pageProgress.value = index.toDouble();
+      return;
+    }
+    _switchingViaTap = true;
+    unawaited(
+      _pageController
+          .animateToPage(
+            index,
+            duration: reduced
+                ? MoyueMotion.reducedFade
+                : const Duration(milliseconds: 240),
+            curve: MoyueMotion.continuityCurve,
+          )
+          .whenComplete(() {
+            _switchingViaTap = false;
+          }),
+    );
   }
 
   int _currentDisplayIndex(List<BookTocEntry> entries) {
@@ -149,10 +198,144 @@ class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
     final zh = _isChinese(context);
     final entries = _reversed ? _flatToc.reversed.toList() : _flatToc;
     final currentIdx = _currentDisplayIndex(entries);
     final maxHeight = MediaQuery.sizeOf(context).height * 0.72;
+
+    final tocPage = ListView.builder(
+      key: const PageStorageKey<String>('book-toc-list'),
+      controller: _tocScroll,
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 20),
+      itemCount: entries.length,
+      itemBuilder: (context, i) {
+        final entry = entries[i];
+        final isCurrent = i == currentIdx;
+        final pct =
+            widget.index.bookFractionFor(
+              chapterIndex: entry.chapterIndex,
+              chapterFraction: 0,
+            ) *
+            100;
+        return _TocEntryRow(
+          entry: entry,
+          isCurrent: isCurrent,
+          percentLabel: '${pct.round()}%',
+          inkMode: inkMode,
+          onTap: () => Navigator.of(context).pop(BookTocSelection(entry)),
+        );
+      },
+    );
+
+    final bookmarksPage = _bookmarks.isEmpty
+        ? Center(
+            child: Text(
+              zh ? '还没有书签  轻点底部书签按钮即可记录当前位置' : 'No bookmarks yet',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          )
+        : ListView.separated(
+            key: const PageStorageKey<String>('book-bookmarks-list'),
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
+            itemCount: _bookmarks.length,
+            separatorBuilder: (_, _) => Divider(
+              height: 1,
+              thickness: 0.6,
+              color: colors.outlineVariant.withValues(alpha: 0.5),
+            ),
+            itemBuilder: (context, i) {
+              final bm = _bookmarks[i];
+              final timeLabel = DateFormat(
+                'M月d日 HH:mm',
+              ).format(bm.createdAt.toLocal());
+              return InkWell(
+                onTap: () =>
+                    Navigator.of(context).pop(BookBookmarkSelection(bm)),
+                borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              bm.chapterTitle.isEmpty
+                                  ? (zh
+                                        ? '第 ${bm.chapterIndex + 1} 章'
+                                        : 'Chapter ${bm.chapterIndex + 1}')
+                                  : bm.chapterTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${(bm.fraction * 100).toStringAsFixed(1)}%',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            key: ValueKey('delete-bookmark-${bm.id}'),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () async {
+                              await widget.onDeleteBookmark(bm);
+                              if (!mounted) return;
+                              setState(() {
+                                _bookmarks.removeWhere(
+                                  (item) => item.id == bm.id,
+                                );
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                      if (bm.excerpt.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          bm.excerpt,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            height: 1.5,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 5),
+                      Text(
+                        timeLabel,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant.withValues(
+                            alpha: 0.72,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
 
     return SafeArea(
       top: false,
@@ -165,53 +348,85 @@ class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
               padding: const EdgeInsets.fromLTRB(16, 4, 12, 12),
               child: SizedBox(
                 height: 40,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    _SegmentedPill(
-                      key: const ValueKey('book-toc-tab-switcher'),
-                      inkMode: inkMode,
-                      height: 40,
-                      outerPadding: 3.5,
-                      itemGap: 6,
-                      itemMinWidth: 68,
-                      horizontalPadding: 15,
-                      items: [
-                        zh ? '目录' : 'Contents',
-                        _bookmarks.isEmpty
-                            ? (zh ? '书签' : 'Bookmarks')
-                            : '${zh ? '书签' : 'Bookmarks'} ${_bookmarks.length}',
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _pageProgress,
+                  builder: (context, progress, _) {
+                    final tocActionOpacity = (1.0 - progress).clamp(0.0, 1.0);
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        _SegmentedPill(
+                          key: const ValueKey('book-toc-tab-switcher'),
+                          inkMode: inkMode,
+                          progress: progress,
+                          itemKeyPrefix: 'book-toc-tab',
+                          height: 40,
+                          outerPadding: 3.5,
+                          itemGap: 6,
+                          itemMinWidth: 68,
+                          horizontalPadding: 15,
+                          items: [
+                            zh ? '目录' : 'Contents',
+                            _bookmarks.isEmpty
+                                ? (zh ? '书签' : 'Bookmarks')
+                                : '${zh ? '书签' : 'Bookmarks'} ${_bookmarks.length}',
+                          ],
+                          selectedIndex: _tab,
+                          onSelected: (index) => _selectTab(
+                            index,
+                            inkMode: inkMode,
+                            reduced: reduced,
+                          ),
+                        ),
+                        const Spacer(),
+                        IgnorePointer(
+                          ignoring: progress > 0.5,
+                          child: Opacity(
+                            opacity: tocActionOpacity,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  key: const ValueKey(
+                                    'book-toc-locate-current',
+                                  ),
+                                  icon: const Icon(
+                                    Icons.my_location_rounded,
+                                    size: 19,
+                                  ),
+                                  tooltip: zh
+                                      ? '定位当前章'
+                                      : 'Locate current chapter',
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 40,
+                                    height: 40,
+                                  ),
+                                  onPressed: _scrollToCurrent,
+                                ),
+                                const SizedBox(width: 2),
+                                IconButton(
+                                  key: const ValueKey('book-toc-reverse-order'),
+                                  icon: const Icon(
+                                    Icons.swap_vert_rounded,
+                                    size: 20,
+                                  ),
+                                  tooltip: zh ? '切换正序或倒序' : 'Reverse order',
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 40,
+                                    height: 40,
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => _reversed = !_reversed),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ],
-                      selectedIndex: _tab,
-                      onSelected: (index) => setState(() => _tab = index),
-                    ),
-                    const Spacer(),
-                    if (_tab == 0) ...[
-                      IconButton(
-                        key: const ValueKey('book-toc-locate-current'),
-                        icon: const Icon(Icons.my_location_rounded, size: 19),
-                        tooltip: zh ? '定位当前章' : 'Locate current chapter',
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 40,
-                          height: 40,
-                        ),
-                        onPressed: _scrollToCurrent,
-                      ),
-                      const SizedBox(width: 2),
-                      IconButton(
-                        key: const ValueKey('book-toc-reverse-order'),
-                        icon: const Icon(Icons.swap_vert_rounded, size: 20),
-                        tooltip: zh ? '切换正序或倒序' : 'Reverse order',
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 40,
-                          height: 40,
-                        ),
-                        onPressed: () => setState(() => _reversed = !_reversed),
-                      ),
-                    ],
-                  ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -223,141 +438,19 @@ class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
                   : colors.outlineVariant.withValues(alpha: 0.55),
             ),
             Expanded(
-              child: _tab == 0
-                  ? ListView.builder(
-                      controller: _tocScroll,
-                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 20),
-                      itemCount: entries.length,
-                      itemBuilder: (context, i) {
-                        final entry = entries[i];
-                        final isCurrent = i == currentIdx;
-                        final pct =
-                            widget.index.bookFractionFor(
-                              chapterIndex: entry.chapterIndex,
-                              chapterFraction: 0,
-                            ) *
-                            100;
-                        return _TocEntryRow(
-                          entry: entry,
-                          isCurrent: isCurrent,
-                          percentLabel: '${pct.round()}%',
-                          inkMode: inkMode,
-                          onTap: () => Navigator.of(
-                            context,
-                          ).pop(BookTocSelection(entry)),
-                        );
-                      },
-                    )
-                  : _bookmarks.isEmpty
-                  ? Center(
-                      child: Text(
-                        zh ? '还没有书签  轻点底部书签按钮即可记录当前位置' : 'No bookmarks yet',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
-                      itemCount: _bookmarks.length,
-                      separatorBuilder: (_, _) => Divider(
-                        height: 1,
-                        thickness: 0.6,
-                        color: colors.outlineVariant.withValues(alpha: 0.5),
-                      ),
-                      itemBuilder: (context, i) {
-                        final bm = _bookmarks[i];
-                        final timeLabel = DateFormat(
-                          'M月d日 HH:mm',
-                        ).format(bm.createdAt.toLocal());
-                        return InkWell(
-                          onTap: () => Navigator.of(
-                            context,
-                          ).pop(BookBookmarkSelection(bm)),
-                          borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 12,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        bm.chapterTitle.isEmpty
-                                            ? (zh
-                                                  ? '第 ${bm.chapterIndex + 1} 章'
-                                                  : 'Chapter ${bm.chapterIndex + 1}')
-                                            : bm.chapterTitle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '${(bm.fraction * 100).toStringAsFixed(1)}%',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    IconButton(
-                                      key: ValueKey('delete-bookmark-${bm.id}'),
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 18,
-                                      ),
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () async {
-                                        await widget.onDeleteBookmark(bm);
-                                        if (!mounted) return;
-                                        setState(() {
-                                          _bookmarks.removeWhere(
-                                            (item) => item.id == bm.id,
-                                          );
-                                        });
-                                      },
-                                    ),
-                                  ],
-                                ),
-                                if (bm.excerpt.isNotEmpty) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    bm.excerpt,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                      height: 1.5,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: 5),
-                                Text(
-                                  timeLabel,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colors.onSurfaceVariant.withValues(
-                                      alpha: 0.72,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+              child: PageView(
+                key: const ValueKey('book-toc-page-view'),
+                controller: _pageController,
+                physics: inkMode
+                    ? const NeverScrollableScrollPhysics()
+                    : const ClampingScrollPhysics(),
+                onPageChanged: (index) {
+                  if (!_switchingViaTap && _tab != index) {
+                    setState(() => _tab = index);
+                  }
+                },
+                children: [tocPage, bookmarksPage],
+              ),
             ),
           ],
         ),
@@ -1107,11 +1200,13 @@ class _SegmentedPill extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelected,
     required this.inkMode,
+    this.progress,
     this.height = 34,
     this.outerPadding = 3,
     this.itemGap = 4,
     this.itemMinWidth = 0,
     this.horizontalPadding = 12,
+    this.itemKeyPrefix,
     super.key,
   });
 
@@ -1119,19 +1214,77 @@ class _SegmentedPill extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
   final bool inkMode;
+
+  /// Optional continuous tab progress (`0.0 .. items.length - 1`) driven by a
+  /// [PageController] so the sliding thumb stays locked 1:1 with page motion.
+  final double? progress;
   final double height;
   final double outerPadding;
   final double itemGap;
   final double itemMinWidth;
   final double horizontalPadding;
+  final String? itemKeyPrefix;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final reduced = moyueReduceMotionOf(context);
+    final direction = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
     final innerHeight = (height - outerPadding * 2).clamp(24.0, height);
     final outerRadius = inkMode ? 4.0 : 11.0;
     final innerRadius = inkMode ? 2.0 : 8.0;
+
+    final baseStyle = (theme.textTheme.labelMedium ?? const TextStyle())
+        .copyWith(height: 1.1, fontWeight: FontWeight.w600);
+    var maxTextWidth = 0.0;
+    for (final label in items) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: baseStyle),
+        maxLines: 1,
+        textDirection: direction,
+        textScaler: textScaler,
+      )..layout();
+      if (painter.width > maxTextWidth) maxTextWidth = painter.width;
+      painter.dispose();
+    }
+    final slotWidth = math.max(
+      itemMinWidth,
+      maxTextWidth.ceilToDouble() + horizontalPadding * 2,
+    );
+    final count = items.length;
+    final innerWidth =
+        slotWidth * count + itemGap * math.max(0, count - 1);
+    final maxIdx = math.max(0, count - 1).toDouble();
+    final effectiveProgress =
+        (progress ?? selectedIndex.toDouble()).clamp(0.0, maxIdx);
+    final thumbLeft = effectiveProgress * (slotWidth + itemGap);
+
+    final thumb = DecoratedBox(
+      key: itemKeyPrefix == null
+          ? null
+          : ValueKey('$itemKeyPrefix-thumb'),
+      decoration: BoxDecoration(
+        color: inkMode ? colors.onSurface : colors.surface,
+        borderRadius: BorderRadius.circular(innerRadius),
+        border: !inkMode
+            ? Border.all(
+                color: colors.outlineVariant.withValues(alpha: 0.45),
+                width: 0.6,
+              )
+            : null,
+      ),
+    );
+
+    final activeColor = inkMode ? colors.surface : colors.onSurface;
+    final inactiveColor = colors.onSurfaceVariant;
+    final animDuration = inkMode
+        ? Duration.zero
+        : reduced
+        ? MoyueMotion.reducedFade
+        : const Duration(milliseconds: 220);
+
     return Container(
       height: height,
       padding: EdgeInsets.all(outerPadding),
@@ -1142,52 +1295,82 @@ class _SegmentedPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(outerRadius),
         border: inkMode ? Border.all(color: colors.onSurface) : null,
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0 && itemGap > 0) SizedBox(width: itemGap),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => onSelected(i),
-              child: AnimatedContainer(
-                duration: inkMode
-                    ? Duration.zero
-                    : const Duration(milliseconds: 140),
-                height: innerHeight,
-                constraints: BoxConstraints(minWidth: itemMinWidth),
-                alignment: Alignment.center,
-                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-                decoration: BoxDecoration(
-                  color: i == selectedIndex
-                      ? (inkMode ? colors.onSurface : colors.surface)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(innerRadius),
-                  border: !inkMode && i == selectedIndex
-                      ? Border.all(
-                          color: colors.outlineVariant.withValues(alpha: 0.45),
-                          width: 0.6,
-                        )
-                      : null,
-                ),
-                child: Text(
-                  items[i],
-                  maxLines: 1,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    height: 1.1,
-                    fontWeight: i == selectedIndex
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                    color: i == selectedIndex
-                        ? (inkMode ? colors.surface : colors.onSurface)
-                        : colors.onSurfaceVariant,
-                  ),
-                ),
+      child: SizedBox(
+        width: innerWidth,
+        height: innerHeight,
+        child: Stack(
+          children: [
+            if (progress != null)
+              Positioned(
+                left: thumbLeft,
+                top: 0,
+                bottom: 0,
+                width: slotWidth,
+                child: thumb,
+              )
+            else
+              AnimatedPositioned(
+                duration: animDuration,
+                curve: MoyueMotion.continuityCurve,
+                left: thumbLeft,
+                top: 0,
+                bottom: 0,
+                width: slotWidth,
+                child: thumb,
               ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < count; i++) ...[
+                  if (i > 0 && itemGap > 0) SizedBox(width: itemGap),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onSelected(i),
+                    child: SizedBox(
+                      key: itemKeyPrefix == null
+                          ? null
+                          : ValueKey('$itemKeyPrefix-$i'),
+                      width: slotWidth,
+                      height: innerHeight,
+                      child: Center(
+                        child: progress != null
+                            ? Text(
+                                items[i],
+                                maxLines: 1,
+                                style: baseStyle.copyWith(
+                                  fontWeight:
+                                      (effectiveProgress - i).abs() < 0.5
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: Color.lerp(
+                                    inactiveColor,
+                                    activeColor,
+                                    (1.0 - (effectiveProgress - i).abs())
+                                        .clamp(0.0, 1.0),
+                                  ),
+                                ),
+                              )
+                            : AnimatedDefaultTextStyle(
+                                duration: animDuration,
+                                curve: MoyueMotion.continuityCurve,
+                                style: baseStyle.copyWith(
+                                  fontWeight: i == selectedIndex
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: i == selectedIndex
+                                      ? activeColor
+                                      : inactiveColor,
+                                ),
+                                child: Text(items[i], maxLines: 1),
+                              ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
-        ],
+        ),
       ),
     );
   }

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -96,13 +98,38 @@ class _BookReaderPageState extends State<BookReaderPage>
   double _chapterFraction = 0.0;
   double _bookFraction = 0.0;
 
-  // Subtle horizontal page-turn glide animation for EPUB in Paper Mode.
-  late final AnimationController _epubTurnAnim = AnimationController(
+  // Unified paper-sheet cover page-turn animation + interactive drag state
+  // (used for both EPUB and TXT in paged mode; Ink Mode stays Duration.zero).
+  final GlobalKey _pageCaptureKey = GlobalKey();
+  late final AnimationController _coverTurnAnim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 190),
-    value: 1.0,
+    duration: const Duration(milliseconds: 260),
+    value: 0.0,
   );
-  int _epubTurnDirection = 1;
+  ui.Image? _turnSnapshot;
+  int _turnDirection = 1; // +1 = next page, -1 = previous page
+  bool _turnReduced = false;
+  bool _draggingPage = false;
+  int _dragDirection = 0;
+  double _dragDx = 0.0;
+  bool _dragEdgeBounce = false;
+  int _dragSessionId = 0;
+  ({
+    int chapterIndex,
+    int txtPageIndex,
+    int txtCharOffset,
+    double scrollPixels,
+    double chapterFraction,
+    double bookFraction,
+  })?
+  _dragOrigin;
+
+  // Multi-frame scroll target anchor so cross-chapter bookmark / progress jumps
+  // land accurately even when EPUB HtmlWidget or images finish sizing after frame 1.
+  double? _pendingScrollTargetFraction;
+  int _pendingScrollTargetGeneration = 0;
+  Timer? _pendingScrollSettleTimer;
+  bool _applyingPendingScroll = false;
 
   // Progress slider live scrubbing + undo-jump anchor
   double? _sliderPreviewFraction;
@@ -138,6 +165,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   void dispose() {
     _scrubThrottleTimer?.cancel();
+    _pendingScrollSettleTimer?.cancel();
     _flushProgressNow();
     _progressSession.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -145,11 +173,104 @@ class _BookReaderPageState extends State<BookReaderPage>
     _scrollController.dispose();
     _txtPageController?.dispose();
     _pageTurnGuide.dispose();
-    _epubTurnAnim.dispose();
+    _disposeTurnSnapshot();
+    _coverTurnAnim.dispose();
     _chromeBackdropActive.dispose();
     _settings.removeListener(_onSettingsChanged);
     _engine?.dispose();
     super.dispose();
+  }
+
+  void _disposeTurnSnapshot() {
+    _turnSnapshot?.dispose();
+    _turnSnapshot = null;
+  }
+
+  void _clearPendingScrollTarget() {
+    _pendingScrollSettleTimer?.cancel();
+    _pendingScrollSettleTimer = null;
+    _pendingScrollTargetFraction = null;
+  }
+
+  void _armPendingScrollTarget(double fraction, int generation) {
+    _pendingScrollSettleTimer?.cancel();
+    _pendingScrollTargetFraction = fraction.clamp(0.0, 1.0);
+    _pendingScrollTargetGeneration = generation;
+    _pendingScrollSettleTimer = Timer(const Duration(milliseconds: 450), () {
+      if (_pendingScrollTargetGeneration == generation) {
+        _pendingScrollTargetFraction = null;
+      }
+      _pendingScrollSettleTimer = null;
+    });
+  }
+
+  void _applyPendingScrollTarget() {
+    final targetFraction = _pendingScrollTargetFraction;
+    if (!mounted ||
+        targetFraction == null ||
+        _pendingScrollTargetGeneration != _openChapterGeneration ||
+        !_scrollController.hasClients) {
+      return;
+    }
+    final pos = _scrollController.position;
+    final max = pos.maxScrollExtent;
+    if (max <= 0) return;
+    final targetPixels = (max * targetFraction).clamp(0.0, max);
+    if ((pos.pixels - targetPixels).abs() > 0.5) {
+      _applyingPendingScroll = true;
+      try {
+        _scrollController.jumpTo(targetPixels);
+      } finally {
+        _applyingPendingScroll = false;
+      }
+    }
+    final engine = _engine;
+    final viewport = pos.viewportDimension;
+    final totalPages = viewport > 0
+        ? math.max(1, ((max + viewport) / viewport).ceil())
+        : 1;
+    final pageIdx = viewport > 0
+        ? (targetPixels / viewport).round().clamp(0, totalPages - 1)
+        : 0;
+    final bookFrac = engine == null
+        ? _bookFraction
+        : engine.index.bookFractionFor(
+            chapterIndex: _chapterIndex,
+            chapterFraction: targetFraction,
+          );
+    final nextTxtCharOffset = _document.kind == DocumentKind.txt
+        ? (targetFraction * _currentChapterTotalChars()).round().clamp(
+            0,
+            _currentChapterTotalChars(),
+          )
+        : _txtCharOffset;
+    if ((bookFrac - _bookFraction).abs() > 0.0005 ||
+        (targetFraction - _chapterFraction).abs() > 0.0005 ||
+        pageIdx != _epubPageIndex ||
+        totalPages != _epubTotalPages ||
+        nextTxtCharOffset != _txtCharOffset) {
+      setState(() {
+        _chapterFraction = targetFraction;
+        _bookFraction = bookFrac;
+        _epubPageIndex = pageIdx;
+        _epubTotalPages = totalPages;
+        _txtCharOffset = nextTxtCharOffset;
+      });
+    }
+  }
+
+  int _chapterTotalCharsOf(BookChapterContent? chapter) {
+    if (chapter == null || chapter.paragraphs.isEmpty) return 0;
+    var total = 0;
+    for (final p in chapter.paragraphs) {
+      total += p.length + 1;
+    }
+    return total;
+  }
+
+  int _currentChapterTotalChars() {
+    if (_txtPages.isNotEmpty) return math.max(1, _txtPages.last.endCharOffset);
+    return _chapterTotalCharsOf(_chapter);
   }
 
   @override
@@ -278,28 +399,36 @@ class _BookReaderPageState extends State<BookReaderPage>
     bool useFractionForTxt = false,
     bool jumpToLastPage = false,
     bool recordProgress = true,
-    int? turnDirection,
   }) async {
     final engine = _engine;
     if (engine == null || engine.chapterCount == 0) return;
     final generation = ++_openChapterGeneration;
+    _clearPendingScrollTarget();
     final clamped = index.clamp(0, engine.chapterCount - 1);
     final sameChapter = clamped == _chapterIndex && _chapter != null;
-    final clampedFraction = jumpToLastPage
-        ? 1.0
-        : initialFraction.clamp(0.0, 1.0);
+    final isTxt = _document.kind == DocumentKind.txt;
+    final isPaged = _settings.value.readingMode == BookReadingMode.paged;
+
+    double resolveScrollFraction(BookChapterContent? chapter) {
+      if (jumpToLastPage) return 1.0;
+      if (initialFraction > 0) return initialFraction.clamp(0.0, 1.0);
+      if (isTxt && initialCharOffset > 0) {
+        final total = _chapterTotalCharsOf(chapter);
+        if (total > 0) return (initialCharOffset / total).clamp(0.0, 1.0);
+      }
+      return 0.0;
+    }
 
     // Fast in-chapter jump (e.g. clicking a bookmark or dragging the progress
     // slider in a single-chapter / multi-page book).
     if (sameChapter) {
       _pageTurnGuide.clear();
-      if (_document.kind == DocumentKind.txt &&
-          _settings.value.readingMode == BookReadingMode.paged &&
-          _txtPages.isNotEmpty) {
+      final resolvedFraction = resolveScrollFraction(_chapter);
+      if (isTxt && isPaged && _txtPages.isNotEmpty) {
         final targetPage = jumpToLastPage
             ? _txtPages.length - 1
             : useFractionForTxt
-            ? (clampedFraction * (_txtPages.length - 1)).round().clamp(
+            ? (resolvedFraction * (_txtPages.length - 1)).round().clamp(
                 0,
                 _txtPages.length - 1,
               )
@@ -312,20 +441,31 @@ class _BookReaderPageState extends State<BookReaderPage>
 
       final bookFrac = engine.index.bookFractionFor(
         chapterIndex: clamped,
-        chapterFraction: clampedFraction,
+        chapterFraction: resolvedFraction,
       );
       setState(() {
         _txtCharOffset = initialCharOffset;
-        _chapterFraction = clampedFraction;
+        _chapterFraction = resolvedFraction;
         _bookFraction = bookFrac;
       });
       if (_scrollController.hasClients) {
         final max = _scrollController.position.maxScrollExtent;
-        final target = jumpToLastPage
-            ? max
-            : (max * clampedFraction).clamp(0.0, max);
-        _scrollController.jumpTo(target);
-        _syncEpubMetrics();
+        if (max > 0) {
+          final target = jumpToLastPage
+              ? max
+              : (max * resolvedFraction).clamp(0.0, max);
+          _applyingPendingScroll = true;
+          try {
+            _scrollController.jumpTo(target);
+          } finally {
+            _applyingPendingScroll = false;
+          }
+          _syncEpubMetrics();
+        } else if (jumpToLastPage || resolvedFraction > 0) {
+          _armPendingScrollTarget(resolvedFraction, generation);
+        }
+      } else if (jumpToLastPage || resolvedFraction > 0) {
+        _armPendingScrollTarget(resolvedFraction, generation);
       }
       if (recordProgress) _scheduleProgressSave();
       return;
@@ -334,10 +474,15 @@ class _BookReaderPageState extends State<BookReaderPage>
     final chapter = await engine.loadChapter(clamped);
     if (!mounted || generation != _openChapterGeneration) return;
 
+    final resolvedFraction = resolveScrollFraction(chapter);
     _pageTurnGuide.clear();
     _txtPaginationSignature = '';
     _pendingJumpToLastPage = jumpToLastPage;
-    _pendingJumpFraction = useFractionForTxt ? clampedFraction : null;
+    _pendingJumpFraction = useFractionForTxt ? resolvedFraction : null;
+    final usesScrollViewport = !isTxt || !isPaged;
+    if (usesScrollViewport && (jumpToLastPage || resolvedFraction > 0)) {
+      _armPendingScrollTarget(resolvedFraction, generation);
+    }
     setState(() {
       _chapterIndex = clamped;
       _chapter = chapter;
@@ -345,33 +490,29 @@ class _BookReaderPageState extends State<BookReaderPage>
       _txtPageIndex = 0;
       _epubPageIndex = 0;
       _epubTotalPages = 1;
-      _chapterFraction = clampedFraction;
+      _chapterFraction = resolvedFraction;
       _bookFraction = engine.index.bookFractionFor(
         chapterIndex: clamped,
-        chapterFraction: clampedFraction,
+        chapterFraction: resolvedFraction,
       );
     });
 
-    if (turnDirection != null && _document.kind == DocumentKind.epub) {
-      _playEpubTurnSlide(turnDirection);
-    }
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _openChapterGeneration) return;
-      if (_scrollController.hasClients) {
-        final max = _scrollController.position.maxScrollExtent;
-        final target = jumpToLastPage
-            ? max
-            : (max * clampedFraction).clamp(0.0, max);
-        _scrollController.jumpTo(target);
+      if (_pendingScrollTargetFraction != null) {
+        _applyPendingScrollTarget();
+      } else if (_scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+        _syncEpubMetrics();
       }
-      _syncEpubMetrics();
     });
 
     if (recordProgress) _scheduleProgressSave();
   }
 
   void _onSliderChangeStart(double value) {
+    _clearPendingScrollTarget();
+    _finishOrClearTurnAnimation();
     _recordJumpOrigin();
     _scrubThrottleTimer?.cancel();
     _scrubThrottleTimer = null;
@@ -484,22 +625,326 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (recordProgress) _scheduleProgressSave();
   }
 
-  void _playEpubTurnSlide(int direction) {
-    final inkMode = MoyueMotion.isInkModeOf(context);
-    final reduced = moyueReduceMotionOf(context);
-    if (inkMode || reduced) {
-      _epubTurnAnim.value = 1.0;
+  ui.Image? _captureCurrentPageSnapshot() {
+    final ctx = _pageCaptureKey.currentContext;
+    if (ctx == null) return null;
+    final ro = ctx.findRenderObject();
+    if (ro is! RenderRepaintBoundary || ro.debugNeedsPaint) return null;
+    try {
+      final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.5);
+      return ro.toImageSync(pixelRatio: dpr);
+    } on Object {
+      return null;
+    }
+  }
+
+  void _finishOrClearTurnAnimation() {
+    _coverTurnAnim.stop();
+    _coverTurnAnim.value = 0.0;
+    _draggingPage = false;
+    _dragDirection = 0;
+    _dragDx = 0.0;
+    _dragEdgeBounce = false;
+    _dragOrigin = null;
+    _disposeTurnSnapshot();
+  }
+
+  void _startCoverTurnAnimation(
+    ui.Image? snapshot, {
+    required int direction,
+    required bool reduced,
+  }) {
+    if (snapshot == null || !mounted) {
+      snapshot?.dispose();
       return;
     }
-    _epubTurnDirection = direction >= 0 ? 1 : -1;
-    _epubTurnAnim.forward(from: 0.0);
+    _disposeTurnSnapshot();
+    _turnSnapshot = snapshot;
+    _turnDirection = direction >= 0 ? 1 : -1;
+    _turnReduced = reduced;
+    _dragEdgeBounce = false;
+    _dragDx = 0.0;
+    _coverTurnAnim.value = 0.0;
+    setState(() {});
+    final duration = reduced
+        ? MoyueMotion.reducedFade
+        : const Duration(milliseconds: 260);
+    unawaited(
+      _coverTurnAnim
+          .animateTo(1.0, duration: duration, curve: Curves.easeOutCubic)
+          .whenComplete(() {
+            if (!mounted) return;
+            if (identical(_turnSnapshot, snapshot)) {
+              setState(() {
+                _disposeTurnSnapshot();
+                _coverTurnAnim.value = 0.0;
+              });
+            }
+          }),
+    );
+  }
+
+  InkPageTurnPlan? _computeEpubPagePlan(int direction) {
+    if (!_scrollController.hasClients) return null;
+    final pos = _scrollController.position;
+    return computeInkPageTurnPlan(
+      currentPixels: pos.pixels,
+      minScrollExtent: pos.minScrollExtent,
+      maxScrollExtent: pos.maxScrollExtent,
+      viewportDimension: pos.viewportDimension,
+      topObstacle: 0,
+      bottomObstacle: 0,
+      textScale: (_settings.value.fontSize / 17.0).clamp(0.8, 1.5),
+      direction: direction,
+    );
+  }
+
+  bool _canTurnInDirection(int direction) {
+    final engine = _engine;
+    if (engine == null || engine.chapterCount == 0) return false;
+    if (_document.kind == DocumentKind.txt) {
+      if (direction > 0) {
+        return _txtPageIndex + 1 < _txtPages.length ||
+            _chapterIndex + 1 < engine.chapterCount;
+      }
+      return _txtPageIndex > 0 || _chapterIndex > 0;
+    }
+    if (_computeEpubPagePlan(direction) != null) return true;
+    return direction > 0
+        ? _chapterIndex + 1 < engine.chapterCount
+        : _chapterIndex > 0;
+  }
+
+  void _onPageDragStart(DragStartDetails details) {
+    final engine = _engine;
+    if (engine == null || _loading) return;
+    _clearPendingScrollTarget();
+    if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
+      setState(_finishOrClearTurnAnimation);
+    }
+    final snapshot = _captureCurrentPageSnapshot();
+    _dragSessionId++;
+    _dragOrigin = (
+      chapterIndex: _chapterIndex,
+      txtPageIndex: _txtPageIndex,
+      txtCharOffset: _txtCharOffset,
+      scrollPixels: _scrollController.hasClients
+          ? _scrollController.position.pixels
+          : 0.0,
+      chapterFraction: _chapterFraction,
+      bookFraction: _bookFraction,
+    );
+    _turnSnapshot = snapshot;
+    _turnReduced = moyueReduceMotionOf(context);
+    _draggingPage = true;
+    _dragDirection = 0;
+    _dragDx = 0.0;
+    _dragEdgeBounce = false;
+    _coverTurnAnim.value = 0.0;
+  }
+
+  void _onPageDragUpdate(DragUpdateDetails details, double viewportWidth) {
+    if (!_draggingPage) return;
+    _dragDx += details.delta.dx;
+    if (_dragDirection == 0 && _dragDx.abs() > 4.0) {
+      final dir = _dragDx < 0 ? 1 : -1;
+      _dragDirection = dir;
+      _turnDirection = dir;
+      if (!_canTurnInDirection(dir)) {
+        _dragEdgeBounce = true;
+        _disposeTurnSnapshot();
+      } else {
+        _prepareTargetPageForDrag(dir, _dragSessionId);
+      }
+      setState(() {});
+    }
+    if (_dragDirection == 0) return;
+    if (_dragEdgeBounce) {
+      final clampedBounce = (_dragDx * 0.16).clamp(-48.0, 48.0);
+      _dragDx = clampedBounce / 0.16;
+      setState(() {});
+      return;
+    }
+    final raw = _dragDirection > 0 ? -_dragDx : _dragDx;
+    _coverTurnAnim.value = (raw / math.max(1.0, viewportWidth)).clamp(0.0, 1.0);
+  }
+
+  void _prepareTargetPageForDrag(int direction, int sessionId) {
+    final engine = _engine;
+    if (engine == null) return;
+    if (_document.kind == DocumentKind.txt) {
+      if (direction > 0) {
+        if (_txtPageIndex + 1 < _txtPages.length) {
+          _jumpTxtToPage(_txtPageIndex + 1, recordProgress: false);
+        } else if (_chapterIndex + 1 < engine.chapterCount) {
+          unawaited(
+            _openChapter(_chapterIndex + 1, recordProgress: false),
+          );
+        }
+      } else {
+        if (_txtPageIndex > 0) {
+          _jumpTxtToPage(_txtPageIndex - 1, recordProgress: false);
+        } else if (_chapterIndex > 0) {
+          unawaited(
+            _openChapter(
+              _chapterIndex - 1,
+              jumpToLastPage: true,
+              recordProgress: false,
+            ),
+          );
+        }
+      }
+      return;
+    }
+    final plan = _computeEpubPagePlan(direction);
+    if (plan != null && _scrollController.hasClients) {
+      _scrollController.jumpTo(plan.targetPixels);
+      _syncEpubMetrics();
+      return;
+    }
+    if (direction > 0 && _chapterIndex + 1 < engine.chapterCount) {
+      unawaited(
+        _openChapter(_chapterIndex + 1, recordProgress: false).then((_) {
+          if (mounted && sessionId == _dragSessionId) setState(() {});
+        }),
+      );
+    } else if (direction < 0 && _chapterIndex > 0) {
+      unawaited(
+        _openChapter(
+          _chapterIndex - 1,
+          jumpToLastPage: true,
+          recordProgress: false,
+        ).then((_) {
+          if (mounted && sessionId == _dragSessionId) setState(() {});
+        }),
+      );
+    }
+  }
+
+  Future<void> _restoreDragOrigin() async {
+    final origin = _dragOrigin;
+    if (origin == null || !mounted) return;
+    if (origin.chapterIndex != _chapterIndex) {
+      await _openChapter(
+        origin.chapterIndex,
+        initialCharOffset: origin.txtCharOffset,
+        initialFraction: origin.chapterFraction,
+        recordProgress: false,
+      );
+      return;
+    }
+    if (_document.kind == DocumentKind.txt) {
+      _jumpTxtToPage(origin.txtPageIndex, recordProgress: false);
+    } else if (_scrollController.hasClients) {
+      final max = _scrollController.position.maxScrollExtent;
+      _scrollController.jumpTo(origin.scrollPixels.clamp(0.0, max));
+      _syncEpubMetrics();
+    }
+  }
+
+  void _onPageDragEnd(DragEndDetails details, double viewportWidth) {
+    if (!_draggingPage) return;
+    final dir = _dragDirection;
+    final edgeBounce = _dragEdgeBounce;
+    final velocity = details.primaryVelocity ?? 0.0;
+    final sessionId = _dragSessionId;
+    _draggingPage = false;
+
+    if (dir == 0 || edgeBounce) {
+      setState(() {
+        _dragEdgeBounce = false;
+        _dragDx = 0.0;
+        _dragDirection = 0;
+        _dragOrigin = null;
+        _disposeTurnSnapshot();
+      });
+      if (!edgeBounce && velocity.abs() > 240) {
+        if (velocity < 0) {
+          unawaited(_turnNextPage());
+        } else {
+          unawaited(_turnPreviousPage());
+        }
+        return;
+      }
+      if (edgeBounce && velocity.abs() > 220) {
+        showMoyueSnackBar(
+          context,
+          dir > 0
+              ? (_isChinese ? '已读至全书末尾' : 'End of book')
+              : (_isChinese ? '已是第一页' : 'First page'),
+        );
+      }
+      return;
+    }
+
+    final commitByVelocity = dir > 0 ? velocity < -260 : velocity > 260;
+    final commitByDistance = _coverTurnAnim.value > 0.22;
+    final shouldCommit = commitByVelocity || commitByDistance;
+
+    if (shouldCommit) {
+      _noteManualTurn();
+      final remaining = (1.0 - _coverTurnAnim.value).clamp(0.0, 1.0);
+      final ms = (110 + remaining * 130).round();
+      unawaited(
+        _coverTurnAnim
+            .animateTo(
+              1.0,
+              duration: Duration(milliseconds: ms),
+              curve: Curves.easeOutCubic,
+            )
+            .whenComplete(() {
+              if (!mounted || sessionId != _dragSessionId) return;
+              setState(() {
+                _disposeTurnSnapshot();
+                _coverTurnAnim.value = 0.0;
+                _dragDirection = 0;
+                _dragDx = 0.0;
+                _dragOrigin = null;
+              });
+              _scheduleProgressSave();
+            }),
+      );
+    } else {
+      final elapsed = _coverTurnAnim.value.clamp(0.0, 1.0);
+      final ms = (90 + elapsed * 120).round();
+      unawaited(
+        _coverTurnAnim
+            .animateTo(
+              0.0,
+              duration: Duration(milliseconds: ms),
+              curve: Curves.easeOutCubic,
+            )
+            .whenComplete(() async {
+              if (!mounted || sessionId != _dragSessionId) return;
+              await _restoreDragOrigin();
+              if (!mounted || sessionId != _dragSessionId) return;
+              setState(() {
+                _disposeTurnSnapshot();
+                _coverTurnAnim.value = 0.0;
+                _dragDirection = 0;
+                _dragDx = 0.0;
+                _dragOrigin = null;
+              });
+            }),
+      );
+    }
+  }
+
+  void _onPageDragCancel() {
+    if (!_draggingPage) return;
+    _onPageDragEnd(DragEndDetails(), 400.0);
   }
 
   void _onScrollChanged() {
     final engine = _engine;
-    if (engine == null || !_scrollController.hasClients) return;
+    if (engine == null ||
+        !_scrollController.hasClients ||
+        _applyingPendingScroll) {
+      return;
+    }
     final pos = _scrollController.position;
     final max = pos.maxScrollExtent;
+    if (_pendingScrollTargetFraction != null && max <= 0) return;
     final fraction = max > 0 ? (pos.pixels / max).clamp(0.0, 1.0) : 0.0;
     final viewport = pos.viewportDimension;
     final totalPages = viewport > 0
@@ -512,14 +957,22 @@ class _BookReaderPageState extends State<BookReaderPage>
       chapterIndex: _chapterIndex,
       chapterFraction: fraction,
     );
+    final nextTxtCharOffset = _document.kind == DocumentKind.txt
+        ? (fraction * _currentChapterTotalChars()).round().clamp(
+            0,
+            _currentChapterTotalChars(),
+          )
+        : _txtCharOffset;
     if ((bookFrac - _bookFraction).abs() > 0.0005 ||
         pageIdx != _epubPageIndex ||
-        totalPages != _epubTotalPages) {
+        totalPages != _epubTotalPages ||
+        nextTxtCharOffset != _txtCharOffset) {
       setState(() {
         _chapterFraction = fraction;
         _bookFraction = bookFrac;
         _epubPageIndex = pageIdx;
         _epubTotalPages = totalPages;
+        _txtCharOffset = nextTxtCharOffset;
       });
       if (_sliderPreviewFraction == null) _scheduleProgressSave();
     }
@@ -620,118 +1073,114 @@ class _BookReaderPageState extends State<BookReaderPage>
   Future<void> _turnPreviousPage() async {
     final engine = _engine;
     if (engine == null) return;
+    _clearPendingScrollTarget();
+    if (!_canTurnInDirection(-1)) {
+      showMoyueSnackBar(context, _isChinese ? '已是第一页' : 'First page');
+      return;
+    }
     _noteManualTurn();
     final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    ui.Image? snapshot;
+    if (!inkMode) {
+      if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
+        _finishOrClearTurnAnimation();
+      }
+      snapshot = _captureCurrentPageSnapshot();
+    }
+
     final isTxt = _document.kind == DocumentKind.txt;
     if (isTxt) {
       if (_txtPageIndex > 0) {
-        final next = _txtPageIndex - 1;
-        if (inkMode ||
-            _txtPageController == null ||
-            !_txtPageController!.hasClients) {
-          _jumpTxtToPage(next);
-        } else {
-          await _txtPageController!.animateToPage(
-            next,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-          );
-        }
-        return;
-      }
-      if (_chapterIndex > 0) {
+        _jumpTxtToPage(_txtPageIndex - 1);
+      } else if (_chapterIndex > 0) {
         await _openChapter(_chapterIndex - 1, jumpToLastPage: true);
+      }
+      if (!inkMode && mounted) {
+        _startCoverTurnAnimation(snapshot, direction: -1, reduced: reduced);
       } else {
-        showMoyueSnackBar(context, _isChinese ? '已是第一页' : 'First page');
+        snapshot?.dispose();
       }
       return;
     }
 
-    // EPUB paged step with continuation hairline + tactile slide animation
-    if (_scrollController.hasClients) {
-      final pos = _scrollController.position;
-      final plan = computeInkPageTurnPlan(
-        currentPixels: pos.pixels,
-        minScrollExtent: pos.minScrollExtent,
-        maxScrollExtent: pos.maxScrollExtent,
-        viewportDimension: pos.viewportDimension,
-        topObstacle: 0,
-        bottomObstacle: 0,
-        textScale: (_settings.value.fontSize / 17.0).clamp(0.8, 1.5),
-        direction: -1,
-      );
-      if (plan != null) {
-        _scrollController.jumpTo(plan.targetPixels);
-        _pageTurnGuide.show(plan);
-        _playEpubTurnSlide(-1);
-        return;
+    final plan = _computeEpubPagePlan(-1);
+    if (plan != null && _scrollController.hasClients) {
+      _scrollController.jumpTo(plan.targetPixels);
+      if (inkMode) _pageTurnGuide.show(plan);
+      if (!inkMode && mounted) {
+        _startCoverTurnAnimation(snapshot, direction: -1, reduced: reduced);
+      } else {
+        snapshot?.dispose();
       }
+      return;
     }
     if (_chapterIndex > 0) {
-      await _openChapter(
-        _chapterIndex - 1,
-        jumpToLastPage: true,
-        turnDirection: -1,
-      );
+      await _openChapter(_chapterIndex - 1, jumpToLastPage: true);
+      if (!inkMode && mounted) {
+        _startCoverTurnAnimation(snapshot, direction: -1, reduced: reduced);
+      } else {
+        snapshot?.dispose();
+      }
     } else {
-      showMoyueSnackBar(context, _isChinese ? '已是第一页' : 'First page');
+      snapshot?.dispose();
     }
   }
 
   Future<void> _turnNextPage() async {
     final engine = _engine;
     if (engine == null) return;
+    _clearPendingScrollTarget();
+    if (!_canTurnInDirection(1)) {
+      showMoyueSnackBar(context, _isChinese ? '已读至全书末尾' : 'End of book');
+      return;
+    }
     _noteManualTurn();
     final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    ui.Image? snapshot;
+    if (!inkMode) {
+      if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
+        _finishOrClearTurnAnimation();
+      }
+      snapshot = _captureCurrentPageSnapshot();
+    }
+
     final isTxt = _document.kind == DocumentKind.txt;
     if (isTxt) {
       if (_txtPageIndex + 1 < _txtPages.length) {
-        final next = _txtPageIndex + 1;
-        if (inkMode ||
-            _txtPageController == null ||
-            !_txtPageController!.hasClients) {
-          _jumpTxtToPage(next);
-        } else {
-          await _txtPageController!.animateToPage(
-            next,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-          );
-        }
-        return;
-      }
-      if (_chapterIndex + 1 < engine.chapterCount) {
+        _jumpTxtToPage(_txtPageIndex + 1);
+      } else if (_chapterIndex + 1 < engine.chapterCount) {
         await _openChapter(_chapterIndex + 1);
+      }
+      if (!inkMode && mounted) {
+        _startCoverTurnAnimation(snapshot, direction: 1, reduced: reduced);
       } else {
-        showMoyueSnackBar(context, _isChinese ? '已读至全书末尾' : 'End of book');
+        snapshot?.dispose();
       }
       return;
     }
 
-    // EPUB paged step with continuation hairline + tactile slide animation
-    if (_scrollController.hasClients) {
-      final pos = _scrollController.position;
-      final plan = computeInkPageTurnPlan(
-        currentPixels: pos.pixels,
-        minScrollExtent: pos.minScrollExtent,
-        maxScrollExtent: pos.maxScrollExtent,
-        viewportDimension: pos.viewportDimension,
-        topObstacle: 0,
-        bottomObstacle: 0,
-        textScale: (_settings.value.fontSize / 17.0).clamp(0.8, 1.5),
-        direction: 1,
-      );
-      if (plan != null) {
-        _scrollController.jumpTo(plan.targetPixels);
-        _pageTurnGuide.show(plan);
-        _playEpubTurnSlide(1);
-        return;
+    final plan = _computeEpubPagePlan(1);
+    if (plan != null && _scrollController.hasClients) {
+      _scrollController.jumpTo(plan.targetPixels);
+      if (inkMode) _pageTurnGuide.show(plan);
+      if (!inkMode && mounted) {
+        _startCoverTurnAnimation(snapshot, direction: 1, reduced: reduced);
+      } else {
+        snapshot?.dispose();
       }
+      return;
     }
     if (_chapterIndex + 1 < engine.chapterCount) {
-      await _openChapter(_chapterIndex + 1, turnDirection: 1);
+      await _openChapter(_chapterIndex + 1);
+      if (!inkMode && mounted) {
+        _startCoverTurnAnimation(snapshot, direction: 1, reduced: reduced);
+      } else {
+        snapshot?.dispose();
+      }
     } else {
-      showMoyueSnackBar(context, _isChinese ? '已读至全书末尾' : 'End of book');
+      snapshot?.dispose();
     }
   }
 
@@ -757,9 +1206,28 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   int _currentBookmarkAnchorOffset() {
-    if (_document.kind == DocumentKind.txt) return _txtCharOffset;
+    if (_document.kind == DocumentKind.txt) {
+      if (_settings.value.readingMode == BookReadingMode.scroll &&
+          _scrollController.hasClients) {
+        final pos = _scrollController.position;
+        final max = pos.maxScrollExtent;
+        if (max > 0) {
+          final liveFraction = (pos.pixels / max).clamp(0.0, 1.0);
+          final total = _currentChapterTotalChars();
+          return (liveFraction * total).round().clamp(0, total);
+        }
+      }
+      return _txtCharOffset;
+    }
     // For EPUB, persist chapter-local scroll position in permille (0..10000).
-    return (_chapterFraction * 10000).round().clamp(0, 10000);
+    double fraction = _chapterFraction;
+    if (_scrollController.hasClients) {
+      final pos = _scrollController.position;
+      if (pos.maxScrollExtent > 0) {
+        fraction = (pos.pixels / pos.maxScrollExtent).clamp(0.0, 1.0);
+      }
+    }
+    return (fraction * 10000).round().clamp(0, 10000);
   }
 
   BookBookmark? _matchingCurrentBookmark() {
@@ -1164,142 +1632,262 @@ class _BookReaderPageState extends State<BookReaderPage>
         ? MoyueMotion.reducedFade
         : MoyueMotion.duration(context, const Duration(milliseconds: 200));
 
-    final readerBackdrop = Stack(
-      fit: StackFit.expand,
-      children: [
-        const Positioned.fill(child: MoyueBackdrop()),
-        Positioned.fill(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 16),
-                        OutlinedButton(
-                          onPressed: () => moyuePopCurrentRoute(context),
-                          child: Text(zh ? '返回' : 'Back'),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(height: topInset + 6),
-                    if (settings.showHeaderFooter)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          settings.horizontalPadding,
-                          2,
-                          settings.horizontalPadding,
-                          8,
-                        ),
-                        child: Text(
-                          _currentChapterTitle(),
-                          key: const ValueKey('book-running-header'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant.withValues(
-                              alpha: inkMode ? 0.85 : 0.68,
-                            ),
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: Stack(
-                        fit: StackFit.expand,
+    final canCoverDrag =
+        !_loading &&
+        _error == null &&
+        !inkMode &&
+        settings.readingMode == BookReadingMode.paged;
+    final isDark = theme.brightness == Brightness.dark;
+
+    final pageSurface = RepaintBoundary(
+      key: _pageCaptureKey,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const Positioned.fill(child: MoyueBackdrop()),
+          Positioned.fill(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          LayoutBuilder(
-                            builder: (context, constraints) => GestureDetector(
-                              behavior: HitTestBehavior.translucent,
-                              onTapUp: (details) => _handleViewportTapUp(
-                                details,
-                                constraints.maxWidth,
-                              ),
-                              onHorizontalDragEnd:
-                                  settings.readingMode ==
-                                          BookReadingMode.paged &&
-                                      _document.kind == DocumentKind.epub
-                                  ? (details) {
-                                      final v = details.primaryVelocity ?? 0;
-                                      if (v < -220) {
-                                        unawaited(_turnNextPage());
-                                      } else if (v > 220) {
-                                        unawaited(_turnPreviousPage());
-                                      }
-                                    }
-                                  : null,
-                              child: _buildReaderContent(
-                                constraints: constraints,
-                                settings: settings,
-                                bodyStyle: bodyStyle,
-                                titleStyle: titleStyle,
-                                inkMode: inkMode,
-                              ),
-                            ),
+                          Text(
+                            _error!,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium,
                           ),
-                          Positioned.fill(
-                            child: InkPageTurnGuideOverlay(
-                              controller: _pageTurnGuide,
-                              horizontalInset: settings.horizontalPadding,
-                            ),
+                          const SizedBox(height: 16),
+                          OutlinedButton(
+                            onPressed: () => moyuePopCurrentRoute(context),
+                            child: Text(zh ? '返回' : 'Back'),
                           ),
                         ],
                       ),
                     ),
-                    if (settings.showHeaderFooter)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          settings.horizontalPadding,
-                          6,
-                          settings.horizontalPadding,
-                          bottomInset + 10,
-                        ),
-                        child: Row(
-                          children: [
-                            Text(
-                              pageIndicatorText,
-                              key: const ValueKey('book-page-indicator'),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.onSurfaceVariant.withValues(
-                                  alpha: inkMode ? 0.85 : 0.68,
-                                ),
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(height: topInset + 6),
+                      if (settings.showHeaderFooter)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            settings.horizontalPadding,
+                            2,
+                            settings.horizontalPadding,
+                            8,
+                          ),
+                          child: Text(
+                            _currentChapterTitle(),
+                            key: const ValueKey('book-running-header'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant.withValues(
+                                alpha: inkMode ? 0.85 : 0.68,
                               ),
                             ),
-                            const Spacer(),
-                            Text(
-                              '${(_bookFraction * 100).toStringAsFixed(1)}%',
-                              key: const ValueKey('book-progress-footer'),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.onSurfaceVariant.withValues(
-                                  alpha: inkMode ? 0.85 : 0.68,
-                                ),
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                          ),
+                        ),
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            LayoutBuilder(
+                              builder: (context, constraints) =>
+                                  _buildReaderContent(
+                                    constraints: constraints,
+                                    settings: settings,
+                                    bodyStyle: bodyStyle,
+                                    titleStyle: titleStyle,
+                                    inkMode: inkMode,
+                                  ),
+                            ),
+                            Positioned.fill(
+                              child: InkPageTurnGuideOverlay(
+                                controller: _pageTurnGuide,
+                                horizontalInset: settings.horizontalPadding,
                               ),
                             ),
                           ],
                         ),
-                      )
-                    else
-                      SizedBox(height: bottomInset + 10),
-                  ],
+                      ),
+                      if (settings.showHeaderFooter)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            settings.horizontalPadding,
+                            6,
+                            settings.horizontalPadding,
+                            bottomInset + 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                pageIndicatorText,
+                                key: const ValueKey('book-page-indicator'),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colors.onSurfaceVariant.withValues(
+                                    alpha: inkMode ? 0.85 : 0.68,
+                                  ),
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                '${(_bookFraction * 100).toStringAsFixed(1)}%',
+                                key: const ValueKey('book-progress-footer'),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colors.onSurfaceVariant.withValues(
+                                    alpha: inkMode ? 0.85 : 0.68,
+                                  ),
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        SizedBox(height: bottomInset + 10),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+
+    final readerBackdrop = Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final width = math.max(1.0, box.maxWidth);
+              final height = math.max(1.0, box.maxHeight);
+              return GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTapUp: _loading || _error != null
+                    ? null
+                    : (details) => _handleViewportTapUp(details, width),
+                onHorizontalDragStart: canCoverDrag ? _onPageDragStart : null,
+                onHorizontalDragUpdate: canCoverDrag
+                    ? (details) => _onPageDragUpdate(details, width)
+                    : null,
+                onHorizontalDragEnd: canCoverDrag
+                    ? (details) => _onPageDragEnd(details, width)
+                    : null,
+                onHorizontalDragCancel: canCoverDrag ? _onPageDragCancel : null,
+                child: AnimatedBuilder(
+                  animation: _coverTurnAnim,
+                  child: pageSurface,
+                  builder: (context, livePage) {
+                    final snapshot = _turnSnapshot;
+                    final t = _coverTurnAnim.value.clamp(0.0, 1.0);
+                    final activeTurn =
+                        snapshot != null && (t > 0.0 || _draggingPage);
+                    final isForward = _turnDirection >= 0;
+
+                    final double liveOffsetX;
+                    if (_dragEdgeBounce) {
+                      liveOffsetX = (_dragDx * 0.16).clamp(-48.0, 48.0);
+                    } else if (activeTurn && !isForward && !_turnReduced) {
+                      liveOffsetX = -width * (1.0 - t);
+                    } else {
+                      liveOffsetX = 0.0;
+                    }
+
+                    final shadowFade =
+                        (1.0 - ((t - 0.82).clamp(0.0, 0.18) / 0.18));
+                    final shadowAlpha =
+                        (shadowFade * (isDark ? 0.34 : 0.14)).clamp(0.0, 0.4);
+
+                    Widget buildEdgeShadow(double edgeX) => Positioned(
+                      left: edgeX,
+                      top: 0,
+                      bottom: 0,
+                      width: 18,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                Colors.black.withValues(alpha: shadowAlpha),
+                                Colors.transparent,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+
+                    Widget buildSnapshotLayer() => IgnorePointer(
+                      child: RawImage(
+                        key: const ValueKey('book-cover-turn-snapshot'),
+                        image: snapshot,
+                        fit: BoxFit.fill,
+                        width: width,
+                        height: height,
+                      ),
+                    );
+
+                    return Stack(
+                      fit: StackFit.expand,
+                      clipBehavior: Clip.hardEdge,
+                      children: [
+                        // Bottom layer: departing page stays underneath during backward turn.
+                        if (activeTurn && !isForward)
+                          Positioned.fill(child: buildSnapshotLayer()),
+                        // Fixed middle slot: livePage never changes tree depth so
+                        // ScrollController / PageController / HtmlWidget stay mounted.
+                        Positioned.fill(
+                          child: Transform.translate(
+                            key: const ValueKey('book-cover-live-transform'),
+                            offset: Offset(liveOffsetX, 0),
+                            child: _turnReduced && activeTurn && !isForward
+                                ? Opacity(opacity: t, child: livePage!)
+                                : livePage!,
+                          ),
+                        ),
+                        if (activeTurn &&
+                            !isForward &&
+                            !_turnReduced &&
+                            shadowAlpha > 0.005)
+                          buildEdgeShadow(width * t),
+                        // Top layer: departing page slides left off-screen during forward turn.
+                        if (activeTurn && isForward)
+                          Positioned.fill(
+                            child: _turnReduced
+                                ? Opacity(
+                                    opacity: 1.0 - t,
+                                    child: buildSnapshotLayer(),
+                                  )
+                                : Transform.translate(
+                                    key: const ValueKey(
+                                      'book-cover-snapshot-transform',
+                                    ),
+                                    offset: Offset(-width * t, 0),
+                                    child: buildSnapshotLayer(),
+                                  ),
+                          ),
+                        if (activeTurn &&
+                            isForward &&
+                            !_turnReduced &&
+                            shadowAlpha > 0.005)
+                          buildEdgeShadow(width * (1.0 - t)),
+                      ],
+                    );
+                  },
                 ),
+              );
+            },
+          ),
         ),
         if (!inkMode)
           Positioned(
@@ -1589,207 +2177,213 @@ class _BookReaderPageState extends State<BookReaderPage>
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
         );
-        return NotificationListener<OverscrollNotification>(
-          onNotification: (notification) {
-            if (notification.overscroll > 18 &&
-                _engine != null &&
-                _chapterIndex + 1 < _engine!.chapterCount) {
-              unawaited(_openChapter(_chapterIndex + 1));
-            } else if (notification.overscroll < -18 && _chapterIndex > 0) {
-              unawaited(_openChapter(_chapterIndex - 1, jumpToLastPage: true));
-            }
-            return false;
-          },
-          child: PageView.builder(
-            key: ValueKey(
-              'txt-page-view-$_chapterIndex-$_txtPageViewGeneration',
-            ),
-            controller: _txtPageController,
-            physics: inkMode
-                ? const NeverScrollableScrollPhysics()
-                : const ClampingScrollPhysics(),
-            itemCount: math.max(1, _txtPages.length),
-            onPageChanged: _onTxtPageChanged,
-            itemBuilder: (context, index) {
-              final page = _txtPages[index];
-              final paragraphGap = settings.fontSize * 0.65;
-              final titleGap = (titleStyle.fontSize ?? 20.0) * 0.85;
-              return Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: settings.horizontalPadding,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (page.showChapterTitle &&
-                        chapter.title.trim().isNotEmpty) ...[
-                      Text(chapter.title, style: titleStyle),
-                      SizedBox(height: titleGap),
-                    ],
-                    for (var i = 0; i < page.segments.length; i++)
-                      Padding(
-                        padding: EdgeInsets.only(
-                          bottom:
-                              i < page.segments.length - 1 &&
-                                  page.segments[i].isParagraphEnd
-                              ? paragraphGap
-                              : 0,
-                        ),
-                        child: Text(
-                          page.segments[i].indented
-                              ? '\u3000\u3000${page.segments[i].text}'
-                              : page.segments[i].text,
-                          style: bodyStyle,
-                          textAlign: TextAlign.justify,
-                        ),
-                      ),
-                  ],
-                ),
-              );
-            },
+        return PageView.builder(
+          key: ValueKey(
+            'txt-page-view-$_chapterIndex-$_txtPageViewGeneration',
           ),
+          controller: _txtPageController,
+          // Horizontal dragging is handled uniformly by the outer cover-turn
+          // GestureDetector so both intra-chapter and cross-chapter turns use
+          // the same tactile cover-slide motion.
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: math.max(1, _txtPages.length),
+          onPageChanged: _onTxtPageChanged,
+          itemBuilder: (context, index) {
+            final page = _txtPages[index];
+            final paragraphGap = settings.fontSize * 0.65;
+            final titleGap = (titleStyle.fontSize ?? 20.0) * 0.85;
+            return Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: settings.horizontalPadding,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (page.showChapterTitle &&
+                      chapter.title.trim().isNotEmpty) ...[
+                    Text(chapter.title, style: titleStyle),
+                    SizedBox(height: titleGap),
+                  ],
+                  for (var i = 0; i < page.segments.length; i++)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        bottom:
+                            i < page.segments.length - 1 &&
+                                page.segments[i].isParagraphEnd
+                            ? paragraphGap
+                            : 0,
+                      ),
+                      child: Text(
+                        page.segments[i].indented
+                            ? '\u3000\u3000${page.segments[i].text}'
+                            : page.segments[i].text,
+                        style: bodyStyle,
+                        textAlign: TextAlign.justify,
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
         );
       }
 
       // TXT Scroll Mode
       final paragraphGap = settings.fontSize * 0.65;
-      return ListView.builder(
-        key: ValueKey('txt-scroll-view-$_chapterIndex'),
-        controller: _scrollController,
-        padding: EdgeInsets.fromLTRB(
-          settings.horizontalPadding,
-          8,
-          settings.horizontalPadding,
-          48,
-        ),
-        itemCount: chapter.paragraphs.length + 2,
-        itemBuilder: (context, i) {
-          if (i == 0) {
-            if (chapter.title.trim().isEmpty) return const SizedBox.shrink();
+      return _wrapScrollAnchorListeners(
+        ListView.builder(
+          key: ValueKey('txt-scroll-view-$_chapterIndex'),
+          controller: _scrollController,
+          padding: EdgeInsets.fromLTRB(
+            settings.horizontalPadding,
+            8,
+            settings.horizontalPadding,
+            48,
+          ),
+          itemCount: chapter.paragraphs.length + 2,
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              if (chapter.title.trim().isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Text(chapter.title, style: titleStyle),
+              );
+            }
+            if (i == chapter.paragraphs.length + 1) {
+              return _buildChapterFooterNav();
+            }
+            final para = chapter.paragraphs[i - 1];
             return Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Text(chapter.title, style: titleStyle),
+              padding: EdgeInsets.only(bottom: paragraphGap),
+              child: SelectableText(
+                settings.firstLineIndent ? '\u3000\u3000$para' : para,
+                style: bodyStyle,
+                textAlign: TextAlign.justify,
+              ),
             );
-          }
-          if (i == chapter.paragraphs.length + 1) {
-            return _buildChapterFooterNav();
-          }
-          final para = chapter.paragraphs[i - 1];
-          return Padding(
-            padding: EdgeInsets.only(bottom: paragraphGap),
-            child: SelectableText(
-              settings.firstLineIndent ? '\u3000\u3000$para' : para,
-              style: bodyStyle,
-              textAlign: TextAlign.justify,
-            ),
-          );
-        },
+          },
+        ),
       );
     }
 
     // EPUB Chapter Rendering (Native Flutter HtmlWidget over Moyue paper backdrop)
     final isPaged = settings.readingMode == BookReadingMode.paged;
     final htmlContent = chapter.html ?? '';
-    final scrollChild = SingleChildScrollView(
-      key: ValueKey('epub-scroll-view-$_chapterIndex'),
-      controller: _scrollController,
-      physics: isPaged
-          ? const NeverScrollableScrollPhysics()
-          : const BouncingScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        settings.horizontalPadding,
-        8,
-        settings.horizontalPadding,
-        isPaged ? 16 : 48,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (htmlContent.trim().isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 40),
-              child: Text(
-                chapter.title,
-                style: titleStyle,
-                textAlign: TextAlign.center,
-              ),
-            )
-          else
-            HtmlWidget(
-              htmlContent,
-              textStyle: bodyStyle,
-              customStylesBuilder: (element) {
-                if (element.localName == 'p') {
-                  return {
-                    'margin':
-                        '0 0 ${(settings.fontSize * 0.65).toStringAsFixed(1)}px 0',
-                    'text-align': 'justify',
-                    if (settings.firstLineIndent) 'text-indent': '2em',
-                  };
-                }
-                if (element.localName == 'h1' ||
-                    element.localName == 'h2' ||
-                    element.localName == 'h3') {
-                  return {
-                    'font-weight': '600',
-                    'margin': '14px 0 12px 0',
-                  };
-                }
-                if (element.localName == 'blockquote') {
-                  return {
-                    'margin': '10px 0 14px 12px',
-                    'padding': '4px 0 4px 12px',
-                  };
-                }
-                return null;
-              },
-              customWidgetBuilder: (element) {
-                if (element.localName != 'img') return null;
-                final src = element.attributes['src'];
-                if (src == null || src.isEmpty) return null;
-                if (src.startsWith('http://') || src.startsWith('https://')) {
-                  return null;
-                }
-                return _EpubInlineImage(
-                  archivePath: src,
-                  engine: _engine!,
-                  cache: _imageCache,
-                );
-              },
-              onTapUrl: (url) {
-                if (url.startsWith('moyue-footnote://')) {
-                  final rawId = url.substring('moyue-footnote://'.length);
-                  final id = Uri.decodeComponent(rawId);
-                  final note = chapter.footnotes[id];
-                  if (note != null) {
-                    unawaited(
-                      showBookFootnoteCard(context: context, footnote: note),
-                    );
+    return _wrapScrollAnchorListeners(
+      SingleChildScrollView(
+        key: ValueKey('epub-scroll-view-$_chapterIndex'),
+        controller: _scrollController,
+        physics: isPaged
+            ? const NeverScrollableScrollPhysics()
+            : const BouncingScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          settings.horizontalPadding,
+          8,
+          settings.horizontalPadding,
+          isPaged ? 16 : 48,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (htmlContent.trim().isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 40),
+                child: Text(
+                  chapter.title,
+                  style: titleStyle,
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              HtmlWidget(
+                htmlContent,
+                textStyle: bodyStyle,
+                customStylesBuilder: (element) {
+                  if (element.localName == 'p') {
+                    return {
+                      'margin':
+                          '0 0 ${(settings.fontSize * 0.65).toStringAsFixed(1)}px 0',
+                      'text-align': 'justify',
+                      if (settings.firstLineIndent) 'text-indent': '2em',
+                    };
                   }
-                  return true;
-                }
-                return false;
-              },
-            ),
-          if (!isPaged) _buildChapterFooterNav(),
-        ],
+                  if (element.localName == 'h1' ||
+                      element.localName == 'h2' ||
+                      element.localName == 'h3') {
+                    return {
+                      'font-weight': '600',
+                      'margin': '14px 0 12px 0',
+                    };
+                  }
+                  if (element.localName == 'blockquote') {
+                    return {
+                      'margin': '10px 0 14px 12px',
+                      'padding': '4px 0 4px 12px',
+                    };
+                  }
+                  return null;
+                },
+                customWidgetBuilder: (element) {
+                  if (element.localName != 'img') return null;
+                  final src = element.attributes['src'];
+                  if (src == null || src.isEmpty) return null;
+                  if (src.startsWith('http://') || src.startsWith('https://')) {
+                    return null;
+                  }
+                  return _EpubInlineImage(
+                    archivePath: src,
+                    engine: _engine!,
+                    cache: _imageCache,
+                  );
+                },
+                onTapUrl: (url) {
+                  if (url.startsWith('moyue-footnote://')) {
+                    final rawId = url.substring('moyue-footnote://'.length);
+                    final id = Uri.decodeComponent(rawId);
+                    final note = chapter.footnotes[id];
+                    if (note != null) {
+                      unawaited(
+                        showBookFootnoteCard(context: context, footnote: note),
+                      );
+                    }
+                    return true;
+                  }
+                  return false;
+                },
+              ),
+            if (!isPaged) _buildChapterFooterNav(),
+          ],
+        ),
       ),
-    );
-
-    if (!isPaged || inkMode) return scrollChild;
-    return AnimatedBuilder(
-      animation: _epubTurnAnim,
-      child: scrollChild,
-      builder: (context, child) {
-        final t = Curves.easeOutCubic.transform(_epubTurnAnim.value);
-        final dx = (1.0 - t) * 26.0 * _epubTurnDirection;
-        return Transform.translate(
-          offset: Offset(dx, 0),
-          child: child,
-        );
-      },
     );
   }
+
+  Widget _wrapScrollAnchorListeners(Widget child) =>
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              if (_pendingScrollTargetFraction != null) {
+                _applyPendingScrollTarget();
+              } else {
+                _syncEpubMetrics();
+              }
+            });
+          }
+          return false;
+        },
+        child: NotificationListener<UserScrollNotification>(
+          onNotification: (notification) {
+            if (notification.depth == 0 &&
+                notification.direction != ScrollDirection.idle) {
+              _clearPendingScrollTarget();
+            }
+            return false;
+          },
+          child: child,
+        ),
+      );
 
   Widget _buildChapterFooterNav() {
     final engine = _engine;
