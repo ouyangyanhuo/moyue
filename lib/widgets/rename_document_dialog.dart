@@ -258,37 +258,59 @@ class _RenameInputSheetState extends State<_RenameInputSheet> {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
-                        child: TextField(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          autofocus: true,
-                          maxLines: 1,
-                          maxLength: widget.maxLength,
-                          textInputAction: TextInputAction.done,
-                          buildCounter:
-                              (
-                                _, {
-                                required currentLength,
-                                required isFocused,
-                                required maxLength,
-                              }) => null,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontSize: 16,
-                            height: 1.3,
-                            color: colors.onSurface,
-                          ),
-                          // Collapsed decoration prevents global
-                          // InputDecorationTheme pill borders from nesting.
-                          decoration: InputDecoration.collapsed(
-                            hintText: widget.hintText,
-                            hintStyle: theme.textTheme.bodyLarge?.copyWith(
-                              fontSize: 16,
-                              color: colors.onSurfaceVariant.withValues(
-                                alpha: 0.58,
-                              ),
+                        child: Theme(
+                          data: theme.copyWith(
+                            inputDecorationTheme: const InputDecorationTheme(
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              disabledBorder: InputBorder.none,
+                              errorBorder: InputBorder.none,
+                              focusedErrorBorder: InputBorder.none,
                             ),
                           ),
-                          onSubmitted: (_) => _submit(),
+                          child: TextField(
+                            controller: _controller,
+                            focusNode: _focusNode,
+                            autofocus: true,
+                            maxLines: 1,
+                            maxLength: widget.maxLength,
+                            textInputAction: TextInputAction.done,
+                            buildCounter:
+                                (
+                                  _, {
+                                  required currentLength,
+                                  required isFocused,
+                                  required maxLength,
+                                }) => null,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontSize: 16,
+                              height: 1.3,
+                              color: colors.onSurface,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              isCollapsed: true,
+                              filled: false,
+                              fillColor: Colors.transparent,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              disabledBorder: InputBorder.none,
+                              errorBorder: InputBorder.none,
+                              focusedErrorBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.zero,
+                              hintText: widget.hintText,
+                              hintStyle: theme.textTheme.bodyLarge?.copyWith(
+                                fontSize: 16,
+                                color: colors.onSurfaceVariant.withValues(
+                                  alpha: 0.58,
+                                ),
+                              ),
+                            ),
+                            onSubmitted: (_) => _submit(),
+                          ),
                         ),
                       ),
                       if (hasText) ...[

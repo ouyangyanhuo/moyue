@@ -7,6 +7,7 @@ import 'package:charset/charset.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
 import 'package:moyue_application/features/book/book_reader_page.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
@@ -1616,6 +1617,12 @@ void main() {
         DisplayPreferencesScope(
           controller: display,
           child: MaterialApp(
+            theme: buildMoyueTheme(
+              brightness: Brightness.light,
+              seedColor: const Color(0xFFC3C6B8),
+              fontFamily: MoyueFontFamily.system,
+              inkMode: false,
+            ),
             locale: const Locale('zh'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -1719,6 +1726,21 @@ void main() {
       );
       expect(inputBoxRect.height, 48.0);
       expect(tester.widget<TextField>(find.byType(TextField)).maxLines, 1);
+      final decorator = tester.widget<InputDecorator>(
+        find.descendant(
+          of: find.byKey(const ValueKey('moyue-rename-input-box')),
+          matching: find.byType(InputDecorator),
+        ),
+      );
+      final resolvedDecoration = decorator.decoration.applyDefaults(
+        Theme.of(
+          tester.element(find.byType(InputDecorator)),
+        ).inputDecorationTheme,
+      );
+      expect(resolvedDecoration.border, InputBorder.none);
+      expect(resolvedDecoration.enabledBorder, InputBorder.none);
+      expect(resolvedDecoration.focusedBorder, InputBorder.none);
+      expect(resolvedDecoration.filled, isFalse);
 
       await tester.tap(find.byKey(const ValueKey('moyue-rename-clear-button')));
       await tester.pump();
