@@ -163,35 +163,56 @@ class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
             _sheetHandle(colors, inkMode),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 12, 12),
-              child: Row(
-                children: [
-                  _SegmentedPill(
-                    inkMode: inkMode,
-                    items: [
-                      zh ? '目录' : 'Contents',
-                      _bookmarks.isEmpty
-                          ? (zh ? '书签' : 'Bookmarks')
-                          : '${zh ? '书签' : 'Bookmarks'} ${_bookmarks.length}',
+              child: SizedBox(
+                height: 40,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    _SegmentedPill(
+                      key: const ValueKey('book-toc-tab-switcher'),
+                      inkMode: inkMode,
+                      height: 40,
+                      outerPadding: 3.5,
+                      itemGap: 6,
+                      itemMinWidth: 68,
+                      horizontalPadding: 15,
+                      items: [
+                        zh ? '目录' : 'Contents',
+                        _bookmarks.isEmpty
+                            ? (zh ? '书签' : 'Bookmarks')
+                            : '${zh ? '书签' : 'Bookmarks'} ${_bookmarks.length}',
+                      ],
+                      selectedIndex: _tab,
+                      onSelected: (index) => setState(() => _tab = index),
+                    ),
+                    const Spacer(),
+                    if (_tab == 0) ...[
+                      IconButton(
+                        key: const ValueKey('book-toc-locate-current'),
+                        icon: const Icon(Icons.my_location_rounded, size: 19),
+                        tooltip: zh ? '定位当前章' : 'Locate current chapter',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 40,
+                          height: 40,
+                        ),
+                        onPressed: _scrollToCurrent,
+                      ),
+                      const SizedBox(width: 2),
+                      IconButton(
+                        key: const ValueKey('book-toc-reverse-order'),
+                        icon: const Icon(Icons.swap_vert_rounded, size: 20),
+                        tooltip: zh ? '切换正序或倒序' : 'Reverse order',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 40,
+                          height: 40,
+                        ),
+                        onPressed: () => setState(() => _reversed = !_reversed),
+                      ),
                     ],
-                    selectedIndex: _tab,
-                    onSelected: (index) => setState(() => _tab = index),
-                  ),
-                  const Spacer(),
-                  if (_tab == 0) ...[
-                    IconButton(
-                      key: const ValueKey('book-toc-locate-current'),
-                      icon: const Icon(Icons.my_location_rounded, size: 19),
-                      tooltip: zh ? '定位当前章' : 'Locate current chapter',
-                      onPressed: _scrollToCurrent,
-                    ),
-                    IconButton(
-                      key: const ValueKey('book-toc-reverse-order'),
-                      icon: const Icon(Icons.swap_vert_rounded, size: 20),
-                      tooltip: zh ? '切换正序或倒序' : 'Reverse order',
-                      onPressed: () => setState(() => _reversed = !_reversed),
-                    ),
                   ],
-                ],
+                ),
               ),
             ),
             Divider(
@@ -365,15 +386,13 @@ class _TocEntryRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final radius = BorderRadius.circular(inkMode ? 4 : 10);
-    final leftIndent = 12.0 + entry.level * 16.0;
+    final leftIndent = 14.0 + entry.level * 16.0;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1.5),
       child: Material(
         color: isCurrent
-            ? (inkMode
-                  ? colors.onSurface.withValues(alpha: 0.08)
-                  : colors.primary.withValues(alpha: 0.11))
+            ? colors.onSurface.withValues(alpha: inkMode ? 0.08 : 0.06)
             : Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
@@ -385,55 +404,39 @@ class _TocEntryRow extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: radius,
-          child: Stack(
-            children: [
-              if (isCurrent)
-                Positioned(
-                  left: 4,
-                  top: 10,
-                  bottom: 10,
-                  child: Container(
-                    width: 2.5,
-                    decoration: BoxDecoration(
-                      color: inkMode ? colors.onSurface : colors.primary,
-                      borderRadius: BorderRadius.circular(999),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(leftIndent, 12, 14, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    entry.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontSize: entry.level > 0 ? 13.5 : 14.5,
+                      fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
+                      color: isCurrent
+                          ? colors.onSurface
+                          : entry.level > 0
+                          ? colors.onSurfaceVariant
+                          : colors.onSurface,
                     ),
                   ),
                 ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(leftIndent, 11, 12, 11),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontSize: entry.level > 0 ? 13.5 : 14.5,
-                          fontWeight: isCurrent
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: isCurrent
-                              ? (inkMode ? colors.onSurface : colors.primary)
-                              : entry.level > 0
-                              ? colors.onSurfaceVariant
-                              : colors.onSurface,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      percentLabel,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant.withValues(alpha: 0.78),
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
+                const SizedBox(width: 10),
+                Text(
+                  percentLabel,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: isCurrent ? FontWeight.w500 : FontWeight.w400,
+                    color: isCurrent
+                        ? colors.onSurface.withValues(alpha: 0.82)
+                        : colors.onSurfaceVariant.withValues(alpha: 0.72),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1104,49 +1107,75 @@ class _SegmentedPill extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelected,
     required this.inkMode,
+    this.height = 34,
+    this.outerPadding = 3,
+    this.itemGap = 4,
+    this.itemMinWidth = 0,
+    this.horizontalPadding = 12,
+    super.key,
   });
 
   final List<String> items;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
   final bool inkMode;
+  final double height;
+  final double outerPadding;
+  final double itemGap;
+  final double itemMinWidth;
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final innerHeight = (height - outerPadding * 2).clamp(24.0, height);
+    final outerRadius = inkMode ? 4.0 : 11.0;
+    final innerRadius = inkMode ? 2.0 : 8.0;
     return Container(
-      padding: const EdgeInsets.all(2.5),
+      height: height,
+      padding: EdgeInsets.all(outerPadding),
       decoration: BoxDecoration(
         color: inkMode
             ? colors.surface
-            : colors.onSurface.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(inkMode ? 4 : 9),
+            : colors.onSurface.withValues(alpha: 0.055),
+        borderRadius: BorderRadius.circular(outerRadius),
         border: inkMode ? Border.all(color: colors.onSurface) : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < items.length; i++)
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0 && itemGap > 0) SizedBox(width: itemGap),
             GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: () => onSelected(i),
               child: AnimatedContainer(
                 duration: inkMode
                     ? Duration.zero
                     : const Duration(milliseconds: 140),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 5.5,
-                ),
+                height: innerHeight,
+                constraints: BoxConstraints(minWidth: itemMinWidth),
+                alignment: Alignment.center,
+                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
                 decoration: BoxDecoration(
                   color: i == selectedIndex
                       ? (inkMode ? colors.onSurface : colors.surface)
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(inkMode ? 2 : 7),
+                  borderRadius: BorderRadius.circular(innerRadius),
+                  border: !inkMode && i == selectedIndex
+                      ? Border.all(
+                          color: colors.outlineVariant.withValues(alpha: 0.45),
+                          width: 0.6,
+                        )
+                      : null,
                 ),
                 child: Text(
                   items[i],
+                  maxLines: 1,
                   style: theme.textTheme.labelMedium?.copyWith(
+                    height: 1.1,
                     fontWeight: i == selectedIndex
                         ? FontWeight.w600
                         : FontWeight.w500,
@@ -1157,6 +1186,7 @@ class _SegmentedPill extends StatelessWidget {
                 ),
               ),
             ),
+          ],
         ],
       ),
     );

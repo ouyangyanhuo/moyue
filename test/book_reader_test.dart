@@ -600,6 +600,27 @@ void main() {
       // 打开目录与书签弹层，验证书签 Tab 与目录跳转
       await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
       await tester.pumpAndSettle();
+      final switcherRect = tester.getRect(
+        find.byKey(const ValueKey('book-toc-tab-switcher')),
+      );
+      final locateRect = tester.getRect(
+        find.byKey(const ValueKey('book-toc-locate-current')),
+      );
+      expect(switcherRect.height, locateRect.height);
+      final tocTabBox = tester.getRect(
+        find.ancestor(
+          of: find.text('目录').last,
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      final bookmarkTabBox = tester.getRect(
+        find.ancestor(
+          of: find.text('书签 1'),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      expect(tocTabBox.height, bookmarkTabBox.height);
+      expect(bookmarkTabBox.left - tocTabBox.right, greaterThanOrEqualTo(6));
       expect(find.text('书签 1'), findsOneWidget);
       await tester.tap(find.text('书签 1'));
       await tester.pumpAndSettle();
