@@ -71,6 +71,7 @@ class DocumentPackageService {
   final ImageCompressionService _imageCompressor;
   http.Client? _ownedHttpClient;
   MoyueIndexDatabase? _index;
+  final _txtIndexRepairs = <String, Future<BookIndexData>>{};
 
   /// 编辑器插入图片允许的扩展名。
   static const Set<String> imageExtensions = {
@@ -457,10 +458,78 @@ class DocumentPackageService {
       fileSizeBytes: (row['file_size_bytes'] as num?)?.toInt() ?? 0,
       toc: BookTocEntry.decodeList(row['toc_json'] as String?),
       spine: BookSpineItem.decodeList(row['spine_json'] as String?),
+      hasTxtChapters: row['has_txt_chapters'] == 1,
     );
   }
 
-  Future<void> saveBookIndex(BookIndexData data) async {
+  Future<BookIndexData> loadTxtReaderIndex(
+    ReadingDocument document, {
+    String? encoding,
+  }) async {
+    final existing = await loadBookIndex(document);
+    if (encoding != null) return _indexTxt(document, existing, encoding);
+    if (existing?.hasTxtChapters == true && existing!.spine.isNotEmpty) {
+      return existing;
+    }
+    return _txtIndexRepairs.putIfAbsent(document.id, () async {
+      try {
+        return await _indexTxt(
+          document,
+          existing,
+          existing?.encoding ?? document.bookEncoding ?? TxtEncodingOption.auto,
+        );
+      } finally {
+        _txtIndexRepairs.remove(document.id);
+      }
+    });
+  }
+
+  Future<BookIndexData> _indexTxt(
+    ReadingDocument document,
+    BookIndexData? existing,
+    String encoding,
+  ) async {
+    final original = await readDocumentBytes(document);
+    final parsed = await parseTxtBookBytes(
+      bytes: original,
+      fallbackTitle: document.title,
+      preferredEncoding: encoding,
+    );
+    final prepared = BookIndexData(
+      documentId: document.id,
+      author: existing?.author,
+      description: existing?.description,
+      coverBlobPath: existing?.coverBlobPath,
+      encoding: parsed.encoding,
+      chapterCount: parsed.spine.length,
+      totalChars: parsed.totalChars,
+      fileSizeBytes: original.length,
+      toc: parsed.toc,
+      spine: parsed.spine,
+      hasTxtChapters: true,
+    );
+    await saveBookIndex(prepared, txtChapters: parsed.chapterTexts);
+    return prepared;
+  }
+
+  Future<String> readTxtChapter(
+    String documentId,
+    int chapterIndex,
+    String encoding,
+  ) async {
+    final content = await (await index).readTxtChapter(
+      documentId,
+      chapterIndex,
+      encoding,
+    );
+    if (content == null) throw StateError('TXT chapter index is unavailable');
+    return content;
+  }
+
+  Future<void> saveBookIndex(
+    BookIndexData data, {
+    List<String> txtChapters = const [],
+  }) async {
     await (await index).upsertBook(
       BookRecord(
         documentId: data.documentId,
@@ -473,6 +542,7 @@ class DocumentPackageService {
         fileSizeBytes: data.fileSizeBytes,
         tocJson: BookTocEntry.encodeList(data.toc),
         spineJson: BookSpineItem.encodeList(data.spine),
+        txtChapters: txtChapters,
       ),
     );
   }
@@ -492,6 +562,9 @@ class DocumentPackageService {
           createdAt: DateTime.fromMillisecondsSinceEpoch(
             row['created_at']! as int,
           ),
+          contentPosition: BookContentPosition.decode(
+            row['position_json'] as String?,
+          ),
         ),
     ];
   }
@@ -503,6 +576,7 @@ class DocumentPackageService {
     required double fraction,
     required String chapterTitle,
     required String excerpt,
+    BookContentPosition? contentPosition,
   }) async {
     final now = DateTime.now();
     final id = '${now.microsecondsSinceEpoch}-$chapterIndex-$charOffset';
@@ -515,6 +589,7 @@ class DocumentPackageService {
       chapterTitle: chapterTitle,
       excerpt: excerpt,
       createdAt: now,
+      positionJson: contentPosition?.encode(),
     );
     await (await index).insertBookmark(record);
     return BookBookmark(
@@ -526,6 +601,7 @@ class DocumentPackageService {
       chapterTitle: chapterTitle,
       excerpt: excerpt,
       createdAt: now,
+      contentPosition: contentPosition,
     );
   }
 
@@ -597,6 +673,7 @@ class DocumentPackageService {
         fileSizeBytes: bytes.length,
         tocJson: BookTocEntry.encodeList(parsed.toc),
         spineJson: BookSpineItem.encodeList(parsed.spine),
+        txtChapters: parsed.chapterTexts,
       ),
     );
   }

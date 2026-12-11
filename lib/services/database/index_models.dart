@@ -170,6 +170,7 @@ class BookRecord {
     required this.fileSizeBytes,
     required this.tocJson,
     required this.spineJson,
+    this.txtChapters = const [],
   });
 
   final String documentId;
@@ -182,6 +183,7 @@ class BookRecord {
   final int fileSizeBytes;
   final String tocJson;
   final String spineJson;
+  final List<String> txtChapters;
 
   Map<String, Object?> toMap() => {
     'document_id': documentId,
@@ -207,6 +209,7 @@ class BookBookmarkRecord {
     required this.chapterTitle,
     required this.excerpt,
     required this.createdAt,
+    this.positionJson,
   });
 
   final String id;
@@ -217,6 +220,7 @@ class BookBookmarkRecord {
   final String chapterTitle;
   final String excerpt;
   final DateTime createdAt;
+  final String? positionJson;
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -227,5 +231,6 @@ class BookBookmarkRecord {
     'chapter_title': chapterTitle,
     'excerpt': excerpt,
     'created_at': createdAt.millisecondsSinceEpoch,
+    'position_json': positionJson,
   };
 }

@@ -10,6 +10,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
 import 'package:moyue_application/features/book/book_reader_page.dart';
+import 'package:moyue_application/features/book/book_scroll_anchors.dart';
 import 'package:moyue_application/features/book/txt_paginator.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
@@ -38,6 +39,7 @@ class _MemoryBookStore implements PackageFileStore {
 
   final Directory root;
   final Map<String, Uint8List> files = {};
+  final reads = <String>[];
 
   @override
   Future<String> databasePath() async => p.join(root.path, 'books_index.db');
@@ -54,6 +56,7 @@ class _MemoryBookStore implements PackageFileStore {
 
   @override
   Future<Uint8List> readBytes(String relativePath) async {
+    reads.add(relativePath);
     final bytes = files[relativePath];
     if (bytes == null) throw StateError('missing $relativePath');
     return bytes;
@@ -177,6 +180,25 @@ Uint8List _buildSampleEpubBytes({
     ArchiveFile('OEBPS/images/cover.png', _tinyPng.length, _tinyPng),
   );
   return Uint8List.fromList(ZipEncoder().encode(archive));
+}
+
+String _readingBlock(WidgetTester tester, String viewportKey) {
+  final viewport = find.byKey(ValueKey(viewportKey));
+  final bounds = tester.getRect(viewport);
+  final readingLine = bounds.top + 6;
+  BookScrollMarker? first;
+  var firstTop = double.infinity;
+  for (final marker in tester.widgetList<BookScrollMarker>(
+    find.descendant(of: viewport, matching: find.byType(BookScrollMarker)),
+  )) {
+    final rect = tester.getRect(find.byWidget(marker));
+    if (rect.bottom > readingLine && rect.top < bounds.bottom && rect.top < firstTop) {
+      first = marker;
+      firstTop = rect.top;
+    }
+  }
+  expect(first, isNotNull);
+  return first!.blockId;
 }
 
 void main() {
@@ -362,7 +384,77 @@ void main() {
     });
   });
 
-  group('SQLite v10 存储、迁移与书签持久化', () {
+  group('SQLite 电子书存储、迁移与书签持久化', () {
+    test('v10 旧书签继续可读，TXT 在首次打开后补齐章节表', () async {
+      final root = await Directory.systemTemp.createTemp('moyue_book_v10_');
+      addTearDown(() => root.delete(recursive: true));
+      final store = _MemoryBookStore(root);
+      final service = DocumentPackageService(store: store);
+      addTearDown(service.close);
+      final book = await service.importFile(
+        '旧书.txt',
+        utf8.encode('第一章 开篇\n正文。'),
+      );
+      final bookmark = await service.addBookBookmark(
+        documentId: book.id,
+        chapterIndex: 0,
+        charOffset: 2,
+        fraction: 0.25,
+        chapterTitle: '第一章 开篇',
+        excerpt: '正文。',
+      );
+      await service.close();
+      final legacy = await databaseFactoryFfi.openDatabase(await store.databasePath());
+      try {
+        await legacy.execute('DROP TABLE txt_chapters');
+        await legacy.execute('ALTER TABLE book_bookmarks DROP COLUMN position_json');
+        await legacy.setVersion(10);
+      } finally {
+        await legacy.close();
+      }
+      final reopened = (await service.loadBookBookmarks(book.id)).single;
+      expect(reopened.id, bookmark.id);
+      expect(reopened.charOffset, 2);
+      expect(reopened.contentPosition, isNull);
+      expect((await service.loadBookIndex(book))?.hasTxtChapters, isFalse);
+      final index = await service.loadTxtReaderIndex(book);
+      expect(index.hasTxtChapters, isTrue);
+      expect(await service.readTxtChapter(book.id, 0, index.encoding!), contains('正文。'));
+    });
+
+    test('TXT 索引只加载选定章节，旧记录最多读一次原文补索引', () async {
+      final root = await Directory.systemTemp.createTemp('moyue_txt_index_');
+      addTearDown(() => root.delete(recursive: true));
+      final store = _MemoryBookStore(root);
+      final service = DocumentPackageService(store: store);
+      addTearDown(service.close);
+      final document = await service.importFile(
+        '分章.txt',
+        utf8.encode('第一章 前篇\n第一章独立正文。\n\n第二章 后篇\n第二章独立正文。'),
+      );
+      store.reads.clear();
+      final indexed = await service.loadTxtReaderIndex(document);
+      final engine = BookReaderEngine.openIndexedTxt(
+        index: indexed,
+        readChapter: (index, chapter) =>
+            service.readTxtChapter(index.documentId, chapter, index.encoding!),
+        changeEncoding: (encoding) =>
+            service.loadTxtReaderIndex(document, encoding: encoding),
+      );
+      addTearDown(engine.dispose);
+      expect(engine.peekChapter(0), isNull);
+      expect((await engine.loadChapter(1)).paragraphs, ['第二章独立正文。']);
+      expect(engine.peekChapter(0), isNull);
+      expect(store.reads, isEmpty);
+
+      // A metadata-only book record is equivalent to a v10 TXT index.
+      await service.saveBookIndex(indexed);
+      expect((await service.loadBookIndex(document))?.hasTxtChapters, isFalse);
+      await service.loadTxtReaderIndex(document);
+      await service.loadTxtReaderIndex(document);
+      expect(store.reads, [document.relativePath]);
+    });
+
     test('导入 EPUB 提取封面至 CAS 池，移动保留书籍索引与书签，删除回收孤儿封面', () async {
       final tempDir = await Directory.systemTemp.createTemp('moyue_book_test_');
       addTearDown(() => tempDir.delete(recursive: true));
@@ -396,8 +488,11 @@ void main() {
         fraction: 0.34,
         chapterTitle: '第一章 农场主假说',
         excerpt: '农场里有一群火鸡',
+        contentPosition: const BookContentPosition('moyue-reading-block-2', 9),
       );
-      expect((await service.loadBookBookmarks(imported.id)).length, 1);
+      final saved = (await service.loadBookBookmarks(imported.id)).single;
+      expect(saved.contentPosition?.blockId, 'moyue-reading-block-2');
+      expect(saved.contentPosition?.textOffset, 9);
 
       // 移入新建文件夹后，书籍索引与书签完整保留
       await service.createFolder('科幻书架');
@@ -461,7 +556,7 @@ void main() {
       );
     });
 
-    test('v9 数据库平滑升级至 v10 时保留旧书库并支持写入 EPUB 与 TXT', () async {
+    test('v9 数据库升级时保留旧书库并支持写入 EPUB 与 TXT', () async {
       final tempDir = await Directory.systemTemp.createTemp('moyue_v9_mig_');
       addTearDown(() => tempDir.delete(recursive: true));
       final dbPath = p.join(tempDir.path, 'legacy_v9.db');
@@ -559,6 +654,55 @@ void main() {
   });
 
   group('电子书 UI 融合与沉浸阅读交互', () {
+    testWidgets('段前图片占位扩高后，正文字符锚点仍对齐同一阅读行', (tester) async {
+      final height = ValueNotifier<double>(80);
+      final scroll = ScrollController();
+      final anchors = BookScrollAnchors(() {});
+      addTearDown(height.dispose);
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              controller: scroll,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ValueListenableBuilder<double>(
+                    valueListenable: height,
+                    builder: (_, value, _) => SizedBox(height: value, width: 1),
+                  ),
+                  SizedBox(
+                    width: 200,
+                    child: BookScrollMarker(
+                      anchors: anchors,
+                      blockId: 'paragraph',
+                      child: Text(List.filled(10, 'the same reading paragraph ').join()),
+                    ),
+                  ),
+                  const SizedBox(height: 800),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      scroll.jumpTo(140);
+      await tester.pump();
+      final saved = anchors.capture()!;
+      expect(saved.textOffset, greaterThan(0));
+      final before = anchors.pixelsFor(saved, scroll.position)!;
+      height.value = 280;
+      await tester.pump();
+      final after = anchors.pixelsFor(saved, scroll.position)!;
+      expect(after - before, closeTo(200, 0.1));
+      scroll.jumpTo(after);
+      await tester.pump();
+      final restored = anchors.capture()!;
+      expect(restored.blockId, saved.blockId);
+      expect(restored.textOffset, saved.textOffset);
+    });
+
     testWidgets('书库列表自然融合文件夹、EPUB 封面行、清爽 TXT 行与 Markdown 文稿', (
       tester,
     ) async {
@@ -1518,9 +1662,15 @@ void main() {
       await tester.pumpAndSettle();
       final bookmarkedPage = epubPage();
       expect(bookmarkedPage, greaterThanOrEqualTo(3));
+      final epubBlock = _readingBlock(tester, 'epub-scroll-view-0');
 
       await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
       await tester.pumpAndSettle();
+      await BookReaderPreferences.instance.update(
+        const BookReaderSettings(fontSize: 24),
+      );
+      await tester.pumpAndSettle();
+      expect(_readingBlock(tester, 'epub-scroll-view-0'), epubBlock);
 
       // 跳到第二章
       await tester.tap(find.byKey(const ValueKey('book-next-chapter-button')));
@@ -1534,7 +1684,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('第一章 漫长序章').last);
       await tester.pumpAndSettle();
-      expect(epubPage(), bookmarkedPage);
+      expect(_readingBlock(tester, 'epub-scroll-view-0'), epubBlock);
 
       // 2. TXT 滚动模式下滚到中段加书签 -> 切到第二章 -> 点击书签精准回到中段而非 0%
       await BookReaderPreferences.instance.update(
@@ -1585,9 +1735,15 @@ void main() {
       );
       final savedPixels = scrollableBefore.position.pixels;
       expect(savedPixels, greaterThan(200));
+      final txtBlock = _readingBlock(tester, 'txt-scroll-view-0');
 
       await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
       await tester.pumpAndSettle();
+      await BookReaderPreferences.instance.update(
+        const BookReaderSettings(readingMode: BookReadingMode.scroll, fontSize: 24),
+      );
+      await tester.pumpAndSettle();
+      expect(_readingBlock(tester, 'txt-scroll-view-0'), txtBlock);
 
       await tester.tap(find.byKey(const ValueKey('book-next-chapter-button')));
       await tester.pumpAndSettle();
@@ -1600,15 +1756,7 @@ void main() {
       await tester.tap(find.text('第一章 长卷滚动').last);
       await tester.pumpAndSettle();
 
-      final scrollableAfter = tester.state<ScrollableState>(
-        find
-            .descendant(
-              of: find.byKey(const ValueKey('txt-scroll-view-0')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      expect(scrollableAfter.position.pixels, closeTo(savedPixels, 40));
+      expect(_readingBlock(tester, 'txt-scroll-view-0'), txtBlock);
     });
 
     testWidgets('翻页模式支持覆盖翻页动画以及跟手左右滑页（达阈值翻页、未达阈值回弹取消）', (

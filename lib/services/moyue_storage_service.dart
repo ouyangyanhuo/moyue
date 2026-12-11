@@ -60,6 +60,18 @@ class MoyueStorageService extends ChangeNotifier {
   Future<BookIndexData?> loadBookIndex(ReadingDocument document) =>
       _packages.loadBookIndex(document);
 
+  Future<BookIndexData> loadTxtReaderIndex(
+    ReadingDocument document, {
+    String? encoding,
+  }) async {
+    final result = await _packages.loadTxtReaderIndex(document, encoding: encoding);
+    if (encoding != null) notifyListeners();
+    return result;
+  }
+
+  Future<String> readTxtChapter(String documentId, int chapterIndex, String encoding) =>
+      _packages.readTxtChapter(documentId, chapterIndex, encoding);
+
   Future<void> saveBookIndex(BookIndexData data) async {
     await _packages.saveBookIndex(data);
     notifyListeners();
@@ -75,6 +87,7 @@ class MoyueStorageService extends ChangeNotifier {
     required double fraction,
     required String chapterTitle,
     required String excerpt,
+    BookContentPosition? contentPosition,
   }) => _packages.addBookBookmark(
     documentId: documentId,
     chapterIndex: chapterIndex,
@@ -82,6 +95,7 @@ class MoyueStorageService extends ChangeNotifier {
     fraction: fraction,
     chapterTitle: chapterTitle,
     excerpt: excerpt,
+    contentPosition: contentPosition,
   );
 
   Future<void> deleteBookBookmark(String bookmarkId) =>

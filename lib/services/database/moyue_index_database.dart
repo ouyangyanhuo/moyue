@@ -10,7 +10,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 10,
+      version: 11,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -112,7 +112,8 @@ class MoyueIndexDatabase {
         fraction REAL NOT NULL DEFAULT 0,
         chapter_title TEXT NOT NULL DEFAULT '',
         excerpt TEXT NOT NULL DEFAULT '',
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        position_json TEXT
       )
     ''');
     await db.execute(
@@ -121,7 +122,17 @@ class MoyueIndexDatabase {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_book_bookmarks_doc ON book_bookmarks(document_id, created_at DESC)',
     );
+    await _createTxtChapterTable(db);
   }
+
+  static Future<void> _createTxtChapterTable(Database db) => db.execute('''
+    CREATE TABLE IF NOT EXISTS txt_chapters (
+      document_id TEXT NOT NULL REFERENCES books(document_id) ON DELETE CASCADE,
+      chapter_index INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      PRIMARY KEY (document_id, chapter_index)
+    )
+  ''');
 
   static Future<void> _upgrade(
     Database db,
@@ -305,6 +316,13 @@ class MoyueIndexDatabase {
       await _createBookTables(db);
       await _createCoreIndexes(db);
     }
+    if (oldVersion < 11) {
+      final columns = await db.rawQuery('PRAGMA table_info(book_bookmarks)');
+      if (!columns.any((column) => column['name'] == 'position_json')) {
+        await db.execute('ALTER TABLE book_bookmarks ADD COLUMN position_json TEXT');
+      }
+      await _createTxtChapterTable(db);
+    }
   }
 
   Future<void> insertPackage({
@@ -324,11 +342,7 @@ class MoyueIndexDatabase {
         await transaction.insert('resources', resource.toMap());
       }
       for (final book in books) {
-        await transaction.insert(
-          'books',
-          book.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await _writeBook(transaction, book);
       }
       // SQL rows are staged first; a disk failure throws and rolls back them.
       await writeFiles();
@@ -344,11 +358,7 @@ class MoyueIndexDatabase {
     await db.transaction((transaction) async {
       await transaction.insert('documents', document.toMap());
       if (book != null) {
-        await transaction.insert(
-          'books',
-          book.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await _writeBook(transaction, book);
       }
       await transaction.rawUpdate(
         '''
@@ -674,22 +684,50 @@ class MoyueIndexDatabase {
 
   Future<void> upsertBook(BookRecord book) async {
     final db = await _db;
-    await db.insert(
+    await db.transaction((transaction) => _writeBook(transaction, book));
+  }
+
+  static Future<void> _writeBook(DatabaseExecutor transaction, BookRecord book) async {
+    // Replacing the book record clears the previous encoding's chapter rows.
+    await transaction.insert(
       'books',
       book.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    for (var start = 0; start < book.txtChapters.length; start += 32) {
+      final batch = transaction.batch();
+      final end = (start + 32).clamp(0, book.txtChapters.length);
+      for (var i = start; i < end; i++) {
+        batch.insert('txt_chapters', {
+          'document_id': book.documentId,
+          'chapter_index': i,
+          'content': book.txtChapters[i],
+        });
+      }
+      await batch.commit(noResult: true);
+    }
   }
 
   Future<Map<String, Object?>?> bookByDocumentId(String documentId) async {
     final db = await _db;
-    final rows = await db.query(
-      'books',
-      where: 'document_id = ?',
-      whereArgs: [documentId],
-      limit: 1,
-    );
+    final rows = await db.rawQuery('''
+      SELECT books.*, EXISTS (
+        SELECT 1 FROM txt_chapters
+        WHERE txt_chapters.document_id = books.document_id AND chapter_index = 0
+      ) AS has_txt_chapters
+      FROM books WHERE document_id = ?
+    ''', [documentId]);
     return rows.singleOrNull;
+  }
+
+  Future<String?> readTxtChapter(String documentId, int chapterIndex, String encoding) async {
+    final db = await _db;
+    final rows = await db.rawQuery('''
+      SELECT c.content FROM txt_chapters c
+      JOIN books b ON b.document_id = c.document_id
+      WHERE c.document_id = ? AND c.chapter_index = ? AND b.encoding = ?
+    ''', [documentId, chapterIndex, encoding]);
+    return rows.singleOrNull?['content'] as String?;
   }
 
   Future<List<Map<String, Object?>>> bookmarksForDocument(

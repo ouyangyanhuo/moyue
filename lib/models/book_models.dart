@@ -162,6 +162,7 @@ class BookIndexData {
     required this.fileSizeBytes,
     required this.toc,
     required this.spine,
+    this.hasTxtChapters = false,
   });
 
   final String documentId;
@@ -174,6 +175,7 @@ class BookIndexData {
   final int fileSizeBytes;
   final List<BookTocEntry> toc;
   final List<BookSpineItem> spine;
+  final bool hasTxtChapters;
 
   static final _prefixes = Expando<List<int>>();
 
@@ -266,6 +268,7 @@ class BookChapterContent {
     this.paragraphs = const [],
     this.baseDir = '',
     this.footnotes = const {},
+    this.epubPositionIds = const {},
   });
 
   final int chapterIndex;
@@ -285,6 +288,31 @@ class BookChapterContent {
 
   /// Map from footnote ID (without leading `#`) to resolved footnote entry.
   final Map<String, BookFootnote> footnotes;
+  final Set<String> epubPositionIds;
+}
+
+@immutable
+class BookContentPosition {
+  const BookContentPosition(this.blockId, this.textOffset);
+
+  final String blockId;
+  final int textOffset;
+
+  String encode() => jsonEncode({'block': blockId, 'offset': textOffset});
+
+  static BookContentPosition? decode(String? raw) {
+    if (raw == null) return null;
+    try {
+      final value = jsonDecode(raw);
+      if (value case {'block': final String block, 'offset': final int offset}
+          when block.isNotEmpty && offset >= 0) {
+        return BookContentPosition(block, offset);
+      }
+    } on FormatException {
+      // Old bookmarks have no content address.
+    }
+    return null;
+  }
 }
 
 @immutable
@@ -298,6 +326,7 @@ class BookBookmark {
     required this.chapterTitle,
     required this.excerpt,
     required this.createdAt,
+    this.contentPosition,
   });
 
   final String id;
@@ -308,6 +337,7 @@ class BookBookmark {
   final String chapterTitle;
   final String excerpt;
   final DateTime createdAt;
+  final BookContentPosition? contentPosition;
 }
 
 @immutable

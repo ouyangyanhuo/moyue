@@ -1,0 +1,222 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+import 'package:moyue_application/models/book_models.dart';
+
+/// Tracks only the text blocks that are currently mounted in the viewport.
+class BookScrollAnchors {
+  BookScrollAnchors(this.onLayout);
+
+  static const _readingInset = 6.0;
+  final VoidCallback onLayout;
+  final _blocks = <String, _AnchorBox>{};
+
+  BookContentPosition? capture() {
+    _AnchorBox? first;
+    double? firstTop;
+    double readingY = 0;
+    for (final block in _blocks.values) {
+      final viewport = _viewportOf(block);
+      if (viewport == null) continue;
+      final viewportTop = viewport.localToGlobal(Offset.zero).dy;
+      final top = block.localToGlobal(Offset.zero).dy;
+      if (top + block.size.height <= viewportTop + _readingInset ||
+          top >= viewportTop + viewport.size.height) {
+        continue;
+      }
+      if (firstTop == null || top < firstTop) {
+        first = block;
+        firstTop = top;
+        readingY = viewportTop + _readingInset;
+      }
+    }
+    if (first == null) return null;
+    return BookContentPosition(first.blockId, first.textOffsetAt(readingY));
+  }
+
+  double? pixelsFor(BookContentPosition position, ScrollPosition scroll) {
+    final block = _blocks[position.blockId];
+    final viewport = block == null ? null : _viewportOf(block);
+    if (block == null || viewport == null || !scroll.hasContentDimensions) {
+      return null;
+    }
+    final target = block.globalYFor(position.textOffset);
+    final viewportTop = viewport.localToGlobal(Offset.zero).dy;
+    return (scroll.pixels + target - viewportTop - _readingInset).clamp(
+      scroll.minScrollExtent,
+      scroll.maxScrollExtent,
+    );
+  }
+
+  RenderBox? _viewportOf(_AnchorBox block) {
+    if (!block.attached || !block.hasSize) return null;
+    final Object? viewport = RenderAbstractViewport.maybeOf(block);
+    return viewport is RenderBox && viewport.hasSize ? viewport : null;
+  }
+}
+
+class BookScrollMarker extends SingleChildRenderObjectWidget {
+  const BookScrollMarker({
+    required this.anchors,
+    required this.blockId,
+    this.indentLength = 0,
+    required super.child,
+    super.key,
+  });
+
+  final BookScrollAnchors anchors;
+  final String blockId;
+  final int indentLength;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _AnchorBox(anchors, blockId, indentLength);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _AnchorBox).update(anchors, blockId, indentLength);
+  }
+}
+
+class _AnchorBox extends RenderProxyBox {
+  _AnchorBox(this._anchors, this.blockId, this.indentLength);
+
+  BookScrollAnchors _anchors;
+  String blockId;
+  int indentLength;
+
+  void update(BookScrollAnchors anchors, String id, int indent) {
+    if (_anchors != anchors || blockId != id) {
+      if (attached) _unregister();
+      _anchors = anchors;
+      blockId = id;
+      if (attached) _register();
+    }
+    indentLength = indent;
+  }
+
+  void _register() => _anchors._blocks[blockId] = this;
+
+  void _unregister() {
+    if (identical(_anchors._blocks[blockId], this)) {
+      _anchors._blocks.remove(blockId);
+    }
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _register();
+  }
+
+  @override
+  void detach() {
+    _unregister();
+    super.detach();
+  }
+
+  @override
+  void performLayout() {
+    final oldSize = hasSize ? size : null;
+    super.performLayout();
+    if (oldSize != size) _anchors.onLayout();
+  }
+
+  List<RenderBox> _textRuns() {
+    final runs = <RenderBox>[];
+    void visit(RenderObject node) {
+      if (node is RenderParagraph) {
+        if (node.hasSize) runs.add(node);
+      } else if (node is RenderEditable) {
+        if (node.hasSize) runs.add(node);
+      } else {
+        node.visitChildren(visit);
+      }
+    }
+
+    if (child case final root?) visit(root);
+    return runs;
+  }
+
+  int _length(RenderBox run) {
+    final span = switch (run) {
+      RenderParagraph(:final text) => text,
+      RenderEditable(:final text) => text,
+      _ => null,
+    };
+    return span?.toPlainText(includeSemanticsLabels: false).length ?? 0;
+  }
+
+  int textOffsetAt(double globalY) {
+    var before = 0;
+    for (final run in _textRuns()) {
+      final origin = run.localToGlobal(Offset.zero);
+      if (globalY < origin.dy + run.size.height) {
+        final y = (globalY - origin.dy).clamp(0.0, run.size.height);
+        final position = switch (run) {
+          RenderParagraph() => run.getPositionForOffset(Offset(0, y)),
+          RenderEditable() => run.getPositionForPoint(
+            run.localToGlobal(Offset(0, y)),
+          ),
+          _ => const TextPosition(offset: 0),
+        };
+        return (before + position.offset - indentLength).clamp(
+          0,
+          before + _length(run),
+        );
+      }
+      before += _length(run);
+    }
+    return (before - indentLength).clamp(0, before);
+  }
+
+  double globalYFor(int offset) {
+    var remaining = offset + indentLength;
+    final runs = _textRuns();
+    for (var i = 0; i < runs.length; i++) {
+      final run = runs[i];
+      final length = _length(run);
+      if (remaining < length || i == runs.length - 1) {
+        final position = TextPosition(offset: remaining.clamp(0, length));
+        final caret = switch (run) {
+          RenderParagraph() =>
+            run.getOffsetForCaret(position, Rect.zero) +
+                Offset(0, run.getFullHeightForCaret(position) / 2),
+          RenderEditable() => run.getLocalRectForCaret(position).center,
+          _ => Offset.zero,
+        };
+        return run.localToGlobal(caret).dy;
+      }
+      remaining -= length;
+    }
+    return localToGlobal(Offset.zero).dy;
+  }
+}
+
+class BookEpubPositionFactory extends WidgetFactory {
+  BookEpubPositionFactory(this.anchors, this.isReadingBlock);
+
+  final BookScrollAnchors anchors;
+  final bool Function(String) isReadingBlock;
+
+  @override
+  void parse(BuildTree tree) {
+    super.parse(tree);
+    final id = tree.element.id;
+    if (!isReadingBlock(id)) return;
+    Widget marker(Widget child) =>
+        BookScrollMarker(anchors: anchors, blockId: id, child: child);
+    if (tree.element.localName == 'img') {
+      tree.register(
+        BuildOp.inline(onRenderInlineBlock: (_, child) => marker(child)),
+      );
+      return;
+    }
+    tree.register(
+      BuildOp(
+        onRenderBlock: (_, placeholder) =>
+            placeholder.wrapWith((_, child) => marker(child)),
+      ),
+    );
+  }
+}

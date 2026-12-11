@@ -15,6 +15,7 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/book/book_sheets.dart';
+import 'package:moyue_application/features/book/book_scroll_anchors.dart';
 import 'package:moyue_application/features/book/txt_paginator.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/models/book_models.dart';
@@ -46,18 +47,27 @@ typedef _TxtLayout = ({
   bool indent,
 });
 
-Route<void> bookReaderRoute(
-  BuildContext context,
-  ReadingDocument document, {
-  Object? titleHeroTag,
-}) {
+Future<(Uint8List?, BookIndexData?)> _readBookOpeningData(
+  ReadingDocument document,
+) async {
   final storage = MoyueStorageService.instance;
-  final data = (
+  if (document.kind == DocumentKind.txt && document.folderId != null) {
+    return (null, await storage.loadTxtReaderIndex(document));
+  }
+  return (
     storage.readDocumentBytes(document),
     document.folderId == null
         ? Future<BookIndexData?>.value()
         : storage.loadBookIndex(document),
   ).wait;
+}
+
+Route<void> bookReaderRoute(
+  BuildContext context,
+  ReadingDocument document, {
+  Object? titleHeroTag,
+}) {
+  final data = _readBookOpeningData(document);
   // The route can build on the next frame, after a file error has arrived.
   // The reader still observes that error through the original future.
   data.ignore();
@@ -87,7 +97,7 @@ class BookReaderPage extends StatefulWidget {
   final Object? titleHeroTag;
   final Uint8List? initialBytes;
   final BookIndexData? initialIndex;
-  final Future<(Uint8List, BookIndexData?)>? _initialData;
+  final Future<(Uint8List?, BookIndexData?)>? _initialData;
   final Future<ReadingDocument> Function(
     ReadingDocument document,
     String newTitle,
@@ -105,7 +115,8 @@ class _BookReaderPageState extends State<BookReaderPage>
   final _imageCache = ReaderImageSessionCache(
     maxEncodedBytes: 24 * 1024 * 1024,
   );
-  final _scrollController = ScrollController();
+  final _scrollController = ScrollController(keepScrollOffset: false);
+  late final _scrollAnchors = BookScrollAnchors(_queueContentRestore);
   final _epubHtmlKey = GlobalKey<HtmlWidgetState>();
   final _pageTurnGuide = InkPageTurnGuideController();
   PageController? _txtPageController;
@@ -174,6 +185,12 @@ class _BookReaderPageState extends State<BookReaderPage>
   bool _applyingPendingScroll = false;
   String? _pendingEpubAnchor;
   bool _applyingEpubAnchor = false;
+  BookContentPosition? _pinnedContent;
+  bool _contentRestoreQueued = false;
+  bool _contentCorrectionPendingLayout = false;
+  bool _userScrolling = false;
+  int _txtScrollPivot = 0;
+  int _txtScrollGeneration = 0;
 
   // Progress slider live scrubbing + undo-jump anchor
   double? _sliderPreviewFraction;
@@ -268,9 +285,10 @@ class _BookReaderPageState extends State<BookReaderPage>
       return;
     }
     final pos = _scrollController.position;
+    final min = pos.minScrollExtent;
     final max = pos.maxScrollExtent;
-    if (max <= 0) return;
-    final targetPixels = (max * targetFraction).clamp(0.0, max);
+    if (max <= min) return;
+    final targetPixels = _pixelsAtFraction(pos, targetFraction);
     if ((pos.pixels - targetPixels).abs() > 0.5) {
       _applyingPendingScroll = true;
       try {
@@ -282,10 +300,10 @@ class _BookReaderPageState extends State<BookReaderPage>
     final engine = _engine;
     final viewport = pos.viewportDimension;
     final totalPages = viewport > 0
-        ? math.max(1, ((max + viewport) / viewport).ceil())
+        ? math.max(1, ((max - min + viewport) / viewport).ceil())
         : 1;
     final pageIdx = viewport > 0
-        ? (targetPixels / viewport).round().clamp(0, totalPages - 1)
+        ? ((targetPixels - min) / viewport).round().clamp(0, totalPages - 1)
         : 0;
     final bookFrac = engine == null
         ? _bookFraction
@@ -311,6 +329,119 @@ class _BookReaderPageState extends State<BookReaderPage>
       _txtCharOffset = nextTxtCharOffset;
       _notifyReadingPosition();
     }
+  }
+
+  double _scrollFraction(ScrollMetrics metrics) {
+    final extent = metrics.maxScrollExtent - metrics.minScrollExtent;
+    return extent > 0
+        ? ((metrics.pixels - metrics.minScrollExtent) / extent).clamp(0.0, 1.0)
+        : 0.0;
+  }
+
+  double _pixelsAtFraction(ScrollMetrics metrics, double fraction) =>
+      metrics.minScrollExtent +
+      (metrics.maxScrollExtent - metrics.minScrollExtent) *
+          fraction.clamp(0.0, 1.0);
+
+  int? _txtParagraphIndex(
+    BookContentPosition position,
+    BookChapterContent chapter,
+  ) {
+    final index = int.tryParse(position.blockId);
+    return index != null && index >= 0 && index < chapter.paragraphs.length
+        ? index
+        : null;
+  }
+
+  int? _txtOffsetFor(
+    BookContentPosition? position,
+    BookChapterContent? chapter,
+  ) {
+    if (position == null || chapter == null) return null;
+    final index = _txtParagraphIndex(position, chapter);
+    if (index == null) return null;
+    var offset = 0;
+    for (var i = 0; i < index; i++) {
+      offset += chapter.paragraphs[i].length + 1;
+    }
+    return offset +
+        position.textOffset.clamp(0, chapter.paragraphs[index].length);
+  }
+
+  BookContentPosition? _txtContentAt(int offset) {
+    final paragraphs = _chapter?.paragraphs ?? const <String>[];
+    var remaining = offset;
+    for (var i = 0; i < paragraphs.length; i++) {
+      final length = paragraphs[i].length;
+      if (remaining <= length || i == paragraphs.length - 1) {
+        return BookContentPosition('$i', remaining.clamp(0, length));
+      }
+      remaining -= length + 1;
+    }
+    return null;
+  }
+
+  BookContentPosition? _visibleContentPosition() =>
+      _document.kind == DocumentKind.txt &&
+          _readingMode == BookReadingMode.paged
+      ? _txtContentAt(_txtCharOffset)
+      : _pinnedContent ?? _scrollAnchors.capture();
+
+  void _queueContentRestore() {
+    if (!mounted ||
+        _pinnedContent == null ||
+        _userScrolling ||
+        _contentRestoreQueued) {
+      return;
+    }
+    _contentRestoreQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _contentRestoreQueued = false;
+      if (mounted) _restoreBookViewport();
+    });
+  }
+
+  bool _restoreBookViewport() {
+    if (_restoreContentPosition()) return true;
+    if (!_userScrolling && _document.kind == DocumentKind.epub) {
+      _pendingEpubAnchor ??= _pinnedContent?.blockId;
+      if (_pendingEpubAnchor != null) {
+        unawaited(_applyPendingEpubAnchor());
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _restoreContentPosition() {
+    final content = _pinnedContent;
+    if (content == null ||
+        _userScrolling ||
+        _scrollController.positions.length != 1) {
+      return false;
+    }
+    final scroll = _scrollController.position;
+    final pixels = _scrollAnchors.pixelsFor(content, scroll);
+    if (pixels == null) return false;
+    _pendingEpubAnchor = null;
+    _clearPendingScrollTarget();
+    if ((scroll.pixels - pixels).abs() > 0.5 &&
+        !_contentCorrectionPendingLayout) {
+      // The rendered block still has its old transform after jumpTo, until
+      // the next layout. Applying the same delta twice would overshoot.
+      _contentCorrectionPendingLayout = true;
+      SchedulerBinding.instance.scheduleFrameCallback((_) {
+        _contentCorrectionPendingLayout = false;
+      });
+      _applyingPendingScroll = true;
+      try {
+        scroll.jumpTo(pixels);
+      } finally {
+        _applyingPendingScroll = false;
+      }
+      _onScrollChanged();
+    }
+    return true;
   }
 
   int _chapterTotalCharsOf(BookChapterContent? chapter) {
@@ -363,16 +494,9 @@ class _BookReaderPageState extends State<BookReaderPage>
           _document.folderId != null && widget.initialBytes == null;
       final dataFuture =
           widget._initialData ??
-          (
-            widget.initialBytes != null
-                ? Future<Uint8List>.value(widget.initialBytes)
-                : MoyueStorageService.instance.readDocumentBytes(_document),
-            widget.initialIndex != null
-                ? Future<BookIndexData?>.value(widget.initialIndex)
-                : hasStorageRecord
-                ? MoyueStorageService.instance.loadBookIndex(_document)
-                : Future<BookIndexData?>.value(null),
-          ).wait;
+          (widget.initialBytes != null
+              ? Future.value((widget.initialBytes, widget.initialIndex))
+              : _readBookOpeningData(_document));
       final progressFuture = ReadingProgressService.instance.read(
         _document.id,
         reuseRecent: true,
@@ -387,11 +511,23 @@ class _BookReaderPageState extends State<BookReaderPage>
         dataFuture,
         BookReaderPreferences.instance.load(),
       ).wait;
-      final engine = await BookReaderEngine.open(
-        document: _document,
-        rawBytes: bytes,
-        existingIndex: savedIndex,
-      );
+      final storage = MoyueStorageService.instance;
+      final engine = bytes == null
+          ? BookReaderEngine.openIndexedTxt(
+              index: savedIndex!,
+              readChapter: (index, chapter) => storage.readTxtChapter(
+                index.documentId,
+                chapter,
+                index.encoding!,
+              ),
+              changeEncoding: (encoding) =>
+                  storage.loadTxtReaderIndex(_document, encoding: encoding),
+            )
+          : await BookReaderEngine.open(
+              document: _document,
+              rawBytes: bytes,
+              existingIndex: widget.initialIndex ?? savedIndex,
+            );
       if (!mounted) {
         engine.dispose();
         return;
@@ -446,6 +582,9 @@ class _BookReaderPageState extends State<BookReaderPage>
         initialFraction: startFraction,
         useFractionForTxt: useFractionForTxt,
         recordProgress: false,
+        contentPosition: BookContentPosition.decode(
+          savedProgress?.sectionAnchor,
+        ),
       );
       if (mounted) {
         setState(() => _loading = false);
@@ -463,24 +602,29 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   void _onSettingsChanged() {
     if (!mounted) return;
+    final content = _visibleContentPosition();
     final newMode = _settings.value.readingMode;
-    if (_document.kind == DocumentKind.txt && newMode != _readingMode) {
-      _clearPendingScrollTarget();
-      if (newMode == BookReadingMode.scroll) {
+    final chapter = _chapter;
+    if (chapter != null && _document.kind == DocumentKind.txt) {
+      if (newMode != _readingMode) {
+        _clearPendingScrollTarget();
         _cancelTxtPagination();
-        final total = _currentChapterTotalChars();
-        if (total > 0 && _txtCharOffset > 0) {
-          _armPendingScrollTarget(
-            _txtCharOffset / total,
-            _openChapterGeneration,
-          );
-        }
       }
+      if (newMode == BookReadingMode.paged) {
+        _txtCharOffset = _txtOffsetFor(content, chapter) ?? _txtCharOffset;
+        _pinnedContent = null;
+      } else if (content != null) {
+        _centerTxtScroll(content, chapter);
+      }
+    } else if (chapter != null && content != null) {
+      _pinnedContent = content;
+      _pendingEpubAnchor = content.blockId;
     }
     _readingMode = newMode;
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (_restoreBookViewport()) return;
       if (_pendingScrollTargetFraction != null) {
         _applyPendingScrollTarget();
       } else {
@@ -498,6 +642,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     bool recordProgress = true,
     bool reload = false,
     String? epubAnchor,
+    BookContentPosition? contentPosition,
   }) async {
     final engine = _engine;
     if (engine == null || engine.chapterCount == 0) return;
@@ -505,6 +650,8 @@ class _BookReaderPageState extends State<BookReaderPage>
     _chapterPrefetch?.cancel();
     _clearPendingScrollTarget();
     _pendingEpubAnchor = epubAnchor;
+    _pinnedContent = null;
+    _userScrolling = false;
     final clamped = index.clamp(0, engine.chapterCount - 1);
     final sameChapter = !reload && clamped == _chapterIndex && _chapter != null;
     final isTxt = _document.kind == DocumentKind.txt;
@@ -530,9 +677,11 @@ class _BookReaderPageState extends State<BookReaderPage>
       }
       final resolvedFraction = resolveScrollFraction(_chapter);
       if (isTxt && isPaged) {
-        final offset = useFractionForTxt
-            ? (resolvedFraction * _txtChapterChars).round()
-            : initialCharOffset;
+        final offset =
+            _txtOffsetFor(contentPosition, _chapter) ??
+            (useFractionForTxt
+                ? (resolvedFraction * _txtChapterChars).round()
+                : initialCharOffset);
         if (_txtPositioned &&
             _txtPages.isNotEmpty &&
             (_txtPagination?.isComplete == true ||
@@ -551,6 +700,14 @@ class _BookReaderPageState extends State<BookReaderPage>
         }
         return;
       }
+      if (_pinBookmark(contentPosition, _chapter!, isTxt: isTxt)) {
+        setState(() {});
+        _queueContentRestore();
+        if (_pendingEpubAnchor != null) {
+          unawaited(_applyPendingEpubAnchor());
+        }
+        return;
+      }
 
       final bookFrac = engine.index.bookFractionFor(
         chapterIndex: clamped,
@@ -561,11 +718,9 @@ class _BookReaderPageState extends State<BookReaderPage>
       _bookFraction = bookFrac;
       _notifyReadingPosition();
       if (_scrollController.hasClients) {
-        final max = _scrollController.position.maxScrollExtent;
-        if (max > 0) {
-          final target = jumpToLastPage
-              ? max
-              : (max * resolvedFraction).clamp(0.0, max);
+        final scroll = _scrollController.position;
+        if (scroll.maxScrollExtent > scroll.minScrollExtent) {
+          final target = _pixelsAtFraction(scroll, resolvedFraction);
           _applyingPendingScroll = true;
           try {
             _scrollController.jumpTo(target);
@@ -602,14 +757,22 @@ class _BookReaderPageState extends State<BookReaderPage>
     _pendingJumpToLastPage = jumpToLastPage;
     _pendingJumpFraction = useFractionForTxt ? resolvedFraction : null;
     final usesScrollViewport = !isTxt || !isPaged;
-    if (usesScrollViewport && (jumpToLastPage || resolvedFraction > 0)) {
+    _txtScrollPivot = 0;
+    final pinned =
+        usesScrollViewport &&
+        _pinBookmark(contentPosition, chapter, isTxt: isTxt);
+    if (usesScrollViewport &&
+        !pinned &&
+        (jumpToLastPage || resolvedFraction > 0)) {
       _armPendingScrollTarget(resolvedFraction, generation);
     }
     setState(() {
       _chapterIndex = clamped;
       _chapter = chapter;
       _txtChapterChars = isTxt ? _chapterTotalCharsOf(chapter) : 0;
-      _txtCharOffset = initialCharOffset;
+      _txtCharOffset = isTxt
+          ? _txtOffsetFor(contentPosition, chapter) ?? initialCharOffset
+          : 0;
       _txtPageIndex = 0;
       _epubPageIndex = 0;
       _epubTotalPages = 1;
@@ -627,12 +790,13 @@ class _BookReaderPageState extends State<BookReaderPage>
           engine.prefetchAdjacent(clamped);
         }
       });
+      if (_restoreContentPosition()) return;
       if (_pendingEpubAnchor != null) {
         unawaited(_applyPendingEpubAnchor());
       } else if (_pendingScrollTargetFraction != null) {
         _applyPendingScrollTarget();
-      } else if (_scrollController.hasClients) {
-        _scrollController.jumpTo(0);
+      } else if (_scrollController.hasClients && !pinned) {
+        _scrollController.jumpTo(_scrollController.position.minScrollExtent);
         _syncEpubMetrics();
       }
     });
@@ -640,10 +804,39 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (recordProgress) _scheduleProgressSave();
   }
 
+  void _centerTxtScroll(
+    BookContentPosition position,
+    BookChapterContent chapter,
+  ) {
+    final paragraph = _txtParagraphIndex(position, chapter);
+    if (paragraph == null) return;
+    _pinnedContent = position;
+    _txtScrollPivot = paragraph;
+    _txtScrollGeneration++;
+  }
+
+  bool _pinBookmark(
+    BookContentPosition? position,
+    BookChapterContent chapter, {
+    required bool isTxt,
+  }) {
+    if (position == null) return false;
+    if (isTxt) {
+      if (_txtParagraphIndex(position, chapter) == null) return false;
+      _centerTxtScroll(position, chapter);
+    } else {
+      if (!chapter.epubPositionIds.contains(position.blockId)) return false;
+      _pinnedContent = position;
+      _pendingEpubAnchor = position.blockId;
+    }
+    return true;
+  }
+
   Future<void> _applyPendingEpubAnchor() async {
     final anchor = _pendingEpubAnchor;
     final html = _epubHtmlKey.currentState;
     if (anchor == null || html == null || _applyingEpubAnchor) return;
+    if (_pinnedContent?.blockId == anchor && _restoreContentPosition()) return;
     final generation = _openChapterGeneration;
     _applyingEpubAnchor = true;
     try {
@@ -651,6 +844,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       if (found && mounted && generation == _openChapterGeneration) {
         _pendingEpubAnchor = null;
         _clearPendingScrollTarget();
+        _restoreContentPosition();
         _scheduleProgressSave();
       }
     } on Object catch (error, stack) {
@@ -698,6 +892,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onSliderChangeStart(double value) {
+    _pinnedContent = null;
     _clearPendingScrollTarget();
     _finishOrClearTurnAnimation();
     _recordJumpOrigin();
@@ -915,6 +1110,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onPageDragStart(DragStartDetails details) {
+    _pinnedContent = null;
     final engine = _engine;
     if (engine == null || _loading) return;
     _clearPendingScrollTarget();
@@ -1140,15 +1336,18 @@ class _BookReaderPageState extends State<BookReaderPage>
       return;
     }
     final pos = _scrollController.position;
-    final max = pos.maxScrollExtent;
-    if (_pendingScrollTargetFraction != null && max <= 0) return;
-    final fraction = max > 0 ? (pos.pixels / max).clamp(0.0, 1.0) : 0.0;
+    final extent = pos.maxScrollExtent - pos.minScrollExtent;
+    if (_pendingScrollTargetFraction != null && extent <= 0) return;
+    final fraction = _scrollFraction(pos);
     final viewport = pos.viewportDimension;
     final totalPages = viewport > 0
-        ? math.max(1, ((max + viewport) / viewport).ceil())
+        ? math.max(1, ((extent + viewport) / viewport).ceil())
         : 1;
     final pageIdx = viewport > 0
-        ? (pos.pixels / viewport).round().clamp(0, totalPages - 1)
+        ? ((pos.pixels - pos.minScrollExtent) / viewport).round().clamp(
+            0,
+            totalPages - 1,
+          )
         : 0;
     final bookFrac = engine.index.bookFractionFor(
       chapterIndex: _chapterIndex,
@@ -1181,9 +1380,12 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (viewport <= 0) return;
     final totalPages = math.max(
       1,
-      ((pos.maxScrollExtent + viewport) / viewport).ceil(),
+      ((pos.maxScrollExtent - pos.minScrollExtent + viewport) / viewport)
+          .ceil(),
     );
-    final pageIdx = (pos.pixels / viewport).round().clamp(0, totalPages - 1);
+    final pageIdx = ((pos.pixels - pos.minScrollExtent) / viewport)
+        .round()
+        .clamp(0, totalPages - 1);
     if (totalPages != _epubTotalPages || pageIdx != _epubPageIndex) {
       _epubTotalPages = totalPages;
       _epubPageIndex = pageIdx;
@@ -1203,6 +1405,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         sectionIndex: _chapterIndex,
         sectionOffset: _txtCharOffset.toDouble(),
         savedFraction: _bookFraction,
+        sectionAnchor: _pinnedContent?.encode(),
       ),
     );
   }
@@ -1219,6 +1422,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         sectionIndex: _chapterIndex,
         sectionOffset: _txtCharOffset.toDouble(),
         savedFraction: _bookFraction,
+        sectionAnchor: _visibleContentPosition()?.encode(),
       ),
     );
     unawaited(_progressSession.flush());
@@ -1297,6 +1501,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   Future<void> _turnPreviousPage() async {
+    _pinnedContent = null;
     final engine = _engine;
     if (engine == null) return;
     _clearPendingScrollTarget();
@@ -1351,6 +1556,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   Future<void> _turnNextPage() async {
+    _pinnedContent = null;
     final engine = _engine;
     if (engine == null) return;
     _clearPendingScrollTarget();
@@ -1420,9 +1626,8 @@ class _BookReaderPageState extends State<BookReaderPage>
       if (_settings.value.readingMode == BookReadingMode.scroll &&
           _scrollController.hasClients) {
         final pos = _scrollController.position;
-        final max = pos.maxScrollExtent;
-        if (max > 0) {
-          final liveFraction = (pos.pixels / max).clamp(0.0, 1.0);
+        if (pos.maxScrollExtent > pos.minScrollExtent) {
+          final liveFraction = _scrollFraction(pos);
           final total = _currentChapterTotalChars();
           return (liveFraction * total).round().clamp(0, total);
         }
@@ -1433,19 +1638,26 @@ class _BookReaderPageState extends State<BookReaderPage>
     double fraction = _chapterFraction;
     if (_scrollController.hasClients) {
       final pos = _scrollController.position;
-      if (pos.maxScrollExtent > 0) {
-        fraction = (pos.pixels / pos.maxScrollExtent).clamp(0.0, 1.0);
+      if (pos.maxScrollExtent > pos.minScrollExtent) {
+        fraction = _scrollFraction(pos);
       }
     }
     return (fraction * 10000).round().clamp(0, 10000);
   }
 
-  BookBookmark? _matchingCurrentBookmark() {
+  BookBookmark? _matchingCurrentBookmark([BookContentPosition? content]) {
     final anchor = _currentBookmarkAnchorOffset();
     final tolerance = _document.kind == DocumentKind.txt ? 120 : 180;
+    content ??= _pinnedContent;
     for (final bm in _bookmarks) {
-      if (bm.chapterIndex == _chapterIndex &&
-          (bm.charOffset - anchor).abs() <= tolerance) {
+      if (bm.chapterIndex != _chapterIndex) continue;
+      final saved = bm.contentPosition;
+      if (saved != null && content != null) {
+        if (saved.blockId == content.blockId &&
+            (saved.textOffset - content.textOffset).abs() <= 40) {
+          return bm;
+        }
+      } else if ((bm.charOffset - anchor).abs() <= tolerance) {
         return bm;
       }
     }
@@ -1470,7 +1682,8 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   Future<void> _toggleBookmark() async {
-    final existing = _matchingCurrentBookmark();
+    final contentPosition = _visibleContentPosition();
+    final existing = _matchingCurrentBookmark(contentPosition);
     final hasStorageRecord = _document.folderId != null;
     if (existing != null) {
       if (hasStorageRecord) {
@@ -1501,6 +1714,7 @@ class _BookReaderPageState extends State<BookReaderPage>
           fraction: _bookFraction,
           chapterTitle: chapterTitle,
           excerpt: excerpt,
+          contentPosition: contentPosition,
         );
       } on Object {
         created = BookBookmark(
@@ -1512,6 +1726,7 @@ class _BookReaderPageState extends State<BookReaderPage>
           chapterTitle: chapterTitle,
           excerpt: excerpt,
           createdAt: DateTime.now(),
+          contentPosition: contentPosition,
         );
       }
     } else {
@@ -1524,6 +1739,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         chapterTitle: chapterTitle,
         excerpt: excerpt,
         createdAt: DateTime.now(),
+        contentPosition: contentPosition,
       );
     }
     if (!mounted) return;
@@ -1567,11 +1783,13 @@ class _BookReaderPageState extends State<BookReaderPage>
           await _openChapter(
             bookmark.chapterIndex,
             initialFraction: (bookmark.charOffset / 10000.0).clamp(0.0, 1.0),
+            contentPosition: bookmark.contentPosition,
           );
         } else {
           await _openChapter(
             bookmark.chapterIndex,
             initialCharOffset: bookmark.charOffset,
+            contentPosition: bookmark.contentPosition,
           );
         }
     }
@@ -1595,15 +1813,6 @@ class _BookReaderPageState extends State<BookReaderPage>
                 encoding: encoding,
                 fallbackTitle: _document.title,
               );
-              if (_document.folderId != null) {
-                try {
-                  await MoyueStorageService.instance.saveBookIndex(
-                    updatedIndex,
-                  );
-                } on Object {
-                  // Standalone test bindings without SQLite still update live.
-                }
-              }
               if (!mounted) return;
               _txtPaginationCache.clear();
               final located = updatedIndex.locateFraction(_bookFraction);
@@ -2634,40 +2843,66 @@ class _BookReaderPageState extends State<BookReaderPage>
         );
       }
 
-      // TXT Scroll Mode
       final paragraphGap = settings.fontSize * 0.65;
-      return _wrapScrollAnchorListeners(
-        ListView.builder(
-          key: ValueKey('txt-scroll-view-$_chapterIndex'),
-          controller: _scrollController,
-          padding: EdgeInsets.fromLTRB(
-            settings.horizontalPadding,
-            8,
-            settings.horizontalPadding,
-            48,
-          ),
-          itemCount: chapter.paragraphs.length + 2,
-          itemBuilder: (context, i) {
-            if (i == 0) {
-              if (chapter.title.trim().isEmpty) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(chapter.title, style: titleStyle),
-              );
-            }
-            if (i == chapter.paragraphs.length + 1) {
-              return _buildChapterFooterNav();
-            }
-            final para = chapter.paragraphs[i - 1];
-            return Padding(
-              padding: EdgeInsets.only(bottom: paragraphGap),
-              child: SelectableText(
-                settings.firstLineIndent ? '\u3000\u3000$para' : para,
-                style: bodyStyle,
-                textAlign: TextAlign.justify,
-              ),
+      final indent = settings.firstLineIndent ? '\u3000\u3000' : '';
+      final pivot = _txtScrollPivot.clamp(0, chapter.paragraphs.length);
+      const centerKey = ValueKey('txt-centered-content');
+      final horizontal = EdgeInsets.symmetric(
+        horizontal: settings.horizontalPadding,
+      );
+      Widget title() => chapter.title.trim().isEmpty
+          ? const SizedBox(height: 8)
+          : Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 16),
+              child: Text(chapter.title, style: titleStyle),
             );
-          },
+      Widget paragraph(int index) => Padding(
+        padding: EdgeInsets.only(bottom: paragraphGap),
+        child: BookScrollMarker(
+          anchors: _scrollAnchors,
+          blockId: '$index',
+          indentLength: indent.length,
+          child: SelectableText(
+            '$indent${chapter.paragraphs[index]}',
+            style: bodyStyle,
+            textAlign: TextAlign.justify,
+          ),
+        ),
+      );
+      return KeyedSubtree(
+        key: ValueKey('txt-scroll-view-$_chapterIndex'),
+        child: _wrapScrollAnchorListeners(
+          CustomScrollView(
+            key: ValueKey((_chapterIndex, _txtScrollGeneration)),
+            controller: _scrollController,
+            center: centerKey,
+            slivers: [
+              if (pivot > 0)
+                SliverPadding(
+                  padding: horizontal,
+                  sliver: SliverList.builder(
+                    itemCount: pivot + 1,
+                    itemBuilder: (_, i) =>
+                        i == pivot ? title() : paragraph(pivot - 1 - i),
+                  ),
+                ),
+              SliverPadding(
+                key: centerKey,
+                padding: horizontal,
+                sliver: SliverList.builder(
+                  itemCount:
+                      chapter.paragraphs.length - pivot + (pivot == 0 ? 1 : 0),
+                  itemBuilder: (_, i) => pivot == 0
+                      ? (i == 0 ? title() : paragraph(i - 1))
+                      : paragraph(pivot + i),
+                ),
+              ),
+              SliverPadding(
+                padding: horizontal.copyWith(bottom: 48),
+                sliver: SliverToBoxAdapter(child: _buildChapterFooterNav()),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -2705,6 +2940,10 @@ class _BookReaderPageState extends State<BookReaderPage>
                     htmlContent,
                     key: _epubHtmlKey,
                     renderMode: RenderMode.sliverList,
+                    factoryBuilder: () => BookEpubPositionFactory(
+                      _scrollAnchors,
+                      (id) => _chapter?.epubPositionIds.contains(id) ?? false,
+                    ),
                     textStyle: bodyStyle,
                     customStylesBuilder: (element) {
                       if (element.localName == 'p') {
@@ -2786,23 +3025,48 @@ class _BookReaderPageState extends State<BookReaderPage>
           if (notification.depth == 0) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
-              if (_pendingEpubAnchor != null) {
-                unawaited(_applyPendingEpubAnchor());
-              } else if (_pendingScrollTargetFraction != null) {
+              if (_restoreBookViewport()) return;
+              if (_pendingScrollTargetFraction != null) {
                 _applyPendingScrollTarget();
               } else {
                 _syncEpubMetrics();
+                if (!_userScrolling) {
+                  _pinnedContent ??= _scrollAnchors.capture();
+                }
               }
             });
           }
           return false;
         },
-        child: NotificationListener<UserScrollNotification>(
+        child: NotificationListener<ScrollNotification>(
           onNotification: (notification) {
-            if (notification.depth == 0 &&
+            if (notification.depth != 0 ||
+                _applyingPendingScroll ||
+                _applyingEpubAnchor) {
+              return false;
+            }
+            if (notification is UserScrollNotification &&
                 notification.direction != ScrollDirection.idle) {
+              _userScrolling = true;
+              _pinnedContent = null;
               _clearPendingScrollTarget();
               _pendingEpubAnchor = null;
+            } else if (notification is ScrollEndNotification) {
+              _userScrolling = false;
+              final generation = _openChapterGeneration;
+              // jumpTo emits ScrollEnd before the new sliver layout is visible.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted ||
+                    generation != _openChapterGeneration ||
+                    _userScrolling ||
+                    _pendingEpubAnchor != null ||
+                    _pendingScrollTargetFraction != null) {
+                  return;
+                }
+                _pinnedContent ??= _scrollAnchors.capture();
+                _notifyReadingPosition();
+                if (_sliderPreviewFraction == null) _scheduleProgressSave();
+              });
             }
             return false;
           },

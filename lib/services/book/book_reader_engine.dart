@@ -51,6 +51,8 @@ class BookReaderEngine {
     this._txtBytes,
     this._txtFullText,
     this._epub,
+    this._readTxtSlice,
+    this._reindexTxt,
   });
 
   static const _maxCachedChapters = 5;
@@ -60,6 +62,8 @@ class BookReaderEngine {
   BookIndexData _index;
   Uint8List? _txtBytes;
   final EpubReaderSource? _epub;
+  final Future<String> Function(BookIndexData, int)? _readTxtSlice;
+  final Future<BookIndexData> Function(String)? _reindexTxt;
   String? _txtFullText;
   final _chapterCache = <int, BookChapterContent>{};
   final _inflight = <int, Future<BookChapterContent>>{};
@@ -69,6 +73,17 @@ class BookReaderEngine {
 
   BookIndexData get index => _index;
   int get chapterCount => _index.spine.length;
+
+  static BookReaderEngine openIndexedTxt({
+    required BookIndexData index,
+    required Future<String> Function(BookIndexData, int) readChapter,
+    required Future<BookIndexData> Function(String) changeEncoding,
+  }) => BookReaderEngine._(
+    DocumentKind.txt,
+    index,
+    readTxtSlice: readChapter,
+    reindexTxt: changeEncoding,
+  );
 
   static Future<BookReaderEngine> open({
     required ReadingDocument document,
@@ -178,11 +193,15 @@ class BookReaderEngine {
     final item = _index.spine[index];
     final epub = _epub;
     if (epub != null) return epub.chapter(item, index);
+    final readSlice = _readTxtSlice;
+    final paragraphs = readSlice == null
+        ? extractTxtChapterParagraphs(_txtFullText ?? '', item)
+        : extractTxtSliceParagraphs(await readSlice(_index, index), item);
     return BookChapterContent(
       chapterIndex: index,
       title: item.title,
       charCount: item.charCount,
-      paragraphs: extractTxtChapterParagraphs(_txtFullText ?? '', item),
+      paragraphs: paragraphs,
     );
   }
 
@@ -230,21 +249,34 @@ class BookReaderEngine {
     required String encoding,
     required String fallbackTitle,
   }) async {
+    final reindex = _reindexTxt;
+    if (reindex != null) {
+      final index = await reindex(encoding);
+      if (_disposed) return _index;
+      _replaceTxtIndex(index);
+      return index;
+    }
     final bytes = _txtBytes;
     if (bytes == null) return _index;
     final decoded = await _prepareTxtAsync(bytes, encoding, fallbackTitle);
     if (_disposed) return _index;
-    _revision++;
     _txtFullText = decoded.text;
-    _chapterCache.clear();
-    _cachedChapterBytes = 0;
-    _inflight.clear();
-    return _index = _txtIndex(
+    final index = _txtIndex(
       _index.documentId,
       bytes.length,
       decoded.encoding,
       decoded.chapters!,
     );
+    _replaceTxtIndex(index);
+    return index;
+  }
+
+  void _replaceTxtIndex(BookIndexData index) {
+    _index = index;
+    _revision++;
+    _chapterCache.clear();
+    _cachedChapterBytes = 0;
+    _inflight.clear();
   }
 
   void dispose() {

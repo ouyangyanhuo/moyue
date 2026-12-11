@@ -14,6 +14,7 @@ class ReadingProgress {
     this.sectionIndex,
     this.sectionOffset = 0,
     this.savedFraction,
+    this.sectionAnchor,
   });
 
   final double offset;
@@ -29,6 +30,7 @@ class ReadingProgress {
 
   /// Optional monotonic `0.0..1.0` progress computed from document characters.
   final double? savedFraction;
+  final String? sectionAnchor;
 
   double get fraction {
     final saved = savedFraction;
@@ -51,6 +53,7 @@ class ReadingProgress {
     if (sectionIndex != null) 'sectionIndex': sectionIndex,
     if (sectionIndex != null) 'sectionOffset': sectionOffset,
     if (savedFraction != null) 'fraction': savedFraction,
+    if (sectionAnchor != null) 'sectionAnchor': sectionAnchor,
     'savedAt': DateTime.now().toUtc().toIso8601String(),
   });
 
@@ -104,6 +107,9 @@ class ReadingProgress {
         sectionIndex: sectionIndex,
         sectionOffset: sectionOffset,
         savedFraction: savedFraction,
+        sectionAnchor: data['sectionAnchor'] is String
+            ? data['sectionAnchor'] as String
+            : null,
       );
     } on Object {
       return null;

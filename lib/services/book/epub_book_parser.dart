@@ -758,6 +758,7 @@ BookChapterContent sanitizeEpubChapter({
     el.attributes.remove('face');
   }
 
+  final positionIds = _markEpubReadingBlocks(body);
   final paragraphs = <String>[];
   for (final block in body.querySelectorAll('p, h1, h2, h3, h4, blockquote, li')) {
     final text = block.text.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -777,7 +778,44 @@ BookChapterContent sanitizeEpubChapter({
     paragraphs: paragraphs,
     baseDir: baseDir,
     footnotes: footnotes,
+    epubPositionIds: positionIds,
   );
+}
+
+Set<String> _markEpubReadingBlocks(html_dom.Element body) {
+  const selector = 'p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,pre,figcaption,'
+      'td,th,div,section,article,img';
+  final ids = <String>{};
+  for (final element in body.querySelectorAll('[id]')) {
+    ids.add(element.id);
+  }
+  final marked = <String>{};
+  var nextId = 0;
+  void mark(html_dom.Element element) {
+    var id = element.id;
+    if (id.isEmpty || marked.contains(id)) {
+      do {
+        id = 'moyue-reading-block-${nextId++}';
+      } while (!ids.add(id));
+      element.id = id;
+    }
+    marked.add(id);
+  }
+
+  for (final element in body.querySelectorAll(selector)) {
+    if (element.localName != 'img' &&
+        (element.querySelector(selector) != null || element.text.trim().isEmpty)) {
+      continue;
+    }
+    mark(element);
+  }
+  if (marked.isEmpty && body.text.trim().isNotEmpty) {
+    final block = html_dom.Element.tag('div');
+    block.nodes.addAll(body.nodes.toList());
+    body.append(block);
+    mark(block);
+  }
+  return marked;
 }
 
 String _sanitizeInlineStyle(String rawStyle) {

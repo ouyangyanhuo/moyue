@@ -35,6 +35,7 @@ class ParsedTxtBook {
     required this.totalChars,
     required this.spine,
     required this.toc,
+    required this.chapterTexts,
   });
 
   final String title;
@@ -42,6 +43,7 @@ class ParsedTxtBook {
   final int totalChars;
   final List<BookSpineItem> spine;
   final List<BookTocEntry> toc;
+  final List<String> chapterTexts;
 }
 
 /// Decodes raw TXT bytes using [preferredEncoding] (`'auto'` detects BOM,
@@ -300,15 +302,21 @@ List<String> extractTxtChapterParagraphs(
 ) {
   final safeStart = item.startOffset.clamp(0, normalizedFullText.length);
   final safeEnd = item.endOffset.clamp(safeStart, normalizedFullText.length);
-  final slice = normalizedFullText.substring(safeStart, safeEnd);
-  final lines = slice.split('\n');
+  return extractTxtSliceParagraphs(
+    normalizedFullText.substring(safeStart, safeEnd),
+    item,
+  );
+}
+
+List<String> extractTxtSliceParagraphs(String text, BookSpineItem item) {
+  final lines = text.split('\n');
   final paragraphs = <String>[];
   var skippedHeading = false;
   for (final raw in lines) {
     final trimmed = raw.replaceAll('\u3000', ' ').trim();
     if (trimmed.isEmpty) continue;
     if (!skippedHeading &&
-        (paragraphs.isEmpty || safeStart == 0) &&
+        (paragraphs.isEmpty || item.startOffset == 0) &&
         trimmed == item.title.trim() &&
         _looksLikeTxtChapterHeading(trimmed)) {
       skippedHeading = true;
@@ -331,6 +339,10 @@ ParsedTxtBook _parseTxtSync((Uint8List, String, String) request) {
     totalChars: totalChars,
     spine: split.spine,
     toc: split.toc,
+    chapterTexts: [
+      for (final chapter in split.spine)
+        normalized.substring(chapter.startOffset, chapter.endOffset),
+    ],
   );
 }
 
