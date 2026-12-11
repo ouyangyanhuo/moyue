@@ -1,48 +1,71 @@
 import 'dart:async';
-import 'dart:collection';
-import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show compute;
+import 'package:moyue_application/core/moyue_error_log.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
+import 'package:moyue_application/services/book/epub_reader_source.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
 
-({String text, String encoding}) _decodeTxtInBackground(
-  (Uint8List, String) args,
-) {
-  final (bytes, preferred) = args;
-  final decoded = decodeTxtBytes(bytes, preferredEncoding: preferred);
+typedef _TxtChapters = ({List<BookSpineItem> spine, List<BookTocEntry> toc});
+typedef _PreparedTxt = ({String text, String encoding, _TxtChapters? chapters});
+
+_PreparedTxt _prepareTxt((Uint8List, String, String, int?) request) {
+  final (bytes, encoding, title, storedStart) = request;
+  final decoded = decodeTxtBytes(bytes, preferredEncoding: encoding);
+  final text = normalizeTxtNewlines(decoded.text);
+  // Older indexes can start after a short, nonempty preface.
+  final needsIndex =
+      storedStart == null ||
+      (storedStart > 0 &&
+          text
+              .substring(0, storedStart.clamp(0, text.length))
+              .trim()
+              .isNotEmpty);
   return (
-    text: normalizeTxtNewlines(decoded.text),
+    text: text,
     encoding: decoded.detectedEncoding,
+    chapters: needsIndex ? splitTxtChapters(text, fallbackTitle: title) : null,
   );
 }
 
-/// Format-agnostic runtime engine that serves lazy-loaded chapters, LRU cache,
-/// neighbor prefetch, and on-demand EPUB resources for a single open book.
+Future<_PreparedTxt> _prepareTxtAsync(
+  Uint8List bytes,
+  String encoding,
+  String title, {
+  int? storedStart,
+}) async {
+  final request = (bytes, encoding, title, storedStart);
+  return bytes.length < 128 * 1024
+      ? _prepareTxt(request)
+      : compute(_prepareTxt, request, debugLabel: 'Prepare TXT book');
+}
+
+/// Services the current book's chapters and EPUB resources.
 class BookReaderEngine {
   BookReaderEngine._(
     this.kind,
-    this._index,
-    this._rawBytes, [
-    this._epubFiles,
+    this._index, {
+    this._txtBytes,
     this._txtFullText,
-  ]);
+    this._epub,
+  });
 
-  static const int _maxCachedChapters = 5;
+  static const _maxCachedChapters = 5;
+  static const _maxCachedChapterBytes = 8 * 1024 * 1024;
 
   final DocumentKind kind;
   BookIndexData _index;
-  final Uint8List _rawBytes;
-  final Map<String, ArchiveFile>? _epubFiles;
+  Uint8List? _txtBytes;
+  final EpubReaderSource? _epub;
   String? _txtFullText;
-  final LinkedHashMap<int, BookChapterContent> _chapterCache =
-      LinkedHashMap<int, BookChapterContent>();
-  final Map<int, Future<BookChapterContent>> _inflight = {};
+  final _chapterCache = <int, BookChapterContent>{};
+  final _inflight = <int, Future<BookChapterContent>>{};
   bool _disposed = false;
+  int _revision = 0;
+  int _cachedChapterBytes = 0;
 
   BookIndexData get index => _index;
   int get chapterCount => _index.spine.length;
@@ -53,12 +76,6 @@ class BookReaderEngine {
     BookIndexData? existingIndex,
   }) async {
     if (document.kind == DocumentKind.epub) {
-      // ZipDecoder.decodeBytes only parses the ZIP central directory lazily
-      // (~1–3ms, zero entry decompression). Never send the resulting Archive
-      // across Isolate boundaries (compute) because Dart deep-copies the
-      // backing InputMemoryStream for every ArchiveFile handle.
-      final archive = ZipDecoder().decodeBytes(rawBytes);
-      final epubFiles = indexEpubArchiveFiles(archive);
       var index = existingIndex;
       if (index == null || index.spine.isEmpty) {
         final parsed = await parseEpubBookBytes(
@@ -80,177 +97,161 @@ class BookReaderEngine {
       return BookReaderEngine._(
         DocumentKind.epub,
         index,
-        rawBytes,
-        epubFiles,
+        epub: EpubReaderSource(rawBytes),
       );
     }
 
-    final preferredEncoding =
-        existingIndex?.encoding ??
-        document.bookEncoding ??
-        TxtEncodingOption.auto;
-    final decoded = rawBytes.length < 128 * 1024
-        ? _decodeTxtInBackground((rawBytes, preferredEncoding))
-        : await compute(
-            _decodeTxtInBackground,
-            (rawBytes, preferredEncoding),
-            debugLabel: 'Decode TXT book',
-          );
-    var index = existingIndex;
-    if (index == null || index.spine.isEmpty) {
-      final split = splitTxtChapters(
-        decoded.text,
-        fallbackTitle: document.title,
-      );
-      final totalChars = split.spine.fold<int>(
-        0,
-        (sum, item) => sum + item.charCount,
-      );
-      index = BookIndexData(
-        documentId: document.id,
-        encoding: decoded.encoding,
-        chapterCount: split.spine.length,
-        totalChars: totalChars,
-        fileSizeBytes: rawBytes.length,
-        toc: split.toc,
-        spine: split.spine,
-      );
-    }
+    final decoded = await _prepareTxtAsync(
+      rawBytes,
+      existingIndex?.encoding ??
+          document.bookEncoding ??
+          TxtEncodingOption.auto,
+      document.title,
+      storedStart: existingIndex?.spine.firstOrNull?.startOffset,
+    );
+    final chapters = decoded.chapters;
+    final index = chapters == null
+        ? existingIndex!
+        : _txtIndex(document.id, rawBytes.length, decoded.encoding, chapters);
     return BookReaderEngine._(
       DocumentKind.txt,
       index,
-      rawBytes,
-      null,
-      decoded.text,
+      txtBytes: rawBytes,
+      txtFullText: decoded.text,
     );
   }
+
+  static BookIndexData _txtIndex(
+    String id,
+    int size,
+    String encoding,
+    _TxtChapters chapters,
+  ) => BookIndexData(
+    documentId: id,
+    encoding: encoding,
+    chapterCount: chapters.spine.length,
+    totalChars: chapters.spine.fold(0, (sum, item) => sum + item.charCount),
+    fileSizeBytes: size,
+    toc: chapters.toc,
+    spine: chapters.spine,
+  );
 
   BookChapterContent? peekChapter(int chapterIndex) =>
       _chapterCache[chapterIndex];
 
-  Future<BookChapterContent> loadChapter(
-    int chapterIndex, {
-    bool prefetchNeighbors = true,
-  }) async {
+  Future<BookChapterContent> loadChapter(int chapterIndex) async {
+    if (_disposed) throw StateError('Book reader is closed');
     if (_index.spine.isEmpty) {
-      return BookChapterContent(
+      return const BookChapterContent(
         chapterIndex: 0,
         title: '',
         charCount: 0,
-        paragraphs: const [],
+        paragraphs: [],
       );
     }
     final clamped = chapterIndex.clamp(0, _index.spine.length - 1);
     final cached = _chapterCache.remove(clamped);
     if (cached != null) {
       _chapterCache[clamped] = cached;
-      if (prefetchNeighbors) _prefetchAround(clamped);
       return cached;
     }
-
     final existing = _inflight[clamped];
     if (existing != null) return existing;
 
-    final future = _buildChapter(clamped).then((content) {
-      _inflight.remove(clamped);
-      if (!_disposed) {
-        _rememberChapter(clamped, content);
-        if (prefetchNeighbors) _prefetchAround(clamped);
-      }
-      return content;
-    });
+    final revision = _revision;
+    late final Future<BookChapterContent> future;
+    future = _buildChapter(clamped)
+        .then((chapter) {
+          if (!_disposed && revision == _revision) {
+            _rememberChapter(clamped, chapter);
+          }
+          return chapter;
+        })
+        .whenComplete(() {
+          if (identical(_inflight[clamped], future)) _inflight.remove(clamped);
+        });
     _inflight[clamped] = future;
     return future;
   }
 
   Future<BookChapterContent> _buildChapter(int index) async {
     final item = _index.spine[index];
-    if (kind == DocumentKind.epub) {
-      final bytes = readEpubArchiveBytes(_epubFiles ?? const {}, item.href);
-      final rawXhtml = bytes == null
-          ? ''
-          : utf8.decode(bytes, allowMalformed: true);
-      return sanitizeEpubChapter(
-        chapterIndex: index,
-        title: item.title,
-        rawXhtml: rawXhtml,
-        chapterHref: item.href ?? '',
-      );
-    }
-    final paragraphs = extractTxtChapterParagraphs(_txtFullText ?? '', item);
+    final epub = _epub;
+    if (epub != null) return epub.chapter(item, index);
     return BookChapterContent(
       chapterIndex: index,
       title: item.title,
       charCount: item.charCount,
-      paragraphs: paragraphs,
+      paragraphs: extractTxtChapterParagraphs(_txtFullText ?? '', item),
     );
   }
 
-  void _rememberChapter(int index, BookChapterContent content) {
-    _chapterCache.remove(index);
-    _chapterCache[index] = content;
-    while (_chapterCache.length > _maxCachedChapters) {
-      _chapterCache.remove(_chapterCache.keys.first);
+  int _estimateChapterBytes(BookChapterContent chapter) =>
+      2 *
+      ((chapter.html?.length ?? 0) +
+          chapter.paragraphs.fold<int>(0, (sum, text) => sum + text.length));
+
+  void _rememberChapter(int index, BookChapterContent chapter) {
+    final bytes = _estimateChapterBytes(chapter);
+    if (bytes > _maxCachedChapterBytes) return;
+    _chapterCache[index] = chapter;
+    _cachedChapterBytes += bytes;
+    while (_chapterCache.length > _maxCachedChapters ||
+        _cachedChapterBytes > _maxCachedChapterBytes) {
+      final evicted = _chapterCache.remove(_chapterCache.keys.first)!;
+      _cachedChapterBytes -= _estimateChapterBytes(evicted);
     }
   }
 
-  void _prefetchAround(int index) {
-    if (_disposed) return;
+  /// Called after the visible chapter has had time to paint.
+  void prefetchAdjacent(int index) {
+    if (_disposed || _inflight.isNotEmpty) return;
     for (final neighbor in [index + 1, index - 1]) {
-      if (neighbor < 0 || neighbor >= _index.spine.length) continue;
-      if (_chapterCache.containsKey(neighbor) ||
-          _inflight.containsKey(neighbor)) {
+      if (neighbor < 0 ||
+          neighbor >= chapterCount ||
+          _chapterCache.containsKey(neighbor)) {
         continue;
       }
-      unawaited(loadChapter(neighbor, prefetchNeighbors: false));
+      unawaited(
+        loadChapter(neighbor).then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stack) =>
+              logMoyueFailure('Prefetch book chapter', error, stack),
+        ),
+      );
+      return;
     }
   }
 
-  Future<Uint8List?> loadResource(String archivePath) async {
-    if (kind != DocumentKind.epub || _epubFiles == null) return null;
-    final norm = normalizeEpubPath(archivePath);
-    return readEpubArchiveBytes(_epubFiles, norm);
-  }
+  Future<Uint8List?> loadResource(String archivePath) async =>
+      _epub?.resource(archivePath);
 
-  /// Re-decodes a TXT book with [encoding] (`'auto'`, `'utf-8'`, `'gbk'`, ...)
-  /// and re-splits chapters cleanly.
   Future<BookIndexData> reloadTxtWithEncoding({
     required String encoding,
     required String fallbackTitle,
   }) async {
-    if (kind != DocumentKind.txt) return _index;
-    final decoded = _rawBytes.length < 128 * 1024
-        ? _decodeTxtInBackground((_rawBytes, encoding))
-        : await compute(
-            _decodeTxtInBackground,
-            (_rawBytes, encoding),
-            debugLabel: 'Reload TXT encoding',
-          );
-    final split = splitTxtChapters(decoded.text, fallbackTitle: fallbackTitle);
-    final totalChars = split.spine.fold<int>(
-      0,
-      (sum, item) => sum + item.charCount,
-    );
+    final bytes = _txtBytes;
+    if (bytes == null) return _index;
+    final decoded = await _prepareTxtAsync(bytes, encoding, fallbackTitle);
+    if (_disposed) return _index;
+    _revision++;
     _txtFullText = decoded.text;
     _chapterCache.clear();
+    _cachedChapterBytes = 0;
     _inflight.clear();
-    _index = BookIndexData(
-      documentId: _index.documentId,
-      author: _index.author,
-      description: _index.description,
-      coverBlobPath: _index.coverBlobPath,
-      encoding: decoded.encoding,
-      chapterCount: split.spine.length,
-      totalChars: totalChars,
-      fileSizeBytes: _rawBytes.length,
-      toc: split.toc,
-      spine: split.spine,
+    return _index = _txtIndex(
+      _index.documentId,
+      bytes.length,
+      decoded.encoding,
+      decoded.chapters!,
     );
-    return _index;
   }
 
   void dispose() {
     _disposed = true;
+    _epub?.close();
+    _txtFullText = null;
+    _txtBytes = null;
     _chapterCache.clear();
     _inflight.clear();
   }

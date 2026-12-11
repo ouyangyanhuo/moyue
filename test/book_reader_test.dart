@@ -10,6 +10,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
 import 'package:moyue_application/features/book/book_reader_page.dart';
+import 'package:moyue_application/features/book/txt_paginator.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
@@ -87,7 +88,10 @@ class _MemoryBookStore implements PackageFileStore {
   }
 }
 
-Uint8List _buildSampleEpubBytes() {
+Uint8List _buildSampleEpubBytes({
+  String chapterOneExtra = '',
+  bool hasSection = false,
+}) {
   final archive = Archive();
   void addText(String name, String content) {
     final data = utf8.encode(content);
@@ -137,6 +141,7 @@ Uint8List _buildSampleEpubBytes() {
         <a href="text/ch1.xhtml">第一部 科学边界</a>
         <ol>
           <li><a href="text/ch1.xhtml">第一章 农场主假说</a></li>
+          ${hasSection ? '<li><a href="text/ch1.xhtml#detail">目录小节入口</a></li>' : ''}
           <li><a href="text/ch2.xhtml">第二章 宇宙闪烁</a></li>
         </ol>
       </li>
@@ -154,6 +159,7 @@ Uint8List _buildSampleEpubBytes() {
   <p style="color: red; font-size: 9px;">农场里有一群火鸡<a epub:type="noteref" href="#fn1">1</a>，每天上午十一点都会迎来食物。</p>
   <p><img src="../images/cover.png" alt="插图"/></p>
   <aside epub:type="footnote" id="fn1">这是关于物理规律普适性的著名思想实验。</aside>
+  $chapterOneExtra
 </body>
 </html>''',
   );
@@ -180,6 +186,67 @@ void main() {
   });
 
   group('TXT 解析、编码与智能分章', () {
+    test('短题记保留在第一章，兼容已经跳过题记的旧索引', () async {
+      const source = '献给读者\n第一章 黎明\n清晨到了。';
+      final legacy = BookIndexData(
+        documentId: 'txt-preface',
+        encoding: 'utf-8',
+        chapterCount: 1,
+        totalChars: 12,
+        fileSizeBytes: utf8.encode(source).length,
+        toc: const [],
+        spine: [
+          BookSpineItem(
+            index: 0,
+            title: '第一章 黎明',
+            charCount: 12,
+            startOffset: source.indexOf('第一章'),
+            endOffset: source.length,
+          ),
+        ],
+      );
+      final engine = await BookReaderEngine.open(
+        document: ReadingDocument(
+          id: 'txt-preface',
+          title: '题记',
+          content: '',
+          kind: DocumentKind.txt,
+          updatedAt: DateTime(2026),
+        ),
+        rawBytes: utf8.encode(source),
+        existingIndex: legacy,
+      );
+      addTearDown(engine.dispose);
+      expect(engine.index.spine.first.startOffset, 0);
+      expect((await engine.loadChapter(0)).paragraphs, ['献给读者', '清晨到了。']);
+    });
+
+    test('TXT 分页按需生成，极矮视口保留内容和完整字符', () {
+      final text = List.filled(36, '甲乙😀丙丁 。').join();
+      final pagination = TxtPagination(
+        layoutTxtChapterPages(
+          chapterTitle: '首章',
+          paragraphs: [text],
+          maxWidth: 90,
+          maxHeight: 34,
+          bodyStyle: const TextStyle(fontSize: 40, height: 1.4),
+          titleStyle: const TextStyle(fontSize: 45, height: 1.4),
+          firstLineIndent: true,
+          textDirection: TextDirection.ltr,
+          textScaler: TextScaler.noScaling,
+        ),
+      );
+      expect(pagination.addPage(), isTrue);
+      expect(pagination.pages.single.scrollable, isTrue);
+      expect(pagination.isComplete, isFalse);
+      while (pagination.addPage()) {}
+      final segments = pagination.pages.expand((page) => page.segments);
+      expect(segments.map((segment) => segment.text).join(), text);
+      expect(
+        segments.every((segment) => !segment.text.runes.contains(0xfffd)),
+        isTrue,
+      );
+    });
     test('自动识别 GBK 编码并准确切分中文前言与章节', () async {
       const sample = '''这是写在正文之前的一段较长楔子内容，用来介绍整个故事发生的背景与人物来历。
 
@@ -232,6 +299,25 @@ void main() {
   });
 
   group('EPUB 3 解析与样式清洗', () {
+    test('长 EPUB 章节后台解包后仍可按需读取同书图片', () async {
+      final bytes = _buildSampleEpubBytes(
+        chapterOneExtra: '<p>${'持续阅读正文。' * 7000}</p>',
+      );
+      final engine = await BookReaderEngine.open(
+        document: ReadingDocument(
+          id: 'epub-background',
+          title: '长章',
+          content: '',
+          kind: DocumentKind.epub,
+          updatedAt: DateTime(2026),
+        ),
+        rawBytes: bytes,
+      );
+      addTearDown(engine.dispose);
+      expect((await engine.loadChapter(0)).html, contains('持续阅读正文。'));
+      expect(await engine.loadResource('OEBPS/images/cover.png'), _tinyPng);
+      expect(await engine.loadResource('OEBPS/images/missing.png'), isNull);
+    });
     test('提取元数据、封面、多级目录、脚注并清洗冲突样式与相对图片路径', () async {
       final epubBytes = _buildSampleEpubBytes();
       final parsed = await parseEpubBookBytes(
@@ -750,6 +836,81 @@ void main() {
         tester.widget<Text>(find.byKey(const ValueKey('book-page-indicator'))).data,
         '2 / $totalPages',
       );
+    });
+
+    testWidgets('TXT 在同一章切换编码后直接更新画面', (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: BookReaderPage(
+              document: ReadingDocument(
+                id: 'widget-txt-change-encoding',
+                title: '测试编码',
+                content: '',
+                kind: DocumentKind.txt,
+                updatedAt: DateTime(2026),
+                bookEncoding: TxtEncodingOption.latin1Name,
+              ),
+              initialBytes: utf8.encode('Chapter 1\n被正确解码的正文。'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('被正确解码的正文'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('book-dock-typography')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('UTF-8'));
+      await tester.tap(find.text('UTF-8'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('被正确解码的正文'), findsOneWidget);
+    });
+
+    testWidgets('EPUB 目录能定位章内小节，正文中可以渲染内嵌图片', (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      final bytes = _buildSampleEpubBytes(
+        hasSection: true,
+        chapterOneExtra: '<img src="data:image/png;base64,${base64Encode(_tinyPng)}">'
+            '${'<p>用于验证小节跳转的正文段落。</p>' * 40}'
+            '<h2 id="detail">目标小节</h2><p>小节正文。</p>',
+      );
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: BookReaderPage(
+              document: ReadingDocument(
+                id: 'widget-epub-toc-anchor',
+                title: '目录小节测试',
+                content: '',
+                kind: DocumentKind.epub,
+                updatedAt: DateTime(2026),
+              ),
+              initialBytes: bytes,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byWidgetPredicate((widget) => widget is Image && widget.image is MemoryImage),
+        findsWidgets,
+      );
+      await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('目录小节入口'));
+      await tester.tap(find.text('目录小节入口'));
+      await tester.pumpAndSettle();
+      final heading = find.text('目标小节', findRichText: true);
+      expect(heading, findsOneWidget);
+      final viewport = tester.getRect(find.byKey(const ValueKey('epub-scroll-view-0')));
+      expect(viewport.overlaps(tester.getRect(heading)), isTrue);
     });
 
     testWidgets('EPUB 阅读页默认显示工具栏、支持翻页提示线并在更多菜单中展示书籍详情卡', (

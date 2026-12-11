@@ -99,7 +99,12 @@ Uint8List? readEpubArchiveBytes(
   return null;
 }
 
-Uint8List _archiveFileBytes(ArchiveFile file) => file.content;
+Uint8List _archiveFileBytes(ArchiveFile file) {
+  // Streaming to an output keeps inflated entries out of ArchiveFile's cache.
+  final output = OutputMemoryStream();
+  file.writeContent(output);
+  return output.getBytes();
+}
 
 String _decodeXmlBytes(Uint8List bytes) {
   if (bytes.length >= 3 &&

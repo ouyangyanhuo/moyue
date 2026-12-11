@@ -180,11 +180,13 @@ String normalizeTxtNewlines(String text) =>
   final segments = <({String title, int start, int end})>[];
   if (rawMatches.isNotEmpty) {
     final firstStart = rawMatches.first.offset;
-    if (firstStart > 0 && text.substring(0, firstStart).trim().length >= 30) {
+    final hasSeparatePreface =
+        firstStart > 0 && text.substring(0, firstStart).trim().length >= 30;
+    if (hasSeparatePreface) {
       segments.add((title: '前言', start: 0, end: firstStart));
     }
     for (var i = 0; i < rawMatches.length; i++) {
-      final start = rawMatches[i].offset;
+      final start = i == 0 && !hasSeparatePreface ? 0 : rawMatches[i].offset;
       final end = i + 1 < rawMatches.length
           ? rawMatches[i + 1].offset
           : length;
@@ -257,9 +259,16 @@ void _appendParagraphChunks({
     if (cut >= end) {
       cut = end;
     } else {
-      final nl = text.indexOf('\n', cut);
-      if (nl > 0 && nl - cut < 800 && nl < end) {
-        cut = nl + 1;
+      final searchEnd = (cut + 800).clamp(cut, end);
+      for (var i = cut; i < searchEnd; i++) {
+        if (text.codeUnitAt(i) == 0x0a) {
+          cut = i + 1;
+          break;
+        }
+      }
+      // A hard chunk boundary can fall between the units of a surrogate pair.
+      if (cut < end && (text.codeUnitAt(cut) & 0xfc00) == 0xdc00) {
+        cut++;
       }
     }
     final title = baseTitle == null
@@ -299,8 +308,9 @@ List<String> extractTxtChapterParagraphs(
     final trimmed = raw.replaceAll('\u3000', ' ').trim();
     if (trimmed.isEmpty) continue;
     if (!skippedHeading &&
-        paragraphs.isEmpty &&
-        trimmed == item.title.trim()) {
+        (paragraphs.isEmpty || safeStart == 0) &&
+        trimmed == item.title.trim() &&
+        _looksLikeTxtChapterHeading(trimmed)) {
       skippedHeading = true;
       continue;
     }

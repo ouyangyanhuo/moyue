@@ -49,7 +49,10 @@ class BookTocEntry {
 
   /// Flattens the nested TOC tree into display order with resolved indentation
   /// depth (`0..3`).
-  static List<BookTocEntry> flatten(List<BookTocEntry> entries, [int depth = 0]) {
+  static List<BookTocEntry> flatten(
+    List<BookTocEntry> entries, [
+    int depth = 0,
+  ]) {
     final out = <BookTocEntry>[];
     for (final entry in entries) {
       final resolvedLevel = entry.level > 0 ? entry.level : depth;
@@ -172,6 +175,16 @@ class BookIndexData {
   final List<BookTocEntry> toc;
   final List<BookSpineItem> spine;
 
+  static final _prefixes = Expando<List<int>>();
+
+  List<int> get _chapterOffsets => _prefixes[this] ??= () {
+    final offsets = <int>[0];
+    for (final chapter in spine) {
+      offsets.add(offsets.last + chapter.charCount);
+    }
+    return offsets;
+  }();
+
   /// Cumulative character offset before [chapterIndex], used to map chapter +
   /// intra-chapter fraction to a monotonic `0.0..1.0` whole-book progress.
   double bookFractionFor({
@@ -180,17 +193,13 @@ class BookIndexData {
   }) {
     if (spine.isEmpty) return 0;
     final clampedIndex = chapterIndex.clamp(0, spine.length - 1);
-    final total = totalChars > 0
-        ? totalChars
-        : spine.fold<int>(0, (sum, item) => sum + item.charCount);
+    final offsets = _chapterOffsets;
+    final total = totalChars > 0 ? totalChars : offsets.last;
     if (total <= 0) {
       return ((clampedIndex + chapterFraction.clamp(0.0, 1.0)) / spine.length)
           .clamp(0.0, 1.0);
     }
-    var before = 0;
-    for (var i = 0; i < clampedIndex; i++) {
-      before += spine[i].charCount;
-    }
+    final before = offsets[clampedIndex];
     final current = spine[clampedIndex].charCount;
     return ((before + current * chapterFraction.clamp(0.0, 1.0)) / total).clamp(
       0.0,
@@ -203,9 +212,8 @@ class BookIndexData {
   ({int chapterIndex, double chapterFraction}) locateFraction(double fraction) {
     if (spine.isEmpty) return (chapterIndex: 0, chapterFraction: 0);
     final f = fraction.clamp(0.0, 1.0);
-    final total = totalChars > 0
-        ? totalChars
-        : spine.fold<int>(0, (sum, item) => sum + item.charCount);
+    final offsets = _chapterOffsets;
+    final total = totalChars > 0 ? totalChars : offsets.last;
     if (total <= 0) {
       final scaled = f * spine.length;
       final index = scaled.floor().clamp(0, spine.length - 1);
@@ -215,16 +223,23 @@ class BookIndexData {
       );
     }
     final targetChar = f * total;
-    var acc = 0;
-    for (var i = 0; i < spine.length; i++) {
-      final len = spine[i].charCount;
-      if (i == spine.length - 1 || acc + len >= targetChar) {
-        final local = len > 0 ? ((targetChar - acc) / len).clamp(0.0, 1.0) : 0.0;
-        return (chapterIndex: i, chapterFraction: local);
+    var low = 0;
+    var high = spine.length - 1;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (offsets[middle + 1] < targetChar) {
+        low = middle + 1;
+      } else {
+        high = middle;
       }
-      acc += len;
     }
-    return (chapterIndex: spine.length - 1, chapterFraction: 1.0);
+    final length = spine[low].charCount;
+    return (
+      chapterIndex: low,
+      chapterFraction: length > 0
+          ? ((targetChar - offsets[low]) / length).clamp(0.0, 1.0)
+          : 0.0,
+    );
   }
 }
 

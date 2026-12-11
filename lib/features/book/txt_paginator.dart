@@ -20,6 +20,7 @@ class TxtBookPage {
     required this.segments,
     required this.startCharOffset,
     required this.endCharOffset,
+    this.scrollable = false,
   });
 
   final int pageIndex;
@@ -27,6 +28,7 @@ class TxtBookPage {
   final List<TxtPageSegment> segments;
   final int startCharOffset;
   final int endCharOffset;
+  final bool scrollable;
 
   String get excerpt {
     final buf = StringBuffer();
@@ -42,10 +44,9 @@ class TxtBookPage {
   }
 }
 
-/// Paginates a single TXT chapter into exact viewport-fitted [TxtBookPage]s
-/// using [TextPainter] so lines never clip vertically and font/margin changes
-/// keep the reader anchored to the same character offset.
-List<TxtBookPage> paginateTxtChapter({
+/// Pages are measured on demand. A paragraph is shaped once even when it
+/// crosses multiple pages, and the painter is disposed before yielding a page.
+Iterable<TxtBookPage> layoutTxtChapterPages({
   required String chapterTitle,
   required List<String> paragraphs,
   required double maxWidth,
@@ -55,214 +56,211 @@ List<TxtBookPage> paginateTxtChapter({
   required bool firstLineIndent,
   required TextDirection textDirection,
   required TextScaler textScaler,
-}) {
+  Locale? locale,
+}) sync* {
+  final showTitle = chapterTitle.trim().isNotEmpty;
   if (maxWidth <= 24 || maxHeight <= 32) {
-    return [
-      TxtBookPage(
-        pageIndex: 0,
-        showChapterTitle: true,
-        segments: [
-          for (final p in paragraphs)
-            TxtPageSegment(text: p, indented: firstLineIndent, isParagraphEnd: true),
-        ],
-        startCharOffset: 0,
-        endCharOffset: paragraphs.fold<int>(0, (sum, p) => sum + p.length),
+    yield TxtBookPage(
+      pageIndex: 0,
+      showChapterTitle: showTitle,
+      segments: [
+        for (final paragraph in paragraphs)
+          TxtPageSegment(
+            text: paragraph,
+            indented: firstLineIndent,
+            isParagraphEnd: true,
+          ),
+      ],
+      startCharOffset: 0,
+      endCharOffset: paragraphs.fold(
+        0,
+        (sum, paragraph) => sum + paragraph.length + 1,
       ),
-    ];
+      scrollable: true,
+    );
+    return;
   }
 
-  // Reserve a small vertical safety buffer so font-metric rounding, half-leading,
-  // and justified glyph widths never trigger a bottom RenderFlex overflow.
-  final usableHeight = maxHeight - 8.0;
-  final paragraphSpacing = (bodyStyle.fontSize ?? 17.0) * 0.65;
-  final titleBottomSpacing = (titleStyle.fontSize ?? 20.0) * 0.85;
+  final usableHeight = maxHeight - 8;
+  final paragraphSpacing = (bodyStyle.fontSize ?? 17) * 0.65;
+  final titleSpacing = (titleStyle.fontSize ?? 20) * 0.85;
   final indentPrefix = firstLineIndent ? '\u3000\u3000' : '';
 
-  double measureTitleHeight() {
-    if (chapterTitle.trim().isEmpty) return 0;
+  var pageIndex = 0;
+  var segments = <TxtPageSegment>[];
+  var titleOnPage = showTitle;
+  var remaining = usableHeight;
+  var pageStart = 0;
+  var pageEnd = 0;
+
+  TxtBookPage finishPage({bool scrollable = false}) {
+    final page = TxtBookPage(
+      pageIndex: pageIndex++,
+      showChapterTitle: titleOnPage,
+      segments: List.unmodifiable(segments),
+      startCharOffset: pageStart,
+      endCharOffset: pageEnd,
+      scrollable: scrollable,
+    );
+    segments = [];
+    titleOnPage = false;
+    pageStart = pageEnd;
+    remaining = usableHeight;
+    return page;
+  }
+
+  if (showTitle) {
     final painter = TextPainter(
       text: TextSpan(text: chapterTitle, style: titleStyle),
       textDirection: textDirection,
       textScaler: textScaler,
-    )..layout(maxWidth: maxWidth);
-    final h = painter.height + titleBottomSpacing;
-    painter.dispose();
-    return h;
-  }
-
-  final pages = <TxtBookPage>[];
-  var currentSegments = <TxtPageSegment>[];
-  var currentStartOffset = 0;
-  var currentEndOffset = 0;
-  var remainingHeight = usableHeight;
-  var showTitleOnCurrent = chapterTitle.trim().isNotEmpty;
-  if (showTitleOnCurrent) {
-    remainingHeight -= measureTitleHeight();
-    if (remainingHeight < 20) remainingHeight = 20;
-  }
-
-  void flushPage() {
-    pages.add(
-      TxtBookPage(
-        pageIndex: pages.length,
-        showChapterTitle: showTitleOnCurrent,
-        segments: List<TxtPageSegment>.unmodifiable(currentSegments),
-        startCharOffset: currentStartOffset,
-        endCharOffset: currentEndOffset,
-      ),
+      locale: locale,
     );
-    currentSegments = <TxtPageSegment>[];
-    showTitleOnCurrent = false;
-    remainingHeight = usableHeight;
-    currentStartOffset = currentEndOffset;
+    try {
+      painter.layout(maxWidth: maxWidth);
+      remaining -= painter.height + titleSpacing;
+    } finally {
+      painter.dispose();
+    }
+    if (remaining <= 0) yield finishPage(scrollable: true);
   }
 
   var charCursor = 0;
-  for (final rawParagraph in paragraphs) {
-    final paragraph = rawParagraph.trim();
+  for (final paragraph in paragraphs) {
     if (paragraph.isEmpty) continue;
-    var localStart = 0;
-    var isFirstSlice = true;
-
-    while (localStart < paragraph.length) {
-      final sliceRaw = paragraph.substring(localStart);
-      final displayText = isFirstSlice ? '$indentPrefix$sliceRaw' : sliceRaw;
-      final painter = TextPainter(
-        text: TextSpan(text: displayText, style: bodyStyle),
-        textAlign: TextAlign.justify,
-        textDirection: textDirection,
-        textScaler: textScaler,
-      )..layout(maxWidth: maxWidth);
-
-      final lines = painter.computeLineMetrics();
+    final displayText = '$indentPrefix$paragraph';
+    final lines = <({int end, double height})>[];
+    final painter = TextPainter(
+      text: TextSpan(text: displayText, style: bodyStyle),
+      textAlign: TextAlign.justify,
+      textDirection: textDirection,
+      textScaler: textScaler,
+      locale: locale,
+    );
+    try {
+      painter.layout(maxWidth: maxWidth);
+      final metrics = painter.computeLineMetrics();
+      var previousEnd = 0;
+      var accumulatedHeight = 0.0;
+      for (var i = 0; i < metrics.length; i++) {
+        final line = metrics[i];
+        accumulatedHeight += line.height;
+        final position = painter.getPositionForOffset(
+          Offset(line.left + line.width / 2, line.baseline - line.ascent / 2),
+        );
+        final end = i == metrics.length - 1
+            ? paragraph.length
+            : (painter.getLineBoundary(position).end - indentPrefix.length)
+                  .clamp(previousEnd, paragraph.length);
+        if (end <= previousEnd) continue;
+        lines.add((end: end, height: accumulatedHeight));
+        previousEnd = end;
+        accumulatedHeight = 0;
+      }
       if (lines.isEmpty) {
-        painter.dispose();
-        break;
+        lines.add((end: paragraph.length, height: painter.height));
       }
-
-      // Account for the paragraph gap preceding this paragraph when the page
-      // already has a finished paragraph above it.
-      final needsLeadingGap =
-          currentSegments.isNotEmpty && currentSegments.last.isParagraphEnd;
-      final leadingGap = needsLeadingGap ? paragraphSpacing : 0.0;
-
-      final fullHeight = painter.height;
-      if (leadingGap + fullHeight <= remainingHeight) {
-        currentSegments.add(
-          TxtPageSegment(
-            text: sliceRaw,
-            indented: isFirstSlice && firstLineIndent,
-            isParagraphEnd: true,
-          ),
-        );
-        currentEndOffset = charCursor + paragraph.length;
-        remainingHeight -= leadingGap + fullHeight;
-        painter.dispose();
-        localStart = paragraph.length;
-        break;
-      }
-
-      // Count how many full lines fit into remainingHeight after leadingGap.
-      final availableForLines = remainingHeight - leadingGap;
-      var usedHeight = 0.0;
-      var fittingLines = 0;
-      for (final line in lines) {
-        if (usedHeight + line.height <= availableForLines) {
-          usedHeight += line.height;
-          fittingLines++;
-        } else {
-          break;
-        }
-      }
-
-      if (fittingLines == 0) {
-        painter.dispose();
-        if (currentSegments.isNotEmpty || showTitleOnCurrent) {
-          flushPage();
-          continue;
-        }
-        // Single line taller than viewport: take at least one line to guarantee progress.
-        fittingLines = 1;
-      }
-
-      final cutoffY = lines
-          .take(fittingLines)
-          .fold<double>(0.0, (sum, line) => sum + line.height);
-      // Sample just inside the end of the last fitting line.
-      final probeY = (cutoffY - (lines[fittingLines - 1].height * 0.45)).clamp(
-        0.0,
-        painter.height,
-      );
-      final pos = painter.getPositionForOffset(Offset(maxWidth, probeY));
-      var splitInDisplay = pos.offset;
-      if (isFirstSlice && firstLineIndent) {
-        splitInDisplay = (splitInDisplay - indentPrefix.length).clamp(
-          1,
-          sliceRaw.length,
-        );
-      } else {
-        splitInDisplay = splitInDisplay.clamp(1, sliceRaw.length);
-      }
-
-      // Avoid breaking inside an ASCII word when possible.
-      if (splitInDisplay < sliceRaw.length && splitInDisplay > 1) {
-        final ch = sliceRaw.codeUnitAt(splitInDisplay);
-        final prev = sliceRaw.codeUnitAt(splitInDisplay - 1);
-        final isAsciiWord =
-            ((ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122)) &&
-            ((prev >= 65 && prev <= 90) || (prev >= 97 && prev <= 122));
-        if (isAsciiWord) {
-          final lastSpace = sliceRaw.lastIndexOf(' ', splitInDisplay - 1);
-          if (lastSpace > splitInDisplay - 24 && lastSpace > 0) {
-            splitInDisplay = lastSpace + 1;
-          }
-        }
-      }
-
-      final part = sliceRaw.substring(0, splitInDisplay);
-      currentSegments.add(
-        TxtPageSegment(
-          text: part,
-          indented: isFirstSlice && firstLineIndent,
-          isParagraphEnd: splitInDisplay >= sliceRaw.length,
-        ),
-      );
-      localStart += splitInDisplay;
-      currentEndOffset = charCursor + localStart;
-      isFirstSlice = false;
+    } finally {
       painter.dispose();
-
-      if (localStart < paragraph.length) {
-        flushPage();
-      } else {
-        remainingHeight -= leadingGap + usedHeight;
-      }
     }
 
+    var start = 0;
+    var end = 0;
+    for (final line in lines) {
+      var gap =
+          end == start && segments.isNotEmpty && segments.last.isParagraphEnd
+          ? paragraphSpacing
+          : 0.0;
+      if (line.height + gap > remaining &&
+          (end > start || segments.isNotEmpty || titleOnPage)) {
+        if (end > start) {
+          segments.add(
+            TxtPageSegment(
+              text: paragraph.substring(start, end),
+              indented: firstLineIndent && start == 0,
+              isParagraphEnd: false,
+            ),
+          );
+          pageEnd = charCursor + end;
+          start = end;
+        }
+        yield finishPage();
+        gap = 0;
+      }
+      remaining -= line.height + gap;
+      end = line.end;
+      // A single line can be taller than the viewport at large text scales.
+      if (remaining < 0) {
+        segments.add(
+          TxtPageSegment(
+            text: paragraph.substring(start, end),
+            indented: firstLineIndent && start == 0,
+            isParagraphEnd: end == paragraph.length,
+          ),
+        );
+        pageEnd = charCursor + end;
+        start = end;
+        yield finishPage(scrollable: true);
+      }
+    }
+    if (end > start) {
+      segments.add(
+        TxtPageSegment(
+          text: paragraph.substring(start, end),
+          indented: firstLineIndent && start == 0,
+          isParagraphEnd: true,
+        ),
+      );
+      pageEnd = charCursor + end;
+    }
     charCursor += paragraph.length + 1;
   }
 
-  if (currentSegments.isNotEmpty || pages.isEmpty) {
-    flushPage();
-  }
+  if (segments.isNotEmpty || titleOnPage || pageIndex == 0) yield finishPage();
+}
 
-  return pages;
+class TxtPagination {
+  TxtPagination(Iterable<TxtBookPage> source) : _remaining = source.iterator;
+
+  Iterator<TxtBookPage>? _remaining;
+  final pages = <TxtBookPage>[];
+  bool get isComplete => _remaining == null;
+
+  bool addPage() {
+    final next = _remaining;
+    if (next == null) return false;
+    if (!next.moveNext()) {
+      _remaining = null;
+      return false;
+    }
+    pages.add(next.current);
+    return true;
+  }
 }
 
 /// Finds the page index whose half-open character range
 /// `[startCharOffset, endCharOffset)` contains [charOffset].
 int findPageForCharOffset(List<TxtBookPage> pages, int charOffset) {
   if (pages.isEmpty) return 0;
-  for (var i = 0; i < pages.length; i++) {
-    if (charOffset < pages[i].endCharOffset || i == pages.length - 1) {
-      return i;
+  var low = 0;
+  var high = pages.length - 1;
+  while (low < high) {
+    final middle = (low + high) >> 1;
+    if (charOffset < pages[middle].endCharOffset) {
+      high = middle;
+    } else {
+      low = middle + 1;
     }
   }
-  return 0;
+  return low;
 }
 
 /// Convenience helper for mapping [BookReaderSettings] to a clean body style.
-TextStyle bookBodyTextStyle(TextStyle? base, BookReaderSettings settings, Color color) {
+TextStyle bookBodyTextStyle(
+  TextStyle? base,
+  BookReaderSettings settings,
+  Color color,
+) {
   return (base ?? const TextStyle()).copyWith(
     fontSize: settings.fontSize,
     height: settings.lineHeight,

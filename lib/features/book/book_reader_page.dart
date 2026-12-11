@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -19,6 +20,7 @@ import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.da
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/book/book_reader_engine.dart';
+import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
@@ -32,17 +34,40 @@ import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 
+typedef _TxtLayout = ({
+  BookChapterContent chapter,
+  double width,
+  double height,
+  TextStyle body,
+  TextStyle title,
+  TextDirection direction,
+  TextScaler scaler,
+  Locale locale,
+  bool indent,
+});
+
 Route<void> bookReaderRoute(
   BuildContext context,
   ReadingDocument document, {
   Object? titleHeroTag,
 }) {
+  final storage = MoyueStorageService.instance;
+  final data = (
+    storage.readDocumentBytes(document),
+    document.folderId == null
+        ? Future<BookIndexData?>.value()
+        : storage.loadBookIndex(document),
+  ).wait;
+  // The route can build on the next frame, after a file error has arrived.
+  // The reader still observes that error through the original future.
+  data.ignore();
   return moyuePageRoute<void>(
     context: context,
     allowSnapshotting: false,
     builder: (_) => BookReaderPage(
       document: document,
       titleHeroTag: titleHeroTag,
+      initialData: data,
     ),
   );
 }
@@ -53,6 +78,7 @@ class BookReaderPage extends StatefulWidget {
     this.titleHeroTag,
     this.initialBytes,
     this.initialIndex,
+    this._initialData,
     this.onRenameDocument,
     super.key,
   });
@@ -61,6 +87,7 @@ class BookReaderPage extends StatefulWidget {
   final Object? titleHeroTag;
   final Uint8List? initialBytes;
   final BookIndexData? initialIndex;
+  final Future<(Uint8List, BookIndexData?)>? _initialData;
   final Future<ReadingDocument> Function(
     ReadingDocument document,
     String newTitle,
@@ -74,8 +101,12 @@ class BookReaderPage extends StatefulWidget {
 class _BookReaderPageState extends State<BookReaderPage>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _settings = BookReaderPreferences.instance.notifier;
-  final _imageCache = ReaderImageSessionCache();
+  late BookReadingMode _readingMode = _settings.value.readingMode;
+  final _imageCache = ReaderImageSessionCache(
+    maxEncodedBytes: 24 * 1024 * 1024,
+  );
   final _scrollController = ScrollController();
+  final _epubHtmlKey = GlobalKey<HtmlWidgetState>();
   final _pageTurnGuide = InkPageTurnGuideController();
   PageController? _txtPageController;
 
@@ -93,10 +124,17 @@ class _BookReaderPageState extends State<BookReaderPage>
   bool _toolbarBackdropActive = true;
   final _chromeBackdropActive = ValueNotifier<bool>(true);
   final _overlayTone = ValueNotifier<ReaderOverlayTone?>(null);
+  final _positionChanges = ValueNotifier<int>(0);
+  late final _toolbarUpdates = Listenable.merge([
+    _overlayTone,
+    _positionChanges,
+  ]);
+  bool _positionUpdateQueued = false;
 
   int _chapterIndex = 0;
   int _txtPageIndex = 0;
   int _txtCharOffset = 0;
+  int _txtChapterChars = 0;
   int _epubPageIndex = 0;
   int _epubTotalPages = 1;
   double _chapterFraction = 0.0;
@@ -134,6 +172,8 @@ class _BookReaderPageState extends State<BookReaderPage>
   int _pendingScrollTargetGeneration = 0;
   Timer? _pendingScrollSettleTimer;
   bool _applyingPendingScroll = false;
+  String? _pendingEpubAnchor;
+  bool _applyingEpubAnchor = false;
 
   // Progress slider live scrubbing + undo-jump anchor
   double? _sliderPreviewFraction;
@@ -141,13 +181,17 @@ class _BookReaderPageState extends State<BookReaderPage>
   double? _pendingScrubFraction;
   bool _scrubInFlight = false;
   int _openChapterGeneration = 0;
+  Timer? _chapterPrefetch;
   ({int chapterIndex, int charOffset, double chapterFraction})? _undoJumpTarget;
   int _turnsSinceJump = 0;
 
   // Cached TXT pagination for current chapter & viewport
   List<TxtBookPage> _txtPages = const [];
-  final Map<String, List<TxtBookPage>> _txtPaginationCache = {};
-  String _txtPaginationSignature = '';
+  final _txtPaginationCache = <_TxtLayout, TxtPagination>{};
+  _TxtLayout? _txtLayout;
+  TxtPagination? _txtPagination;
+  bool _txtPositioned = false;
+  int? _paginationFrame;
   int _txtPageViewGeneration = 0;
   bool _pendingJumpToLastPage = false;
   double? _pendingJumpFraction;
@@ -160,6 +204,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   void initState() {
     super.initState();
+    _readingMode = _settings.value.readingMode;
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScrollChanged);
     _settings.addListener(_onSettingsChanged);
@@ -170,6 +215,8 @@ class _BookReaderPageState extends State<BookReaderPage>
   void dispose() {
     _scrubThrottleTimer?.cancel();
     _pendingScrollSettleTimer?.cancel();
+    _chapterPrefetch?.cancel();
+    _cancelTxtPagination();
     _flushProgressNow();
     _progressSession.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -182,8 +229,10 @@ class _BookReaderPageState extends State<BookReaderPage>
     _chromeVisibleNotifier.dispose();
     _chromeBackdropActive.dispose();
     _overlayTone.dispose();
+    _positionChanges.dispose();
     _settings.removeListener(_onSettingsChanged);
     _engine?.dispose();
+    _imageCache.clear();
     super.dispose();
   }
 
@@ -255,13 +304,12 @@ class _BookReaderPageState extends State<BookReaderPage>
         pageIdx != _epubPageIndex ||
         totalPages != _epubTotalPages ||
         nextTxtCharOffset != _txtCharOffset) {
-      setState(() {
-        _chapterFraction = targetFraction;
-        _bookFraction = bookFrac;
-        _epubPageIndex = pageIdx;
-        _epubTotalPages = totalPages;
-        _txtCharOffset = nextTxtCharOffset;
-      });
+      _chapterFraction = targetFraction;
+      _bookFraction = bookFrac;
+      _epubPageIndex = pageIdx;
+      _epubTotalPages = totalPages;
+      _txtCharOffset = nextTxtCharOffset;
+      _notifyReadingPosition();
     }
   }
 
@@ -274,9 +322,20 @@ class _BookReaderPageState extends State<BookReaderPage>
     return total;
   }
 
-  int _currentChapterTotalChars() {
-    if (_txtPages.isNotEmpty) return math.max(1, _txtPages.last.endCharOffset);
-    return _chapterTotalCharsOf(_chapter);
+  int _currentChapterTotalChars() => _txtChapterChars;
+
+  void _notifyReadingPosition() {
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_positionUpdateQueued) return;
+      _positionUpdateQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _positionUpdateQueued = false;
+        if (mounted) _positionChanges.value++;
+      });
+    } else {
+      _positionChanges.value++;
+    }
   }
 
   @override
@@ -302,14 +361,18 @@ class _BookReaderPageState extends State<BookReaderPage>
     try {
       final hasStorageRecord =
           _document.folderId != null && widget.initialBytes == null;
-      final bytesFuture = widget.initialBytes != null
-          ? Future<Uint8List>.value(widget.initialBytes)
-          : MoyueStorageService.instance.readDocumentBytes(_document);
-      final indexFuture = widget.initialIndex != null
-          ? Future<BookIndexData?>.value(widget.initialIndex)
-          : hasStorageRecord
-          ? MoyueStorageService.instance.loadBookIndex(_document)
-          : Future<BookIndexData?>.value(null);
+      final dataFuture =
+          widget._initialData ??
+          (
+            widget.initialBytes != null
+                ? Future<Uint8List>.value(widget.initialBytes)
+                : MoyueStorageService.instance.readDocumentBytes(_document),
+            widget.initialIndex != null
+                ? Future<BookIndexData?>.value(widget.initialIndex)
+                : hasStorageRecord
+                ? MoyueStorageService.instance.loadBookIndex(_document)
+                : Future<BookIndexData?>.value(null),
+          ).wait;
       final progressFuture = ReadingProgressService.instance.read(
         _document.id,
         reuseRecent: true,
@@ -320,9 +383,10 @@ class _BookReaderPageState extends State<BookReaderPage>
                 .catchError((Object _) => const <BookBookmark>[])
           : Future<List<BookBookmark>>.value(const <BookBookmark>[]);
 
-      await BookReaderPreferences.instance.load();
-      final bytes = await bytesFuture;
-      final savedIndex = await indexFuture;
+      final ((bytes, savedIndex), _) = await (
+        dataFuture,
+        BookReaderPreferences.instance.load(),
+      ).wait;
       final engine = await BookReaderEngine.open(
         document: _document,
         rawBytes: bytes,
@@ -333,13 +397,23 @@ class _BookReaderPageState extends State<BookReaderPage>
         return;
       }
       final savedProgress = await progressFuture;
-      final bookmarks = await bookmarksFuture;
       if (!mounted) {
         engine.dispose();
         return;
       }
       _engine = engine;
-      _bookmarks = bookmarks;
+      unawaited(
+        bookmarksFuture.then((bookmarks) {
+          if (!mounted || bookmarks.isEmpty) return;
+          setState(() {
+            final byId = {for (final item in bookmarks) item.id: item};
+            for (final item in _bookmarks) {
+              byId[item.id] = item;
+            }
+            _bookmarks = byId.values.toList();
+          });
+        }),
+      );
 
       var startChapter = 0;
       var startOffset = 0;
@@ -389,12 +463,29 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   void _onSettingsChanged() {
     if (!mounted) return;
-    _txtPaginationCache.clear();
-    _txtPaginationSignature = '';
+    final newMode = _settings.value.readingMode;
+    if (_document.kind == DocumentKind.txt && newMode != _readingMode) {
+      _clearPendingScrollTarget();
+      if (newMode == BookReadingMode.scroll) {
+        _cancelTxtPagination();
+        final total = _currentChapterTotalChars();
+        if (total > 0 && _txtCharOffset > 0) {
+          _armPendingScrollTarget(
+            _txtCharOffset / total,
+            _openChapterGeneration,
+          );
+        }
+      }
+    }
+    _readingMode = newMode;
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _syncEpubMetrics();
+      if (_pendingScrollTargetFraction != null) {
+        _applyPendingScrollTarget();
+      } else {
+        _syncEpubMetrics();
+      }
     });
   }
 
@@ -405,13 +496,17 @@ class _BookReaderPageState extends State<BookReaderPage>
     bool useFractionForTxt = false,
     bool jumpToLastPage = false,
     bool recordProgress = true,
+    bool reload = false,
+    String? epubAnchor,
   }) async {
     final engine = _engine;
     if (engine == null || engine.chapterCount == 0) return;
     final generation = ++_openChapterGeneration;
+    _chapterPrefetch?.cancel();
     _clearPendingScrollTarget();
+    _pendingEpubAnchor = epubAnchor;
     final clamped = index.clamp(0, engine.chapterCount - 1);
-    final sameChapter = clamped == _chapterIndex && _chapter != null;
+    final sameChapter = !reload && clamped == _chapterIndex && _chapter != null;
     final isTxt = _document.kind == DocumentKind.txt;
     final isPaged = _settings.value.readingMode == BookReadingMode.paged;
 
@@ -429,18 +524,30 @@ class _BookReaderPageState extends State<BookReaderPage>
     // slider in a single-chapter / multi-page book).
     if (sameChapter) {
       _pageTurnGuide.clear();
+      if (epubAnchor != null) {
+        await _applyPendingEpubAnchor();
+        return;
+      }
       final resolvedFraction = resolveScrollFraction(_chapter);
-      if (isTxt && isPaged && _txtPages.isNotEmpty) {
-        final targetPage = jumpToLastPage
-            ? _txtPages.length - 1
-            : useFractionForTxt
-            ? (resolvedFraction * (_txtPages.length - 1)).round().clamp(
-                0,
-                _txtPages.length - 1,
-              )
-            : findPageForCharOffset(_txtPages, initialCharOffset);
-        if (targetPage != _txtPageIndex || recordProgress) {
-          _jumpTxtToPage(targetPage, recordProgress: recordProgress);
+      if (isTxt && isPaged) {
+        final offset = useFractionForTxt
+            ? (resolvedFraction * _txtChapterChars).round()
+            : initialCharOffset;
+        if (_txtPositioned &&
+            _txtPages.isNotEmpty &&
+            (_txtPagination?.isComplete == true ||
+                (!jumpToLastPage && offset < _txtPages.last.endCharOffset))) {
+          final target = jumpToLastPage
+              ? _txtPages.length - 1
+              : findPageForCharOffset(_txtPages, offset);
+          _jumpTxtToPage(target, recordProgress: recordProgress);
+        } else {
+          setState(() {
+            _txtCharOffset = offset;
+            _txtPositioned = false;
+            _pendingJumpToLastPage = jumpToLastPage;
+            _pendingJumpFraction = null;
+          });
         }
         return;
       }
@@ -449,11 +556,10 @@ class _BookReaderPageState extends State<BookReaderPage>
         chapterIndex: clamped,
         chapterFraction: resolvedFraction,
       );
-      setState(() {
-        _txtCharOffset = initialCharOffset;
-        _chapterFraction = resolvedFraction;
-        _bookFraction = bookFrac;
-      });
+      _txtCharOffset = initialCharOffset;
+      _chapterFraction = resolvedFraction;
+      _bookFraction = bookFrac;
+      _notifyReadingPosition();
       if (_scrollController.hasClients) {
         final max = _scrollController.position.maxScrollExtent;
         if (max > 0) {
@@ -477,12 +583,22 @@ class _BookReaderPageState extends State<BookReaderPage>
       return;
     }
 
-    final chapter = await engine.loadChapter(clamped);
+    final BookChapterContent chapter;
+    try {
+      chapter = await engine.loadChapter(clamped);
+    } on Object catch (error, stack) {
+      if (!mounted || generation != _openChapterGeneration) return;
+      if (_chapter == null) rethrow;
+      _pendingEpubAnchor = null;
+      logMoyueFailure('Load book chapter', error, stack);
+      showMoyueSnackBar(context, documentFailureMessage(context, error));
+      return;
+    }
     if (!mounted || generation != _openChapterGeneration) return;
 
     final resolvedFraction = resolveScrollFraction(chapter);
     _pageTurnGuide.clear();
-    _txtPaginationSignature = '';
+    _cancelTxtPagination();
     _pendingJumpToLastPage = jumpToLastPage;
     _pendingJumpFraction = useFractionForTxt ? resolvedFraction : null;
     final usesScrollViewport = !isTxt || !isPaged;
@@ -492,6 +608,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     setState(() {
       _chapterIndex = clamped;
       _chapter = chapter;
+      _txtChapterChars = isTxt ? _chapterTotalCharsOf(chapter) : 0;
       _txtCharOffset = initialCharOffset;
       _txtPageIndex = 0;
       _epubPageIndex = 0;
@@ -505,7 +622,14 @@ class _BookReaderPageState extends State<BookReaderPage>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _openChapterGeneration) return;
-      if (_pendingScrollTargetFraction != null) {
+      _chapterPrefetch = Timer(const Duration(milliseconds: 140), () {
+        if (mounted && generation == _openChapterGeneration) {
+          engine.prefetchAdjacent(clamped);
+        }
+      });
+      if (_pendingEpubAnchor != null) {
+        unawaited(_applyPendingEpubAnchor());
+      } else if (_pendingScrollTargetFraction != null) {
         _applyPendingScrollTarget();
       } else if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
@@ -514,6 +638,63 @@ class _BookReaderPageState extends State<BookReaderPage>
     });
 
     if (recordProgress) _scheduleProgressSave();
+  }
+
+  Future<void> _applyPendingEpubAnchor() async {
+    final anchor = _pendingEpubAnchor;
+    final html = _epubHtmlKey.currentState;
+    if (anchor == null || html == null || _applyingEpubAnchor) return;
+    final generation = _openChapterGeneration;
+    _applyingEpubAnchor = true;
+    try {
+      final found = await html.scrollToAnchor(anchor);
+      if (found && mounted && generation == _openChapterGeneration) {
+        _pendingEpubAnchor = null;
+        _clearPendingScrollTarget();
+        _scheduleProgressSave();
+      }
+    } on Object catch (error, stack) {
+      logMoyueFailure('Jump to EPUB anchor', error, stack);
+    } finally {
+      _applyingEpubAnchor = false;
+      if (mounted && generation != _openChapterGeneration) {
+        unawaited(_applyPendingEpubAnchor());
+      }
+    }
+  }
+
+  String? _decodeEpubAnchor(String? anchor) {
+    if (anchor == null || anchor.isEmpty) return null;
+    try {
+      return Uri.decodeComponent(anchor);
+    } on FormatException {
+      return anchor;
+    }
+  }
+
+  Future<bool> _handleEpubLink(String url, BookChapterContent chapter) async {
+    if (url.startsWith('moyue-footnote://')) {
+      final id = _decodeEpubAnchor(url.substring('moyue-footnote://'.length));
+      final note = chapter.footnotes[id];
+      if (note != null) {
+        unawaited(showBookFootnoteCard(context: context, footnote: note));
+      }
+      return true;
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    if (uri.scheme == 'http' || uri.scheme == 'https') {
+      return openMoyueExternalLink(context, uri);
+    }
+    if (uri.hasScheme || uri.hasAuthority || uri.path.isEmpty) return false;
+    final target = resolveEpubHref(chapter.baseDir, uri.path);
+    final spine = _engine?.index.spine;
+    if (target.path == null || spine == null) return false;
+    final index = spine.indexWhere((item) => item.href == target.path);
+    if (index < 0) return false;
+    _recordJumpOrigin();
+    await _openChapter(index, epubAnchor: _decodeEpubAnchor(uri.fragment));
+    return true;
   }
 
   void _onSliderChangeStart(double value) {
@@ -527,7 +708,8 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onSliderChanged(double value) {
-    setState(() => _sliderPreviewFraction = value);
+    _sliderPreviewFraction = value;
+    _notifyReadingPosition();
     final engine = _engine;
     if (engine == null || engine.chapterCount == 0) return;
     final located = engine.index.locateFraction(value);
@@ -604,29 +786,23 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _jumpTxtToPage(int targetPage, {bool recordProgress = true}) {
-    final engine = _engine;
-    if (engine == null || _txtPages.isEmpty) return;
+    if (_engine == null || _txtPages.isEmpty) return;
     final clamped = targetPage.clamp(0, _txtPages.length - 1);
     final page = _txtPages[clamped];
-    final localFraction = _txtPages.length <= 1
-        ? 0.0
-        : (clamped / (_txtPages.length - 1)).clamp(0.0, 1.0);
-    final bookFrac = engine.index.bookFractionFor(
-      chapterIndex: _chapterIndex,
-      chapterFraction: localFraction,
-    );
     if (_txtPageController != null && _txtPageController!.hasClients) {
       _txtPageController!.jumpToPage(clamped);
     } else {
       _txtPageController?.dispose();
-      _txtPageController = PageController(initialPage: clamped);
+      _txtPageController = PageController(
+        initialPage: clamped,
+        keepPage: false,
+      );
       _txtPageViewGeneration++;
     }
     setState(() {
       _txtPageIndex = clamped;
       _txtCharOffset = page.startCharOffset;
-      _chapterFraction = localFraction;
-      _bookFraction = bookFrac;
+      _updateTxtPageFraction();
     });
     if (recordProgress) _scheduleProgressSave();
   }
@@ -637,7 +813,12 @@ class _BookReaderPageState extends State<BookReaderPage>
     final ro = ctx.findRenderObject();
     if (ro is! RenderRepaintBoundary || ro.debugNeedsPaint) return null;
     try {
-      final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.5);
+      final area = ro.size.width * ro.size.height;
+      if (area <= 0) return null;
+      final dpr = math.min(
+        MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.5),
+        math.sqrt(1500000 / area),
+      );
       return ro.toImageSync(pixelRatio: dpr);
     } on Object {
       return null;
@@ -709,9 +890,11 @@ class _BookReaderPageState extends State<BookReaderPage>
     final engine = _engine;
     if (engine == null || engine.chapterCount == 0) return false;
     if (_document.kind == DocumentKind.txt) {
+      if (!_txtPositioned) return false;
       if (direction > 0) {
         return _txtPageIndex + 1 < _txtPages.length ||
-            _chapterIndex + 1 < engine.chapterCount;
+            (_txtPagination?.isComplete == true &&
+                _chapterIndex + 1 < engine.chapterCount);
       }
       return _txtPageIndex > 0 || _chapterIndex > 0;
     }
@@ -793,9 +976,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         if (_txtPageIndex + 1 < _txtPages.length) {
           _jumpTxtToPage(_txtPageIndex + 1, recordProgress: false);
         } else if (_chapterIndex + 1 < engine.chapterCount) {
-          unawaited(
-            _openChapter(_chapterIndex + 1, recordProgress: false),
-          );
+          unawaited(_openChapter(_chapterIndex + 1, recordProgress: false));
         }
       } else {
         if (_txtPageIndex > 0) {
@@ -983,13 +1164,12 @@ class _BookReaderPageState extends State<BookReaderPage>
         pageIdx != _epubPageIndex ||
         totalPages != _epubTotalPages ||
         nextTxtCharOffset != _txtCharOffset) {
-      setState(() {
-        _chapterFraction = fraction;
-        _bookFraction = bookFrac;
-        _epubPageIndex = pageIdx;
-        _epubTotalPages = totalPages;
-        _txtCharOffset = nextTxtCharOffset;
-      });
+      _chapterFraction = fraction;
+      _bookFraction = bookFrac;
+      _epubPageIndex = pageIdx;
+      _epubTotalPages = totalPages;
+      _txtCharOffset = nextTxtCharOffset;
+      _notifyReadingPosition();
       if (_sliderPreviewFraction == null) _scheduleProgressSave();
     }
   }
@@ -1005,10 +1185,9 @@ class _BookReaderPageState extends State<BookReaderPage>
     );
     final pageIdx = (pos.pixels / viewport).round().clamp(0, totalPages - 1);
     if (totalPages != _epubTotalPages || pageIdx != _epubPageIndex) {
-      setState(() {
-        _epubTotalPages = totalPages;
-        _epubPageIndex = pageIdx;
-      });
+      _epubTotalPages = totalPages;
+      _epubPageIndex = pageIdx;
+      _notifyReadingPosition();
     }
   }
 
@@ -1102,7 +1281,10 @@ class _BookReaderPageState extends State<BookReaderPage>
     return moyueGlassForeground(context, background);
   }
 
-  List<Shadow>? _glassContrastShadows(Color foreground, {required bool inkMode}) {
+  List<Shadow>? _glassContrastShadows(
+    Color foreground, {
+    required bool inkMode,
+  }) {
     if (inkMode) return null;
     return [
       Shadow(
@@ -1223,23 +1405,13 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onTxtPageChanged(int pageIndex) {
-    final engine = _engine;
-    if (engine == null || _txtPages.isEmpty) return;
+    if (_engine == null || _txtPages.isEmpty) return;
     final clamped = pageIndex.clamp(0, _txtPages.length - 1);
     final page = _txtPages[clamped];
-    final localFraction = _txtPages.length <= 1
-        ? 0.0
-        : (clamped / (_txtPages.length - 1)).clamp(0.0, 1.0);
-    final bookFrac = engine.index.bookFractionFor(
-      chapterIndex: _chapterIndex,
-      chapterFraction: localFraction,
-    );
-    setState(() {
-      _txtPageIndex = clamped;
-      _txtCharOffset = page.startCharOffset;
-      _chapterFraction = localFraction;
-      _bookFraction = bookFrac;
-    });
+    _txtPageIndex = clamped;
+    _txtCharOffset = page.startCharOffset;
+    _updateTxtPageFraction();
+    _notifyReadingPosition();
     if (_sliderPreviewFraction == null) _scheduleProgressSave();
   }
 
@@ -1282,6 +1454,7 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   String _currentExcerpt() {
     if (_document.kind == DocumentKind.txt &&
+        _settings.value.readingMode == BookReadingMode.paged &&
         _txtPageIndex >= 0 &&
         _txtPageIndex < _txtPages.length) {
       return _txtPages[_txtPageIndex].excerpt;
@@ -1385,7 +1558,10 @@ class _BookReaderPageState extends State<BookReaderPage>
     _recordJumpOrigin();
     switch (selection) {
       case BookTocSelection(:final entry):
-        await _openChapter(entry.chapterIndex);
+        await _openChapter(
+          entry.chapterIndex,
+          epubAnchor: _decodeEpubAnchor(entry.anchor),
+        );
       case BookBookmarkSelection(:final bookmark):
         if (_document.kind == DocumentKind.epub) {
           await _openChapter(
@@ -1421,19 +1597,21 @@ class _BookReaderPageState extends State<BookReaderPage>
               );
               if (_document.folderId != null) {
                 try {
-                  await MoyueStorageService.instance.saveBookIndex(updatedIndex);
+                  await MoyueStorageService.instance.saveBookIndex(
+                    updatedIndex,
+                  );
                 } on Object {
                   // Standalone test bindings without SQLite still update live.
                 }
               }
               if (!mounted) return;
               _txtPaginationCache.clear();
-              _txtPaginationSignature = '';
               final located = updatedIndex.locateFraction(_bookFraction);
               await _openChapter(
                 located.chapterIndex,
                 initialFraction: located.chapterFraction,
                 useFractionForTxt: true,
+                reload: true,
               );
               if (mounted) {
                 showMoyueSnackBar(
@@ -1543,6 +1721,18 @@ class _BookReaderPageState extends State<BookReaderPage>
     _toggleChrome();
   }
 
+  void _cancelTxtPagination() {
+    final frame = _paginationFrame;
+    if (frame != null) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(frame);
+    }
+    _paginationFrame = null;
+    _txtLayout = null;
+    _txtPagination = null;
+    _txtPages = const [];
+    _txtPositioned = false;
+  }
+
   void _ensureTxtPagination({
     required BoxConstraints constraints,
     required BookChapterContent chapter,
@@ -1552,69 +1742,113 @@ class _BookReaderPageState extends State<BookReaderPage>
     required TextDirection textDirection,
     required TextScaler textScaler,
   }) {
-    final maxWidth = constraints.maxWidth - settings.horizontalPadding * 2;
-    final maxHeight = constraints.maxHeight;
-    final signature =
-        '${chapter.chapterIndex}|${maxWidth.round()}|${maxHeight.round()}|'
-        '${settings.fontSize}|${settings.lineHeight}|${settings.firstLineIndent}';
-    if (_txtPaginationSignature == signature && _txtPages.isNotEmpty) return;
-    _txtPaginationSignature = signature;
-
-    final pages = _txtPaginationCache[signature] ??
-        paginateTxtChapter(
-          chapterTitle: chapter.title,
-          paragraphs: chapter.paragraphs,
-          maxWidth: maxWidth,
-          maxHeight: maxHeight,
-          bodyStyle: bodyStyle,
-          titleStyle: titleStyle,
-          firstLineIndent: settings.firstLineIndent,
-          textDirection: textDirection,
-          textScaler: textScaler,
+    final layout = (
+      chapter: chapter,
+      width: constraints.maxWidth - settings.horizontalPadding * 2,
+      height: constraints.maxHeight,
+      body: bodyStyle,
+      title: titleStyle,
+      direction: textDirection,
+      scaler: textScaler,
+      locale: Localizations.localeOf(context),
+      indent: settings.firstLineIndent,
+    );
+    if (_txtLayout == layout) {
+      _positionTxtPagination(_txtPagination!);
+      return;
+    }
+    _cancelTxtPagination();
+    _txtLayout = layout;
+    final cached = _txtPaginationCache.remove(layout);
+    final pagination =
+        cached ??
+        TxtPagination(
+          layoutTxtChapterPages(
+            chapterTitle: chapter.title,
+            paragraphs: chapter.paragraphs,
+            maxWidth: layout.width,
+            maxHeight: layout.height,
+            bodyStyle: layout.body,
+            titleStyle: layout.title,
+            firstLineIndent: layout.indent,
+            textDirection: layout.direction,
+            textScaler: layout.scaler,
+            locale: layout.locale,
+          ),
         );
-    if (!_txtPaginationCache.containsKey(signature)) {
-      if (_txtPaginationCache.length >= 12) {
-        _txtPaginationCache.remove(_txtPaginationCache.keys.first);
-      }
-      _txtPaginationCache[signature] = pages;
+    // Keep a small set of layouts for previous/next chapter and rotation.
+    if (_txtPaginationCache.length >= 5) {
+      _txtPaginationCache.remove(_txtPaginationCache.keys.first);
     }
-    _txtPages = pages;
-    final int targetPage;
-    if (_pendingJumpToLastPage) {
-      targetPage = math.max(0, pages.length - 1);
-    } else if (_pendingJumpFraction != null) {
-      targetPage = (_pendingJumpFraction!.clamp(0.0, 1.0) *
-              math.max(0, pages.length - 1))
-          .round();
-    } else {
-      targetPage = findPageForCharOffset(pages, _txtCharOffset);
+    _txtPaginationCache[layout] = pagination;
+    _txtPagination = pagination;
+    _txtPages = pagination.pages;
+    if (_txtPages.isEmpty) pagination.addPage();
+    _positionTxtPagination(pagination);
+    _queueTxtPagination(pagination);
+  }
+
+  void _positionTxtPagination(TxtPagination pagination) {
+    if (_txtPositioned || _txtPages.isEmpty) return;
+    final total = _currentChapterTotalChars();
+    final offset = _pendingJumpFraction == null
+        ? _txtCharOffset
+        : (_pendingJumpFraction! * total).round();
+    if (!pagination.isComplete &&
+        (_pendingJumpToLastPage ||
+            offset >= _txtPages.last.endCharOffset && offset > 0)) {
+      return;
     }
+    final target = _pendingJumpToLastPage
+        ? _txtPages.length - 1
+        : findPageForCharOffset(_txtPages, offset);
     _pendingJumpToLastPage = false;
     _pendingJumpFraction = null;
-    _txtPageIndex = targetPage.clamp(0, math.max(0, pages.length - 1));
-    final previousController = _txtPageController;
-    _txtPageController = PageController(initialPage: _txtPageIndex);
+    _txtPageIndex = target;
+    _txtCharOffset = _txtPages[target].startCharOffset;
+    final previous = _txtPageController;
+    _txtPageController = PageController(initialPage: target, keepPage: false);
     _txtPageViewGeneration++;
-    if (previousController != null) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => previousController.dispose(),
-      );
+    _txtPositioned = true;
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     }
-    if (pages.isNotEmpty) {
-      _txtCharOffset = pages[_txtPageIndex].startCharOffset;
-      _chapterFraction = pages.length <= 1
-          ? 0.0
-          : (_txtPageIndex / (pages.length - 1)).clamp(0.0, 1.0);
-      final engine = _engine;
-      if (engine != null) {
-        _bookFraction = engine.index.bookFractionFor(
-          chapterIndex: _chapterIndex,
-          chapterFraction: _chapterFraction,
-        );
+    _updateTxtPageFraction();
+    _notifyReadingPosition();
+  }
+
+  void _updateTxtPageFraction() {
+    final engine = _engine;
+    if (engine == null || _txtPages.isEmpty) return;
+    _chapterFraction =
+        _txtPagination?.isComplete == true &&
+            _txtPages.length > 1 &&
+            _txtPageIndex == _txtPages.length - 1
+        ? 1.0
+        : (_txtCharOffset / math.max(1, _currentChapterTotalChars())).clamp(
+            0.0,
+            1.0,
+          );
+    _bookFraction = engine.index.bookFractionFor(
+      chapterIndex: _chapterIndex,
+      chapterFraction: _chapterFraction,
+    );
+  }
+
+  void _queueTxtPagination(TxtPagination pagination) {
+    if (pagination.isComplete || _paginationFrame != null) return;
+    _paginationFrame = SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _paginationFrame = null;
+      if (!mounted || !identical(_txtPagination, pagination)) return;
+      final time = Stopwatch()..start();
+      for (var i = 0; i < 4 && time.elapsedMicroseconds < 4000; i++) {
+        if (!pagination.addPage()) break;
       }
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() {});
+      setState(() {
+        _positionTxtPagination(pagination);
+        if (_txtPositioned) _updateTxtPageFraction();
+      });
+      _queueTxtPagination(pagination);
     });
   }
 
@@ -1647,22 +1881,6 @@ class _BookReaderPageState extends State<BookReaderPage>
 
     final topInset = padding.top;
     final bottomInset = padding.bottom;
-    final isBookmarked = _matchingCurrentBookmark() != null;
-    final displayFraction = _sliderPreviewFraction ?? _bookFraction;
-    final displayChapterTitle = _sliderPreviewFraction != null
-        ? _chapterTitleForFraction(_sliderPreviewFraction!)
-        : _currentChapterTitle();
-
-    final String pageIndicatorText;
-    if (settings.readingMode == BookReadingMode.scroll) {
-      pageIndicatorText = zh ? '上下滚动' : 'Scroll';
-    } else if (_document.kind == DocumentKind.txt) {
-      final total = math.max(1, _txtPages.length);
-      pageIndicatorText = '${_txtPageIndex + 1} / $total';
-    } else {
-      pageIndicatorText = '${_epubPageIndex + 1} / $_epubTotalPages';
-    }
-
     final chromeShowDuration = inkMode
         ? Duration.zero
         : reduced
@@ -1765,34 +1983,37 @@ class _BookReaderPageState extends State<BookReaderPage>
                             settings.horizontalPadding,
                             bottomInset + 10,
                           ),
-                          child: Row(
-                            children: [
-                              Text(
-                                pageIndicatorText,
-                                key: const ValueKey('book-page-indicator'),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colors.onSurfaceVariant.withValues(
-                                    alpha: inkMode ? 0.85 : 0.68,
+                          child: ListenableBuilder(
+                            listenable: _positionChanges,
+                            builder: (context, _) => Row(
+                              children: [
+                                Text(
+                                  _pageIndicatorText(settings),
+                                  key: const ValueKey('book-page-indicator'),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colors.onSurfaceVariant.withValues(
+                                      alpha: inkMode ? 0.85 : 0.68,
+                                    ),
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
                                 ),
-                              ),
-                              const Spacer(),
-                              Text(
-                                '${(_bookFraction * 100).toStringAsFixed(1)}%',
-                                key: const ValueKey('book-progress-footer'),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colors.onSurfaceVariant.withValues(
-                                    alpha: inkMode ? 0.85 : 0.68,
+                                const Spacer(),
+                                Text(
+                                  '${(_bookFraction * 100).toStringAsFixed(1)}%',
+                                  key: const ValueKey('book-progress-footer'),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colors.onSurfaceVariant.withValues(
+                                      alpha: inkMode ? 0.85 : 0.68,
+                                    ),
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         )
                       else
@@ -1846,8 +2067,8 @@ class _BookReaderPageState extends State<BookReaderPage>
 
                     final shadowFade =
                         (1.0 - ((t - 0.82).clamp(0.0, 0.18) / 0.18));
-                    final shadowAlpha =
-                        (shadowFade * (isDark ? 0.34 : 0.14)).clamp(0.0, 0.4);
+                    final shadowAlpha = (shadowFade * (isDark ? 0.34 : 0.14))
+                        .clamp(0.0, 0.4);
 
                     Widget buildEdgeShadow(double edgeX) => inkMode
                         ? Positioned(
@@ -2053,9 +2274,16 @@ class _BookReaderPageState extends State<BookReaderPage>
               reverseDuration: chromeHideDuration,
               onBackdropNeededChanged: (needed) =>
                   _updateChromeBackdrop(toolbar: needed),
-              child: ValueListenableBuilder<ReaderOverlayTone?>(
-                valueListenable: _overlayTone,
-                builder: (context, tone, _) {
+              child: ListenableBuilder(
+                listenable: _toolbarUpdates,
+                builder: (context, _) {
+                  final tone = _overlayTone.value;
+                  final isBookmarked = _matchingCurrentBookmark() != null;
+                  final preview = _sliderPreviewFraction;
+                  final displayFraction = preview ?? _bookFraction;
+                  final displayChapterTitle = preview == null
+                      ? _currentChapterTitle()
+                      : _chapterTitleForFraction(preview);
                   final progressFg = inkMode
                       ? colors.onSurface
                       : _overlayForeground(
@@ -2351,52 +2579,56 @@ class _BookReaderPageState extends State<BookReaderPage>
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
         );
+        if (!_txtPositioned) {
+          return const Center(child: CircularProgressIndicator());
+        }
         return PageView.builder(
-          key: ValueKey(
-            'txt-page-view-$_chapterIndex-$_txtPageViewGeneration',
-          ),
+          key: ValueKey('txt-page-view-$_chapterIndex-$_txtPageViewGeneration'),
           controller: _txtPageController,
           // Horizontal dragging is handled uniformly by the outer cover-turn
           // GestureDetector so both intra-chapter and cross-chapter turns use
           // the same tactile cover-slide motion.
           physics: const NeverScrollableScrollPhysics(),
-          itemCount: math.max(1, _txtPages.length),
+          itemCount: _txtPages.length,
           onPageChanged: _onTxtPageChanged,
           itemBuilder: (context, index) {
             final page = _txtPages[index];
             final paragraphGap = settings.fontSize * 0.65;
             final titleGap = (titleStyle.fontSize ?? 20.0) * 0.85;
+            final content = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (page.showChapterTitle &&
+                    chapter.title.trim().isNotEmpty) ...[
+                  Text(chapter.title, style: titleStyle),
+                  SizedBox(height: titleGap),
+                ],
+                for (var i = 0; i < page.segments.length; i++)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      bottom:
+                          i < page.segments.length - 1 &&
+                              page.segments[i].isParagraphEnd
+                          ? paragraphGap
+                          : 0,
+                    ),
+                    child: Text(
+                      page.segments[i].indented
+                          ? '\u3000\u3000${page.segments[i].text}'
+                          : page.segments[i].text,
+                      style: bodyStyle,
+                      textAlign: TextAlign.justify,
+                    ),
+                  ),
+              ],
+            );
             return Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: settings.horizontalPadding,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (page.showChapterTitle &&
-                      chapter.title.trim().isNotEmpty) ...[
-                    Text(chapter.title, style: titleStyle),
-                    SizedBox(height: titleGap),
-                  ],
-                  for (var i = 0; i < page.segments.length; i++)
-                    Padding(
-                      padding: EdgeInsets.only(
-                        bottom:
-                            i < page.segments.length - 1 &&
-                                page.segments[i].isParagraphEnd
-                            ? paragraphGap
-                            : 0,
-                      ),
-                      child: Text(
-                        page.segments[i].indented
-                            ? '\u3000\u3000${page.segments[i].text}'
-                            : page.segments[i].text,
-                        style: bodyStyle,
-                        textAlign: TextAlign.justify,
-                      ),
-                    ),
-                ],
-              ),
+              child: page.scrollable
+                  ? SingleChildScrollView(child: content)
+                  : content,
             );
           },
         );
@@ -2444,92 +2676,108 @@ class _BookReaderPageState extends State<BookReaderPage>
     final isPaged = settings.readingMode == BookReadingMode.paged;
     final htmlContent = chapter.html ?? '';
     return _wrapScrollAnchorListeners(
-      SingleChildScrollView(
+      CustomScrollView(
         key: ValueKey('epub-scroll-view-$_chapterIndex'),
         controller: _scrollController,
         physics: isPaged
             ? const NeverScrollableScrollPhysics()
             : const BouncingScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          settings.horizontalPadding,
-          8,
-          settings.horizontalPadding,
-          isPaged ? 16 : 48,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (htmlContent.trim().isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 40),
-                child: Text(
-                  chapter.title,
-                  style: titleStyle,
-                  textAlign: TextAlign.center,
-                ),
-              )
-            else
-              HtmlWidget(
-                htmlContent,
-                textStyle: bodyStyle,
-                customStylesBuilder: (element) {
-                  if (element.localName == 'p') {
-                    return {
-                      'margin':
-                          '0 0 ${(settings.fontSize * 0.65).toStringAsFixed(1)}px 0',
-                      'text-align': 'justify',
-                      if (settings.firstLineIndent) 'text-indent': '2em',
-                    };
-                  }
-                  if (element.localName == 'h1' ||
-                      element.localName == 'h2' ||
-                      element.localName == 'h3') {
-                    return {
-                      'font-weight': '600',
-                      'margin': '14px 0 12px 0',
-                    };
-                  }
-                  if (element.localName == 'blockquote') {
-                    return {
-                      'margin': '10px 0 14px 12px',
-                      'padding': '4px 0 4px 12px',
-                    };
-                  }
-                  return null;
-                },
-                customWidgetBuilder: (element) {
-                  if (element.localName != 'img') return null;
-                  final src = element.attributes['src'];
-                  if (src == null || src.isEmpty) return null;
-                  if (src.startsWith('http://') || src.startsWith('https://')) {
-                    return null;
-                  }
-                  return _EpubInlineImage(
-                    archivePath: src,
-                    engine: _engine!,
-                    cache: _imageCache,
-                  );
-                },
-                onTapUrl: (url) {
-                  if (url.startsWith('moyue-footnote://')) {
-                    final rawId = url.substring('moyue-footnote://'.length);
-                    final id = Uri.decodeComponent(rawId);
-                    final note = chapter.footnotes[id];
-                    if (note != null) {
-                      unawaited(
-                        showBookFootnoteCard(context: context, footnote: note),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              settings.horizontalPadding,
+              8,
+              settings.horizontalPadding,
+              isPaged ? 16 : 0,
+            ),
+            sliver: htmlContent.trim().isEmpty
+                ? SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 40),
+                      child: Text(
+                        chapter.title,
+                        style: titleStyle,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : HtmlWidget(
+                    htmlContent,
+                    key: _epubHtmlKey,
+                    renderMode: RenderMode.sliverList,
+                    textStyle: bodyStyle,
+                    customStylesBuilder: (element) {
+                      if (element.localName == 'p') {
+                        return {
+                          'margin':
+                              '0 0 ${(settings.fontSize * 0.65).toStringAsFixed(1)}px 0',
+                          'text-align': 'justify',
+                          if (settings.firstLineIndent) 'text-indent': '2em',
+                        };
+                      }
+                      if (element.localName == 'h1' ||
+                          element.localName == 'h2' ||
+                          element.localName == 'h3') {
+                        return {
+                          'font-weight': '600',
+                          'margin': '14px 0 12px 0',
+                        };
+                      }
+                      if (element.localName == 'blockquote') {
+                        return {
+                          'margin': '10px 0 14px 12px',
+                          'padding': '4px 0 4px 12px',
+                        };
+                      }
+                      return null;
+                    },
+                    customWidgetBuilder: (element) {
+                      if (element.localName != 'img') return null;
+                      final src = element.attributes['src'];
+                      if (src == null || src.isEmpty) return null;
+                      final sourceType = src.toLowerCase();
+                      if (sourceType.startsWith('http://') ||
+                          sourceType.startsWith('https://') ||
+                          sourceType.startsWith('data:')) {
+                        return null;
+                      }
+                      return _EpubInlineImage(
+                        archivePath: src,
+                        engine: _engine!,
+                        cache: _imageCache,
                       );
-                    }
-                    return true;
-                  }
-                  return false;
-                },
+                    },
+                    onTapUrl: (url) => _handleEpubLink(url, chapter),
+                  ),
+          ),
+          if (!isPaged)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  settings.horizontalPadding,
+                  0,
+                  settings.horizontalPadding,
+                  48,
+                ),
+                child: _buildChapterFooterNav(),
               ),
-            if (!isPaged) _buildChapterFooterNav(),
-          ],
-        ),
+            ),
+        ],
       ),
     );
+  }
+
+  String _pageIndicatorText(BookReaderSettings settings) {
+    if (settings.readingMode == BookReadingMode.scroll) {
+      return _isChinese ? '上下滚动' : 'Scroll';
+    }
+    if (_document.kind != DocumentKind.txt) {
+      return '${_epubPageIndex + 1} / $_epubTotalPages';
+    }
+    final total = _txtPagination?.isComplete == true
+        ? _txtPages.length.toString()
+        : '…';
+    return '${_txtPageIndex + 1} / $total';
   }
 
   Widget _wrapScrollAnchorListeners(Widget child) =>
@@ -2538,7 +2786,9 @@ class _BookReaderPageState extends State<BookReaderPage>
           if (notification.depth == 0) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
-              if (_pendingScrollTargetFraction != null) {
+              if (_pendingEpubAnchor != null) {
+                unawaited(_applyPendingEpubAnchor());
+              } else if (_pendingScrollTargetFraction != null) {
                 _applyPendingScrollTarget();
               } else {
                 _syncEpubMetrics();
@@ -2552,6 +2802,7 @@ class _BookReaderPageState extends State<BookReaderPage>
             if (notification.depth == 0 &&
                 notification.direction != ScrollDirection.idle) {
               _clearPendingScrollTarget();
+              _pendingEpubAnchor = null;
             }
             return false;
           },

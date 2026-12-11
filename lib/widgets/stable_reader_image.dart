@@ -39,9 +39,54 @@ int? readerImageDecodeWidth({
 /// of one reader page. The cache owns both encoded bytes and intrinsic size,
 /// so a lazily rebuilt Markdown sliver can immediately reuse the same image.
 class ReaderImageSessionCache {
-  final Map<Object, _ReaderImageCacheEntry> _entries = {};
+  ReaderImageSessionCache({this.maxEncodedBytes});
 
-  _ReaderImageData? _dataFor(Object key) => _entries[key]?.data;
+  final int? maxEncodedBytes;
+  final Map<Object, _ReaderImageCacheEntry> _entries = {};
+  final _active = <Object, int>{};
+  int _encodedBytes = 0;
+
+  _ReaderImageData? _dataFor(Object key) {
+    final entry = _entries[key];
+    if (entry != null && maxEncodedBytes != null) {
+      _entries.remove(key);
+      _entries[key] = entry;
+    }
+    return entry?.data;
+  }
+
+  void _retain(Object key) {
+    if (maxEncodedBytes != null) {
+      _active.update(key, (count) => count + 1, ifAbsent: () => 1);
+    }
+  }
+
+  void _release(Object key) {
+    final count = _active[key];
+    if (count == null) return;
+    if (count == 1) {
+      _active.remove(key);
+      _trim();
+    } else {
+      _active[key] = count - 1;
+    }
+  }
+
+  void _trim() {
+    final limit = maxEncodedBytes;
+    if (limit == null || _encodedBytes <= limit) return;
+    final keys = _entries.keys.toList(growable: false);
+    for (final key in keys) {
+      if (_active.containsKey(key)) continue;
+      final data = _entries[key]?.data;
+      if (data == null) continue;
+      _entries.remove(key);
+      _encodedBytes -= data.bytes.length;
+      data.dispose();
+      if (_encodedBytes <= limit) break;
+    }
+  }
+
   Future<_ReaderImageData?>? _futureFor(Object key) => _entries[key]?.future;
 
   /// Returns already-downloaded encoded image bytes for [key], if available.
@@ -61,6 +106,8 @@ class ReaderImageSessionCache {
         return null;
       }
       entry.data = data;
+      _encodedBytes += data?.bytes.length ?? 0;
+      _trim();
       return data;
     });
     entry = _ReaderImageCacheEntry(future);
@@ -75,6 +122,7 @@ class ReaderImageSessionCache {
       entry.data?.dispose();
     }
     _entries.clear();
+    _encodedBytes = 0;
   }
 }
 
@@ -149,6 +197,7 @@ class _StableReaderImageState extends State<StableReaderImage>
   @override
   void initState() {
     super.initState();
+    widget.sessionCache?._retain(widget.cacheKey);
     _restoreCachedImage();
     _scheduleVisibilityCheck();
   }
@@ -172,6 +221,8 @@ class _StableReaderImageState extends State<StableReaderImage>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.cacheKey != widget.cacheKey ||
         oldWidget.sessionCache != widget.sessionCache) {
+      oldWidget.sessionCache?._release(oldWidget.cacheKey);
+      widget.sessionCache?._retain(widget.cacheKey);
       _future = null;
       _resolvedData = null;
       _hasEnteredViewport = false;
@@ -191,6 +242,7 @@ class _StableReaderImageState extends State<StableReaderImage>
   @override
   void dispose() {
     _scrollPosition?.removeListener(_scheduleVisibilityCheck);
+    widget.sessionCache?._release(widget.cacheKey);
     if (widget.sessionCache == null) _resolvedData?.dispose();
     super.dispose();
   }
