@@ -376,6 +376,35 @@ class SettingsPageState extends State<SettingsPage> {
     if (selected != null) display.setAppFontFamily(selected);
   }
 
+  Future<void> _chooseEditorMode(DisplayModeController display) async {
+    final l = context.l10n;
+    final selected = await showModalBottomSheet<MarkdownEditorMode>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      sheetAnimationStyle: _sheetAnimationStyle,
+      builder: (_) => _OptionPickerSheet<MarkdownEditorMode>(
+        title: l.editorMode,
+        selected: display.markdownEditorMode,
+        options: [
+          _PickerOption(
+            value: MarkdownEditorMode.live,
+            icon: Icons.edit_note,
+            title: l.liveWriting,
+            subtitle: l.liveWritingDetail,
+          ),
+          _PickerOption(
+            value: MarkdownEditorMode.source,
+            icon: Icons.code,
+            title: l.sourceWriting,
+            subtitle: l.sourceWritingDetail,
+          ),
+        ],
+      ),
+    );
+    if (selected != null) display.setMarkdownEditorMode(selected);
+  }
+
   Future<void> _chooseMarkdownRenderingMode(
     DisplayModeController display,
   ) async {
@@ -896,6 +925,16 @@ class SettingsPageState extends State<SettingsPage> {
                       display.markdownRenderingMode,
                     ),
                     onTap: () => _chooseMarkdownRenderingMode(display),
+                  ),
+                  const Divider(indent: 56),
+                  _SettingSummaryTile(
+                    icon: Icons.edit_note_rounded,
+                    title: l10n.editorMode,
+                    status:
+                        display.markdownEditorMode == MarkdownEditorMode.live
+                        ? l10n.liveWriting
+                        : l10n.sourceWriting,
+                    onTap: () => _chooseEditorMode(display),
                   ),
                   const Divider(indent: 56),
                   _SettingSwitchTile(

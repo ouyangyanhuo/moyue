@@ -32,6 +32,41 @@ class MainActivity : FlutterActivity() {
     private val incomingFilesExecutor = Executors.newSingleThreadExecutor()
     private val imageCompressionExecutor = Executors.newFixedThreadPool(2)
 
+    // Access the clipboard only after an explicit user paste action.
+    private fun readEditorClipboard(result: MethodChannel.Result) {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val item = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+        val uri = item?.uri
+        if (uri == null || uri.scheme != "content") {
+            result.success(item?.htmlText?.let { mapOf("html" to it) })
+            return
+        }
+        incomingFilesExecutor.execute {
+            val payload = runCatching {
+                val suffix = when (contentResolver.getType(uri)) {
+                    "image/jpeg" -> "jpg"
+                    "image/png" -> "png"
+                    "image/webp" -> "webp"
+                    "image/gif" -> "gif"
+                    else -> return@runCatching null
+                }
+                val data = contentResolver.openInputStream(uri)?.use { input ->
+                    val buffer = ByteArray(32768)
+                    val output = ByteArrayOutputStream()
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (output.size() + count > 25 * 1024 * 1024) return@runCatching null
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: return@runCatching null
+                mapOf("bytes" to data, "name" to "clipboard.$suffix")
+            }.getOrNull()
+            runOnUiThread { result.success(payload) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT in Build.VERSION_CODES.R..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -114,6 +149,7 @@ class MainActivity : FlutterActivity() {
             "com.moyue.application/system"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "editorClipboard" -> readEditorClipboard(result)
                 "editorKeyboardEventsSupported" ->
                     result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
                 "restartApp" -> {

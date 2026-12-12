@@ -1006,6 +1006,138 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get editorReplace => '替换';
+
+  @override
+  String get editorReplaceAll => '全部替换';
+
+  @override
+  String get editorNoMatch => '没有找到匹配内容';
+
+  @override
+  String get editorLines => '行数';
+
+  @override
+  String get editorWords => '词数';
+
+  @override
+  String get editorMinutes => '阅读用时（分钟）';
+
+  @override
+  String get editorAsTable => '转为表格';
+
+  @override
+  String get editorAsCode => '转为代码块';
+
+  @override
+  String get editorKeep => '保留原文';
+
+  @override
+  String get editorPasteError => '剪贴板中没有可粘贴的内容';
+
+  @override
+  String get editorLinkText => '显示文字';
+
+  @override
+  String get editorCaption => '图片说明';
+
+  @override
+  String get editorLanguage => '代码语言（可选）';
+
+  @override
+  String get editorCopySource => '复制 Markdown';
+
+  @override
+  String get editorOriginal => '编辑原文';
+
+  @override
+  String get editorTableHeader => '列';
+
+  @override
+  String get editorView => '查看原图';
+
+  @override
+  String get editorReplaceImage => '替换图片';
+
+  @override
+  String get editorSelectAll => '全选正文';
+
+  @override
+  String get editorCopyAll => '复制全文（Markdown）';
+
+  @override
+  String get editorMode => 'Markdown 编辑模式';
+
+  @override
+  String get liveWriting => '即时模式';
+
+  @override
+  String get sourceWriting => '源码模式';
+
+  @override
+  String get liveWritingDetail => '书写时直接显示排版，隐藏常用 Markdown 标记。';
+
+  @override
+  String get sourceWritingDetail => '保留全部 Markdown 标记，直接编辑原文。';
+
+  @override
+  String get optionalTitle => '标题（可选）';
+
+  @override
+  String get suggestTitle => '生成标题';
+
+  @override
+  String get imageNote => '图片笔记';
+
+  @override
+  String get noteFallback => '笔记';
+
+  @override
+  String get editorMore => '更多编辑操作';
+
+  @override
+  String get editorFind => '查找与替换';
+
+  @override
+  String get editorStats => '文章统计';
+
+  @override
+  String get editorExport => '导出 Markdown';
+
+  @override
+  String get editorPaste => '智能粘贴';
+
+  @override
+  String get editorInsert => '插入';
+
+  @override
+  String get editorTask => '待办事项';
+
+  @override
+  String get editorStrike => '删除线';
+
+  @override
+  String get editorMath => '数学公式';
+
+  @override
+  String get editorTable => '表格';
+
+  @override
+  String get editorRule => '分割线';
+
+  @override
+  String get editorFence => '代码块';
+
+  @override
+  String get editorOrdered => '有序列表';
+
+  @override
+  String get editorIndent => '增加缩进';
+
+  @override
+  String get editorOutdent => '减少缩进';
+
+  @override
   String get draftTitle => '文稿标题';
 
   @override

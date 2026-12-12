@@ -1078,6 +1078,140 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get editorReplace => 'Replace';
+
+  @override
+  String get editorReplaceAll => 'Replace all';
+
+  @override
+  String get editorNoMatch => 'No matches';
+
+  @override
+  String get editorLines => 'Lines';
+
+  @override
+  String get editorWords => 'Words';
+
+  @override
+  String get editorMinutes => 'Reading time (min)';
+
+  @override
+  String get editorAsTable => 'Convert to a table';
+
+  @override
+  String get editorAsCode => 'Convert to a code block';
+
+  @override
+  String get editorKeep => 'Keep original';
+
+  @override
+  String get editorPasteError => 'No usable clipboard content';
+
+  @override
+  String get editorLinkText => 'Text';
+
+  @override
+  String get editorCaption => 'Image description';
+
+  @override
+  String get editorLanguage => 'Language (optional)';
+
+  @override
+  String get editorCopySource => 'Copy Markdown';
+
+  @override
+  String get editorOriginal => 'Edit Markdown source';
+
+  @override
+  String get editorTableHeader => 'Column';
+
+  @override
+  String get editorView => 'View image';
+
+  @override
+  String get editorReplaceImage => 'Replace image';
+
+  @override
+  String get editorSelectAll => 'Select entire document';
+
+  @override
+  String get editorCopyAll => 'Copy entire Markdown document';
+
+  @override
+  String get editorMode => 'Markdown editing mode';
+
+  @override
+  String get liveWriting => 'Live editing';
+
+  @override
+  String get sourceWriting => 'Source editing';
+
+  @override
+  String get liveWritingDetail =>
+      'See formatting as you write, with common Markdown markers hidden.';
+
+  @override
+  String get sourceWritingDetail =>
+      'Edit the original text with all Markdown markers visible.';
+
+  @override
+  String get optionalTitle => 'Title (optional)';
+
+  @override
+  String get suggestTitle => 'Suggest a title';
+
+  @override
+  String get imageNote => 'Photo note';
+
+  @override
+  String get noteFallback => 'Note';
+
+  @override
+  String get editorMore => 'More editing options';
+
+  @override
+  String get editorFind => 'Find and replace';
+
+  @override
+  String get editorStats => 'Document statistics';
+
+  @override
+  String get editorExport => 'Export Markdown';
+
+  @override
+  String get editorPaste => 'Smart paste';
+
+  @override
+  String get editorInsert => 'Insert';
+
+  @override
+  String get editorTask => 'Checklist';
+
+  @override
+  String get editorStrike => 'Strikethrough';
+
+  @override
+  String get editorMath => 'Math';
+
+  @override
+  String get editorTable => 'Table';
+
+  @override
+  String get editorRule => 'Divider';
+
+  @override
+  String get editorFence => 'Code block';
+
+  @override
+  String get editorOrdered => 'Numbered list';
+
+  @override
+  String get editorIndent => 'Indent';
+
+  @override
+  String get editorOutdent => 'Outdent';
+
+  @override
   String get draftTitle => 'Draft title';
 
   @override

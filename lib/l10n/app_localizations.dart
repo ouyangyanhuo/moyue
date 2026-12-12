@@ -1946,6 +1946,270 @@ abstract class AppLocalizations {
   /// **'Save failed: {error}'**
   String saveFailed(String error);
 
+  /// No description provided for @editorReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get editorReplace;
+
+  /// No description provided for @editorReplaceAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace all'**
+  String get editorReplaceAll;
+
+  /// No description provided for @editorNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No matches'**
+  String get editorNoMatch;
+
+  /// No description provided for @editorLines.
+  ///
+  /// In en, this message translates to:
+  /// **'Lines'**
+  String get editorLines;
+
+  /// No description provided for @editorWords.
+  ///
+  /// In en, this message translates to:
+  /// **'Words'**
+  String get editorWords;
+
+  /// No description provided for @editorMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading time (min)'**
+  String get editorMinutes;
+
+  /// No description provided for @editorAsTable.
+  ///
+  /// In en, this message translates to:
+  /// **'Convert to a table'**
+  String get editorAsTable;
+
+  /// No description provided for @editorAsCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Convert to a code block'**
+  String get editorAsCode;
+
+  /// No description provided for @editorKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep original'**
+  String get editorKeep;
+
+  /// No description provided for @editorPasteError.
+  ///
+  /// In en, this message translates to:
+  /// **'No usable clipboard content'**
+  String get editorPasteError;
+
+  /// No description provided for @editorLinkText.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get editorLinkText;
+
+  /// No description provided for @editorCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Image description'**
+  String get editorCaption;
+
+  /// No description provided for @editorLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Language (optional)'**
+  String get editorLanguage;
+
+  /// No description provided for @editorCopySource.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy Markdown'**
+  String get editorCopySource;
+
+  /// No description provided for @editorOriginal.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Markdown source'**
+  String get editorOriginal;
+
+  /// No description provided for @editorTableHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Column'**
+  String get editorTableHeader;
+
+  /// No description provided for @editorView.
+  ///
+  /// In en, this message translates to:
+  /// **'View image'**
+  String get editorView;
+
+  /// No description provided for @editorReplaceImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace image'**
+  String get editorReplaceImage;
+
+  /// No description provided for @editorSelectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select entire document'**
+  String get editorSelectAll;
+
+  /// No description provided for @editorCopyAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy entire Markdown document'**
+  String get editorCopyAll;
+
+  /// No description provided for @editorMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Markdown editing mode'**
+  String get editorMode;
+
+  /// No description provided for @liveWriting.
+  ///
+  /// In en, this message translates to:
+  /// **'Live editing'**
+  String get liveWriting;
+
+  /// No description provided for @sourceWriting.
+  ///
+  /// In en, this message translates to:
+  /// **'Source editing'**
+  String get sourceWriting;
+
+  /// No description provided for @liveWritingDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'See formatting as you write, with common Markdown markers hidden.'**
+  String get liveWritingDetail;
+
+  /// No description provided for @sourceWritingDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit the original text with all Markdown markers visible.'**
+  String get sourceWritingDetail;
+
+  /// No description provided for @optionalTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title (optional)'**
+  String get optionalTitle;
+
+  /// No description provided for @suggestTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest a title'**
+  String get suggestTitle;
+
+  /// No description provided for @imageNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo note'**
+  String get imageNote;
+
+  /// No description provided for @noteFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Note'**
+  String get noteFallback;
+
+  /// No description provided for @editorMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More editing options'**
+  String get editorMore;
+
+  /// No description provided for @editorFind.
+  ///
+  /// In en, this message translates to:
+  /// **'Find and replace'**
+  String get editorFind;
+
+  /// No description provided for @editorStats.
+  ///
+  /// In en, this message translates to:
+  /// **'Document statistics'**
+  String get editorStats;
+
+  /// No description provided for @editorExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Export Markdown'**
+  String get editorExport;
+
+  /// No description provided for @editorPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart paste'**
+  String get editorPaste;
+
+  /// No description provided for @editorInsert.
+  ///
+  /// In en, this message translates to:
+  /// **'Insert'**
+  String get editorInsert;
+
+  /// No description provided for @editorTask.
+  ///
+  /// In en, this message translates to:
+  /// **'Checklist'**
+  String get editorTask;
+
+  /// No description provided for @editorStrike.
+  ///
+  /// In en, this message translates to:
+  /// **'Strikethrough'**
+  String get editorStrike;
+
+  /// No description provided for @editorMath.
+  ///
+  /// In en, this message translates to:
+  /// **'Math'**
+  String get editorMath;
+
+  /// No description provided for @editorTable.
+  ///
+  /// In en, this message translates to:
+  /// **'Table'**
+  String get editorTable;
+
+  /// No description provided for @editorRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Divider'**
+  String get editorRule;
+
+  /// No description provided for @editorFence.
+  ///
+  /// In en, this message translates to:
+  /// **'Code block'**
+  String get editorFence;
+
+  /// No description provided for @editorOrdered.
+  ///
+  /// In en, this message translates to:
+  /// **'Numbered list'**
+  String get editorOrdered;
+
+  /// No description provided for @editorIndent.
+  ///
+  /// In en, this message translates to:
+  /// **'Indent'**
+  String get editorIndent;
+
+  /// No description provided for @editorOutdent.
+  ///
+  /// In en, this message translates to:
+  /// **'Outdent'**
+  String get editorOutdent;
+
   /// No description provided for @draftTitle.
   ///
   /// In en, this message translates to:

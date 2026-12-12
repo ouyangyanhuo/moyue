@@ -16,6 +16,8 @@ enum MoyueLocalePreference { system, chinese, english }
 
 enum MoyueFontFamily { system, claude, rounded, ink }
 
+enum MarkdownEditorMode { live, source }
+
 enum MarkdownRenderingMode { segmented, wholeDocument }
 
 enum MoyuePaperStyle { daolin, cotton, xuan }
@@ -93,6 +95,7 @@ abstract interface class DisplayModeController implements Listenable {
   String get effectiveCodeThemeId;
   String get markdownThemeId;
   String get codeThemeId;
+  MarkdownEditorMode get markdownEditorMode;
   MarkdownRenderingMode get markdownRenderingMode;
   bool get dynamicColorSupported;
   bool get useDynamicColor;
@@ -121,6 +124,7 @@ abstract interface class DisplayModeController implements Listenable {
   void setAppFontFamily(MoyueFontFamily value);
   void setMarkdownThemeId(String value);
   void setCodeThemeId(String value);
+  void setMarkdownEditorMode(MarkdownEditorMode value);
   void setMarkdownRenderingMode(MarkdownRenderingMode value);
   void setUseDynamicColor(bool value);
   void setCustomSeedArgb(int value);
@@ -151,6 +155,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   MoyueFontFamily _appFontFamily = MoyueFontFamily.system;
   String _markdownThemeId = MoyueMarkdownThemeRegistry.defaultThemeId;
   String _codeThemeId = MoyueCodeThemeRegistry.defaultThemeId;
+  MarkdownEditorMode _markdownEditorMode = MarkdownEditorMode.live;
   MarkdownRenderingMode _markdownRenderingMode =
       MarkdownRenderingMode.segmented;
   bool _dynamicColorSupported = false;
@@ -175,6 +180,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const _fontFamilyKey = 'display.app_font_family';
   static const _markdownStyleKey = 'reader.markdown_style';
   static const _codeBlockStyleKey = 'reader.code_block_style';
+  static const _markdownEditorModeKey = 'editor.markdown_mode';
   static const _markdownRenderingModeKey = 'reader.markdown_rendering_mode';
   static const _useDynamicColorKey = 'display.use_dynamic_color';
   static const _customSeedArgbKey = 'display.custom_seed_argb';
@@ -194,6 +200,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _fontFamilyKey,
     _markdownStyleKey,
     _codeBlockStyleKey,
+    _markdownEditorModeKey,
     _markdownRenderingModeKey,
     _useDynamicColorKey,
     _customSeedArgbKey,
@@ -248,6 +255,9 @@ class MoyueDisplayPreferences extends ChangeNotifier
   String get markdownThemeId => _markdownThemeId;
   @override
   String get codeThemeId => _codeThemeId;
+  @override
+  MarkdownEditorMode get markdownEditorMode => _markdownEditorMode;
+
   @override
   MarkdownRenderingMode get markdownRenderingMode => _markdownRenderingMode;
   @override
@@ -330,6 +340,11 @@ class MoyueDisplayPreferences extends ChangeNotifier
       final codeThemeValue = MoyueCodeThemeRegistry.migrateLegacyId(
         read<String>(_codeBlockStyleKey),
       );
+      final editorMode = _enumByName(
+        MarkdownEditorMode.values,
+        read<String>(_markdownEditorModeKey),
+        MarkdownEditorMode.live,
+      );
       final markdownRenderingModeValue = _enumByName(
         MarkdownRenderingMode.values,
         read<String>(_markdownRenderingModeKey),
@@ -380,6 +395,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
           _appFontFamily != familyValue ||
           _markdownThemeId != markdownThemeValue ||
           _codeThemeId != codeThemeValue ||
+          _markdownEditorMode != editorMode ||
           _markdownRenderingMode != markdownRenderingModeValue ||
           _useDynamicColor != useDynamicValue ||
           _customSeedArgb != customSeedValue ||
@@ -397,6 +413,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _appFontFamily = familyValue;
       _markdownThemeId = markdownThemeValue;
       _codeThemeId = codeThemeValue;
+      _markdownEditorMode = editorMode;
       _markdownRenderingMode = markdownRenderingModeValue;
       _useDynamicColor = useDynamicValue;
       _customSeedArgb = customSeedValue;
@@ -593,6 +610,14 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _codeThemeId = next;
     notifyListeners();
     unawaited(_saveString(_codeBlockStyleKey, next));
+  }
+
+  @override
+  void setMarkdownEditorMode(MarkdownEditorMode value) {
+    if (_markdownEditorMode == value) return;
+    _markdownEditorMode = value;
+    notifyListeners();
+    unawaited(_saveString(_markdownEditorModeKey, value.name));
   }
 
   @override

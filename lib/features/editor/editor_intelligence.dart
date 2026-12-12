@@ -1,0 +1,259 @@
+import 'package:flutter/material.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html;
+
+/// Bounded input so generation never needs to transfer the whole document.
+String titleSample(String source) =>
+    source.length <= 4000 ? source : source.substring(0, 4000);
+
+String _clean(String s) => s
+    .replaceAll(RegExp(r'!\[[^\]]*\]\([^)]*\)|<[^>]*>|https?://\S+'), ' ')
+    .replaceAllMapped(RegExp(r'\[([^\]]+)\]\([^)]*\)'), (m) => m[1]!)
+    .replaceAll(
+      RegExp(r'^\s*(?:#+|>|[-+*]|\d+\.)\s*|[*_~`\\/:?"<>|#\x00-\x1F]'),
+      '',
+    )
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+String _short(String text) =>
+    _clean(text).characters.take(24).toString().trim();
+
+String quickTitle(String source, String fallback) {
+  final sample = titleSample(source);
+  for (final line in sample.split('\n')) {
+    if (line.trimLeft().startsWith('![')) continue;
+    final clean = _short(line.split(RegExp(r'[。！？!?,，；]')).first);
+    if (clean.isNotEmpty) return clean;
+  }
+  return fallback;
+}
+
+/// Extractive ranking, using repeated Chinese bigrams and whole Latin words
+/// as evidence for phrases. Never sends document text to a service.
+List<String> suggestTitles(String sample) {
+  final result = <String>{};
+  final phrases = <String>[];
+  final words = RegExp(r'[a-zA-Z][a-zA-Z0-9.+-]*|(?=([\u3400-\u9fff]{2}))');
+  final freq = <String, int>{};
+  List<String> terms(String s) =>
+      words.allMatches(s.toLowerCase()).map((m) => m[1] ?? m[0]!).toList();
+  String? fence;
+  String? first;
+  for (final raw in titleSample(sample).split('\n')) {
+    final line = raw.trim();
+    if (fence != null) {
+      if (line.startsWith(fence)) fence = null;
+      continue;
+    }
+    if (line.startsWith('```') || line.startsWith('~~~')) {
+      fence = line.substring(0, 3);
+      continue;
+    }
+    if (line.startsWith('# ') && result.isEmpty) {
+      final heading = _short(line);
+      if (heading.isNotEmpty) result.add(heading);
+    }
+    if (line.startsWith('![') || line.startsWith('|')) continue;
+    final plain = _clean(line);
+    if (plain.isEmpty) continue;
+    first ??= plain;
+    for (final part in plain.split(RegExp(r'[。！？；，,;!?…]'))) {
+      final phrase = part
+          .replaceFirst(
+            RegExp(
+              r'^(?:最近|今天|这篇文章|我们|我)?(?:在研究|想聊聊|正在学习|来看看|关于|整理了|发现了|在学习|想要|记录一下)',
+            ),
+            '',
+          )
+          .trim();
+      if (phrase.length < 2) continue;
+      phrases.add(phrase);
+      for (final word in terms(phrase).toSet()) {
+        freq[word] = (freq[word] ?? 0) + 1;
+      }
+    }
+  }
+  if (first != null &&
+      first.length <= 24 &&
+      !RegExp(r'[。！？；，,;!?]').hasMatch(first)) {
+    result.add(_short(first));
+  }
+  final ranked = <(String, double)>[];
+  for (var i = 0; i < phrases.length; i++) {
+    final p = phrases[i];
+    final tokens = terms(p).toSet();
+    final repeats = tokens.fold<int>(0, (v, t) => v + (freq[t] ?? 1) - 1);
+    final score =
+        5 / (i + 1) +
+        repeats / (tokens.length + 1) +
+        (p.length >= 5 && p.length <= 24 ? 2 : 0);
+    ranked.add((p, score));
+  }
+  ranked.sort((a, b) => b.$2.compareTo(a.$2));
+  for (final (p, _) in ranked) {
+    result.add(_short(p));
+    if (result.length >= 3) break;
+  }
+  if (first != null) result.add(_short(first));
+  return result
+      .where((s) => s.isNotEmpty && s != '.' && s != '..')
+      .take(3)
+      .toList();
+}
+
+final listPrefix = RegExp(
+  r'^([ \t]*)(?:([-*+] )(\[[ xX]\] )?|(\d+)([.)] )|(>+ ))',
+);
+final linePrefix = RegExp(
+  r'^[ \t]*(?:#{1,6} |[-*+] (?:\[[ xX]\] )?|\d+[.)] |>+ )',
+);
+const pairs = {
+  '(': ')',
+  '[': ']',
+  '{': '}',
+  '（': '）',
+  '【': '】',
+  '《': '》',
+  '“': '”',
+  '`': '`',
+  r'$': r'$',
+};
+
+TextEditingValue editRange(
+  String raw,
+  int start,
+  int end,
+  String insert, {
+  int? caret,
+}) => TextEditingValue(
+  text: raw.replaceRange(start, end, insert),
+  selection: TextSelection.collapsed(offset: caret ?? start + insert.length),
+);
+
+TextEditingValue smartEdit(
+  String raw,
+  int a,
+  int b,
+  String added, {
+  bool backspace = false,
+  bool inCode = false,
+}) {
+  final start = a == 0 ? 0 : raw.lastIndexOf('\n', a - 1) + 1;
+  final left = raw.substring(start, a);
+  final right = raw.substring(b, (b + 1).clamp(b, raw.length));
+  final prefix = linePrefix.firstMatch(left)?[0];
+  if (backspace && b == a + 1) {
+    if (pairs[raw[a]] == right) return editRange(raw, a, b + 1, '');
+    if (!inCode &&
+        linePrefix.firstMatch(raw.substring(start, b))?.end == b - start) {
+      return editRange(raw, start, b, '');
+    }
+  }
+  if (added == '\n' && a == b) {
+    if (left.trim().startsWith('```') && !inCode && right.isEmpty) {
+      return editRange(raw, a, b, '\n\n```', caret: a + 1);
+    }
+    if (inCode) {
+      return editRange(raw, a, b, '\n${RegExp(r"^\s*").firstMatch(left)![0]}');
+    }
+    final m = listPrefix.firstMatch(left);
+    if (m != null) {
+      if (left == prefix && (right.isEmpty || right == '\n')) {
+        return editRange(raw, start, b, '');
+      }
+      final number = int.tryParse(m[4] ?? '');
+      final marker = number != null
+          ? '${number + 1}${m[5]}'
+          : m[6] ?? '${m[2]}${m[3] != null ? "[ ] " : ""}';
+      return editRange(raw, a, b, '\n${m[1]}$marker');
+    }
+  }
+  if (added.length == 1 && !inCode) {
+    if (a == b && right == added && pairs.containsValue(added)) {
+      return editRange(raw, a, b, '', caret: b + 1);
+    }
+    final close = pairs[added];
+    if (close != null &&
+        (a != b || right.isEmpty || RegExp(r'\s|[\])}]').hasMatch(right))) {
+      if ((added == '`' || added == r'$') && left.endsWith(added)) {
+        return editRange(raw, a, b, added);
+      }
+      return editRange(
+        raw,
+        a,
+        b,
+        '$added${raw.substring(a, b)}$close',
+        caret: b + 1,
+      );
+    }
+  }
+  if (added.length > 1 &&
+      !inCode &&
+      RegExp(r'^https?://[^\s]+$').hasMatch(added)) {
+    if (a != b) return editRange(raw, a, b, '[${raw.substring(a, b)}]($added)');
+  }
+  return editRange(raw, a, b, added);
+}
+
+String? structuredPaste(String text) {
+  final lines = text.trimRight().split(RegExp(r'\r?\n'));
+  if (lines.length < 2 || lines.first.trim().startsWith('```')) return null;
+  final columns = lines.first.split('\t').length;
+  if (columns > 1 && lines.every((l) => l.split('\t').length == columns)) {
+    final rows = lines
+        .map((l) => '| ${l.replaceAll('|', r'\|').replaceAll('\t', ' | ')} |')
+        .toList();
+    rows.insert(1, '|${' --- |' * columns}');
+    return rows.join('\n');
+  }
+  if (RegExp(
+    r'^\s*(?:import |class |def |function |const |void |#include |public |fn |var )',
+    multiLine: true,
+  ).hasMatch(text)) {
+    final fence = text.contains('```') ? '~~~~' : '```';
+    return '$fence\n$text\n$fence';
+  }
+  return null;
+}
+
+String htmlToMarkdown(String source) {
+  String convert(dom.Node node) {
+    if (node is dom.Text) return node.data;
+    if (node is! dom.Element) return '';
+    final tag = node.localName;
+    if (const {'script', 'style', 'head', 'iframe', 'object'}.contains(tag)) {
+      return '';
+    }
+    final body = node.nodes.map(convert).join();
+    if (RegExp(r'^h[1-6]$').hasMatch(tag ?? '')) {
+      return '\n${'#' * int.parse(tag![1])} $body\n\n';
+    }
+    return switch (tag) {
+      'p' || 'div' || 'section' => '$body\n\n',
+      'br' => '\n',
+      'b' || 'strong' => '**$body**',
+      'em' || 'i' => '_${body}_',
+      'strike' || 's' || 'del' => '~~$body~~',
+      'blockquote' => '> ${body.trim().replaceAll('\n', '\n> ')}\n\n',
+      'pre' => '\n```\n${node.text}\n```\n\n',
+      'code' => '`$body`',
+      'li' =>
+        '${node.parent?.localName == 'ol' ? '${node.parent!.children.indexOf(node) + 1}.' : '-'} ${body.trim()}\n',
+      'a' when RegExp(r'^https?://').hasMatch(node.attributes['href'] ?? '') =>
+        '[$body](${node.attributes['href']})',
+      'td' || 'th' => '$body\t',
+      'tr' => '${body.trimRight()}\n',
+      'table' => structuredPaste(body) ?? body,
+      _ => body,
+    };
+  }
+
+  return html
+      .parseFragment(source)
+      .nodes
+      .map(convert)
+      .join()
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}

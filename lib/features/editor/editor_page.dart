@@ -1,8 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:markdown/markdown.dart' as md;
+
+import '../../services/system_share_service.dart';
+import '../reader/markdown_math.dart';
+import 'editor_intelligence.dart';
+import 'live_markdown.dart';
+
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show compute, kIsWeb, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -26,6 +38,8 @@ import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/document_content_loader.dart';
 
 import 'editor_keyboard_controller.dart';
+
+part 'editor_tools.dart';
 
 Route<ReadingDocument?> markdownEditorRoute(
   BuildContext context,
@@ -122,6 +136,13 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     with RestorationMixin, WidgetsBindingObserver {
   late final RestorableTextEditingController _title;
   late final RestorableTextEditingController _body;
+  late LiveMarkdownController _editor;
+  final _caret = RestorableInt(-1);
+  final _draftMeta = RestorableStringN(null);
+  final _slash = ValueNotifier<String>('');
+  Timer? _titleTimer;
+  List<String> _titles = const [];
+  String? _sample;
   final RestorableInt _mode = RestorableInt(0);
   final RestorableBool _dirty = RestorableBool(false);
   bool _saving = false;
@@ -178,10 +199,17 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
   UndoHistoryController get _activeUndo =>
       _titleFocus.hasFocus || (!_bodyFocus.hasFocus && _lastEditedTitle)
       ? _titleUndo
-      : _bodyUndo;
+      : _editor.history;
 
   @override
   void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
+    if (_listenersAttached) {
+      _title.value.removeListener(_changed);
+      _body.value.removeListener(_changed);
+      _editor.dispose();
+    }
+    registerForRestoration(_caret, 'bodyCaret');
+    registerForRestoration(_draftMeta, 'draftMeta');
     registerForRestoration(_title, 'title');
     registerForRestoration(_body, 'body');
     registerForRestoration(_mode, 'mode');
@@ -196,24 +224,113 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         );
       }
     }
-    if (!_listenersAttached) {
-      _lastTitleText = _title.value.text;
-      _lastBodyText = _body.value.text;
-      _title.value.addListener(_changed);
-      _body.value.addListener(_changed);
-      _listenersAttached = true;
+    if (_caret.value >= 0) {
+      _body.value.selection = TextSelection.collapsed(
+        offset: math.min(_caret.value, _body.value.text.length),
+      );
+    } else if (_body.value.text.length >= 16000) {
+      _body.value.selection = const TextSelection.collapsed(offset: 0);
     }
+    if (_draftMeta.value != null) {
+      final m = jsonDecode(_draftMeta.value!) as Map<String, dynamic>;
+      _currentDocument = ReadingDocument(
+        id: m['id'],
+        title: m['title'],
+        content: _body.value.text,
+        contentLoaded: !_dirty.value,
+        kind: DocumentKind.markdown,
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(m['updatedAt']),
+        filePath: m['filePath'],
+        folderId: m['folderId'],
+        relativePath: m['relativePath'],
+        logicalPath: m['logicalPath'],
+      );
+    }
+    _editor = LiveMarkdownController(
+      _body.value,
+      live:
+          DisplayPreferencesScope.maybeOf(context)?.markdownEditorMode !=
+          MarkdownEditorMode.source,
+      embed: _embed,
+    );
+    _editor.onFence = (range) {
+      final snapshot = _body.value.text;
+      scheduleMicrotask(() {
+        if (mounted && snapshot == _body.value.text) {
+          unawaited(_insert(MdStyle.fence, range: range));
+        }
+      });
+    };
+    _editor.onSlash = (v) => _slash.value = v;
+    _editor.onStructuredPaste = _offerConversion;
+    _lastTitleText = _title.value.text;
+    _lastBodyText = _body.value.text;
+    _title.value.addListener(_changed);
+    _body.value.addListener(_changed);
+    _listenersAttached = true;
+    if (_dirty.value) _scheduleSave();
+    _scheduleTitle();
+  }
+
+  String get _effectiveTitle {
+    final manual = _title.value.text.trim();
+    if (manual.isNotEmpty) return manual;
+    final raw = _body.value.text;
+    final sample = titleSample(raw);
+    if (widget.document != null) return widget.document!.title;
+    if (_sample == sample && _titles.isNotEmpty) return _titles.first;
+    final date = (_currentDocument?.updatedAt ?? DateTime.now())
+        .toIso8601String()
+        .split('T')
+        .first;
+    final fallback =
+        '${sample.contains("![") || _importingImage ? context.l10n.imageNote : context.l10n.noteFallback} $date';
+    return quickTitle(sample, fallback);
+  }
+
+  void _scheduleTitle() {
+    _titleTimer?.cancel();
+    if (_title.value.text.trim().isNotEmpty || _body.value.text.isEmpty) return;
+    _titleTimer = Timer(const Duration(milliseconds: 1500), () async {
+      final sample = titleSample(_body.value.text);
+      if (sample == _sample) return;
+      final titles = await compute(suggestTitles, sample);
+      if (!mounted ||
+          _exitRequested ||
+          _title.value.text.trim().isNotEmpty ||
+          titleSample(_body.value.text) != sample) {
+        return;
+      }
+      setState(() {
+        _sample = sample;
+        _titles = titles;
+        if (widget.document == null &&
+            _currentDocument?.title != _effectiveTitle &&
+            titles.isNotEmpty) {
+          _dirty.value = true;
+          _scheduleSave();
+        }
+      });
+    });
   }
 
   bool _isEffectivelyEmpty(String value) =>
       value.replaceAll(RegExp(r'[\u200B-\u200D\uFEFF]'), '').trim().isEmpty;
 
   void _changed() {
+    if (_body.value.selection.isValid) {
+      _caret.value = _body.value.selection.extentOffset;
+    }
     final title = _title.value.text;
     final body = _body.value.text;
     if (title == _lastTitleText && body == _lastBodyText) return;
+    if (_isEffectivelyEmpty(title) && body.isEmpty) {
+      _sample = null;
+      _titles = const [];
+    }
     _lastTitleText = title;
     _lastBodyText = body;
+    _scheduleTitle();
     final isBlankNewDraft =
         widget.document == null &&
         _isEffectivelyEmpty(title) &&
@@ -224,6 +341,10 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       return;
     }
     if (!_dirty.value && mounted) setState(() => _dirty.value = true);
+    _scheduleSave();
+  }
+
+  void _scheduleSave() {
     _autosaveTimer?.cancel();
     _autosaveTimer = Timer(
       const Duration(milliseconds: 900),
@@ -236,6 +357,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      _editor.commitComposition();
       unawaited(_persist(popAfter: false));
     }
   }
@@ -245,6 +367,11 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     WidgetsBinding.instance.removeObserver(this);
     _autosaveTimer?.cancel();
     _editorMessageTimer?.cancel();
+    _titleTimer?.cancel();
+    _slash.dispose();
+    _editor.dispose();
+    _draftMeta.dispose();
+    _caret.dispose();
     _titleFocus.dispose();
     _bodyFocus.dispose();
     _titleUndo.dispose();
@@ -405,7 +532,13 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                   ? _EditorCanvas(
                                       key: const ValueKey('edit'),
                                       title: _title.value,
-                                      body: _body.value,
+                                      body: _editor,
+                                      titleHint: _titles.firstOrNull,
+                                      onSuggest: _chooseTitle,
+                                      menu: _selectionMenu,
+                                      onTapBody: _tapBody,
+                                      onPaste: _paste,
+
                                       titleFocus: _titleFocus,
                                       bodyFocus: _bodyFocus,
                                       titleUndo: _titleUndo,
@@ -466,7 +599,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                     _titleFocus,
                                     _bodyFocus,
                                     _titleUndo,
-                                    _bodyUndo,
+                                    _editor.history,
                                   ]),
                                   builder: (context, _) {
                                     final undo = _activeUndo;
@@ -481,7 +614,9 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                           ),
                                           onPressed:
                                               enabled && undo.value.canUndo
-                                              ? undo.undo
+                                              ? (undo == _titleUndo
+                                                    ? undo.undo
+                                                    : () => _editor.undo())
                                               : null,
                                           semanticLabel: l10n.undo,
                                           size: 44,
@@ -496,7 +631,11 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                           ),
                                           onPressed:
                                               enabled && undo.value.canRedo
-                                              ? undo.redo
+                                              ? (undo == _titleUndo
+                                                    ? undo.redo
+                                                    : () => _editor.undo(
+                                                        redo: true,
+                                                      ))
                                               : null,
                                           semanticLabel: l10n.redo,
                                           size: 44,
@@ -506,6 +645,18 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                       ],
                                     );
                                   },
+                                ),
+                                const SizedBox(width: 4),
+                                MoyueGlassIconButton(
+                                  icon: const Icon(
+                                    Icons.more_horiz_rounded,
+                                    size: 22,
+                                  ),
+                                  onPressed: _more,
+                                  semanticLabel: l10n.editorMore,
+                                  size: 44,
+                                  useOwnLayer: true,
+                                  settings: moyueGlassSettings(context),
                                 ),
                                 const SizedBox(width: 4),
                                 MoyueGlassIconButton(
@@ -546,6 +697,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                   onPressed: () {
                                     final nextMode = _mode.value == 0 ? 1 : 0;
                                     if (nextMode == 1) {
+                                      _editor.commitComposition();
                                       FocusManager.instance.primaryFocus
                                           ?.unfocus();
                                     }
@@ -589,6 +741,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                 ),
               ),
               _EditorKeyboardDock(
+                editor: _editor,
+                onInsert: _insertMenu,
                 enabled: _mode.value == 0,
                 titleFocus: _titleFocus,
                 bodyFocus: _bodyFocus,
@@ -600,6 +754,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                 onHideKeyboard: _hideKeyboard,
                 importingImage: _importingImage,
               ),
+              if (_mode.value == 0) _slashMenu(),
               ValueListenableBuilder<double>(
                 valueListenable: _rawKeyboardInset,
                 builder: (context, keyboardInset, _) {
@@ -630,6 +785,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     );
   }
 
+  void _showWriting() => setState(() => _mode.value = 0);
+
   void _hideKeyboard() {
     FocusManager.instance.primaryFocus?.unfocus();
   }
@@ -648,7 +805,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     final editable = focusContext.findAncestorStateOfType<EditableTextState>();
     final renderEditable = editable?.renderEditable;
     if (renderEditable == null || !renderEditable.attached) return;
-    final selection = _body.value.selection;
+    final selection = _editor.selection;
     if (!selection.isValid) return;
 
     final localCaret = renderEditable.getLocalRectForCaret(selection.extent);
@@ -685,6 +842,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     final route = ModalRoute.of(context);
     if (_exitRequested || route?.isCurrent != true) return;
     _exitRequested = true;
+    _editor.commitComposition();
     FocusManager.instance.primaryFocus?.unfocus();
     try {
       await _persist(popAfter: true);
@@ -715,35 +873,22 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     }
   }
 
-  Future<void> _insertImage() async {
+  Future<void> _insertImage({
+    Uint8List? pasted,
+    String? name,
+    String? caption,
+  }) async {
     if (_importingImage) return;
     final insertionSelection = _normalizedBodySelection();
     setState(() => _importingImage = true);
     try {
-      var document = _currentDocument;
-      if (document == null ||
-          document.relativePath == null ||
-          document.folderId == null) {
-        // 旧版根目录文档（无 folderId）也要进入新索引存储。
-        // 即使正文没有改动，插图操作也会强制完成这次迁移。
-        await _persist(popAfter: false, force: true);
-        if (!mounted) return;
-        document = _currentDocument;
-      }
-      if (document == null ||
-          document.relativePath == null ||
-          document.folderId == null) {
-        _message(
-          _title.value.text.trim().isEmpty
-              ? context.l10n.insertImageNeedsTitle
-              : context.l10n.imageImportFailed,
-        );
-        return;
-      }
-      final file = await FilePicker.pickFile(type: FileType.image);
+      final file = pasted == null
+          ? await FilePicker.pickFile(type: FileType.image)
+          : null;
       if (!mounted) return;
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
+      if (file == null && pasted == null) return;
+      final fileName = name ?? file?.name ?? 'clipboard.png';
+      final bytes = pasted ?? await file!.readAsBytes();
       if (!mounted) return;
       final maxRawBytes = ImageCompressionService.instance.preset.enabled
           ? 25 * 1024 * 1024
@@ -752,9 +897,25 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         _message(context.l10n.editorImageTooLarge);
         return;
       }
+      var document = _currentDocument;
+      if (document == null ||
+          document.relativePath == null ||
+          document.folderId == null) {
+        // 旧版根目录文档（无 folderId）也要进入新索引存储。
+        // 即使正文没有改动，插图操作也会强制完成这次迁移。
+        await _persist(popAfter: false, force: true, allowEmpty: true);
+        if (!mounted) return;
+        document = _currentDocument;
+      }
+      if (document == null ||
+          document.relativePath == null ||
+          document.folderId == null) {
+        _message(context.l10n.imageImportFailed);
+        return;
+      }
       final link = await _storage.saveDocumentImage(
         document: document,
-        fileName: file.name,
+        fileName: fileName,
         bytes: bytes,
       );
       if (!mounted) return;
@@ -769,7 +930,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
           ? ''
           : text.substring(selection.start, selection.end).trim();
       final alt = _escapeImageAlt(
-        selectedText.isEmpty ? file.name : selectedText,
+        caption ?? (selectedText.isEmpty ? fileName : selectedText),
       );
       final leadingNewline =
           selection.start > 0 && text[selection.start - 1] != '\n' ? '\n' : '';
@@ -828,20 +989,31 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     setState(() => _editorMessage = null);
   }
 
-  Future<void> _persist({required bool popAfter, bool force = false}) async {
+  Future<void> _persist({
+    required bool popAfter,
+    bool force = false,
+    bool allowEmpty = false,
+  }) async {
     _autosaveTimer?.cancel();
     if (_saving) {
       await _saveCompletion?.future;
-      if (mounted) await _persist(popAfter: popAfter, force: force);
+      if (mounted) {
+        await _persist(
+          popAfter: popAfter,
+          force: force,
+          allowEmpty: allowEmpty,
+        );
+      }
       return;
     }
-    final title = _title.value.text.trim();
+    final manual = _title.value.text.trim();
     final contentSnapshot = _body.value.text;
     // 新建文稿若最终标题与正文均为空（即使中途触发过 900ms 自动保存，
     // 或是输入后删空/仅剩空白字符），退出时直接清理临时草稿并返回，
     // 不再拦住用户要求填写标题，也不在书库留下空文件。
-    if (widget.document == null &&
-        _isEffectivelyEmpty(title) &&
+    if (!allowEmpty &&
+        widget.document == null &&
+        _isEffectivelyEmpty(manual) &&
         _isEffectivelyEmpty(contentSnapshot)) {
       if (_dirty.value && mounted) {
         setState(() => _dirty.value = false);
@@ -862,16 +1034,21 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       }
       return;
     }
+    if (popAfter &&
+        manual.isEmpty &&
+        widget.document == null &&
+        _sample != titleSample(contentSnapshot)) {
+      _sample = titleSample(contentSnapshot);
+      _titles = suggestTitles(_sample!);
+      if (_titles.isNotEmpty && _currentDocument?.title != _titles.first) {
+        _dirty.value = true;
+      }
+    }
+    final title = _effectiveTitle;
     if (!_dirty.value && !force) {
       if (popAfter && mounted && ModalRoute.of(context)?.isCurrent == true) {
         unawaited(_cleanupImages(pendingContent: contentSnapshot));
         Navigator.pop(context, _currentDocument);
-      }
-      return;
-    }
-    if (title.isEmpty) {
-      if (popAfter && mounted) {
-        _message(context.l10n.enterDraftTitle);
       }
       return;
     }
@@ -900,6 +1077,9 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         RssArticleCacheService.instance.unlinkByDocumentId(document.id),
       );
       if (mounted) {
+        _draftMeta.value = jsonEncode(
+          markdownEditorArguments(document.metadata),
+        );
         _saveFailed = false;
         if (_editorMessage == context.l10n.editorSaveFailed) {
           _dismissMessage();
@@ -907,6 +1087,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         // A save may finish after the user has typed more text. Never mark
         // those newer edits as saved or clear their scheduled autosave.
         _dirty.value =
+            title != _effectiveTitle ||
             titleSnapshot != _title.value.text ||
             contentSnapshot != _body.value.text;
       }
@@ -933,107 +1114,31 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     }
   }
 
-  void _applyFormat(_MarkdownFormat format) {
+  void _applyFormat(MdStyle format) {
     _bodyFocus.requestFocus();
-    switch (format) {
-      case _MarkdownFormat.heading:
-        _toggleLineMarker('## ');
-      case _MarkdownFormat.bold:
-        _toggleWrappedSelection('**', '**', context.l10n.boldPlaceholder);
-      case _MarkdownFormat.italic:
-        _toggleWrappedSelection('_', '_', context.l10n.italicPlaceholder);
-      case _MarkdownFormat.quote:
-        _toggleLineMarker('> ');
-      case _MarkdownFormat.list:
-        _toggleLineMarker('- ');
-      case _MarkdownFormat.link:
-        _toggleWrappedSelection(
-          '[',
-          '](https://)',
-          context.l10n.linkPlaceholder,
-        );
-      case _MarkdownFormat.code:
-        _toggleWrappedSelection('`', '`', context.l10n.codePlaceholder);
+    if (const {
+      MdStyle.image,
+      MdStyle.link,
+      MdStyle.math,
+      MdStyle.table,
+      MdStyle.fence,
+      MdStyle.rule,
+    }.contains(format)) {
+      unawaited(_insert(format));
+    } else {
+      _editor.toggle(format);
     }
-  }
-
-  void _toggleWrappedSelection(
-    String before,
-    String after,
-    String placeholder,
-  ) {
-    final controller = _body.value;
-    final text = controller.text;
-    final selection = _clampSelection(controller.selection, text.length);
-    final start = selection.start;
-    final end = selection.end;
-
-    final wrappedStart = start - before.length;
-    final wrappedEnd = end + after.length;
-    if (wrappedStart >= 0 &&
-        wrappedEnd <= text.length &&
-        text.substring(wrappedStart, start) == before &&
-        text.substring(end, wrappedEnd) == after) {
-      final selected = text.substring(start, end);
-      controller.value = TextEditingValue(
-        text: text.replaceRange(wrappedStart, wrappedEnd, selected),
-        selection: TextSelection(
-          baseOffset: wrappedStart,
-          extentOffset: wrappedStart + selected.length,
-        ),
-      );
-      return;
-    }
-
-    final selected = start == end ? placeholder : text.substring(start, end);
-    controller.value = TextEditingValue(
-      text: text.replaceRange(start, end, '$before$selected$after'),
-      selection: TextSelection(
-        baseOffset: start + before.length,
-        extentOffset: start + before.length + selected.length,
-      ),
-    );
-  }
-
-  void _toggleLineMarker(String marker) {
-    final controller = _body.value;
-    final text = controller.text;
-    final selection = _clampSelection(controller.selection, text.length);
-    final caret = selection.start;
-    final lineStart = caret == 0 ? -1 : text.lastIndexOf('\n', caret - 1);
-    final offset = lineStart < 0 ? 0 : lineStart + 1;
-    if (text.startsWith(marker, offset)) {
-      int adjustedOffset(int value) {
-        if (value <= offset) return value;
-        return math.max(offset, value - marker.length);
-      }
-
-      controller.value = TextEditingValue(
-        text: text.replaceRange(offset, offset + marker.length, ''),
-        selection: TextSelection(
-          baseOffset: adjustedOffset(selection.baseOffset),
-          extentOffset: adjustedOffset(selection.extentOffset),
-          affinity: selection.affinity,
-          isDirectional: selection.isDirectional,
-        ),
-      );
-      return;
-    }
-    controller.value = TextEditingValue(
-      text: text.replaceRange(offset, offset, marker),
-      selection: TextSelection(
-        baseOffset: selection.baseOffset + marker.length,
-        extentOffset: selection.extentOffset + marker.length,
-        affinity: selection.affinity,
-        isDirectional: selection.isDirectional,
-      ),
-    );
   }
 }
 
 class _EditorCanvas extends StatelessWidget {
   const _EditorCanvas({
     required this.title,
+    required this.titleHint,
+    required this.onSuggest,
+    required this.menu,
+    required this.onTapBody,
+    required this.onPaste,
     required this.body,
     required this.titleFocus,
     required this.bodyFocus,
@@ -1044,7 +1149,11 @@ class _EditorCanvas extends StatelessWidget {
     super.key,
   });
   final TextEditingController title;
-  final TextEditingController body;
+  final LiveMarkdownController body;
+  final String? titleHint;
+  final VoidCallback onSuggest, onPaste;
+  final EditableTextContextMenuBuilder menu;
+  final ValueChanged<Offset> onTapBody;
   final FocusNode titleFocus;
   final FocusNode bodyFocus;
   final UndoHistoryController titleUndo;
@@ -1059,9 +1168,8 @@ class _EditorCanvas extends StatelessWidget {
     final inkMode = MoyueMotion.isInkModeOf(context);
     final bodyStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.7);
     const bodyContentPadding = EdgeInsets.fromLTRB(20, 16, 20, 24);
-    final scaledBodyFontSize = MediaQuery.textScalerOf(
-      context,
-    ).scale(bodyStyle?.fontSize ?? 16.0);
+    final scaledBodyFontSize = MediaQuery.textScalerOf(context)
+        .scale(bodyStyle?.fontSize ?? 16.0);
     final bodyLineHeight = math.max(
       1.0,
       scaledBodyFontSize * (bodyStyle?.height ?? 1.7),
@@ -1086,7 +1194,13 @@ class _EditorCanvas extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
               decoration: InputDecoration(
-                hintText: l10n.draftTitle,
+                hintText: titleHint ?? l10n.optionalTitle,
+                hintMaxLines: 1,
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 19),
+                  tooltip: l10n.suggestTitle,
+                  onPressed: onSuggest,
+                ),
                 filled: false,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
@@ -1099,69 +1213,175 @@ class _EditorCanvas extends StatelessWidget {
               color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
             ),
             Expanded(
-              child: CustomScrollView(
-                key: const ValueKey('editor-body-scroll'),
-                controller: bodyScrollController,
-                physics: inkMode
-                    ? const ClampingScrollPhysics()
-                    : const BouncingScrollPhysics(
-                        parent: AlwaysScrollableScrollPhysics(),
-                      ),
-                slivers: [
-                  SliverLayoutBuilder(
-                    builder: (context, constraints) {
-                      final minBodyHeight = math.max(
-                        240.0,
-                        constraints.viewportMainAxisExtent,
-                      );
-                      final availableTextHeight = math.max(
-                        bodyLineHeight,
-                        minBodyHeight - bodyContentPadding.vertical,
-                      );
-                      final minLines = math.max(
-                        1,
-                        (availableTextHeight / bodyLineHeight).ceil(),
-                      );
-                      return SliverToBoxAdapter(
-                        child: TextField(
-                          key: const ValueKey('editor-body-min-height'),
-                          controller: body,
-                          focusNode: bodyFocus,
-                          undoController: bodyUndo,
-                          maxLines: null,
-                          minLines: minLines,
-                          scrollPhysics: const NeverScrollableScrollPhysics(),
-                          textAlignVertical: TextAlignVertical.top,
-                          keyboardType: TextInputType.multiline,
-                          textCapitalization: TextCapitalization.sentences,
-                          scrollPadding: const EdgeInsets.fromLTRB(
-                            20,
-                            24,
-                            20,
-                            96,
-                          ),
-                          style: bodyStyle,
-                          decoration: InputDecoration(
-                            hintText: l10n.startWriting,
-                            filled: false,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            // 保持固定的内边距，不再在 InputDecorator 外部叠加
-                            // 键盘高度裁剪视口，彻底消除键盘升降时的空白遮罩层。
-                            contentPadding: bodyContentPadding,
+              child: ValueListenableBuilder<int>(
+                valueListenable: body.window,
+                builder: (context, _, child) {
+                  final index = body.index;
+                  Widget section(int first, int count) => SliverList.builder(
+                    itemCount: count,
+                    itemBuilder: (ctx, i) {
+                      final part = first + i;
+                      final textKey = GlobalKey();
+                      final p = EditProjection(body.chunk(part), body.cache);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Builder(
+                          builder: (ctx) => GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapUp: (tap) {
+                              final box = textKey.currentContext
+                                  ?.findRenderObject();
+                              final offset = box is RenderParagraph
+                                  ? box
+                                        .getPositionForOffset(
+                                          box.globalToLocal(tap.globalPosition),
+                                        )
+                                        .offset
+                                  : 0;
+                              body.activate(part, offset);
+                              bodyFocus.requestFocus();
+                            },
+                            child: Text.rich(
+                              p.span(
+                                ctx,
+                                bodyStyle,
+                                (r, s) => body.embed(ctx, r, s),
+                              ),
+                              key: textKey,
+                              style: bodyStyle,
+                            ),
                           ),
                         ),
                       );
                     },
-                  ),
-                  SliverToBoxAdapter(
-                    child: ValueListenableBuilder<double>(
-                      valueListenable: bottomScrollClearance,
-                      builder: (_, clearance, _) => SizedBox(height: clearance),
-                    ),
-                  ),
-                ],
+                  );
+                  return CustomScrollView(
+                    key: const ValueKey('editor-body-scroll'),
+                    restorationId: 'body_scroll',
+                    controller: bodyScrollController,
+                    physics: inkMode
+                        ? const ClampingScrollPhysics()
+                        : const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                    slivers: [
+                      section(0, index),
+                      SliverLayoutBuilder(
+                        builder: (context, constraints) {
+                          final minBodyHeight = math.max(
+                            240.0,
+                            constraints.viewportMainAxisExtent,
+                          );
+                          final availableTextHeight = math.max(
+                            bodyLineHeight,
+                            minBodyHeight - bodyContentPadding.vertical,
+                          );
+                          final minLines = math.max(
+                            1,
+                            (availableTextHeight / bodyLineHeight).ceil(),
+                          );
+                          Offset? down;
+                          return SliverToBoxAdapter(
+                            child: CallbackShortcuts(
+                              bindings: {
+                                for (final ctrl in [true, false]) ...{
+                                  SingleActivator(
+                                    LogicalKeyboardKey.keyZ,
+                                    control: ctrl,
+                                    meta: !ctrl,
+                                  ): () =>
+                                      body.undo(),
+                                  SingleActivator(
+                                    LogicalKeyboardKey.keyZ,
+                                    control: ctrl,
+                                    meta: !ctrl,
+                                    shift: true,
+                                  ): () =>
+                                      body.undo(redo: true),
+                                  SingleActivator(
+                                    LogicalKeyboardKey.keyA,
+                                    control: ctrl,
+                                    meta: !ctrl,
+                                  ): body.selectDocument,
+                                  SingleActivator(
+                                    LogicalKeyboardKey.keyV,
+                                    control: ctrl,
+                                    meta: !ctrl,
+                                  ): onPaste,
+                                  SingleActivator(
+                                    LogicalKeyboardKey.keyB,
+                                    control: ctrl,
+                                    meta: !ctrl,
+                                  ): () =>
+                                      body.toggle(MdStyle.bold),
+                                  SingleActivator(
+                                    LogicalKeyboardKey.keyI,
+                                    control: ctrl,
+                                    meta: !ctrl,
+                                  ): () =>
+                                      body.toggle(MdStyle.italic),
+                                },
+                              },
+                              child: Listener(
+                                onPointerDown: (e) => down = e.position,
+                                onPointerUp: (e) {
+                                  if (down != null &&
+                                      (e.position - down!).distance < 8) {
+                                    onTapBody(e.position);
+                                  }
+                                },
+                                child: TextField(
+                                  contextMenuBuilder: menu,
+                                  key: const ValueKey('editor-body-min-height'),
+                                  controller: body,
+                                  focusNode: bodyFocus,
+                                  undoController: bodyUndo,
+                                  maxLines: null,
+                                  minLines: body.count == 1 ? minLines : 1,
+                                  scrollPhysics:
+                                      const NeverScrollableScrollPhysics(),
+                                  textAlignVertical: TextAlignVertical.top,
+                                  keyboardType: TextInputType.multiline,
+                                  textCapitalization:
+                                      TextCapitalization.sentences,
+                                  scrollPadding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    24,
+                                    20,
+                                    96,
+                                  ),
+                                  style: bodyStyle,
+                                  decoration: InputDecoration(
+                                    hintText: l10n.startWriting,
+                                    filled: false,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    // 保持固定的内边距，不再在 InputDecorator 外部叠加
+                                    // 键盘高度裁剪视口，彻底消除键盘升降时的空白遮罩层。
+                                    contentPadding: body.count == 1
+                                        ? bodyContentPadding
+                                        : const EdgeInsets.symmetric(
+                                            horizontal: 20,
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      section(index + 1, body.count - index - 1),
+                      SliverToBoxAdapter(
+                        child: ValueListenableBuilder<double>(
+                          valueListenable: bottomScrollClearance,
+                          builder: (_, clearance, _) =>
+                              SizedBox(height: clearance),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ],
@@ -1191,7 +1411,12 @@ class _PreviewCanvas extends StatelessWidget {
         data: body,
         selectable: true,
         padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
-        builders: {'pre': buildMoyueCodeBlockBuilder(context)},
+        inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
+        blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
+        builders: {
+          'pre': buildMoyueCodeBlockBuilder(context),
+          ...buildMoyueMarkdownMathBuilders(),
+        },
         imageBuilder: (uri, title, alt) {
           final current = document;
           if (current == null) return const SizedBox.shrink();
@@ -1224,8 +1449,6 @@ class _PreviewCanvas extends StatelessWidget {
   }
 }
 
-enum _MarkdownFormat { heading, bold, italic, quote, list, link, code }
-
 /// Only this small boundary sees animated insets. Its child and inherited data
 /// stay identical throughout an IME transition; rotation/accessibility still flow.
 class _KeyboardStableViewport extends StatelessWidget {
@@ -1254,6 +1477,8 @@ class _EditorKeyboardDock extends StatefulWidget {
     required this.bodyScrollClearance,
     required this.rawKeyboardInset,
     required this.onKeyboardSettledOpen,
+    required this.editor,
+    required this.onInsert,
     required this.onFormat,
     required this.onInsertImage,
     required this.onHideKeyboard,
@@ -1266,7 +1491,9 @@ class _EditorKeyboardDock extends StatefulWidget {
   final ValueNotifier<double> bodyScrollClearance;
   final ValueNotifier<double> rawKeyboardInset;
   final ValueChanged<double> onKeyboardSettledOpen;
-  final ValueChanged<_MarkdownFormat> onFormat;
+  final LiveMarkdownController editor;
+  final VoidCallback onInsert;
+  final ValueChanged<MdStyle> onFormat;
   final VoidCallback onInsertImage;
   final VoidCallback onHideKeyboard;
   final bool importingImage;
@@ -1417,11 +1644,16 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
 
     final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
     final bottom = math.max(safeBottom + 12, liveInset + 10);
-    final bar = _FormatBar(
-      onFormat: widget.onFormat,
-      onInsertImage: widget.onInsertImage,
-      onHideKeyboard: liveInset > 0 ? widget.onHideKeyboard : null,
-      importingImage: widget.importingImage,
+    final bar = ValueListenableBuilder<Set<MdStyle>>(
+      valueListenable: widget.editor.active,
+      builder: (_, styles, child) => _FormatBar(
+        editor: widget.editor,
+        onInsert: widget.onInsert,
+        onFormat: widget.onFormat,
+        onInsertImage: widget.onInsertImage,
+        onHideKeyboard: liveInset > 0 ? widget.onHideKeyboard : null,
+        importingImage: widget.importingImage,
+      ),
     );
 
     Widget content = KeyedSubtree(
@@ -1437,23 +1669,22 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
       );
     }
 
-    return Positioned(
-      left: 12,
-      right: 12,
-      bottom: bottom,
-      child: content,
-    );
+    return Positioned(left: 12, right: 12, bottom: bottom, child: content);
   }
 }
 
 class _FormatBar extends StatelessWidget {
   const _FormatBar({
+    required this.editor,
+    required this.onInsert,
     required this.onFormat,
     required this.onInsertImage,
     required this.onHideKeyboard,
     required this.importingImage,
   });
-  final ValueChanged<_MarkdownFormat> onFormat;
+  final LiveMarkdownController editor;
+  final VoidCallback onInsert;
+  final ValueChanged<MdStyle> onFormat;
   final VoidCallback onInsertImage;
   final VoidCallback? onHideKeyboard;
   final bool importingImage;
@@ -1465,38 +1696,19 @@ class _FormatBar extends StatelessWidget {
     if (inkMode) {
       final colors = Theme.of(context).colorScheme;
       final actions = <Widget>[
-        _inkButton(Icons.title_rounded, l10n.heading, () {
-          onFormat(_MarkdownFormat.heading);
-        }),
-        _inkButton(Icons.format_bold_rounded, l10n.bold, () {
-          onFormat(_MarkdownFormat.bold);
-        }),
-        _inkButton(Icons.format_italic_rounded, l10n.italic, () {
-          onFormat(_MarkdownFormat.italic);
-        }),
-        _inkButton(Icons.format_quote_rounded, l10n.quote, () {
-          onFormat(_MarkdownFormat.quote);
-        }),
-        _inkButton(Icons.format_list_bulleted_rounded, l10n.list, () {
-          onFormat(_MarkdownFormat.list);
-        }),
-        _inkButton(Icons.link_rounded, l10n.link, () {
-          onFormat(_MarkdownFormat.link);
-        }),
-        _inkButton(Icons.code_rounded, l10n.code, () {
-          onFormat(_MarkdownFormat.code);
-        }),
-        IconButton(
-          icon: importingImage
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.image_outlined, size: 20),
-          tooltip: l10n.image,
-          onPressed: importingImage ? null : onInsertImage,
-          visualDensity: VisualDensity.compact,
-        ),
+        for (final (style, icon, label) in _toolbarItems(
+          context,
+          editor.active.value,
+        ))
+          _inkButton(
+            icon,
+            label,
+            style == null
+                ? onInsert
+                : style == MdStyle.image
+                ? onInsertImage
+                : () => onFormat(style),
+          ),
         if (onHideKeyboard != null)
           _inkButton(
             Icons.keyboard_hide_rounded,
@@ -1525,70 +1737,36 @@ class _FormatBar extends StatelessWidget {
     }
 
     final colors = Theme.of(context).colorScheme;
-    final glassSettings = moyueGlassSettings(
-      context,
-    ).copyWith(shadowElevation: 0, shadow: const []);
+    final glassSettings = moyueGlassSettings(context)
+        .copyWith(shadowElevation: 0, shadow: const []);
     final glassItems = <Widget>[
-      _glassItem(
-        Icons.title_rounded,
-        l10n.heading,
-        colors.onSurface,
-        () => onFormat(_MarkdownFormat.heading),
-      ),
-      _glassItem(
-        Icons.format_bold_rounded,
-        l10n.bold,
-        colors.onSurface,
-        () => onFormat(_MarkdownFormat.bold),
-      ),
-      _glassItem(
-        Icons.format_italic_rounded,
-        l10n.italic,
-        colors.onSurface,
-        () => onFormat(_MarkdownFormat.italic),
-      ),
-      _glassItem(
-        Icons.format_quote_rounded,
-        l10n.quote,
-        colors.onSurface,
-        () => onFormat(_MarkdownFormat.quote),
-      ),
-      _glassItem(
-        Icons.format_list_bulleted_rounded,
-        l10n.list,
-        colors.onSurface,
-        () => onFormat(_MarkdownFormat.list),
-      ),
-      _glassItem(
-        Icons.link_rounded,
-        l10n.link,
-        colors.onSurface,
-        () => onFormat(_MarkdownFormat.link),
-      ),
-      _glassItem(
-        Icons.code_rounded,
-        l10n.code,
-        colors.onSurface,
-        () => onFormat(_MarkdownFormat.code),
-      ),
-      _FormatBarGlassAction(
-        icon: importingImage
-            ? const SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.image_outlined),
-        label: l10n.image,
-        color: colors.onSurface,
-        enabled: !importingImage,
-        onTap: onInsertImage,
-      ),
-      if (onHideKeyboard != null)
-        _glassItem(
-          Icons.keyboard_hide_rounded,
-          l10n.hideKeyboard,
-          colors.onSurface,
-          onHideKeyboard!,
+      for (final (style, icon, label) in _toolbarItems(
+        context,
+        editor.active.value,
+      ))
+        _FormatBarGlassAction(
+          icon: style == MdStyle.image && importingImage
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : editor.active.value.contains(style)
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, color: colors.onPrimaryContainer),
+                )
+              : Icon(icon),
+          label: label,
+          color: colors.onSurface,
+          enabled: style != MdStyle.image || !importingImage,
+          onTap: style == null
+              ? onInsert
+              : style == MdStyle.image
+              ? onInsertImage
+              : () => onFormat(style),
         ),
     ];
 
@@ -1608,12 +1786,28 @@ class _FormatBar extends StatelessWidget {
           padding: EdgeInsets.zero,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(23),
-            child: SingleChildScrollView(
-              key: const ValueKey('editor-format-bar-scroll'),
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Row(mainAxisSize: MainAxisSize.min, children: glassItems),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    key: const ValueKey('editor-format-bar-scroll'),
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: glassItems,
+                    ),
+                  ),
+                ),
+                if (onHideKeyboard != null)
+                  _glassItem(
+                    Icons.keyboard_hide_rounded,
+                    l10n.hideKeyboard,
+                    colors.onSurface,
+                    onHideKeyboard!,
+                  ),
+              ],
             ),
           ),
         ),

@@ -296,6 +296,29 @@ void main() {
     expect(find.text('不会因系统回收而丢失的正文'), findsOneWidget);
   });
 
+  testWidgets('无标题文档恢复后保留已保存的 ID、格式和原文光标', (tester) async {
+    final store = _RecordingEditorStorage();
+    await tester.pumpWidget(MaterialApp(
+      restorationScopeId: 'restore_saved_draft',
+      home: MarkdownEditorPage(storage: store),
+    ));
+    final body = find.byType(TextField).last;
+    await tester.enterText(body, '**一个标题**');
+    await tester.pump(const Duration(milliseconds: 950));
+    expect(store.savedIds, hasLength(1));
+    tester.widget<TextField>(body).controller!.selection =
+        const TextSelection.collapsed(offset: 2);
+    await tester.pump();
+    await tester.restartAndRestore();
+    final controller = tester.widget<TextField>(body).controller!;
+    expect(controller.text, '一个标题');
+    expect(controller.selection.extentOffset, 2);
+    await tester.enterText(body, '继续写');
+    await tester.pump(const Duration(milliseconds: 950));
+    expect(store.savedIds, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('首页长按文档后直接显示分享与删除并隐藏搜索新增', (tester) async {
     final documents = [
       ReadingDocument(
@@ -536,7 +559,8 @@ void main() {
     _mockLegacyKeyboard();
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     addTearDown(tester.view.resetViewInsets);
-    final display = MoyueDisplayPreferences();
+    final display = MoyueDisplayPreferences()
+      ..setMarkdownEditorMode(MarkdownEditorMode.source);
     addTearDown(display.dispose);
     await tester.pumpWidget(
       DisplayPreferencesScope(
@@ -1979,6 +2003,24 @@ void main() {
     expect(display.codeThemeId, 'vscode-dark-plus');
   });
 
+  testWidgets('设置页可选择即时编辑或源码编辑，独立于阅读器渲染策略', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
+      ),
+    );
+    await _scrollSettingsUntilVisible(tester, find.text('Markdown 编辑模式'));
+    await tester.tap(find.text('Markdown 编辑模式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('源码模式'));
+    await tester.pumpAndSettle();
+    expect(display.markdownEditorMode, MarkdownEditorMode.source);
+    expect(find.text('源码模式'), findsOneWidget);
+  });
+
   testWidgets('Markdown 渲染模式可在性能优先与全文选择之间切换', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
@@ -2481,7 +2523,7 @@ void main() {
     }
   });
 
-  testWidgets('新建空白文稿输入后删空或仅空白时可直接退出不保存，有正文无标题仍提醒', (
+  testWidgets('新建空白文稿输入后删空或仅空白时可直接退出不保存，有正文无标题则自动命名', (
     tester,
   ) async {
     _mockLegacyKeyboard();
@@ -2575,15 +2617,16 @@ void main() {
     expect(poppedWith, 'discarded');
     expect(draftStore.deletedIds, equals(draftStore.savedIds));
 
-    // 3. 写了正文但没填标题 -> 点击返回应提示填写标题，防止正文丢失
+    // 3. 未写标题时由正文生成标题并保存
     await tester.tap(find.text('打开自动保存编辑器'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '真正写的正文内容');
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('返回'));
-    await tester.pump();
-    expect(find.byType(MarkdownEditorPage), findsOneWidget);
-    expect(find.text('请先填写文稿标题'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownEditorPage), findsNothing);
+    expect((poppedWith as ReadingDocument).title, '真正写的正文内容');
+    expect((poppedWith as ReadingDocument).content, '真正写的正文内容');
   });
 
   testWidgets('二级子文件夹支持点击顶栏标题重命名，单选菜单也提供重命名入口', (tester) async {
