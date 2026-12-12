@@ -1903,6 +1903,13 @@ class _FolderPage extends StatefulWidget {
   State<_FolderPage> createState() => _FolderPageState();
 }
 
+typedef _FolderChildren = ({
+  List<String> dirs,
+  Map<String, int> dirDocCounts,
+  Map<String, DateTime> dirLatestUpdated,
+  List<ReadingDocument> docs,
+});
+
 class _FolderPageState extends State<_FolderPage>
     with SingleTickerProviderStateMixin {
   late LibraryFolder _folder;
@@ -1956,7 +1963,7 @@ class _FolderPageState extends State<_FolderPage>
   void initState() {
     super.initState();
     _folder = widget.folder;
-    unawaited(_progress.load(_childrenOf(_folder.documents).docs));
+    unawaited(_progress.load(_children.docs));
     MoyueStorageService.instance.addListener(_reloadFolder);
   }
 
@@ -1981,7 +1988,7 @@ class _FolderPageState extends State<_FolderPage>
     // 与阅读页一致：列表视口铺满全屏，顶部留白放进滚动 padding，
     // 让文档横条从浮动头部的玻璃后方穿过（沉浸式）。
     final topInset = MediaQuery.paddingOf(context).top + 72;
-    final children = _childrenOf(_folder.documents);
+    final children = _children;
     _reorderTracker.syncOrder([
       for (final name in children.dirs) 'dir:$name',
       for (final doc in children.docs) 'doc:${doc.id}',
@@ -2403,13 +2410,20 @@ class _FolderPageState extends State<_FolderPage>
   /// 计算当前子路径下的直系内容：子目录（含各自递归文档数）与直系文档。
   /// 使用逻辑路径还原用户看到的目录层级；物理路径可能带有用于同名隔离的
   /// `.documents/<id>/`，不能拿来构建界面目录。
-  ({
-    List<String> dirs,
-    Map<String, int> dirDocCounts,
-    Map<String, DateTime> dirLatestUpdated,
-    List<ReadingDocument> docs,
-  })
-  _childrenOf(List<ReadingDocument> documents) {
+  _FolderChildren get _children {
+    if (!identical(_cachedFolder, _folder) || _cachedPath != _subPath) {
+      _cachedChildren = _childrenOf(_folder.documents);
+      _cachedFolder = _folder;
+      _cachedPath = _subPath;
+    }
+    return _cachedChildren;
+  }
+
+  LibraryFolder? _cachedFolder;
+  String? _cachedPath;
+  late _FolderChildren _cachedChildren;
+
+  _FolderChildren _childrenOf(List<ReadingDocument> documents) {
     final prefix = _subPath.isEmpty ? const <String>[] : _subPath.split('/');
     final dirDocCounts = <String, int>{};
     final dirLatestUpdated = <String, DateTime>{};
@@ -2919,7 +2933,7 @@ class _FolderPageState extends State<_FolderPage>
     if (changed != null && !_indexReloading) {
       if (mounted && changed.folderId == _folder.id) {
         setState(() => _folder = _folder.updateDocument(changed));
-        unawaited(_progress.load(_childrenOf(_folder.documents).docs));
+        unawaited(_progress.load(_children.docs));
       }
       return;
     }
@@ -2929,7 +2943,7 @@ class _FolderPageState extends State<_FolderPage>
       final matches = folders.where((folder) => folder.id == _folder.id);
       if (mounted && generation == _reloadGeneration && matches.isNotEmpty) {
         setState(() => _folder = matches.first);
-        unawaited(_progress.load(_childrenOf(_folder.documents).docs));
+        unawaited(_progress.load(_children.docs));
       }
     } on Object catch (error, stack) {
       logMoyueFailure('Load folder', error, stack);

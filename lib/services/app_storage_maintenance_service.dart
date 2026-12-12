@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:flutter/services.dart';
 import 'package:moyue_application/core/display/moyue_code_parse_cache.dart';
 
@@ -18,6 +19,7 @@ class AppStorageMaintenanceService {
       return false;
     }
     try {
+      await MoyueStorageService.instance.clearBookCaches();
       return await _channel.invokeMethod<bool>('clearCache') ?? false;
     } on Object {
       return false;

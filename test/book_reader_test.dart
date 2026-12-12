@@ -25,6 +25,9 @@ import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/storage/package_file_store_base.dart';
+import 'package:moyue_application/services/reading_progress_service.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -208,6 +211,53 @@ void main() {
   });
 
   group('TXT 解析、编码与智能分章', () {
+    test('分页断点复用后内容、行首缩进和跨段分页与原排版一致', () {
+      final paragraphs = ['前言。', '正文与表情🌻混合排版。' * 100, '后记。', '结束。' * 30];
+      final chapter = BookChapterContent(
+        chapterIndex: 1,
+        title: '测试章节',
+        charCount: 1200,
+        paragraphs: paragraphs,
+      );
+      final pages = TxtPagination(
+        layoutTxtChapterPages(
+          chapterTitle: chapter.title,
+          paragraphs: paragraphs,
+          maxWidth: 235,
+          maxHeight: 176,
+          firstLineIndent: true,
+          bodyStyle: const TextStyle(fontSize: 17, height: 1.7),
+          titleStyle: const TextStyle(fontSize: 22),
+          textDirection: TextDirection.ltr,
+          textScaler: TextScaler.noScaling,
+        ),
+      );
+      while (pages.addPage()) {}
+      final restored = TxtPagination(const []);
+      expect(restored.restoreBreaks('[1,1]', chapter, true), isFalse);
+      expect(restored.restoreBreaks('invalid', chapter, true), isFalse);
+      expect(
+        restored.restoreBreaks(pages.encodeBreaks(), chapter, true),
+        isTrue,
+      );
+      expect(restored.pages.length, greaterThan(3));
+      expect(restored.pages.length, pages.pages.length);
+      for (var i = restored.pages.length - 1; i >= 0; i--) {
+        final expected = pages.pages[i];
+        final actual = restored.pages[i];
+        expect(
+          findPageForCharOffset(restored.pages, expected.startCharOffset),
+          i,
+        );
+        expect(actual.showChapterTitle, expected.showChapterTitle);
+        expect(actual.scrollable, expected.scrollable);
+        expect(
+          actual.segments.map((e) => (e.text, e.indented, e.isParagraphEnd)),
+          expected.segments.map((e) => (e.text, e.indented, e.isParagraphEnd)),
+        );
+      }
+    });
+
     test('短题记保留在第一章，兼容已经跳过题记的旧索引', () async {
       const source = '献给读者\n第一章 黎明\n清晨到了。';
       final legacy = BookIndexData(
@@ -321,6 +371,59 @@ void main() {
   });
 
   group('EPUB 3 解析与样式清洗', () {
+    test('本地 EPUB 文件流按章读取并复用归档，支持重复读取资源', () async {
+      final root = await Directory.systemTemp.createTemp('moyue_epub_stream_');
+      addTearDown(() => root.delete(recursive: true));
+      final file = File(p.join(root.path, '按需读取.epub'));
+      final bytes = _buildSampleEpubBytes();
+      await file.writeAsBytes(bytes);
+      final parsed = await parseEpubBookBytes(
+        bytes: bytes,
+        fallbackTitle: '测试',
+      );
+      final engine = BookReaderEngine.openLocalEpub(
+        BookIndexData(
+          documentId: 'local',
+          chapterCount: parsed.spine.length,
+          totalChars: parsed.totalChars,
+          fileSizeBytes: bytes.length,
+          spine: parsed.spine,
+          toc: parsed.toc,
+        ),
+        file.path,
+      );
+      addTearDown(engine.dispose);
+      expect((await engine.loadChapter(1)).html, contains('整个宇宙'));
+      expect(engine.peekChapter(0), isNull);
+      expect(await engine.loadResource('OEBPS/images/cover.png'), _tinyPng);
+      expect((await engine.loadChapter(0)).footnotes, contains('fn1'));
+      expect(await engine.loadResource('OEBPS/images/cover.png'), _tinyPng);
+      expect(await engine.loadResource('../../outside'), isNull);
+    });
+
+    test('长章按完整块建索引，保留图文段、表格与内部锚点', () {
+      final chapter = sanitizeEpubChapter(
+        chapterIndex: 0,
+        title: '正文',
+        chapterHref: 'text/chapter.xhtml',
+        rawXhtml:
+            '<body>${'<p>测试内容</p>' * 50}'
+            '<p id="mixed">图前<img src="foo.png" width="40" height="80">图后</p>'
+            '<table><tr><td id="cell">表格</td></tr></table></body>',
+      );
+      expect(chapter.epubSections.length, greaterThan(2));
+      expect(chapter.epubPositionIds, contains('mixed'));
+      final target = chapter.epubAnchorSections['cell']!;
+      expect(target, greaterThan(0));
+      expect(chapter.epubSections[target], contains('<table>'));
+      expect(chapter.epubSections[target], contains('</table>'));
+      expect(chapter.epubSections.first, isNot(contains('图前')));
+      expect(
+        chapter.epubSections[chapter.epubAnchorSections['mixed']!],
+        contains('text/foo.png'),
+      );
+    });
+
     test('长 EPUB 章节后台解包后仍可按需读取同书图片', () async {
       final bytes = _buildSampleEpubBytes(
         chapterOneExtra: '<p>${'持续阅读正文。' * 7000}</p>',
@@ -385,6 +488,42 @@ void main() {
   });
 
   group('SQLite 电子书存储、迁移与书签持久化', () {
+    test('v11 升级保留正文，分页断点按排版分别保存并可清理', () async {
+      final root = await Directory.systemTemp.createTemp('moyue_book_v11_');
+      addTearDown(() => root.delete(recursive: true));
+      final store = _MemoryBookStore(root);
+      final service = DocumentPackageService(store: store);
+      addTearDown(service.close);
+      final book = await service.importFile(
+        '缓存.txt',
+        utf8.encode('第一章 开篇\n正文。'),
+      );
+      await service.close();
+      final legacy = await databaseFactoryFfi.openDatabase(
+        await store.databasePath(),
+      );
+      try {
+        await legacy.execute('DROP TABLE txt_page_cache');
+        await legacy.execute('DROP TABLE book_cover_cache');
+        await legacy.setVersion(11);
+      } finally {
+        await legacy.close();
+      }
+      final db = await service.index;
+      await db.writePageCache(book.id, 0, 'one', '[12,24,36]');
+      await service.close();
+      final reopened = await service.index;
+      expect(await reopened.readPageCache(book.id, 0, 'one'), '[12,24,36]');
+      expect(await reopened.readPageCache(book.id, 0, 'other'), isNull);
+      await reopened.clearPageCache();
+      expect(await reopened.readPageCache(book.id, 0, 'one'), isNull);
+      final index = await service.loadTxtReaderIndex(book);
+      expect(
+        await service.readTxtChapter(book.id, 0, index.encoding!),
+        contains('正文。'),
+      );
+    });
+
     test('v10 旧书签继续可读，TXT 在首次打开后补齐章节表', () async {
       final root = await Directory.systemTemp.createTemp('moyue_book_v10_');
       addTearDown(() => root.delete(recursive: true));
@@ -1759,9 +1898,93 @@ void main() {
       expect(_readingBlock(tester, 'txt-scroll-view-0'), txtBlock);
     });
 
-    testWidgets('翻页模式支持覆盖翻页动画以及跟手左右滑页（达阈值翻页、未达阈值回弹取消）', (
-      tester,
-    ) async {
+    testWidgets('TXT 首屏快速翻页时按需补页，正常退出保存，恢复中退出不覆盖进度', (tester) async {
+      final previous = SharedPreferencesAsyncPlatform.instance;
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      const id = 'quick-next-and-close';
+      final body = '这是正文段落，用以检查快速阅读与关闭。\n' * 500;
+      final bytes = utf8.encode('第一章 开篇\n$body');
+      Widget reader() => DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: BookReaderPage(
+            document: ReadingDocument(
+              id: id,
+              title: '快速翻页',
+              content: '',
+              kind: DocumentKind.txt,
+              updatedAt: DateTime(2026),
+            ),
+            initialBytes: bytes,
+          ),
+        ),
+      );
+      final indicator = find.byKey(const ValueKey('book-page-indicator'));
+      await tester.pumpWidget(reader());
+      await tester.pump();
+      expect(tester.widget<Text>(indicator).data, '1 / …');
+      await tester.tapAt(const Offset(720, 300));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(indicator).data, startsWith('2 /'));
+      await tester.pumpWidget(const SizedBox.shrink());
+      final progress = ReadingProgressService.instance;
+      expect((await progress.read(id))!.sectionOffset, greaterThan(0));
+      const deep = ReadingProgress(
+        offset: 900,
+        extent: 1000,
+        layout: 'book:paged',
+        textScale: 1,
+        sectionIndex: 0,
+        sectionOffset: 8500,
+      );
+      await progress.save(id, deep);
+      await tester.pumpWidget(reader());
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect((await progress.read(id))!.sectionOffset, deep.sectionOffset);
+    });
+
+    testWidgets('跨章拖动被系统取消，即使超过距离阈值也保留原章', (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: BookReaderPage(
+              document: ReadingDocument(
+                id: 'cancel-chapter-drag',
+                title: '测试',
+                content: '',
+                kind: DocumentKind.txt,
+                updatedAt: DateTime(2026),
+              ),
+              initialBytes: utf8.encode('第一章 春\n春天来了。\n第二章 夏\n夏天来了。'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('春天来了'), findsOneWidget);
+      final gesture = await tester.startGesture(const Offset(640, 300));
+      await gesture.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-300, 0));
+      await tester.pump();
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('春天来了'), findsOneWidget);
+      expect(find.textContaining('夏天来了'), findsNothing);
+    });
+
+    testWidgets('翻页模式支持覆盖翻页动画以及跟手左右滑页（达阈值翻页、未达阈值回弹取消）', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
       await BookReaderPreferences.instance.update(const BookReaderSettings());

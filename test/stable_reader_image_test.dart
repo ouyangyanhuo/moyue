@@ -264,6 +264,51 @@ void main() {
     expect(tester.widget<AnimatedOpacity>(content).opacity, 1);
   });
 
+  testWidgets('EPUB 近屏图片预读尺寸，进入视口才创建图片且不重复读取', (tester) async {
+    final cache = ReaderImageSessionCache();
+    final controller = ScrollController();
+    addTearDown(cache.clear);
+    addTearDown(controller.dispose);
+    var reads = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 100,
+            height: 200,
+            child: SingleChildScrollView(
+              controller: controller,
+              child: Column(
+                children: [
+                  const SizedBox(height: 250),
+                  StableReaderImage(
+                    cacheKey: 'epub-measure',
+                    sessionCache: cache,
+                    prepareDimensions: true,
+                    loader: () async {
+                      reads++;
+                      return base64Decode(
+                        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 250),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.byType(Image), findsNothing);
+    controller.jumpTo(180);
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.byType(Image), findsOneWidget);
+  });
+
   testWidgets('图片只在进入视口后加载且返回时不会再次读取', (tester) async {
     final bytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC'

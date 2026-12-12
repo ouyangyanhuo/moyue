@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:moyue_application/services/database/database_connection.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:sqflite/sqflite.dart';
@@ -10,7 +12,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 11,
+      version: 12,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -123,6 +125,36 @@ class MoyueIndexDatabase {
       'CREATE INDEX IF NOT EXISTS idx_book_bookmarks_doc ON book_bookmarks(document_id, created_at DESC)',
     );
     await _createTxtChapterTable(db);
+    await _createPageCache(db);
+  }
+
+  static Future<void> _createPageCache(Database db) async {
+    await db.execute("""
+    CREATE TABLE IF NOT EXISTS book_cover_cache (
+      document_id TEXT PRIMARY KEY REFERENCES books(document_id) ON DELETE CASCADE,
+      preview BLOB NOT NULL
+    )
+    """);
+    await db.execute("""
+    CREATE TABLE IF NOT EXISTS txt_page_cache (
+      document_id TEXT NOT NULL REFERENCES books(document_id) ON DELETE CASCADE,
+      chapter_index INTEGER NOT NULL,
+      signature TEXT NOT NULL,
+      pages TEXT NOT NULL,
+      PRIMARY KEY (document_id, chapter_index, signature)
+    )
+  """);
+  }
+
+  Future<Uint8List?> coverPreview(String blobPath) async {
+    final result = await (await _db).rawQuery(
+      """
+      SELECT c.preview FROM books b JOIN book_cover_cache c ON b.document_id = c.document_id
+      WHERE b.cover_blob_path = ? LIMIT 1
+    """,
+      [blobPath],
+    );
+    return result.singleOrNull?['preview'] as Uint8List?;
   }
 
   static Future<void> _createTxtChapterTable(Database db) => db.execute('''
@@ -323,6 +355,51 @@ class MoyueIndexDatabase {
       }
       await _createTxtChapterTable(db);
     }
+    if (oldVersion < 12) await _createPageCache(db);
+  }
+
+  Future<String?> readPageCache(
+    String id,
+    int chapter,
+    String signature,
+  ) async {
+    final rows = await (await _db).query(
+      'txt_page_cache',
+      columns: ['pages'],
+      where: 'document_id = ? AND chapter_index = ? AND signature = ?',
+      whereArgs: [id, chapter, signature],
+    );
+    return rows.singleOrNull?['pages'] as String?;
+  }
+
+  Future<void> writePageCache(
+    String id,
+    int chapter,
+    String signature,
+    String pages,
+  ) async {
+    if (pages.length > 16384) return;
+    await (await _db).transaction((db) async {
+      await db.insert('txt_page_cache', {
+        'document_id': id,
+        'chapter_index': chapter,
+        'signature': signature,
+        'pages': pages,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await db.execute(
+        'DELETE FROM txt_page_cache WHERE rowid IN '
+        '(SELECT rowid FROM txt_page_cache ORDER BY rowid DESC LIMIT -1 OFFSET 256)',
+      );
+    });
+  }
+
+  Future<void> clearPageCache() async {
+    final database = _database;
+    if (database == null || !database.isOpen) return;
+    await database.transaction((db) async {
+      await db.delete('txt_page_cache');
+      await db.delete('book_cover_cache');
+    });
   }
 
   Future<void> insertPackage({
@@ -694,6 +771,12 @@ class MoyueIndexDatabase {
       book.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    if (book.coverPreview case final preview?) {
+      await transaction.insert('book_cover_cache', {
+        'document_id': book.documentId,
+        'preview': preview,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
     for (var start = 0; start < book.txtChapters.length; start += 32) {
       final batch = transaction.batch();
       final end = (start + 32).clamp(0, book.txtChapters.length);

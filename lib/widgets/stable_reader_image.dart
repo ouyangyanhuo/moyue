@@ -11,7 +11,6 @@ import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 
 /// Decode to physical display pixels while retaining the original aspect ratio.
 /// The encoded bytes stay in the session cache for full-resolution lightboxes.
-@visibleForTesting
 int? readerImageDecodeWidth({
   required Size source,
   required Size display,
@@ -156,6 +155,7 @@ class StableReaderImage extends StatefulWidget {
     this.fit = BoxFit.contain,
     this.alignment = Alignment.center,
     this.placeholderAspectRatio = 16 / 9,
+    this.prepareDimensions = false,
     this.semanticLabel,
     this.onTap,
     this.onTapImage,
@@ -171,6 +171,10 @@ class StableReaderImage extends StatefulWidget {
   final BoxFit fit;
   final AlignmentGeometry alignment;
   final double placeholderAspectRatio;
+
+  /// For local book images only. Read encoded dimensions close to the
+  /// viewport, but leave decoding to Image.memory once visible.
+  final bool prepareDimensions;
   final String? semanticLabel;
   final ValueChanged<Uint8List>? onTap;
   final ValueChanged<ReaderImageTapPayload>? onTapImage;
@@ -187,6 +191,8 @@ class _StableReaderImageState extends State<StableReaderImage>
   _ReaderImageData? _resolvedData;
   ScrollPosition? _scrollPosition;
   bool _hasEnteredViewport = false;
+  bool _preparing = false;
+  _ReaderImageData? _measured;
   bool _visibilityCheckScheduled = false;
   bool _reveal = false;
   bool _revealScheduled = false;
@@ -226,6 +232,8 @@ class _StableReaderImageState extends State<StableReaderImage>
       _future = null;
       _resolvedData = null;
       _hasEnteredViewport = false;
+      _preparing = false;
+      _measured = null;
       _reveal = false;
       _revealScheduled = false;
       _restoreCachedImage();
@@ -252,6 +260,10 @@ class _StableReaderImageState extends State<StableReaderImage>
     final cachedData = cache?._dataFor(widget.cacheKey);
     final cachedFuture = cache?._futureFor(widget.cacheKey);
     if (cachedData != null) {
+      if (widget.prepareDimensions) {
+        _measured = cachedData;
+        return;
+      }
       _resolvedData = cachedData;
       _hasEnteredViewport = true;
       _reveal = true;
@@ -295,6 +307,27 @@ class _StableReaderImageState extends State<StableReaderImage>
     );
     if (!bounds.isEmpty && bounds.overlaps(viewport.paintBounds)) {
       _beginLoad();
+    } else if (widget.prepareDimensions &&
+        !_preparing &&
+        _measured == null &&
+        bounds.overlaps(
+          viewport.paintBounds.inflate(viewport.paintBounds.height * 0.5),
+        )) {
+      final cache = widget.sessionCache;
+      if (cache == null) return;
+      final key = widget.cacheKey;
+      _preparing = true;
+      cache._load(key, _load).then((data) {
+        if (!mounted ||
+            widget.cacheKey != key ||
+            widget.sessionCache != cache ||
+            _hasEnteredViewport ||
+            data == null) {
+          return;
+        }
+        setState(() => _measured = data);
+        _scheduleVisibilityCheck();
+      });
     }
   }
 
@@ -354,6 +387,15 @@ class _StableReaderImageState extends State<StableReaderImage>
     final resolvedData = _resolvedData;
     if (resolvedData != null) return _buildResolved(context, resolvedData);
     if (!_hasEnteredViewport || _future == null) {
+      final measured = _measured;
+      if (measured != null) {
+        return LayoutBuilder(
+          builder: (_, constraints) => SizedBox.fromSize(
+            size: _displaySize(constraints, measured),
+            child: _placeholder(context),
+          ),
+        );
+      }
       return _initialPlaceholder(context);
     }
     return FutureBuilder<_ReaderImageData?>(

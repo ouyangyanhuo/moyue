@@ -1,3 +1,6 @@
+import 'dart:collection';
+import 'dart:convert';
+
 import 'package:flutter/painting.dart';
 import 'package:moyue_application/models/book_models.dart';
 
@@ -223,7 +226,38 @@ class TxtPagination {
   TxtPagination(Iterable<TxtBookPage> source) : _remaining = source.iterator;
 
   Iterator<TxtBookPage>? _remaining;
-  final pages = <TxtBookPage>[];
+  List<TxtBookPage> pages = <TxtBookPage>[];
+  bool get restored => pages is _IndexedPages;
+
+  // Only persist offsets. Never copy the text or run TextPainter to restore it.
+  String encodeBreaks() => jsonEncode([
+    for (final page in pages)
+      page.endCharOffset * 2 + (page.scrollable ? 1 : 0),
+  ]);
+
+  bool restoreBreaks(String raw, BookChapterContent chapter, bool indent) {
+    try {
+      final values = (jsonDecode(raw) as List).cast<int>().toList();
+      if (values.isEmpty || values.length > 4096 || chapter.paragraphs.isEmpty) {
+        return false;
+      }
+      final restored = _IndexedPages(chapter, indent, values);
+      final end = restored.starts.last + chapter.paragraphs.last.length;
+      var previous = -1;
+      for (final value in values) {
+        final offset = value >> 1;
+        if (offset <= previous || offset > end) return false;
+        previous = offset;
+      }
+      if (previous != end) return false;
+      pages = restored;
+      _remaining = null;
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
   bool get isComplete => _remaining == null;
 
   bool addPage() {
@@ -238,6 +272,71 @@ class TxtPagination {
   }
 }
 
+/// Binary-searchable page boundaries and paragraph offsets. A cache hit
+/// materializes segments only for pages actually visited.
+class _IndexedPages extends ListBase<TxtBookPage> {
+  _IndexedPages(this.chapter, this.indent, this.breaks) {
+    var start = 0;
+    for (final paragraph in chapter.paragraphs) {
+      starts.add(start);
+      start += paragraph.length + 1;
+    }
+  }
+  final BookChapterContent chapter;
+  final bool indent;
+  final List<int> breaks;
+  final starts = <int>[];
+  final _visited = <int, TxtBookPage>{};
+
+  @override
+  int get length => breaks.length;
+  @override
+  set length(int value) => throw UnsupportedError('Read only');
+  @override
+  void operator []=(int index, TxtBookPage value) =>
+      throw UnsupportedError('Read only');
+  @override
+  TxtBookPage operator [](int index) => _visited.putIfAbsent(index, () {
+    final from = index == 0 ? 0 : breaks[index - 1] >> 1;
+    final to = breaks[index] >> 1;
+    final segments = <TxtPageSegment>[];
+    final paragraphs = chapter.paragraphs;
+    var i = 0;
+    var high = starts.length;
+    while (i < high) {
+      final mid = (i + high) >> 1;
+      if (starts[mid] < from) {
+        i = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    if (i > 0 && starts[i - 1] + paragraphs[i - 1].length > from) i--;
+    for (; i < paragraphs.length && starts[i] < to; i++) {
+      final text = paragraphs[i];
+      final a = (from - starts[i]).clamp(0, text.length);
+      final b = (to - starts[i]).clamp(0, text.length);
+      if (a < b) {
+        segments.add(
+          TxtPageSegment(
+            text: text.substring(a, b),
+            indented: indent && a == 0,
+            isParagraphEnd: b == text.length,
+          ),
+        );
+      }
+    }
+    return TxtBookPage(
+      pageIndex: index,
+      showChapterTitle: index == 0 && chapter.title.trim().isNotEmpty,
+      startCharOffset: from,
+      endCharOffset: to,
+      segments: segments,
+      scrollable: breaks[index].isOdd,
+    );
+  });
+}
+
 /// Finds the page index whose half-open character range
 /// `[startCharOffset, endCharOffset)` contains [charOffset].
 int findPageForCharOffset(List<TxtBookPage> pages, int charOffset) {
@@ -246,7 +345,10 @@ int findPageForCharOffset(List<TxtBookPage> pages, int charOffset) {
   var high = pages.length - 1;
   while (low < high) {
     final middle = (low + high) >> 1;
-    if (charOffset < pages[middle].endCharOffset) {
+    final end = pages is _IndexedPages
+        ? pages.breaks[middle] >> 1
+        : pages[middle].endCharOffset;
+    if (charOffset < end) {
       high = middle;
     } else {
       low = middle + 1;

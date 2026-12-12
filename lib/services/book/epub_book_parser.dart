@@ -659,7 +659,8 @@ BookChapterContent sanitizeEpubChapter({
   //    by `epub:type=noteref` or `#fn*`/`#note*` links).
   final footnotes = <String, BookFootnote>{};
   final noteLinkIds = <String>{};
-  for (final a in body.querySelectorAll('a[href]')) {
+  final links = body.querySelectorAll('a[href]');
+  for (final a in links) {
     final href = (a.attributes['href'] ?? '').trim();
     final epubType = (a.attributes['epub:type'] ?? '').toLowerCase();
     final role = (a.attributes['role'] ?? '').toLowerCase();
@@ -696,7 +697,7 @@ BookChapterContent sanitizeEpubChapter({
   }
 
   // Rewrite matching footnote anchor links to `moyue-footnote://<id>`.
-  for (final a in body.querySelectorAll('a[href]')) {
+  for (final a in links) {
     final href = (a.attributes['href'] ?? '').trim();
     final hashIndex = href.indexOf('#');
     if (hashIndex < 0 || hashIndex + 1 >= href.length) continue;
@@ -744,7 +745,13 @@ BookChapterContent sanitizeEpubChapter({
 
   // 3. Strip conflicting inline colors/backgrounds/fonts while keeping semantic
   //    layout properties (text-align, font-weight, font-style).
-  for (final el in body.querySelectorAll('[style]')) {
+  for (final el in body.querySelectorAll(
+    '[style], [bgcolor], [color], [face]',
+  )) {
+    el.attributes.remove('bgcolor');
+    el.attributes.remove('color');
+    el.attributes.remove('face');
+    if (!el.attributes.containsKey('style')) continue;
     final cleaned = _sanitizeInlineStyle(el.attributes['style'] ?? '');
     if (cleaned.isEmpty) {
       el.attributes.remove('style');
@@ -752,34 +759,86 @@ BookChapterContent sanitizeEpubChapter({
       el.attributes['style'] = cleaned;
     }
   }
-  for (final el in body.querySelectorAll('[bgcolor], [color], [face]')) {
-    el.attributes.remove('bgcolor');
-    el.attributes.remove('color');
-    el.attributes.remove('face');
-  }
-
   final positionIds = _markEpubReadingBlocks(body);
-  final paragraphs = <String>[];
-  for (final block in body.querySelectorAll('p, h1, h2, h3, h4, blockquote, li')) {
-    final text = block.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (text.isNotEmpty) paragraphs.add(text);
-  }
-  if (paragraphs.isEmpty) {
-    final fallback = body.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (fallback.isNotEmpty) paragraphs.add(fallback);
-  }
-
-  final charCount = _countNonWhitespace(body.text);
+  final sections = _epubSections(body);
   return BookChapterContent(
     chapterIndex: chapterIndex,
     title: title,
-    charCount: charCount,
-    html: body.innerHtml,
-    paragraphs: paragraphs,
+    charCount: _countNonWhitespace(body.text),
+    html: sections.html.isEmpty ? body.innerHtml : null,
+    epubSections: sections.html,
+    epubAnchorSections: sections.anchors,
     baseDir: baseDir,
     footnotes: footnotes,
     epubPositionIds: positionIds,
   );
+}
+
+// Split at normal flow boundaries only. Lists, tables, figures and styled
+// containers keep their descendants together and retain their inherited CSS.
+({List<String> html, Map<String, int> anchors}) _epubSections(
+  html_dom.Element body,
+) {
+  const single = (html: <String>[], anchors: <String, int>{});
+  var root = body;
+  const containers = {'div', 'section', 'article', 'main'};
+  bool plain(html_dom.Element node) =>
+      node.nodes.whereType<html_dom.Text>().every((t) => t.text.trim().isEmpty);
+  while (root.children.length == 1 && plain(root)) {
+    final child = root.children.single;
+    if (!containers.contains(child.localName) || child.attributes.isNotEmpty) {
+      break;
+    }
+    root = child;
+  }
+  final parts = root.children;
+  if (parts.length < 18 || !plain(root)) return single;
+  const blocks = {
+    'p',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'pre',
+    'blockquote',
+    'hr',
+    'figure',
+    'div',
+    'main',
+    'article',
+    'section',
+    'ul',
+    'ol',
+    'dl',
+    'table',
+    'aside',
+    'header',
+    'footer',
+    'nav',
+    'img',
+  };
+  if (parts.any((part) => !blocks.contains(part.localName))) return single;
+  final html = <String>[];
+  final anchors = <String, int>{};
+  final buffer = StringBuffer();
+  var count = 0;
+  for (final part in parts) {
+    if (part.id.isNotEmpty) anchors.putIfAbsent(part.id, () => html.length);
+    for (final node in part.querySelectorAll('[id]')) {
+      anchors.putIfAbsent(node.id, () => html.length);
+    }
+    buffer.write(part.outerHtml);
+    count++;
+    if (count >= 12 || buffer.length >= 4500) {
+      html.add(buffer.toString());
+      buffer.clear();
+      count = 0;
+    }
+  }
+  if (buffer.isNotEmpty) html.add(buffer.toString());
+  return (html: html, anchors: anchors);
 }
 
 Set<String> _markEpubReadingBlocks(html_dom.Element body) {
@@ -802,12 +861,23 @@ Set<String> _markEpubReadingBlocks(html_dom.Element body) {
     marked.add(id);
   }
 
+  final mixed = <html_dom.Element>[];
   for (final element in body.querySelectorAll(selector)) {
+    if (element.localName == 'p' &&
+        element.querySelector('img') != null &&
+        element.text.trim().isNotEmpty) {
+      mixed.add(element);
+      continue;
+    }
     if (element.localName != 'img' &&
         (element.querySelector(selector) != null || element.text.trim().isEmpty)) {
       continue;
     }
     mark(element);
+  }
+  // Assign new markers last to preserve identifiers of existing bookmarks.
+  for (final paragraph in mixed) {
+    mark(paragraph);
   }
   if (marked.isEmpty && body.text.trim().isNotEmpty) {
     final block = html_dom.Element.tag('div');

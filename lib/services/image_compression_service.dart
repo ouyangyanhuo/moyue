@@ -117,6 +117,29 @@ class ImageCompressionService {
     );
   }
 
+  /// Disposable preview only. Keep the original CAS cover and exports intact.
+  Future<Uint8List?> coverPreview(Uint8List bytes, String extension) async {
+    if (bytes.length < minCompressBytes ||
+        !_shouldCompress(bytes, _normalizeExtension(extension))) {
+      return null;
+    }
+    try {
+      final preview = await _encodeWebp(
+        bytes: bytes,
+        quality: 90,
+        maxDimension: 480,
+      );
+      return preview != null &&
+              preview.isNotEmpty &&
+              preview.length < bytes.length &&
+              preview.length <= 128 * 1024
+          ? preview
+          : null;
+    } on Object {
+      return null;
+    }
+  }
+
   Future<Uint8List?> _encodeWebp({
     required Uint8List bytes,
     required int quality,

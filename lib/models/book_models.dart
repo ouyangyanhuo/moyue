@@ -264,7 +264,9 @@ class BookChapterContent {
     required this.chapterIndex,
     required this.title,
     required this.charCount,
-    this.html,
+    this._html,
+    this.epubSections = const [],
+    this.epubAnchorSections = const {},
     this.paragraphs = const [],
     this.baseDir = '',
     this.footnotes = const {},
@@ -276,10 +278,15 @@ class BookChapterContent {
   final int charCount;
 
   /// Cleaned XHTML markup for EPUB chapters.
-  final String? html;
+  final String? _html;
+  final List<String> epubSections;
+  final Map<String, int> epubAnchorSections;
+  String? get html =>
+      _html ?? (epubSections.isEmpty ? null : epubSections.join());
+  int get htmlLength =>
+      _html?.length ?? epubSections.fold(0, (n, s) => n + s.length);
 
-  /// Normalized paragraph list for TXT chapters (also populated as plain text
-  /// excerpts for EPUB when needed for bookmark previews).
+  /// Normalized TXT paragraphs. EPUB excerpts come from mounted text.
   final List<String> paragraphs;
 
   /// Archive-relative base directory of the chapter XHTML (for resolving

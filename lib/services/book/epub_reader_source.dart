@@ -9,22 +9,27 @@ import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 
 class EpubReaderSource {
-  EpubReaderSource(this._bytes);
+  EpubReaderSource(Uint8List bytes) : _bytes = bytes, _path = null;
+  EpubReaderSource.file(String path) : _path = path;
+
+  final String? _path;
 
   Uint8List? _bytes;
-  Map<String, ArchiveFile>? _inlineFiles;
+  Map<String, ZipFileHeader>? _inlineFiles;
   Future<_EpubWorker>? _worker;
   bool _closed = false;
 
-  Map<String, ArchiveFile> get _files => _inlineFiles ??= _openArchive(_bytes!);
+  Map<String, ZipFileHeader> get _files =>
+      _inlineFiles ??= _openArchive(InputMemoryStream(_bytes!));
 
   bool _useWorker(String? path) {
     if (kIsWeb) return false;
     // Avoid isolate startup for short local chapters and tiny illustrations.
     // Inspect the inflated length too, since XHTML can compress very well.
-    return _worker != null ||
+    return _path != null ||
+        _worker != null ||
         _bytes!.length >= 128 * 1024 ||
-        (_files[path]?.size ?? 0) >= 32 * 1024;
+        (_files[path]?.uncompressedSize ?? 0) >= 32 * 1024;
   }
 
   Future<_EpubWorker> _openWorker() => _worker ??= _startWorker();
@@ -32,7 +37,9 @@ class EpubReaderSource {
   Future<_EpubWorker> _startWorker() async {
     final _EpubWorker worker;
     try {
-      worker = await _EpubWorker.start(_bytes!);
+      worker = await _EpubWorker.start(
+        _path ?? TransferableTypedData.fromList([_bytes!]),
+      );
     } on Object {
       _worker = null;
       rethrow;
@@ -58,7 +65,7 @@ class EpubReaderSource {
     final normalized = normalizeEpubPath(path);
     if (normalized == null) return null;
     if (!_useWorker(normalized)) {
-      return readEpubArchiveBytes(_files, normalized);
+      return _readEntry(_files, normalized);
     }
     final data = await (await _openWorker()).read(normalized);
     return (data as TransferableTypedData?)?.materialize().asUint8List();
@@ -77,15 +84,45 @@ class EpubReaderSource {
   }
 }
 
-Map<String, ArchiveFile> _openArchive(Uint8List bytes) =>
-    indexEpubArchiveFiles(ZipDecoder().decodeBytes(bytes));
+// ZipDecoder.decodeStream accesses each entry's local header eagerly. Keep
+// the central-directory handles lazy so opening a book doesn't seek to every image.
+Map<String, ZipFileHeader> _openArchive(InputStream input) {
+  final entries = <String, ZipFileHeader>{};
+  var count = 0;
+  for (final header in ZipDirectory().headers(input)) {
+    if (++count > 8000) throw const FormatException('Too many EPUB entries');
+    if (header.filename.endsWith('/')) continue;
+    final path = normalizeEpubPath(header.filename);
+    if (path != null) entries[path] = header;
+  }
+  return entries;
+}
+
+Uint8List? _readEntry(Map<String, ZipFileHeader> entries, String? path) {
+  if (path == null || path.isEmpty) return null;
+  var header = entries[path];
+  if (header == null) {
+    final lower = path.toLowerCase();
+    for (final entry in entries.entries) {
+      if (entry.key.toLowerCase() == lower) {
+        header = entry.value;
+        break;
+      }
+    }
+  }
+  final file = header?.file;
+  if (file == null) return null;
+  final output = OutputMemoryStream();
+  file.decompress(output);
+  return output.getBytes();
+}
 
 BookChapterContent _readChapter(
-  Map<String, ArchiveFile> files,
+  Map<String, ZipFileHeader> files,
   (BookSpineItem, int) request,
 ) {
   final (item, index) = request;
-  final bytes = readEpubArchiveBytes(files, item.href);
+  final bytes = _readEntry(files, item.href);
   if (bytes == null) {
     throw FormatException('Missing EPUB chapter: ${item.href}');
   }
@@ -97,16 +134,35 @@ BookChapterContent _readChapter(
   );
 }
 
-void _serveEpub((SendPort, TransferableTypedData) startup) {
+void _serveEpub((SendPort, Object) startup) {
   final (reply, data) = startup;
-  final files = _openArchive(data.materialize().asUint8List());
+  final input = data is String
+      ? InputFileStream(data, bufferSize: 16384)
+      : null;
+  final Map<String, ZipFileHeader> files;
+  try {
+    files = _openArchive(
+      input ??
+          InputMemoryStream(
+            (data as TransferableTypedData).materialize().asUint8List(),
+          ),
+    );
+  } on Object {
+    input?.closeSync();
+    rethrow;
+  }
   final requests = ReceivePort();
   reply.send(requests.sendPort);
   requests.listen((message) {
+    if (message == null) {
+      requests.close();
+      input?.closeSync();
+      return;
+    }
     final (int id, Object request) = message as (int, Object);
     try {
       if (request is String) {
-        final data = readEpubArchiveBytes(files, request);
+        final data = _readEntry(files, request);
         reply.send((
           id,
           data == null ? null : TransferableTypedData.fromList([data]),
@@ -136,13 +192,13 @@ class _EpubWorker {
   int _requestId = 0;
   bool _closed = false;
 
-  static Future<_EpubWorker> start(Uint8List bytes) async {
+  static Future<_EpubWorker> start(Object source) async {
     final worker = _EpubWorker._();
     worker._replies.listen(worker._onReply);
     try {
       worker._isolate = await Isolate.spawn(
         _serveEpub,
-        (worker._replies.sendPort, TransferableTypedData.fromList([bytes])),
+        (worker._replies.sendPort, source),
         onError: worker._replies.sendPort,
         onExit: worker._replies.sendPort,
         debugName: 'Read EPUB chapters',
@@ -197,7 +253,11 @@ class _EpubWorker {
   void close([Object? error]) {
     if (_closed) return;
     _closed = true;
-    _isolate.kill(priority: Isolate.immediate);
+    if (_commands != null) {
+      _commands!.send(null);
+    } else {
+      _isolate.kill(priority: Isolate.immediate);
+    }
     _replies.close();
     for (final response in _pending.values) {
       response.completeError(error ?? StateError('EPUB reader is closed'));

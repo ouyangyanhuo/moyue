@@ -7,7 +7,7 @@ import 'package:path/path.dart' as p;
 
 PackageFileStore createPackageFileStore() => _IoPackageFileStore();
 
-class _IoPackageFileStore implements PackageFileStore {
+class _IoPackageFileStore implements LocalPackageFileStore {
   static const _channel = MethodChannel('com.moyue.application/storage');
   Directory? _cachedRoot;
 
@@ -59,6 +59,10 @@ class _IoPackageFileStore implements PackageFileStore {
       await target.writeAsBytes(entry.value, flush: true);
     }
   }
+
+  @override
+  Future<String> resolveLocalFile(String relativePath) async =>
+      _safeTarget((await _root()).path, relativePath).path;
 
   @override
   Future<Uint8List> readBytes(String relativePath) async =>

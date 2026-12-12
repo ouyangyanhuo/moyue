@@ -1,21 +1,73 @@
-import 'dart:collection';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
+import 'package:moyue_application/widgets/stable_reader_image.dart';
 
 /// Shared in-memory LRU cache for book cover thumbnail bytes so scrolling the
 /// library never flickers or re-reads cover blobs from disk.
-final LinkedHashMap<String, Uint8List?> _coverBytesCache =
-    LinkedHashMap<String, Uint8List?>();
-const int _maxCachedCovers = 80;
+typedef _Cover = ({Uint8List bytes, Size size});
+final _coverBytesCache = <String, _Cover>{};
+final _pendingCovers = <String, Future<_Cover?>>{};
+const _coverBudget = 12 * 1024 * 1024;
+int _coverBytes = 0;
+
+Future<_Cover?> _loadCover(String path) =>
+    _pendingCovers.putIfAbsent(path, () async {
+      ui.ImmutableBuffer? buffer;
+      ui.ImageDescriptor? descriptor;
+      try {
+        final bytes = await MoyueStorageService.instance.readBookCover(path);
+        if (bytes == null || bytes.isEmpty) return null;
+        buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+        descriptor = await ui.ImageDescriptor.encoded(buffer);
+        final cover = (
+          bytes: bytes,
+          size: Size(descriptor.width.toDouble(), descriptor.height.toDouble()),
+        );
+        if (bytes.length <= _coverBudget) {
+          _coverBytesCache[path] = cover;
+          _coverBytes += bytes.length;
+          while (_coverBytesCache.length > 80 || _coverBytes > _coverBudget) {
+            _coverBytes -= _coverBytesCache
+                .remove(_coverBytesCache.keys.first)!
+                .bytes
+                .length;
+          }
+        }
+        return cover;
+      } on Object {
+        return null;
+      } finally {
+        descriptor?.dispose();
+        buffer?.dispose();
+        _pendingCovers.remove(path);
+      }
+    });
 
 const ColorFilter _inkMonochromeFilter = ColorFilter.matrix(<double>[
-  0.33, 0.59, 0.11, 0, -14,
-  0.33, 0.59, 0.11, 0, -14,
-  0.33, 0.59, 0.11, 0, -14,
-  0, 0, 0, 1, 0,
+  0.33,
+  0.59,
+  0.11,
+  0,
+  -14,
+  0.33,
+  0.59,
+  0.11,
+  0,
+  -14,
+  0.33,
+  0.59,
+  0.11,
+  0,
+  -14,
+  0,
+  0,
+  0,
+  1,
+  0,
 ]);
 
 String formatBookWordCount(int chars, {required bool chinese}) {
@@ -69,7 +121,7 @@ class BookCoverThumbnail extends StatefulWidget {
 }
 
 class _BookCoverThumbnailState extends State<BookCoverThumbnail> {
-  Uint8List? _bytes;
+  _Cover? _cover;
   String? _loadedPath;
 
   @override
@@ -88,33 +140,19 @@ class _BookCoverThumbnailState extends State<BookCoverThumbnail> {
 
   void _syncCover() {
     final path = widget.coverBlobPath;
-    if (path == null || path.isEmpty) {
-      _bytes = null;
-      _loadedPath = null;
-      return;
-    }
-    if (_coverBytesCache.containsKey(path)) {
-      final cached = _coverBytesCache.remove(path);
-      _coverBytesCache[path] = cached;
-      _bytes = cached;
-      _loadedPath = path;
-      return;
-    }
-    _bytes = null;
     _loadedPath = path;
-    MoyueStorageService.instance.readBlobBytes(path).then((loaded) {
-      _rememberCover(path, loaded);
-      if (!mounted || _loadedPath != path) return;
-      setState(() => _bytes = loaded);
-    });
-  }
-
-  static void _rememberCover(String path, Uint8List? bytes) {
-    _coverBytesCache.remove(path);
-    _coverBytesCache[path] = bytes;
-    while (_coverBytesCache.length > _maxCachedCovers) {
-      _coverBytesCache.remove(_coverBytesCache.keys.first);
+    _cover = null;
+    if (path == null || path.isEmpty) return;
+    final cached = _coverBytesCache.remove(path);
+    if (cached != null) {
+      _coverBytesCache[path] = cached;
+      _cover = cached;
+      return;
     }
+    _loadCover(path).then((loaded) {
+      if (!mounted || _loadedPath != path || loaded == null) return;
+      setState(() => _cover = loaded);
+    });
   }
 
   @override
@@ -130,10 +168,16 @@ class _BookCoverThumbnailState extends State<BookCoverThumbnail> {
         : colors.onSurface.withValues(alpha: dark ? 0.16 : 0.12);
 
     Widget inner;
-    final bytes = _bytes;
-    if (bytes != null && bytes.isNotEmpty) {
+    final cover = _cover;
+    if (cover != null) {
       final img = Image.memory(
-        bytes,
+        cover.bytes,
+        cacheWidth: readerImageDecodeWidth(
+          source: cover.size,
+          display: Size(widget.width, widget.height),
+          pixelRatio: MediaQuery.devicePixelRatioOf(context),
+          fit: BoxFit.cover,
+        ),
         width: widget.width,
         height: widget.height,
         fit: BoxFit.cover,

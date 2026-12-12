@@ -74,6 +74,13 @@ class BookReaderEngine {
   BookIndexData get index => _index;
   int get chapterCount => _index.spine.length;
 
+  static BookReaderEngine openLocalEpub(BookIndexData index, String path) =>
+      BookReaderEngine._(
+        DocumentKind.epub,
+        index,
+        epub: EpubReaderSource.file(path),
+      );
+
   static BookReaderEngine openIndexedTxt({
     required BookIndexData index,
     required Future<String> Function(BookIndexData, int) readChapter,
@@ -207,7 +214,7 @@ class BookReaderEngine {
 
   int _estimateChapterBytes(BookChapterContent chapter) =>
       2 *
-      ((chapter.html?.length ?? 0) +
+      (chapter.htmlLength +
           chapter.paragraphs.fold<int>(0, (sum, text) => sum + text.length));
 
   void _rememberChapter(int index, BookChapterContent chapter) {

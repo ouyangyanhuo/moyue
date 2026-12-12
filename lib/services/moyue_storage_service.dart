@@ -51,8 +51,39 @@ class MoyueStorageService extends ChangeNotifier {
       ? _backend.readDocument(document)
       : _packages.readDocument(document);
 
+  Future<String?> readPageCache(
+    String id,
+    int chapter,
+    String signature,
+  ) async => (await _packages.index).readPageCache(id, chapter, signature);
+
+  Future<void> writePageCache(
+    String id,
+    int chapter,
+    String signature,
+    String pages,
+  ) async =>
+      (await _packages.index).writePageCache(id, chapter, signature, pages);
+
+  Future<void> clearBookCaches() => _packages.clearBookCaches();
+
+  Future<String?> localBookPath(ReadingDocument document) =>
+      _packages.localBookPath(document);
+
   Future<Uint8List> readDocumentBytes(ReadingDocument document) =>
       _packages.readDocumentBytes(document);
+
+  Future<Uint8List?> readBookCover(String path) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final preview = await (await _packages.index).coverPreview(path);
+        if (preview != null) return preview;
+      } on Object {
+        // Old books and cleared or unavailable caches use the original.
+      }
+    }
+    return readBlobBytes(path);
+  }
 
   Future<Uint8List?> readBlobBytes(String blobPath) =>
       _packages.readBlobBytes(blobPath);

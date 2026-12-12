@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:moyue_application/models/reading_document.dart';
 
 class FolderRecord {
@@ -171,6 +173,7 @@ class BookRecord {
     required this.tocJson,
     required this.spineJson,
     this.txtChapters = const [],
+    this.coverPreview,
   });
 
   final String documentId;
@@ -184,6 +187,7 @@ class BookRecord {
   final String tocJson;
   final String spineJson;
   final List<String> txtChapters;
+  final Uint8List? coverPreview;
 
   Map<String, Object?> toMap() => {
     'document_id': documentId,

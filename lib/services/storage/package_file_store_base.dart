@@ -14,3 +14,8 @@ abstract interface class PackageFileStore {
   /// 返回相对应用数据根的路径，使用 `/` 分隔；目录不存在时返回空列表。
   Future<List<String>> listFiles(String relativeDir);
 }
+
+/// Optional capability for streaming large local archives without copying.
+abstract interface class LocalPackageFileStore implements PackageFileStore {
+  Future<String> resolveLocalFile(String relativePath);
+}

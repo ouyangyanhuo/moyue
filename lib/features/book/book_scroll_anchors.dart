@@ -34,6 +34,30 @@ class BookScrollAnchors {
     return BookContentPosition(first.blockId, first.textOffsetAt(readingY));
   }
 
+  String excerpt(BookContentPosition? position) {
+    if (position == null) return '';
+    final block = _blocks[position.blockId];
+    if (block == null) return '';
+    final text = block
+        ._textRuns()
+        .map(
+          (run) => switch (run) {
+            RenderParagraph(:final text) => text.toPlainText(
+              includeSemanticsLabels: false,
+            ),
+            RenderEditable(:final text) =>
+              text?.toPlainText(includeSemanticsLabels: false) ?? '',
+            _ => '',
+          },
+        )
+        .join();
+    final start = (position.textOffset + block.indentLength).clamp(
+      0,
+      text.length,
+    );
+    return text.substring(start, (start + 64).clamp(start, text.length)).trim();
+  }
+
   double? pixelsFor(BookContentPosition position, ScrollPosition scroll) {
     final block = _blocks[position.blockId];
     final viewport = block == null ? null : _viewportOf(block);

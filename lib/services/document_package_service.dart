@@ -428,6 +428,19 @@ class DocumentPackageService {
     return decodeReadingDocument(document, await _files.readBytes(path));
   }
 
+  // Opening the library initializes the index. Cache maintenance should not
+  // create a new library/database when storage is unavailable.
+  Future<void> clearBookCaches() async {
+    await _index?.clearPageCache();
+  }
+
+  Future<String?> localBookPath(ReadingDocument document) async {
+    final store = _files;
+    final path = document.relativePath;
+    if (store is! LocalPackageFileStore || path == null) return null;
+    return store.resolveLocalFile(path);
+  }
+
   Future<Uint8List> readDocumentBytes(ReadingDocument document) async {
     final path = document.relativePath;
     if (path == null) throw StateError('文档路径不存在');
@@ -623,6 +636,7 @@ class DocumentPackageService {
         fallbackTitle: fallbackTitle,
       );
       String? coverBlobPath;
+      Uint8List? coverPreview;
       if (parsed.coverBytes != null && parsed.coverBytes!.isNotEmpty) {
         try {
           final prepared = await _prepareImageBlob(
@@ -632,6 +646,10 @@ class DocumentPackageService {
             pendingBlobWrites: pendingBlobWrites,
           );
           coverBlobPath = prepared.blobPath;
+          coverPreview = await _imageCompressor.coverPreview(
+            parsed.coverBytes!,
+            parsed.coverExtension ?? 'jpg',
+          );
           if (prepared.needsWrite) {
             filesToWrite[prepared.blobPath] = prepared.bytes;
           }
@@ -646,6 +664,7 @@ class DocumentPackageService {
           author: parsed.author,
           description: parsed.description,
           coverBlobPath: coverBlobPath,
+          coverPreview: coverPreview,
           encoding: null,
           chapterCount: parsed.spine.length,
           totalChars: parsed.totalChars,
