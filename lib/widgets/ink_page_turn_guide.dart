@@ -4,14 +4,21 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// Calculated result for a single Ink Mode page turn.
-typedef InkPageTurnPlan = ({
-  double targetPixels,
-  double guideY,
-  int direction,
-});
+typedef InkPageTurnPlan = ({double targetPixels, double guideY, int direction});
 
 /// Visual anchor state rendered by [InkPageTurnGuideOverlay].
 typedef InkPageTurnGuide = ({double y, int direction});
+
+/// The page indicator and the actual jump must use the same reading overlap.
+double inkPageTurnStep(double height, double textScale) {
+  final usable = math.max(120.0, height);
+  // Keep about 2.5 lines in common, capped at 35% on short screens.
+  final overlap = math.min(
+    math.max(64.0, 78.0 * textScale.clamp(0.8, 1.6)),
+    usable * 0.35,
+  );
+  return math.max(96.0, usable - overlap);
+}
 
 /// Computes a viewport-aware Ink Mode page step that excludes top/bottom chrome
 /// obstacles, preserves ~2.5 lines of reading overlap scaled by [textScale],
@@ -36,13 +43,7 @@ InkPageTurnPlan? computeInkPageTurnPlan({
     visibleTop + 120.0,
     viewportDimension - math.max(0.0, bottomObstacle),
   );
-  final usableHeight = math.max(120.0, visibleBottom - visibleTop);
-  // Keep ~2.5–3 lines (~78dp at 1.0x text scale) of overlap so the reader
-  // never misses lines or gets cut mid-line across page turns.
-  final overlap = (78.0 * textScale.clamp(0.8, 1.6))
-      .clamp(64.0, usableHeight * 0.35)
-      .toDouble();
-  final desiredStep = math.max(96.0, usableHeight - overlap);
+  final desiredStep = inkPageTurnStep(visibleBottom - visibleTop, textScale);
   final target = (currentPixels + dir * desiredStep)
       .clamp(minScrollExtent, maxScrollExtent)
       .toDouble();

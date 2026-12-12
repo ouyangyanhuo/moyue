@@ -97,6 +97,8 @@ class _MemoryBookStore implements PackageFileStore {
 Uint8List _buildSampleEpubBytes({
   String chapterOneExtra = '',
   bool hasSection = false,
+  Uint8List? cover,
+  String caption = '',
 }) {
   final archive = Archive();
   void addText(String name, String content) {
@@ -163,7 +165,7 @@ Uint8List _buildSampleEpubBytes({
 <body>
   <h1 style="text-align: center; color: #000000; background-color: #ffffff;">第一章 农场主假说</h1>
   <p style="color: red; font-size: 9px;">农场里有一群火鸡<a epub:type="noteref" href="#fn1">1</a>，每天上午十一点都会迎来食物。</p>
-  <p><img src="../images/cover.png" alt="插图"/></p>
+  <p>$caption<img src="../images/cover.png" alt="插图"/></p>
   <aside epub:type="footnote" id="fn1">这是关于物理规律普适性的著名思想实验。</aside>
   $chapterOneExtra
 </body>
@@ -179,8 +181,9 @@ Uint8List _buildSampleEpubBytes({
 </body>
 </html>''',
   );
+  cover ??= _tinyPng;
   archive.addFile(
-    ArchiveFile('OEBPS/images/cover.png', _tinyPng.length, _tinyPng),
+    ArchiveFile('OEBPS/images/cover.png', cover.length, cover),
   );
   return Uint8List.fromList(ZipEncoder().encode(archive));
 }
@@ -256,6 +259,33 @@ void main() {
           expected.segments.map((e) => (e.text, e.indented, e.isParagraphEnd)),
         );
       }
+    });
+
+    test('TXT 翻页后迟到的缓存不能让下一页重新显示上一页的内容', () {
+      const chapter = BookChapterContent(
+        chapterIndex: 0,
+        title: '',
+        charCount: 12,
+        paragraphs: ['abcdefghijkl'],
+      );
+      final pagination = TxtPagination([
+        for (var i = 0; i < 3; i++)
+          TxtBookPage(
+            pageIndex: i,
+            showChapterTitle: false,
+            segments: const [],
+            startCharOffset: i * 4,
+            endCharOffset: (i + 1) * 4,
+          ),
+      ]);
+      expect(pagination.addPage(), isTrue);
+      expect(pagination.addPage(), isTrue);
+      // Encoded breaks 4, 6, 8, 12 would repeat 'gh' on page three.
+      expect(pagination.restoreBreaks('[8,12,16,24]', chapter, false), isFalse);
+      expect(pagination.addPage(), isTrue);
+      expect(pagination.pages.last.startCharOffset, 8);
+      expect(pagination.restoreBreaks('[8,16,24]', chapter, false), isTrue);
+      expect(pagination.pages.last.segments.single.text, 'ijkl');
     });
 
     test('短题记保留在第一章，兼容已经跳过题记的旧索引', () async {
@@ -1151,6 +1181,125 @@ void main() {
       await tester.tap(find.text('UTF-8'));
       await tester.pumpAndSettle();
       expect(find.textContaining('被正确解码的正文'), findsOneWidget);
+    });
+
+    testWidgets('EPUB 长图跨页后重排仍停在图内原位置，连续翻页更新页码', (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      final bytes = _buildSampleEpubBytes(
+        // A 32 × 2400 PNG after a caption in the same paragraph.
+        caption: '图注',
+        cover: base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAACAAAAlgCAAAAADM0WqXAAAAY0lEQVR4nO3BAQEAAACC'
+          'IP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+          'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMCvATVvAAEnja1AAAAAAElFTkSu'
+          'QmCC',
+        ),
+        chapterOneExtra: '<p>文末的正文。</p>' * 50,
+      );
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BookReaderPage(
+              document: ReadingDocument(
+                id: 'widget-epub-tall-image',
+                title: '跨页长图',
+                content: '',
+                kind: DocumentKind.epub,
+                updatedAt: DateTime(2026),
+              ),
+              initialBytes: bytes,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final viewport = find.byKey(const ValueKey('epub-scroll-view-0'));
+      final image = find.descendant(
+        of: viewport,
+        matching: find.byWidgetPredicate((w) => w is BookScrollMarker && w.isImage),
+      );
+      double imageY() => tester.getTopLeft(image).dy;
+      int page() {
+        final label = tester.widget<Text>(
+          find.byKey(const ValueKey('book-page-indicator')),
+        );
+        return int.parse(label.data!.split('/').first.trim());
+      }
+
+      final step = tester.getSize(viewport).height - 78;
+      final start = imageY();
+      for (var i = 1; i <= 4; i++) {
+        await tester.tapAt(const Offset(720, 300));
+        await tester.pumpAndSettle();
+        expect(imageY(), closeTo(start - step * i, 1));
+        expect(page(), i + 1);
+      }
+      await tester.dragFrom(const Offset(200, 300), const Offset(450, 0));
+      await tester.pumpAndSettle();
+      expect(imageY(), closeTo(start - step * 3, 1));
+      expect(page(), 4);
+
+      final before = imageY();
+      await BookReaderPreferences.instance.update(
+        const BookReaderSettings(fontSize: 20),
+      );
+      await tester.pumpAndSettle();
+      expect(imageY(), closeTo(before, 1));
+
+      final chapterTitle = tester.widget<Text>(
+        find.byKey(const ValueKey('book-running-header')),
+      ).data!;
+      await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book-next-chapter-button')));
+      await tester.pumpAndSettle();
+      expect(viewport, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('书签 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(chapterTitle).last);
+      await tester.pumpAndSettle();
+      expect(imageY(), closeTo(before, 1));
+      await BookReaderPreferences.instance.update(const BookReaderSettings());
+    });
+
+    testWidgets('EPUB 图内书签在图片尺寸改变后按比例恢复，并兼容旧书签', (tester) async {
+      final scroll = ScrollController();
+      final anchors = BookScrollAnchors(() {});
+      addTearDown(scroll.dispose);
+      Widget chapter(double height) => MaterialApp(
+        home: SingleChildScrollView(
+          controller: scroll,
+          child: Column(
+            children: [
+              BookScrollMarker(
+                anchors: anchors,
+                blockId: 'image',
+                isImage: true,
+                child: SizedBox(height: height, width: 200),
+              ),
+              const SizedBox(height: 800),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpWidget(chapter(1200));
+      scroll.jumpTo(594);
+      await tester.pump();
+      final saved = BookContentPosition.decode(anchors.capture()!.encode())!;
+      expect(saved.imageFraction, closeTo(0.5, 0.001));
+      expect(anchors.pixelsFor(saved, scroll.position), closeTo(594, 0.1));
+      await tester.pumpWidget(chapter(2400));
+      expect(anchors.pixelsFor(saved, scroll.position), closeTo(1194, 0.1));
+      final old = BookContentPosition.decode('{"block":"image","offset":0}')!;
+      expect(anchors.pixelsFor(old, scroll.position), 0);
     });
 
     testWidgets('EPUB 目录能定位章内小节，正文中可以渲染内嵌图片', (tester) async {

@@ -241,6 +241,16 @@ class TxtPagination {
       if (values.isEmpty || values.length > 4096 || chapter.paragraphs.isEmpty) {
         return false;
       }
+      // The user may have turned pages while the cache was being read. A
+      // different prefix would make the next page repeat or skip visible text.
+      if (values.length < pages.length) return false;
+      for (var i = 0; i < pages.length; i++) {
+        final live = pages[i];
+        if (values[i] >> 1 != live.endCharOffset ||
+            values[i].isOdd != live.scrollable) {
+          return false;
+        }
+      }
       final restored = _IndexedPages(chapter, indent, values);
       final end = restored.starts.last + chapter.paragraphs.last.length;
       var previous = -1;

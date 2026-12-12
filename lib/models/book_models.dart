@@ -300,12 +300,23 @@ class BookChapterContent {
 
 @immutable
 class BookContentPosition {
-  const BookContentPosition(this.blockId, this.textOffset);
+  const BookContentPosition(
+    this.blockId,
+    this.textOffset, {
+    this.imageFraction,
+  });
 
   final String blockId;
   final int textOffset;
 
-  String encode() => jsonEncode({'block': blockId, 'offset': textOffset});
+  /// Relative position of the reading line within a potentially multi-page image.
+  final double? imageFraction;
+
+  String encode() => jsonEncode({
+    'block': blockId,
+    'offset': textOffset,
+    if (imageFraction != null) 'imageFraction': imageFraction,
+  });
 
   static BookContentPosition? decode(String? raw) {
     if (raw == null) return null;
@@ -313,7 +324,14 @@ class BookContentPosition {
       final value = jsonDecode(raw);
       if (value case {'block': final String block, 'offset': final int offset}
           when block.isNotEmpty && offset >= 0) {
-        return BookContentPosition(block, offset);
+        final fraction = value['imageFraction'];
+        return BookContentPosition(
+          block,
+          offset,
+          imageFraction: fraction is num && fraction >= 0 && fraction <= 1
+              ? fraction.toDouble()
+              : null,
+        );
       }
     } on FormatException {
       // Old bookmarks have no content address.

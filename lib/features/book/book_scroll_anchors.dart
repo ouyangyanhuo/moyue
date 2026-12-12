@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:moyue_application/models/book_models.dart';
 
-/// Tracks only the text blocks that are currently mounted in the viewport.
+/// Tracks only the text and image blocks that are currently mounted in the viewport.
 class BookScrollAnchors {
   BookScrollAnchors(this.onLayout);
 
@@ -24,13 +24,28 @@ class BookScrollAnchors {
           top >= viewportTop + viewport.size.height) {
         continue;
       }
-      if (firstTop == null || top < firstTop) {
+      // A mixed paragraph can contain a single inline placeholder spanning
+      // many screens. Its caret cannot distinguish positions inside the image.
+      final line = viewportTop + _readingInset;
+      if (block.isImage && top <= line) {
+        return BookContentPosition(
+          block.blockId,
+          0,
+          imageFraction: (line - top) / block.size.height,
+        );
+      }
+      if (firstTop == null ||
+          top < firstTop ||
+          (top == firstTop && block.isImage)) {
         first = block;
         firstTop = top;
-        readingY = viewportTop + _readingInset;
+        readingY = line;
       }
     }
     if (first == null) return null;
+    if (first.isImage) {
+      return BookContentPosition(first.blockId, 0, imageFraction: 0);
+    }
     return BookContentPosition(first.blockId, first.textOffsetAt(readingY));
   }
 
@@ -64,7 +79,13 @@ class BookScrollAnchors {
     if (block == null || viewport == null || !scroll.hasContentDimensions) {
       return null;
     }
-    final target = block.globalYFor(position.textOffset);
+    final target = block.isImage
+        ? block
+              .localToGlobal(
+                Offset(0, block.size.height * (position.imageFraction ?? 0)),
+              )
+              .dy
+        : block.globalYFor(position.textOffset);
     final viewportTop = viewport.localToGlobal(Offset.zero).dy;
     return (scroll.pixels + target - viewportTop - _readingInset).clamp(
       scroll.minScrollExtent,
@@ -84,6 +105,7 @@ class BookScrollMarker extends SingleChildRenderObjectWidget {
     required this.anchors,
     required this.blockId,
     this.indentLength = 0,
+    this.isImage = false,
     required super.child,
     super.key,
   });
@@ -91,25 +113,32 @@ class BookScrollMarker extends SingleChildRenderObjectWidget {
   final BookScrollAnchors anchors;
   final String blockId;
   final int indentLength;
+  final bool isImage;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _AnchorBox(anchors, blockId, indentLength);
+      _AnchorBox(anchors, blockId, indentLength, isImage);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
-    (renderObject as _AnchorBox).update(anchors, blockId, indentLength);
+    (renderObject as _AnchorBox).update(
+      anchors,
+      blockId,
+      indentLength,
+      isImage,
+    );
   }
 }
 
 class _AnchorBox extends RenderProxyBox {
-  _AnchorBox(this._anchors, this.blockId, this.indentLength);
+  _AnchorBox(this._anchors, this.blockId, this.indentLength, this.isImage);
 
   BookScrollAnchors _anchors;
   String blockId;
   int indentLength;
+  bool isImage;
 
-  void update(BookScrollAnchors anchors, String id, int indent) {
+  void update(BookScrollAnchors anchors, String id, int indent, bool image) {
     if (_anchors != anchors || blockId != id) {
       if (attached) _unregister();
       _anchors = anchors;
@@ -117,6 +146,7 @@ class _AnchorBox extends RenderProxyBox {
       if (attached) _register();
     }
     indentLength = indent;
+    isImage = image;
   }
 
   void _register() => _anchors._blocks[blockId] = this;
@@ -224,18 +254,25 @@ class BookEpubPositionFactory extends WidgetFactory {
   final bool Function(String) isReadingBlock;
 
   @override
+  Widget? buildImage(BuildTree tree, ImageMetadata data) {
+    final image = super.buildImage(tree, data);
+    final id = tree.element.id;
+    if (image == null || !isReadingBlock(id)) return image;
+    return BookScrollMarker(
+      anchors: anchors,
+      blockId: id,
+      isImage: true,
+      child: image,
+    );
+  }
+
+  @override
   void parse(BuildTree tree) {
     super.parse(tree);
     final id = tree.element.id;
-    if (!isReadingBlock(id)) return;
+    if (!isReadingBlock(id) || tree.element.localName == 'img') return;
     Widget marker(Widget child) =>
         BookScrollMarker(anchors: anchors, blockId: id, child: child);
-    if (tree.element.localName == 'img') {
-      tree.register(
-        BuildOp.inline(onRenderInlineBlock: (_, child) => marker(child)),
-      );
-      return;
-    }
     tree.register(
       BuildOp(
         onRenderBlock: (_, placeholder) =>

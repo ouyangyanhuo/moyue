@@ -322,13 +322,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       }
     }
     final engine = _engine;
-    final viewport = pos.viewportDimension;
-    final totalPages = viewport > 0
-        ? math.max(1, ((max - min + viewport) / viewport).ceil())
-        : 1;
-    final pageIdx = viewport > 0
-        ? ((targetPixels - min) / viewport).round().clamp(0, totalPages - 1)
-        : 0;
+    final (pageIdx, totalPages) = _scrollPageMetrics(pos);
     final bookFrac = engine == null
         ? _bookFraction
         : engine.index.bookFractionFor(
@@ -1134,6 +1128,23 @@ class _BookReaderPageState extends State<BookReaderPage>
     );
   }
 
+  double get _epubTextScale =>
+      (_settings.value.fontSize / 17.0).clamp(0.8, 1.5);
+
+  (int, int) _scrollPageMetrics(ScrollMetrics pos) {
+    final extent = pos.maxScrollExtent - pos.minScrollExtent;
+    if (pos.viewportDimension <= 0 || extent < 1) return (0, 1);
+    final step = inkPageTurnStep(pos.viewportDimension, _epubTextScale);
+    // The turn planner ignores a sub-pixel remainder and clamps the final
+    // jump to the end even when less than half a step is left.
+    final last = 1 + (extent - 1) ~/ step;
+    final offset = pos.pixels - pos.minScrollExtent;
+    final index = extent - offset < 1
+        ? last
+        : (offset / step).round().clamp(0, last - 1);
+    return (index, last + 1);
+  }
+
   InkPageTurnPlan? _computeEpubPagePlan(int direction) {
     if (!_scrollController.hasClients) return null;
     final pos = _scrollController.position;
@@ -1144,7 +1155,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       viewportDimension: pos.viewportDimension,
       topObstacle: 0,
       bottomObstacle: 0,
-      textScale: (_settings.value.fontSize / 17.0).clamp(0.8, 1.5),
+      textScale: _epubTextScale,
       direction: direction,
     );
   }
@@ -1435,16 +1446,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     final extent = pos.maxScrollExtent - pos.minScrollExtent;
     if (_pendingScrollTargetFraction != null && extent <= 0) return;
     final fraction = _scrollFraction(pos);
-    final viewport = pos.viewportDimension;
-    final totalPages = viewport > 0
-        ? math.max(1, ((extent + viewport) / viewport).ceil())
-        : 1;
-    final pageIdx = viewport > 0
-        ? ((pos.pixels - pos.minScrollExtent) / viewport).round().clamp(
-            0,
-            totalPages - 1,
-          )
-        : 0;
+    final (pageIdx, totalPages) = _scrollPageMetrics(pos);
     final bookFrac = engine.index.bookFractionFor(
       chapterIndex: _chapterIndex,
       chapterFraction: fraction,
@@ -1472,16 +1474,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   void _syncEpubMetrics() {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
-    final viewport = pos.viewportDimension;
-    if (viewport <= 0) return;
-    final totalPages = math.max(
-      1,
-      ((pos.maxScrollExtent - pos.minScrollExtent + viewport) / viewport)
-          .ceil(),
-    );
-    final pageIdx = ((pos.pixels - pos.minScrollExtent) / viewport)
-        .round()
-        .clamp(0, totalPages - 1);
+    final (pageIdx, totalPages) = _scrollPageMetrics(pos);
     if (totalPages != _epubTotalPages || pageIdx != _epubPageIndex) {
       _epubTotalPages = totalPages;
       _epubPageIndex = pageIdx;
@@ -1742,8 +1735,13 @@ class _BookReaderPageState extends State<BookReaderPage>
         in _bookmarksByChapter[_chapterIndex] ?? const <BookBookmark>[]) {
       final saved = bm.contentPosition;
       if (saved != null && content != null) {
-        if (saved.blockId == content.blockId &&
-            (saved.textOffset - content.textOffset).abs() <= 40) {
+        if (saved.blockId != content.blockId) continue;
+        if (saved.imageFraction != null || content.imageFraction != null) {
+          // Different pages of the same illustration all have text offset 0.
+          final delta =
+              (saved.imageFraction ?? 0) - (content.imageFraction ?? 0);
+          if (delta.abs() < 0.00001) return bm;
+        } else if ((saved.textOffset - content.textOffset).abs() <= 40) {
           return bm;
         }
       } else if ((bm.charOffset - anchor).abs() <= tolerance) {
@@ -3193,11 +3191,17 @@ class _BookReaderPageState extends State<BookReaderPage>
         final width = double.tryParse(element.attributes['width'] ?? '');
         final height = double.tryParse(element.attributes['height'] ?? '');
         final ratio = (width ?? 0) / (height ?? 0);
-        return _EpubInlineImage(
-          placeholderRatio: ratio.isFinite && ratio > 0 ? ratio : null,
-          archivePath: src,
-          engine: _engine!,
-          cache: _imageCache,
+        // Custom widgets bypass the HTML factory's buildImage hook.
+        return BookScrollMarker(
+          anchors: _scrollAnchors,
+          blockId: element.id,
+          isImage: true,
+          child: _EpubInlineImage(
+            placeholderRatio: ratio.isFinite && ratio > 0 ? ratio : null,
+            archivePath: src,
+            engine: _engine!,
+            cache: _imageCache,
+          ),
         );
       },
       onTapUrl: (url) => _handleEpubLink(url, chapter),
