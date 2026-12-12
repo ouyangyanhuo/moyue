@@ -142,7 +142,6 @@ TextEditingValue smartEdit(
   final start = a == 0 ? 0 : raw.lastIndexOf('\n', a - 1) + 1;
   final left = raw.substring(start, a);
   final right = raw.substring(b, (b + 1).clamp(b, raw.length));
-  final prefix = linePrefix.firstMatch(left)?[0];
   if (backspace && b == a + 1) {
     if (pairs[raw[a]] == right) return editRange(raw, a, b + 1, '');
     if (!inCode &&
@@ -159,8 +158,11 @@ TextEditingValue smartEdit(
     }
     final m = listPrefix.firstMatch(left);
     if (m != null) {
-      if (left == prefix && (right.isEmpty || right == '\n')) {
-        return editRange(raw, start, b, '');
+      if (left.substring(m.end).trim().isEmpty &&
+          (right.isEmpty || right == '\n' || right == '\r')) {
+        // Keep the Return when leaving an empty list item. A blank line
+        // separates the next paragraph from Markdown's lazy continuation.
+        return editRange(raw, start, b, m[6] == null ? '\n' : '');
       }
       final number = int.tryParse(m[4] ?? '');
       final marker = number != null

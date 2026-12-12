@@ -604,6 +604,20 @@ class LiveMarkdownController extends TextEditingController {
     }
   }
 
+  bool insertListNewline() {
+    final caret = selection;
+    if (!caret.isValid ||
+        !caret.isCollapsed ||
+        _composingStart != null ||
+        !active.value.any(
+          const {MdStyle.list, MdStyle.ordered, MdStyle.task}.contains,
+        )) {
+      return false;
+    }
+    value = editRange(text, caret.start, caret.end, '\n');
+    return true;
+  }
+
   @override
   set value(TextEditingValue next) {
     if (_updating || !_initialized) {
@@ -615,6 +629,7 @@ class LiveMarkdownController extends TextEditingController {
       super.value = next;
       return;
     }
+    final committing = _composingStart != null;
     final old = _composingStart ?? super.value;
     _composingStart = null;
     if (next.text == old.text) {
@@ -653,7 +668,8 @@ class LiveMarkdownController extends TextEditingController {
         old.text.codeUnitAt(a) == next.text.codeUnitAt(a)) {
       a++;
     }
-    final insert = next.text.substring(a, d);
+    final delta = next.text.substring(a, d);
+    final insert = delta == '\r\n' || delta == '\r' ? '\n' : delta;
     final raw = source.text;
     int from = start + projection.raw(a);
     int to = b == a ? from : start + projection.raw(b, before: true);
@@ -721,14 +737,32 @@ class LiveMarkdownController extends TextEditingController {
         from == start + last.innerEnd) {
       from = to = start + last.end;
     }
-    var change = smartEdit(
-      raw,
-      from,
-      to,
-      insert,
-      backspace: back,
-      inCode: inCode,
-    );
+    // A single IME update can commit the last word and the Return key.
+    // Apply the word first, then calculate the next marker at the new caret.
+    // Keep the operation atomic for undo and leave pasted blocks untouched.
+    final combinedReturn =
+        committing &&
+        insert.length > 1 &&
+        insert.endsWith('\n') &&
+        insert.indexOf('\n') == insert.length - 1;
+    TextEditingValue change;
+    if (combinedReturn) {
+      final word = insert
+          .substring(0, insert.length - 1)
+          .replaceFirst(RegExp(r'\r$'), '');
+      final committed = raw.replaceRange(from, to, word);
+      final caret = from + word.length;
+      change = smartEdit(committed, caret, caret, '\n', inCode: inCode);
+    } else {
+      change = smartEdit(
+        raw,
+        from,
+        to,
+        insert,
+        backspace: back,
+        inCode: inCode,
+      );
+    }
     if (live && insert == r'$' && a == b) {
       // Let the user finish the expression before it becomes an atomic widget.
       change = editRange(raw, from, to, insert);
@@ -752,7 +786,10 @@ class LiveMarkdownController extends TextEditingController {
         );
       }
     }
-    if (_pending.isNotEmpty && insert.isNotEmpty && insert != '\n' && a == b) {
+    if (_pending.isNotEmpty &&
+        insert.isNotEmpty &&
+        !insert.contains('\n') &&
+        a == b) {
       final open = _pending.map(_delimiter).join();
       final close = _pending.toList().reversed.map(_delimiter).join();
       change = editRange(
@@ -792,7 +829,7 @@ class LiveMarkdownController extends TextEditingController {
       onSlash?.call(
         RegExp(r'^/[\w\u3400-\u9fff]*$').hasMatch(line) ? line : '',
       );
-      if (insert.contains('\n') && !inCode) {
+      if (!combinedReturn && insert.contains('\n') && !inCode) {
         final converted = structuredPaste(insert);
         if (converted != null) {
           onStructuredPaste?.call(converted, from, from + insert.length);

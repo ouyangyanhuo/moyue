@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/rendering.dart' show RenderEditable;
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:moyue_application/features/editor/editor_intelligence.dart';
 import 'package:moyue_application/features/editor/live_markdown.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
@@ -93,6 +95,96 @@ void main() {
     expect(e.source.text, '**今天**下雨');
     expect(e.text, '今天下雨');
   });
+  testWidgets('工具栏创建列表后通过输入法连续换行和退出', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    final field = find.byType(TextField).last;
+    await tester.showKeyboard(field);
+    await tester.pump();
+    final c =
+        tester.widget<TextField>(field).controller! as LiveMarkdownController;
+    await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
+    await tester.pump();
+    expect(c.source.text, '- ');
+    Future<void> type(String s) async {
+      tester.testTextInput.updateEditingValue(
+        editRange(c.text, c.selection.start, c.selection.end, s),
+      );
+      await tester.pump();
+    }
+
+    await type('甲');
+    await type('\n');
+    expect(c.source.text, '- 甲\n- ');
+    expect(c.text, '• 甲\n• ');
+    await type('乙');
+    await type('\n');
+    expect(c.source.text, '- 甲\n- 乙\n- ');
+    await type('\n');
+    await type('段落');
+    expect(c.source.text, '- 甲\n- 乙\n\n段落');
+    expect(md.markdownToHtml(c.source.text), contains('</ul>\n<p>段落</p>'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('创建列表后实体键盘回车继续下一项', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    final field = find.byType(TextField).last;
+    await tester.showKeyboard(field);
+    final e =
+        tester.widget<TextField>(field).controller! as LiveMarkdownController;
+    e.toggle(MdStyle.list);
+    input(e, '甲');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(e.source.text, '- 甲\n- ');
+    await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+    await tester.pump();
+    expect(e.source.text, '- 甲\n\n');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('列表中输入法同时提交中文与回车时仍续行', () {
+    final e = editor();
+    e.toggle(MdStyle.ordered);
+    e.value = const TextEditingValue(
+      text: '1. ni',
+      selection: TextSelection.collapsed(offset: 5),
+      composing: TextRange(start: 3, end: 5),
+    );
+    e.value = const TextEditingValue(
+      text: '1. 你\n',
+      selection: TextSelection.collapsed(offset: 5),
+    );
+    expect(e.source.text, '1. 你\n2. ');
+    e.undo();
+    expect(e.source.text, '1. ');
+  });
+
+  test('新建空列表时回车要移动光标，退出后可以继续写普通段落', () {
+    for (final live in [true, false]) {
+      for (final kind in [MdStyle.list, MdStyle.ordered, MdStyle.task]) {
+        final e = editor('', live);
+        e.toggle(kind);
+        input(e, '\n');
+        expect(e.text, '\n');
+        expect(e.selection.extentOffset, 1);
+        input(e, '正文');
+        expect(e.source.text, '\n正文');
+      }
+    }
+  });
+
+  test('列表中按回车可分开当前项，待办续行保留缩进并取消勾选', () {
+    for (final live in [true, false]) {
+      final e = editor('  - [x] 第一第二', live);
+      e.selection = TextSelection.collapsed(offset: e.text.indexOf('第二'));
+      input(e, '\r\n');
+      expect(e.source.text, '  - [x] 第一\n  - [ ] 第二');
+      expect(e.selection.extentOffset, e.text.indexOf('第二'));
+    }
+  });
+
   test('任务、数字列表、引用续行和退出，配对符号及退格', () {
     for (final (before, after) in [
       ('- [x] 写完', '- [ ] '),
@@ -103,7 +195,10 @@ void main() {
       input(e, '\n');
       expect(e.source.text, '$before\n$after');
       input(e, '\n');
-      expect(e.source.text, '$before\n');
+      expect(
+        e.source.text,
+        before.startsWith('>') ? '$before\n' : '$before\n\n',
+      );
     }
     final e = editor();
     input(e, '（');

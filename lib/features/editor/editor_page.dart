@@ -1161,6 +1161,24 @@ class _EditorCanvas extends StatelessWidget {
   final ScrollController bodyScrollController;
   final ValueNotifier<double> bottomScrollClearance;
 
+  KeyEventResult _onBodyKey(FocusNode _, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event is KeyUpEvent ||
+        (event.logicalKey != LogicalKeyboardKey.enter &&
+            event.logicalKey != LogicalKeyboardKey.numpadEnter) ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    // Consume only list returns. In particular, Enter may belong to the IME
+    // candidate window while a word is still being composed.
+    return body.insertListNewline()
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1333,50 +1351,57 @@ class _EditorCanvas extends StatelessWidget {
                                     onTapBody(e.position);
                                   }
                                 },
-                                child: TextField(
-                                  contextMenuBuilder: menu,
-                                  key: const ValueKey('editor-body-min-height'),
-                                  controller: body,
-                                  focusNode: bodyFocus,
-                                  undoController: bodyUndo,
-                                  maxLines: null,
-                                  minLines: body.count == 1 ? minLines : 1,
-                                  scrollPhysics:
-                                      const NeverScrollableScrollPhysics(),
-                                  textAlignVertical: TextAlignVertical.top,
-                                  keyboardType: TextInputType.multiline,
-                                  textCapitalization:
-                                      TextCapitalization.sentences,
-                                  scrollPadding: const EdgeInsets.fromLTRB(
-                                    20,
-                                    24,
-                                    20,
-                                    96,
-                                  ),
-                                  style: bodyStyle,
-                                  // The base line height is a minimum. Inline blocks
-                                  // and large headings must expand their own line.
-                                  selectionHeightStyle: body.live
-                                      ? BoxHeightStyle.tight
-                                      : null,
-                                  strutStyle: body.live
-                                      ? const StrutStyle(
-                                          forceStrutHeight: false,
-                                        )
-                                      : null,
-                                  decoration: InputDecoration(
-                                    hintText: l10n.startWriting,
-                                    filled: false,
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    // 保持固定的内边距，不再在 InputDecorator 外部叠加
-                                    // 键盘高度裁剪视口，彻底消除键盘升降时的空白遮罩层。
-                                    contentPadding: body.count == 1
-                                        ? bodyContentPadding
-                                        : const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                          ),
+                                child: Focus(
+                                  canRequestFocus: false,
+                                  onKeyEvent: _onBodyKey,
+                                  child: TextField(
+                                    contextMenuBuilder: menu,
+                                    key: const ValueKey(
+                                      'editor-body-min-height',
+                                    ),
+                                    controller: body,
+                                    focusNode: bodyFocus,
+                                    undoController: bodyUndo,
+                                    maxLines: null,
+                                    minLines: body.count == 1 ? minLines : 1,
+                                    scrollPhysics:
+                                        const NeverScrollableScrollPhysics(),
+                                    textAlignVertical: TextAlignVertical.top,
+                                    keyboardType: TextInputType.multiline,
+                                    textInputAction: TextInputAction.newline,
+                                    textCapitalization:
+                                        TextCapitalization.sentences,
+                                    scrollPadding: const EdgeInsets.fromLTRB(
+                                      20,
+                                      24,
+                                      20,
+                                      96,
+                                    ),
+                                    style: bodyStyle,
+                                    // The base line height is a minimum. Inline blocks
+                                    // and large headings must expand their own line.
+                                    selectionHeightStyle: body.live
+                                        ? BoxHeightStyle.tight
+                                        : null,
+                                    strutStyle: body.live
+                                        ? const StrutStyle(
+                                            forceStrutHeight: false,
+                                          )
+                                        : null,
+                                    decoration: InputDecoration(
+                                      hintText: l10n.startWriting,
+                                      filled: false,
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      // 保持固定的内边距，不再在 InputDecorator 外部叠加
+                                      // 键盘高度裁剪视口，彻底消除键盘升降时的空白遮罩层。
+                                      contentPadding: body.count == 1
+                                          ? bodyContentPadding
+                                          : const EdgeInsets.symmetric(
+                                              horizontal: 20,
+                                            ),
+                                    ),
                                   ),
                                 ),
                               ),
