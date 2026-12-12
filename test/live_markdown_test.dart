@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderEditable;
+import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/features/editor/editor_intelligence.dart';
 import 'package:moyue_application/features/editor/live_markdown.dart';
@@ -69,14 +73,12 @@ void main() {
       selection: TextSelection.collapsed(offset: 2),
     );
     expect(e.source.text, '**中汉文**');
-    e.changeMode(false);
-    expect(e.text, '**中汉文**');
+    expect(editor(e.source.text, false).text, '**中汉文**');
     e.undo();
-    expect(e.text, '**中文**');
+    expect(e.source.text, '**中文**');
     e.undo();
     expect(e.text, '中文');
     e.undo(redo: true);
-    e.changeMode(true);
     expect(e.source.text, '**中文**');
   });
   test('无选区先启用样式，继续输入并结束样式不产生占位文字', () {
@@ -201,9 +203,7 @@ void main() {
     expect(e.end, greaterThan(offset));
     input(e, '重点');
     expect(e.source.text, raw.replaceRange(offset, offset, '重点'));
-    e.changeMode(false);
-    expect(e.selection.start, offset + 2);
-    e.changeMode(true);
+    expect(e.start + e.projection.raw(e.selection.start), offset + 2);
     expect(e.source.selection.start, offset + 2);
   });
 
@@ -234,6 +234,15 @@ void main() {
     final e =
         tester.widget<TextField>(body).controller! as LiveMarkdownController;
     expect(e.text, startsWith('标题\n\uFFFC'));
+    await tester.pumpAndSettle();
+    // Pasting the full sample reveals its last line. Return to the task row.
+    tester
+        .widget<CustomScrollView>(
+          find.byKey(const ValueKey('editor-body-scroll')),
+        )
+        .controller!
+        .jumpTo(0);
+    await tester.pump();
     expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
     await tester.tap(find.byIcon(Icons.check_box_outline_blank));
     await tester.pump();
@@ -250,7 +259,7 @@ void main() {
     expect(e.source.text, contains('[ ]'));
     await tester.pumpWidget(const SizedBox());
   });
-  testWidgets('斜杠菜单过滤并插入，源码切换不改正文', (tester) async {
+  testWidgets('斜杠菜单过滤并插入，源码模式显示完整标记', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
     final body = find.byType(TextField).last;
     await tester.enterText(body, '/task');
@@ -260,9 +269,167 @@ void main() {
     final e =
         tester.widget<TextField>(body).controller! as LiveMarkdownController;
     expect(e.source.text, '- [ ] ');
-    e.changeMode(false);
+    expect(editor(e.source.text, false).text, '- [ ] ');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('新增表格行保留分隔行和列数，粘贴的单元格换行不拆行', () {
+    const original = '| 日期 | 事项 |\n| :--- | ---: |\n| 一 | 运动 |';
+    final value = insertTableRow(
+      const TextEditingValue(
+        text: original,
+        selection: TextSelection.collapsed(offset: 2),
+      ),
+    );
+    expect(value.text, '| 日期 | 事项 |\n| :--- | ---: |\n|  |  |\n| 一 | 运动 |');
+    expect(value.text[value.selection.start - 1], ' ');
+    expect(
+      insertTableCellBreak(const TextEditingValue(text: original)).text,
+      endsWith('运动 <br>|'),
+    );
+    expect(
+      htmlToMarkdown(
+        '<table><tr><th>A</th><th>B</th></tr><tr><td>上<br>下</td><td>二</td></tr></table>',
+      ),
+      contains('| 上<br>下 | 二 |'),
+    );
+  });
+
+  testWidgets('即时排版为表格和大标题留足行高，长单元格折行并支持显式换行', (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    final field = find.byType(TextField).last;
+    const raw =
+        '# 标题\n前文\n| A | B |\n| --- | --- |\n| 第一行<br>第二行 | 这里是一段很长的文字用来验证窄屏下表格中的段落可以自动折行 |\n后文';
+    await tester.enterText(field, raw);
     await tester.pump();
-    expect(e.text, '- [ ] ');
+    final c =
+        tester.widget<TextField>(field).controller! as LiveMarkdownController;
+    final render = tester
+        .state<EditableTextState>(find.byType(EditableText).last)
+        .renderEditable;
+    Rect bounds(RenderEditable box, String value) {
+      final i = c.text.indexOf(value);
+      final selection = TextSelection(
+        baseOffset: i,
+        extentOffset: i + value.length,
+      );
+      return box
+          .getBoxesForSelection(selection)
+          .first
+          .toRect()
+          .shift(box.localToGlobal(Offset.zero));
+    }
+
+    final table = find.byType(Table);
+    expect(table, findsOneWidget);
+    final rect = tester.getRect(table);
+    expect(rect.top, greaterThanOrEqualTo(bounds(render, '前文').bottom - 1));
+    expect(rect.bottom, lessThanOrEqualTo(bounds(render, '后文').top + 1));
+    expect(
+      bounds(render, '标题').bottom,
+      lessThanOrEqualTo(bounds(render, '前文').top + 1),
+    );
+    final cells = find.descendant(of: table, matching: find.byType(RichText));
+    final cellText = tester
+        .widgetList<RichText>(cells)
+        .map((w) => w.text.toPlainText())
+        .join();
+    expect(cellText, contains('第一行\n第二行'));
+    expect(
+      tester.getSize(cells.last).height,
+      greaterThan(tester.getSize(cells.first).height * 2),
+    );
+    await tester.tapAt(rect.center);
+    await tester.pump(const Duration(milliseconds: 320));
+    await tester.pump();
+    expect(find.text('单元格换行'), findsOneWidget);
+    expect(find.text('新增一行'), findsOneWidget);
+    final dialog = find.byType(AlertDialog);
+    final controller = tester
+        .widget<TextField>(
+          find.descendant(of: dialog, matching: find.byType(TextField)),
+        )
+        .controller!;
+    controller.selection = TextSelection.collapsed(
+      offset: controller.text.indexOf('一行'),
+    );
+    await tester.tap(find.text('单元格换行'));
+    await tester.pump();
+    expect(controller.text, contains('第<br>一行'));
+    await tester.tap(find.text('新增一行'));
+    await tester.pump();
+    expect(controller.text, endsWith('\n|  |  |'));
+    await tester.tap(find.descendant(of: dialog, matching: find.text('保存')));
+    await tester.pumpAndSettle();
+    expect(c.source.text, endsWith('\n|  |  |\n后文'));
+    expect(find.byType(Table), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('更多菜单只保留查找、统计、生成标题和复制全文', (tester) async {
+    for (final mode in MarkdownEditorMode.values) {
+      final display = MoyueDisplayPreferences()..setMarkdownEditorMode(mode);
+      addTearDown(display.dispose);
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: const MaterialApp(home: MarkdownEditorPage()),
+        ),
+      );
+      await tester.tap(find.bySemanticsLabel('更多编辑操作'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widgetList<ListTile>(find.byType(ListTile))
+            .map((w) => (w.title! as Text).data),
+        ['查找与替换', '文章统计', '生成标题', '复制全文（Markdown）'],
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('自适应的 Markdown 和 HTML 使用书库背景，独立配色保留专属底色', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    for (final kind in [DocumentKind.html, DocumentKind.markdown]) {
+      final doc = ReadingDocument(
+        id: kind.name,
+        title: '背景',
+        content: kind == DocumentKind.html ? '<p>内容</p>' : '内容',
+        kind: kind,
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: ReaderDetailPage(
+              key: ValueKey(kind),
+              document: doc,
+              readOnly: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MoyueBackdrop), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('moyue-normal-backdrop')),
+        findsOneWidget,
+      );
+    }
+    display.setMarkdownThemeId('github-dark');
+    await tester.pumpAndSettle();
+    expect(find.byType(MoyueBackdrop), findsNothing);
+    expect(
+      tester.widget<MoyuePaperSurface>(find.byType(MoyuePaperSurface)).color,
+      const Color(0xff0d1117),
+    );
     await tester.pumpWidget(const SizedBox());
   });
 }

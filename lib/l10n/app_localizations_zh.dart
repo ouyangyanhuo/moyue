@@ -1051,6 +1051,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorOriginal => '编辑原文';
 
   @override
+  String get editorCellBreak => '单元格换行';
+
+  @override
+  String get editorAddRow => '新增一行';
+
+  @override
   String get editorTableHeader => '列';
 
   @override
@@ -1058,9 +1064,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorReplaceImage => '替换图片';
-
-  @override
-  String get editorSelectAll => '全选正文';
 
   @override
   String get editorCopyAll => '复制全文（Markdown）';
@@ -1100,9 +1103,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorStats => '文章统计';
-
-  @override
-  String get editorExport => '导出 Markdown';
 
   @override
   String get editorPaste => '智能粘贴';

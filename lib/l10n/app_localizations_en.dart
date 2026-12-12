@@ -1123,6 +1123,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorOriginal => 'Edit Markdown source';
 
   @override
+  String get editorCellBreak => 'Cell break';
+
+  @override
+  String get editorAddRow => 'Add row';
+
+  @override
   String get editorTableHeader => 'Column';
 
   @override
@@ -1130,9 +1136,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorReplaceImage => 'Replace image';
-
-  @override
-  String get editorSelectAll => 'Select entire document';
 
   @override
   String get editorCopyAll => 'Copy entire Markdown document';
@@ -1174,9 +1177,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorStats => 'Document statistics';
-
-  @override
-  String get editorExport => 'Export Markdown';
 
   @override
   String get editorPaste => 'Smart paste';

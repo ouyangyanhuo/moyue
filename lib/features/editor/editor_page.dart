@@ -5,12 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:markdown/markdown.dart' as md;
 
-import '../../services/system_share_service.dart';
 import '../reader/markdown_math.dart';
 import 'editor_intelligence.dart';
 import 'live_markdown.dart';
 
 import 'dart:math' as math;
+import 'dart:ui' show BoxHeightStyle;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart'
@@ -1166,7 +1166,10 @@ class _EditorCanvas extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final inkMode = MoyueMotion.isInkModeOf(context);
-    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.7);
+    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(
+      height: 1.7,
+      leadingDistribution: TextLeadingDistribution.even,
+    );
     const bodyContentPadding = EdgeInsets.fromLTRB(20, 16, 20, 24);
     final scaledBodyFontSize = MediaQuery.textScalerOf(context)
         .scale(bodyStyle?.fontSize ?? 16.0);
@@ -1351,6 +1354,16 @@ class _EditorCanvas extends StatelessWidget {
                                     96,
                                   ),
                                   style: bodyStyle,
+                                  // The base line height is a minimum. Inline blocks
+                                  // and large headings must expand their own line.
+                                  selectionHeightStyle: body.live
+                                      ? BoxHeightStyle.tight
+                                      : null,
+                                  strutStyle: body.live
+                                      ? const StrutStyle(
+                                          forceStrutHeight: false,
+                                        )
+                                      : null,
                                   decoration: InputDecoration(
                                     hintText: l10n.startWriting,
                                     filled: false,
@@ -1404,47 +1417,49 @@ class _PreviewCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = moyueMarkdownPaletteOf(context);
-    return MoyuePaperSurface(
-      color: palette.surface,
-      child: Markdown(
-        data: body,
-        selectable: true,
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
-        inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
-        blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
-        builders: {
-          'pre': buildMoyueCodeBlockBuilder(context),
-          ...buildMoyueMarkdownMathBuilders(),
-        },
-        imageBuilder: (uri, title, alt) {
-          final current = document;
-          if (current == null) return const SizedBox.shrink();
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: StableReaderImage(
-              cacheKey: 'editor:${current.id}:${uri.toString()}',
-              sessionCache: imageCache,
-              loader: () => MoyueStorageService.instance.readLinkedResource(
-                current,
-                uri.toString(),
-              ),
-              semanticLabel: alt,
-              onTapImage: (payload) => unawaited(
-                ImageLightbox.show(
-                  context,
-                  payload.bytes,
-                  sourceRect: payload.sourceRect,
-                  intrinsicSize: payload.intrinsicSize,
-                  sourceBorderRadius: BorderRadius.circular(12),
-                  previewCacheWidth: payload.previewCacheWidth,
-                ),
+    final preview = Markdown(
+      data: body,
+      selectable: true,
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
+      inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
+      blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
+      builders: {
+        'pre': buildMoyueCodeBlockBuilder(context),
+        ...buildMoyueMarkdownMathBuilders(),
+      },
+      imageBuilder: (uri, title, alt) {
+        final current = document;
+        if (current == null) return const SizedBox.shrink();
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: StableReaderImage(
+            cacheKey: 'editor:${current.id}:${uri.toString()}',
+            sessionCache: imageCache,
+            loader: () => MoyueStorageService.instance.readLinkedResource(
+              current,
+              uri.toString(),
+            ),
+            semanticLabel: alt,
+            onTapImage: (payload) => unawaited(
+              ImageLightbox.show(
+                context,
+                payload.bytes,
+                sourceRect: payload.sourceRect,
+                intrinsicSize: payload.intrinsicSize,
+                sourceBorderRadius: BorderRadius.circular(12),
+                previewCacheWidth: payload.previewCacheWidth,
               ),
             ),
-          );
-        },
-        styleSheet: buildMoyueMarkdownStyleSheet(context),
-      ),
+          ),
+        );
+      },
+      styleSheet: buildMoyueMarkdownStyleSheet(context),
+    );
+    // The editor already paints the shared backdrop behind both canvases.
+    if (usesAdaptiveReaderPaper(context)) return preview;
+    return MoyuePaperSurface(
+      color: moyueMarkdownPaletteOf(context).surface,
+      child: preview,
     );
   }
 }

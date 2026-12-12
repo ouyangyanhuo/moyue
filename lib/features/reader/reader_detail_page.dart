@@ -647,6 +647,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final readerBottomInset =
         MediaQuery.paddingOf(context).bottom + (inkBookLayout ? 52 : 92);
     final horizontalInset = inkBookLayout ? 26.0 : 24.0;
+    final adaptivePaper = usesAdaptiveReaderPaper(context);
     final readerSurface = _document.kind == DocumentKind.markdown
         ? moyueMarkdownPaletteOf(context).surface
         : theme.colorScheme.surface;
@@ -967,8 +968,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                         children: [
                           Positioned.fill(
                             child: useWebView || inkMode
-                                ? ColoredBox(
+                                ? MoyuePaperSurface(
                                     color: readerSurface,
+                                    useAppBackdrop: adaptivePaper,
                                     child: readerContent,
                                   )
                                 : ReaderOverlayToneSampler(
@@ -985,6 +987,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                     onChanged: _updateOverlayTone,
                                     child: MoyuePaperSurface(
                                       color: readerSurface,
+                                      useAppBackdrop: adaptivePaper,
                                       child: readerContent,
                                     ),
                                   ),

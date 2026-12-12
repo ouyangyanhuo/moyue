@@ -69,7 +69,8 @@ class MoyueBackdrop extends StatelessWidget {
     if (isInk) return const _InkPaperBackdrop();
 
     final appearance =
-        appearanceOverride ?? DisplayPreferencesScope.paperAppearanceOf(context);
+        appearanceOverride ??
+        DisplayPreferencesScope.paperAppearanceOf(context);
     final dark = theme.brightness == Brightness.dark;
     final palette = _paperPalette(appearance.style);
     final accentWash = theme.colorScheme.primary.withValues(
@@ -155,11 +156,13 @@ class MoyuePaperSurface extends StatelessWidget {
   const MoyuePaperSurface({
     required this.color,
     required this.child,
+    this.useAppBackdrop = false,
     super.key,
   });
 
   final Color color;
   final Widget child;
+  final bool useAppBackdrop;
 
   @override
   Widget build(BuildContext context) {
@@ -172,18 +175,20 @@ class MoyuePaperSurface extends StatelessWidget {
       children: [
         Positioned.fill(
           child: IgnorePointer(
-            child: RepaintBoundary(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: color,
-                  image: moyuePaperGrain(
-                    color,
-                    style: appearance.style,
-                    strength: appearance.strength,
+            child: useAppBackdrop
+                ? const MoyueBackdrop()
+                : RepaintBoundary(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: color,
+                        image: moyuePaperGrain(
+                          color,
+                          style: appearance.style,
+                          strength: appearance.strength,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
           ),
         ),
         child,

@@ -196,6 +196,51 @@ TextEditingValue smartEdit(
   return editRange(raw, a, b, added);
 }
 
+/// Keep the break inside a cell even when a new dialog places the caret
+/// after the last pipe. The alignment row must remain valid Markdown.
+TextEditingValue insertTableCellBreak(TextEditingValue value) {
+  final text = value.text;
+  int pos = value.selection.isValid ? value.selection.end : text.length;
+  int start = pos == 0 ? 0 : text.lastIndexOf('\n', pos - 1) + 1;
+  if (start > 0 && start == text.indexOf('\n') + 1) {
+    pos = start - 1;
+    start = 0;
+  }
+  final newline = text.indexOf('\n', pos);
+  final line = text.substring(start, newline < 0 ? text.length : newline);
+  final trimmed = line.trimRight();
+  if (trimmed.endsWith('|') &&
+      !trimmed.endsWith(r'\|') &&
+      pos >= start + trimmed.length) {
+    pos = start + trimmed.length - 1;
+  } else if (line.trimLeft().startsWith('|') &&
+      pos <= start + line.indexOf('|')) {
+    pos = start + line.indexOf('|') + 1;
+  }
+  return editRange(text, pos, pos, '<br>');
+}
+
+/// Add a row below the current row, keeping the header and separator together.
+TextEditingValue insertTableRow(TextEditingValue value) {
+  final text = value.text;
+  final lines = text.split('\n');
+  // The separator contains no escaped pipes or inline formatting.
+  final separator = lines.length > 1 ? lines[1].trim() : lines.first.trim();
+  final columns = separator
+      .replaceFirst(RegExp(r'^\|'), '')
+      .replaceFirst(RegExp(r'\|$'), '')
+      .split('|')
+      .length;
+  final cursor = value.selection.isValid ? value.selection.end : text.length;
+  final headerEnd = lines.length > 1
+      ? lines.first.length + 1 + lines[1].length
+      : 0;
+  final end = text.indexOf('\n', cursor < headerEnd ? headerEnd : cursor);
+  final offset = end < 0 ? text.length : end;
+  final row = '\n|${'  |' * columns}';
+  return editRange(text, offset, offset, row, caret: offset + 3);
+}
+
 String? structuredPaste(String text) {
   final lines = text.trimRight().split(RegExp(r'\r?\n'));
   if (lines.length < 2 || lines.first.trim().startsWith('```')) return null;
@@ -242,7 +287,7 @@ String htmlToMarkdown(String source) {
         '${node.parent?.localName == 'ol' ? '${node.parent!.children.indexOf(node) + 1}.' : '-'} ${body.trim()}\n',
       'a' when RegExp(r'^https?://').hasMatch(node.attributes['href'] ?? '') =>
         '[$body](${node.attributes['href']})',
-      'td' || 'th' => '$body\t',
+      'td' || 'th' => '${body.trim().replaceAll(RegExp(r"\r?\n"), "<br>")}\t',
       'tr' => '${body.trimRight()}\n',
       'table' => structuredPaste(body) ?? body,
       _ => body,

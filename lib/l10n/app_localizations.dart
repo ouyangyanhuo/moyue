@@ -2036,6 +2036,18 @@ abstract class AppLocalizations {
   /// **'Edit Markdown source'**
   String get editorOriginal;
 
+  /// No description provided for @editorCellBreak.
+  ///
+  /// In en, this message translates to:
+  /// **'Cell break'**
+  String get editorCellBreak;
+
+  /// No description provided for @editorAddRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Add row'**
+  String get editorAddRow;
+
   /// No description provided for @editorTableHeader.
   ///
   /// In en, this message translates to:
@@ -2053,12 +2065,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Replace image'**
   String get editorReplaceImage;
-
-  /// No description provided for @editorSelectAll.
-  ///
-  /// In en, this message translates to:
-  /// **'Select entire document'**
-  String get editorSelectAll;
 
   /// No description provided for @editorCopyAll.
   ///
@@ -2137,12 +2143,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Document statistics'**
   String get editorStats;
-
-  /// No description provided for @editorExport.
-  ///
-  /// In en, this message translates to:
-  /// **'Export Markdown'**
-  String get editorExport;
 
   /// No description provided for @editorPaste.
   ///

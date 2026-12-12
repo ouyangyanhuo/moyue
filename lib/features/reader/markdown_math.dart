@@ -432,6 +432,7 @@ List<md.BlockSyntax> buildMoyueMarkdownBlockSyntaxes() => <md.BlockSyntax>[
 ];
 
 List<md.InlineSyntax> buildMoyueMarkdownInlineSyntaxes() => <md.InlineSyntax>[
+  _MarkdownLineBreakSyntax(),
   MoyueBracketInlineLatexSyntax(),
   MoyueDollarInlineLatexSyntax(),
 ];
@@ -441,6 +442,19 @@ Map<String, MarkdownElementBuilder> buildMoyueMarkdownMathBuilders() =>
       moyueInlineLatexTag: MoyueLatexBuilder(display: false),
       moyueBlockLatexTag: MoyueLatexBuilder(display: true),
     };
+
+// A raw newline ends a Markdown table row. Interpret explicit line breaks
+// without enabling arbitrary HTML or modifying code spans.
+class _MarkdownLineBreakSyntax extends md.InlineSyntax {
+  _MarkdownLineBreakSyntax()
+    : super(r'<[bB][rR]\s*/?>', startCharacter: 0x3C);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Element.empty('br'));
+    return true;
+  }
+}
 
 /// Parses standalone `$$ ... $$` and `\[ ... \]` display equations.
 /// Both one-line and multiline forms are accepted.

@@ -20,6 +20,10 @@ MoyueMarkdownThemeDefinition moyueMarkdownThemeOf(BuildContext context) {
   return MoyueMarkdownThemeRegistry.resolve(id);
 }
 
+bool usesAdaptiveReaderPaper(BuildContext context) =>
+    !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) &&
+    moyueMarkdownThemeOf(context).id == MoyueMarkdownThemeRegistry.defaultThemeId;
+
 MoyueMarkdownPalette moyueMarkdownPaletteOf(BuildContext context) =>
     (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false)
     ? _inkMarkdownPalette(Theme.of(context))
@@ -323,6 +327,7 @@ MarkdownStyleSheet buildMoyueMarkdownStyleSheet(BuildContext context) {
     ),
     tableBody: secondaryBody,
     tableHeadAlign: TextAlign.start,
+    tableColumnWidth: const FlexColumnWidth(),
     tablePadding: const EdgeInsets.symmetric(vertical: 9),
     tableBorder: TableBorder.all(color: palette.outline, width: 0.8),
     tableCellsPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

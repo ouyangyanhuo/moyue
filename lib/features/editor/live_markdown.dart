@@ -317,10 +317,20 @@ class EditProjection {
     final children = <InlineSpan>[];
     for (final r in runs) {
       if (r.atom) {
+        final raw = source.substring(r.start, r.end);
+        final widget = embed(r, raw);
+        final inline =
+            r.kind == MdStyle.task ||
+            (r.kind == MdStyle.math && !raw.startsWith(r'$$'));
         children.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: embed(r, source.substring(r.start, r.end)),
+            child: inline
+                ? widget
+                : Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: widget,
+                  ),
           ),
         );
         continue;
@@ -331,6 +341,8 @@ class EditProjection {
         TextSpan(
           text: r.text,
           style: TextStyle(
+            height: r.level > 0 ? 1.8 : null,
+            leadingDistribution: TextLeadingDistribution.even,
             fontSize: r.level > 0
                 ? (style?.fontSize ?? 16) *
                       [1, 1.65, 1.4, 1.22, 1.12, 1.06, 1.0][r.level]
@@ -367,7 +379,7 @@ class LiveMarkdownController extends TextEditingController {
   LiveMarkdownController(
     this.source, {
     required this.embed,
-    required this._live,
+    required this.live,
   }) {
     _last = source.value;
     source.addListener(_sourceChanged);
@@ -381,8 +393,7 @@ class LiveMarkdownController extends TextEditingController {
   final _past = <TextEditingValue>[], _future = <TextEditingValue>[];
   late TextEditingValue _last;
   late EditProjection projection;
-  bool _live;
-  bool get live => _live;
+  final bool live;
   bool _replaying = false;
   int _typedAt = 0;
   final _pending = <MdStyle>{};
@@ -492,16 +503,6 @@ class LiveMarkdownController extends TextEditingController {
       baseOffset: 0,
       extentOffset: source.text.length,
     );
-    _rebuild(reset: true);
-  }
-
-  void changeMode(bool next) {
-    if (_live == next) return;
-    commitComposition();
-    _live = next;
-    _pending.clear();
-    _expanded = false;
-    _composingStart = null;
     _rebuild(reset: true);
   }
 

@@ -187,6 +187,7 @@ extension _EditorTools on _MarkdownEditorPageState {
     String title,
     List<(String, String)> fields, {
     bool code = false,
+    bool table = false,
     bool multiline = false,
   }) => showDialog<List<String>>(
     context: context,
@@ -194,6 +195,7 @@ extension _EditorTools on _MarkdownEditorPageState {
       title: title,
       fields: fields,
       code: code,
+      table: table,
       multiline: multiline,
     ),
   );
@@ -275,9 +277,12 @@ extension _EditorTools on _MarkdownEditorPageState {
             ? selected
             : structuredPaste(selected) ??
                   '| $c 1 | $c 2 |\n| --- | --- |\n|   |   |';
-        final fields = await _fields(l.editorTable, [
-          ('Markdown', value),
-        ], multiline: true);
+        final fields = await _fields(
+          l.editorTable,
+          [('Markdown', value)],
+          multiline: true,
+          table: true,
+        );
         if (fields == null) return;
         snippet = fields.last;
       default:
@@ -349,6 +354,9 @@ extension _EditorTools on _MarkdownEditorPageState {
           width: width,
           child: MarkdownBody(
             data: raw,
+            fitContent: false,
+            inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
+            builders: buildMoyueMarkdownMathBuilders(),
             styleSheet: buildMoyueMarkdownStyleSheet(ctx),
           ),
         );
@@ -560,16 +568,11 @@ extension _EditorTools on _MarkdownEditorPageState {
       (Icons.find_replace, l.editorFind),
       (Icons.bar_chart, l.editorStats),
       (Icons.auto_awesome_outlined, l.suggestTitle),
-      (Icons.content_paste_go, l.editorPaste),
-      (Icons.select_all, l.editorSelectAll),
       (Icons.copy_all, l.editorCopyAll),
-      (Icons.ios_share, l.shareAsFile),
-      (Icons.file_download_outlined, l.editorExport),
-      (Icons.swap_horiz, _editor.live ? l.sourceWriting : l.liveWriting),
     ]);
     if (!mounted || choice == null) return;
     final raw = _body.value.text;
-    if (_mode.value != 0 && const {0, 3, 4, 8}.contains(choice)) _showWriting();
+    if (_mode.value != 0 && choice == 0) _showWriting();
     switch (choice) {
       case 0:
         await _find();
@@ -589,42 +592,7 @@ extension _EditorTools on _MarkdownEditorPageState {
       case 2:
         await _chooseTitle();
       case 3:
-        await _paste();
-      case 4:
-        _editor.selectDocument();
-        _bodyFocus.requestFocus();
-      case 5:
         await Clipboard.setData(ClipboardData(text: raw));
-      case 6:
-      case 7:
-        final name =
-            '${_effectiveTitle.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '_').replaceFirst(RegExp(r'\.md$', caseSensitive: false), '')}.md';
-        final bytes = utf8.encode(raw);
-        try {
-          if (choice == 6) {
-            await SystemShareService.shareBytes(
-              context,
-              bytes: bytes,
-              fileName: name,
-              mimeType: 'text/markdown',
-            );
-          } else {
-            await FilePicker.saveFile(
-              fileName: name,
-              bytes: bytes,
-              mimeType: 'text/markdown',
-            );
-          }
-        } on Object catch (e, stack) {
-          logMoyueFailure('Export Markdown', e, stack);
-          if (mounted) {
-            _message(choice == 6 ? l.shareFailed : l.storageOperationFailed);
-          }
-        }
-      case 8:
-        _slash.value = '';
-        _editor.changeMode(!_editor.live);
-        _bodyFocus.requestFocus();
     }
   }
 
@@ -680,11 +648,12 @@ class _FieldsDialog extends StatefulWidget {
     required this.fields,
     this.multiline = false,
     this.code = false,
+    this.table = false,
     this.find = false,
   });
   final String title;
   final List<(String, String)> fields;
-  final bool multiline, code, find;
+  final bool multiline, code, table, find;
   @override
   State<_FieldsDialog> createState() => _FieldsDialogState();
 }
@@ -719,6 +688,9 @@ class _FieldsDialogState extends State<_FieldsDialog> {
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: TextField(
                   controller: inputs[i],
+                  textInputAction: widget.multiline && i == inputs.length - 1
+                      ? TextInputAction.newline
+                      : null,
                   autofocus: widget.find ? i == 0 : i == inputs.length - 1,
                   decoration: InputDecoration(labelText: widget.fields[i].$1),
                   minLines: widget.multiline && i == inputs.length - 1 ? 4 : 1,
@@ -729,6 +701,27 @@ class _FieldsDialogState extends State<_FieldsDialog> {
                   autocorrect: false,
                   enableSuggestions: false,
                 ),
+              ),
+            if (widget.table)
+              Wrap(
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.keyboard_return_rounded),
+                    label: Text(l.editorCellBreak),
+                    onPressed: () {
+                      final c = inputs.last;
+                      c.value = insertTableCellBreak(c.value);
+                    },
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.playlist_add_rounded),
+                    label: Text(l.editorAddRow),
+                    onPressed: () {
+                      final c = inputs.last;
+                      c.value = insertTableRow(c.value);
+                    },
+                  ),
+                ],
               ),
             if (widget.code)
               SingleChildScrollView(
