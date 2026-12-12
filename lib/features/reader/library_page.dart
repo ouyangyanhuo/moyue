@@ -1720,7 +1720,7 @@ class _LibraryFolderRow extends StatelessWidget {
                     tag: elevated ? null : titleHeroTag,
                     title: title,
                     style: theme.textTheme.titleMedium,
-                    child: elevated
+                    child: elevated || showMark
                         ? Text(
                             title,
                             maxLines: 1,
@@ -3573,7 +3573,7 @@ class _DocumentTile extends StatelessWidget {
                           tag: elevated ? null : titleHeroTag,
                           title: document.title,
                           style: theme.textTheme.titleMedium,
-                          child: elevated
+                          child: elevated || showMark
                               ? Text(
                                   document.title,
                                   maxLines: 1,

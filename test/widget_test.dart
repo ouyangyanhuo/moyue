@@ -1441,7 +1441,7 @@ void main() {
     expect(titleGlass.map((glass) => glass.quality), [GlassQuality.premium]);
   });
 
-  testWidgets('首页长文件名仅在 hover 或按住时滚动', (tester) async {
+  testWidgets('首页长文件名保留鼠标悬停滚动', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(

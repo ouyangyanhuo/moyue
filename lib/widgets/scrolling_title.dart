@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 
@@ -81,6 +82,8 @@ class ScrollingTitle extends StatefulWidget {
   State<ScrollingTitle> createState() => _ScrollingTitleState();
 }
 
+enum _Preview { hover, swipe, manual }
+
 class _ScrollingTitleState extends State<ScrollingTitle>
     with SingleTickerProviderStateMixin {
   static const double _marqueeGap = 44;
@@ -96,7 +99,14 @@ class _ScrollingTitleState extends State<ScrollingTitle>
   Completer<void>? _waitCompleter;
   bool _tickersEnabled = true;
   bool _running = false;
-  bool _engaged = false;
+  // Only the active list title subscribes to its enclosing list's scrolls.
+  // Reader titles loop independently and never take ownership here.
+  static _ScrollingTitleState? _activePreview;
+  _Preview? _preview;
+  ValueNotifier<bool>? _listScrolling;
+  double _dragDx = 0;
+  bool _dragHandled = false;
+  double _manualOffset = 0;
   double _cycleDistance = 0;
 
   String? _measuredText;
@@ -106,7 +116,8 @@ class _ScrollingTitleState extends State<ScrollingTitle>
   double _measuredWidth = 0;
   double _measuredHeight = 0;
 
-  ScrollController _ensureController() => _controller ??= ScrollController();
+  ScrollController _ensureController() =>
+      _controller ??= ScrollController(keepScrollOffset: false);
 
   AnimationController _ensureMarqueeController() {
     final existing = _marqueeController;
@@ -170,17 +181,20 @@ class _ScrollingTitleState extends State<ScrollingTitle>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final enabled =
-        TickerMode.valuesOf(context).enabled && !moyueReduceMotionOf(context);
+    final visible = TickerMode.valuesOf(context).enabled;
+    final enabled = visible && !moyueReduceMotionOf(context);
+    if (_preview != null &&
+        (enabled != _tickersEnabled ||
+            !visible ||
+            ModalRoute.isCurrentOf(context) == false)) {
+      _releasePreview();
+    }
     if (enabled == _tickersEnabled) return;
     _tickersEnabled = enabled;
     if (enabled) {
-      if (widget.autoScroll || _engaged) _startAfterLayout();
+      if (widget.autoScroll) _startAfterLayout();
     } else {
-      _run++;
-      _running = false;
-      _cancelWait();
-      _marqueeController?.stop();
+      _stop();
     }
   }
 
@@ -190,25 +204,138 @@ class _ScrollingTitleState extends State<ScrollingTitle>
     if (oldWidget.text != widget.text ||
         oldWidget.autoScroll != widget.autoScroll ||
         oldWidget.style != widget.style) {
-      _stop(reset: true);
+      if (_preview != null) {
+        _releasePreview();
+      } else {
+        _stop();
+        final controller = _controller;
+        if (controller != null && controller.hasClients) controller.jumpTo(0);
+      }
       if (widget.autoScroll) _startAfterLayout();
     }
   }
 
-  void _engage() {
-    if (!mounted || widget.autoScroll) return;
-    if (!_engaged) {
-      setState(() => _engaged = true);
+  bool _activate(_Preview mode) {
+    if (_preview == mode) return true;
+    final list = Scrollable.maybeOf(context, axis: Axis.vertical);
+    final scrolling = list?.position.isScrollingNotifier;
+    if (scrolling?.value == true ||
+        !TickerMode.valuesOf(context).enabled ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return false;
     }
-    unawaited(_start());
+    _measureText(
+      text: widget.text,
+      style: DefaultTextStyle.of(context).style.merge(widget.style),
+      direction: Directionality.of(context),
+      scaler: MediaQuery.textScalerOf(context),
+    );
+    if (_measuredWidth <= (context.size?.width ?? 0) + 0.5) return false;
+
+    _activePreview?._dismiss();
+    _activePreview = this;
+    _listScrolling = scrolling;
+    scrolling?.addListener(_dismiss);
+    setState(() => _preview = mode);
+    return true;
   }
 
-  void _disengage() {
-    if (!mounted || widget.autoScroll) return;
-    _stop(reset: true);
-    if (_engaged && mounted) {
-      setState(() => _engaged = false);
+  void _releasePreview() {
+    if (_preview == null) return;
+    if (identical(_activePreview, this)) _activePreview = null;
+    _listScrolling?.removeListener(_dismiss);
+    _listScrolling = null;
+    _preview = null;
+    _manualOffset = 0;
+    _stop();
+  }
+
+  void _dismiss() {
+    if (mounted && _preview != null) setState(_releasePreview);
+  }
+
+  void _onDrag(DragUpdateDetails details) {
+    _dragDx += details.delta.dx;
+    if (!_dragHandled && _dragDx.abs() < kTouchSlop) return;
+    if (!_tickersEnabled) {
+      // Include the first drag's accumulated slop, even before the horizontal
+      // viewport is attached. Reduced motion never auto-advances or springs back.
+      final delta = _dragHandled ? details.delta.dx : _dragDx;
+      _dragHandled = true;
+      if (_preview == null && delta >= 0) return;
+      if (!_activate(_Preview.manual)) return;
+      _manualOffset = (_manualOffset - delta).clamp(
+        0.0,
+        math.max(0.0, _measuredWidth - context.size!.width),
+      );
+      if (_controller?.hasClients ?? false) {
+        _applyManualOffset();
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _applyManualOffset(),
+        );
+      }
+      return;
     }
+    if (_dragHandled) return;
+    _dragHandled = true;
+    if (_dragDx > 0) {
+      if (_preview != null) unawaited(_rewind());
+    } else if (_preview != _Preview.swipe && _activate(_Preview.swipe)) {
+      final run = ++_run;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && run == _run) unawaited(_playOnce(run));
+      });
+    }
+  }
+
+  void _applyManualOffset() {
+    final controller = _controller;
+    if (_preview != _Preview.manual ||
+        controller == null ||
+        !controller.hasClients) {
+      return;
+    }
+    controller.jumpTo(
+      _manualOffset.clamp(0.0, controller.position.maxScrollExtent),
+    );
+  }
+
+  Future<void> _playOnce(int run) async {
+    final controller = _controller;
+    if (controller == null || !controller.hasClients) return _dismiss();
+    final end = controller.position.maxScrollExtent;
+    if (end <= 0) return _dismiss();
+    await controller.animateTo(
+      end,
+      duration: Duration(
+        milliseconds: math.max(1, (end * 1000 / _pixelsPerSecond).round()),
+      ),
+      curve: _curve,
+    );
+    if (!mounted || run != _run) return;
+    await _wait(const Duration(milliseconds: 1200));
+    if (mounted && run == _run) await _rewind();
+  }
+
+  Future<void> _rewind() async {
+    _stop();
+    final run = _run;
+    final controller = _controller;
+    if (controller != null && controller.hasClients && controller.offset > 0) {
+      await controller.animateTo(
+        0,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    if (mounted && run == _run) _dismiss();
+  }
+
+  @override
+  void deactivate() {
+    _releasePreview();
+    super.deactivate();
   }
 
   void _startAfterLayout() {
@@ -218,7 +345,11 @@ class _ScrollingTitleState extends State<ScrollingTitle>
   }
 
   Future<void> _start() async {
-    if (_running || !_tickersEnabled) return;
+    if (_running ||
+        !_tickersEnabled ||
+        (!widget.autoScroll && _preview != _Preview.hover)) {
+      return;
+    }
     final run = ++_run;
     _running = true;
     try {
@@ -240,15 +371,13 @@ class _ScrollingTitleState extends State<ScrollingTitle>
           _animStartOffset = controller.offset.clamp(0.0, target);
           _animTargetOffset = target;
           remaining = (target - _animStartOffset).clamp(0.0, target);
-        } else if (_engaged) {
-          // Hover/press timer can elapse before the first marquee frame builds.
+        } else if (_preview == _Preview.hover) {
+          // Hover timer can elapse before the first marquee frame builds.
           // Start the ticker now so the first painted frame anchors its start
           // time; _syncMarqueeOffset reads real _cycleDistance once attached.
           _animStartOffset = 0;
           _animTargetOffset = 0;
-          remaining = _measuredWidth > 0
-              ? _measuredWidth + _marqueeGap
-              : 240.0;
+          remaining = _measuredWidth > 0 ? _measuredWidth + _marqueeGap : 240.0;
         } else {
           return;
         }
@@ -298,18 +427,11 @@ class _ScrollingTitleState extends State<ScrollingTitle>
     if (completer != null && !completer.isCompleted) completer.complete();
   }
 
-  void _stop({bool reset = false}) {
+  void _stop() {
     _run++;
     _running = false;
     _cancelWait();
-    if (!mounted) return;
     _marqueeController?.stop();
-    final controller = _controller;
-    if ((reset || !widget.autoScroll) &&
-        controller != null &&
-        controller.hasClients) {
-      controller.jumpTo(0);
-    }
   }
 
   @override
@@ -327,10 +449,8 @@ class _ScrollingTitleState extends State<ScrollingTitle>
   Widget build(BuildContext context) {
     // Fast path for idle list rows: avoid LayoutBuilder, TextPainter.layout,
     // SingleChildScrollView, and per-row ShaderMask saveLayers completely.
-    // Keep MouseRegion + Listener as a stable outer wrapper so toggling
-    // `_engaged` never unmounts MouseRegion or fires a spurious `onExit`.
     final Widget body;
-    if (!widget.autoScroll && !_engaged) {
+    if (!widget.autoScroll && _preview == null) {
       body = Text(
         widget.text,
         maxLines: 1,
@@ -340,9 +460,8 @@ class _ScrollingTitleState extends State<ScrollingTitle>
         style: widget.style,
       );
     } else {
-      final effectiveStyle = DefaultTextStyle.of(context).style.merge(
-        widget.style,
-      );
+      final effectiveStyle = DefaultTextStyle.of(context).style
+          .merge(widget.style);
       final textDirection = Directionality.of(context);
       final textScaler = MediaQuery.textScalerOf(context);
       _measureText(
@@ -360,7 +479,10 @@ class _ScrollingTitleState extends State<ScrollingTitle>
               ? constraints.maxWidth
               : 0.0;
           final overflows = maxWidth > 0 && textWidth > maxWidth + 0.5;
-          final seamlessLoop = overflows && _tickersEnabled;
+          final seamlessLoop =
+              overflows &&
+              _tickersEnabled &&
+              (widget.autoScroll || _preview == _Preview.hover);
           _cycleDistance = seamlessLoop ? textWidth + _marqueeGap : 0;
 
           final primaryText = Text(
@@ -380,7 +502,7 @@ class _ScrollingTitleState extends State<ScrollingTitle>
           }
 
           final controller = _ensureController();
-          if (seamlessLoop && (widget.autoScroll || _engaged) && !_running) {
+          if (seamlessLoop && !_running) {
             _startAfterLayout();
           }
 
@@ -411,7 +533,7 @@ class _ScrollingTitleState extends State<ScrollingTitle>
           final scrollView = SingleChildScrollView(
             controller: controller,
             scrollDirection: Axis.horizontal,
-            physics: _tickersEnabled
+            physics: !widget.autoScroll || _tickersEnabled
                 ? const NeverScrollableScrollPhysics()
                 : const ClampingScrollPhysics(),
             child: scrollChild,
@@ -433,12 +555,10 @@ class _ScrollingTitleState extends State<ScrollingTitle>
                       final rightFade = seamlessLoop
                           ? 1.0
                           : ((maxExtent - offset) / 16.0).clamp(0.0, 1.0);
-                      final stop = (math.min(
-                                widget.edgeFadeWidth,
-                                maxWidth * 0.22,
-                              ) /
-                              maxWidth)
-                          .clamp(0.03, 0.22);
+                      final stop =
+                          (math.min(widget.edgeFadeWidth, maxWidth * 0.22) /
+                                  maxWidth)
+                              .clamp(0.03, 0.22);
                       return ShaderMask(
                         key: const ValueKey('scrolling-title-edge-fade'),
                         blendMode: BlendMode.dstIn,
@@ -466,12 +586,25 @@ class _ScrollingTitleState extends State<ScrollingTitle>
     if (widget.autoScroll) return body;
 
     return MouseRegion(
-      onEnter: (_) => _engage(),
-      onExit: (_) => _disengage(),
-      child: Listener(
-        onPointerDown: (_) => _engage(),
-        onPointerUp: (_) => _disengage(),
-        onPointerCancel: (_) => _disengage(),
+      onEnter: (_) {
+        if (_tickersEnabled && _preview == null && _activate(_Preview.hover)) {
+          unawaited(_start());
+        }
+      },
+      onExit: (_) {
+        if (_preview == _Preview.hover) _dismiss();
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: (_) {
+          _dragDx = 0;
+          _dragHandled = false;
+        },
+        onHorizontalDragUpdate: _onDrag,
+        onHorizontalDragEnd: (_) {
+          if (_preview == _Preview.manual && _manualOffset == 0) _dismiss();
+        },
         child: body,
       ),
     );
