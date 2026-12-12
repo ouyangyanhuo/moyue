@@ -87,7 +87,6 @@ enum _Preview { hover, swipe, manual }
 class _ScrollingTitleState extends State<ScrollingTitle>
     with SingleTickerProviderStateMixin {
   static const double _marqueeGap = 44;
-  static const double _pixelsPerSecond = 34;
   static const _curve = _MarqueeEaseCurve();
 
   ScrollController? _controller;
@@ -115,6 +114,8 @@ class _ScrollingTitleState extends State<ScrollingTitle>
   TextScaler? _measuredScaler;
   double _measuredWidth = 0;
   double _measuredHeight = 0;
+
+  double get _pixelsPerSecond => widget.autoScroll ? 34 : 50;
 
   ScrollController _ensureController() =>
       _controller ??= ScrollController(keepScrollOffset: false);
