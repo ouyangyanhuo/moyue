@@ -1172,9 +1172,8 @@ class _EditorCanvas extends StatelessWidget {
         keyboard.isShiftPressed) {
       return KeyEventResult.ignored;
     }
-    // Consume only list returns. In particular, Enter may belong to the IME
-    // candidate window while a word is still being composed.
-    return body.insertListNewline()
+    // Leave Enter to the IME while its candidate window is open.
+    return body.insertStructuredNewline()
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }

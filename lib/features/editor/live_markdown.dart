@@ -329,7 +329,13 @@ class EditProjection {
                 ? widget
                 : Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: widget,
+                    // RenderEditable measures placeholders at full width but
+                    // reserves space for the caret when laying out text. An
+                    // oversized placeholder can swallow following line breaks.
+                    child: FractionallySizedBox(
+                      widthFactor: 0.98,
+                      child: widget,
+                    ),
                   ),
           ),
         );
@@ -604,15 +610,22 @@ class LiveMarkdownController extends TextEditingController {
     }
   }
 
-  bool insertListNewline() {
+  bool insertStructuredNewline() {
     final caret = selection;
-    if (!caret.isValid ||
-        !caret.isCollapsed ||
-        _composingStart != null ||
-        !active.value.any(
-          const {MdStyle.list, MdStyle.ordered, MdStyle.task}.contains,
-        )) {
+    if (!caret.isValid || !caret.isCollapsed || _composingStart != null) {
       return false;
+    }
+    final inList = active.value.any(
+      const {MdStyle.list, MdStyle.ordered, MdStyle.task}.contains,
+    );
+    if (!inList) {
+      if (!live) return false;
+      var pos = caret.start;
+      while (pos > 0 && text.codeUnitAt(pos - 1) == 0x0A) {
+        pos--;
+      }
+      final previous = projection.at(pos, previous: true);
+      if (previous == null || !previous.atom) return false;
     }
     value = editRange(text, caret.start, caret.end, '\n');
     return true;
@@ -994,7 +1007,19 @@ class LiveMarkdownController extends TextEditingController {
       style,
       (r, s) => embed(context, r, s),
     );
-    if (_composingStart == null) return base;
+    if (_composingStart == null) {
+      // Without a glyph the first empty line can inherit the preceding
+      // placeholder's height. Anchor it in the painted span only, never in
+      // the IME value, Markdown source, clipboard or undo history.
+      if (!text.endsWith('\uFFFC\n')) return base;
+      return TextSpan(
+        style: style,
+        children: [
+          ...base.children!,
+          const TextSpan(text: '\u200B', semanticsLabel: ''),
+        ],
+      );
+    }
     // Keep unrelated inline widgets mounted while the IME is composing.
     final range = value.composing;
     final tail = text.length - range.end;

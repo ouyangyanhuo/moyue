@@ -95,6 +95,115 @@ void main() {
     expect(e.source.text, '**今天**下雨');
     expect(e.text, '今天下雨');
   });
+  testWidgets('表格末尾回车后，输入文字前光标就要落在下一行行首', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2670);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    final field = find.byType(TextField).last;
+    await tester.showKeyboard(field);
+    final e =
+        tester.widget<TextField>(field).controller! as LiveMarkdownController;
+    const table = '| 列 1 | 列 2 |\n| --- | --- |\n|   |   |';
+    e.source.value = editRange('', 0, 0, table);
+    await tester.pump();
+    final render = tester
+        .state<EditableTextState>(find.byType(EditableText).last)
+        .renderEditable;
+    Rect caret() => render
+        .getLocalRectForCaret(render.selection!.extent)
+        .shift(render.localToGlobal(Offset.zero));
+    final rect = tester.getRect(find.byType(Table));
+    final positions = <Rect>[];
+    for (int i = 1; i <= 4; i++) {
+      if (i.isOdd) {
+        tester.testTextInput.updateEditingValue(
+          editRange(e.text, e.selection.start, e.selection.end, '\n'),
+        );
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      }
+      await tester.pump();
+      final breaks = '\n' * i;
+      expect(e.source.text, '$table$breaks');
+      expect(e.text, '\uFFFC$breaks');
+      expect(e.selection.extentOffset, e.text.length);
+      positions.add(caret());
+    }
+    expect(positions.first.top, greaterThanOrEqualTo(rect.bottom));
+    expect(
+      positions.first.top,
+      lessThan(rect.bottom + render.preferredLineHeight),
+    );
+    for (final (i, pos) in positions.indexed) {
+      expect(pos.left, closeTo(rect.left, 2));
+      expect(
+        pos.top,
+        closeTo(positions.first.top + i * render.preferredLineHeight, 1),
+      );
+    }
+    input(e, '字');
+    await tester.pump();
+    expect(caret().top, closeTo(positions.last.top, 1));
+    expect(e.source.text, '$table\n\n\n\n字');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('表格后空行支持点击、退格、中文组词和复制，不向文档写入定位字符', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    final field = find.byType(TextField).last;
+    await tester.showKeyboard(field);
+    final e =
+        tester.widget<TextField>(field).controller! as LiveMarkdownController;
+    const raw = '前文\n| a | b |\n| --- | --- |\n| x | y |\n';
+    e.source.value = editRange('', 0, 0, raw);
+    await tester.pump();
+    final render = tester
+        .state<EditableTextState>(find.byType(EditableText).last)
+        .renderEditable;
+    Rect caret() => render
+        .getLocalRectForCaret(render.selection!.extent)
+        .shift(render.localToGlobal(Offset.zero));
+    final initial = caret();
+    expect(initial.top, greaterThan(tester.getRect(find.byType(Table)).bottom));
+    e.selectDocument();
+    expect(e.selectedMarkdown, raw);
+    await tester.pump();
+    await tester.tapAt(initial.center + const Offset(100, 0));
+    await tester.pump();
+    expect(e.selection.isCollapsed, isTrue);
+    expect(e.selection.extentOffset, e.text.length);
+    expect(caret().top, closeTo(initial.top, 1));
+    expect(caret().left, closeTo(initial.left, 1));
+    expect(e.source.selection.extentOffset, raw.length);
+    expect(e.text, '前文\n\uFFFC\n');
+    e.value = editRange(e.text, e.text.length - 1, e.text.length, '');
+    await tester.pump();
+    expect(e.source.text, raw.trimRight());
+    input(e, '\n');
+    await tester.pump();
+    expect(caret().top, closeTo(initial.top, 1));
+    final start = e.text.length;
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: '${e.text}zi',
+        selection: TextSelection.collapsed(offset: start + 2),
+        composing: TextRange(start: start, end: start + 2),
+      ),
+    );
+    await tester.pump();
+    expect(caret().top, closeTo(initial.top, 1));
+    tester.testTextInput.updateEditingValue(
+      editRange(e.text, start, start + 2, '字'),
+    );
+    await tester.pump();
+    expect(caret().top, closeTo(initial.top, 1));
+    expect(e.source.text, '$raw字');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('工具栏创建列表后通过输入法连续换行和退出', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
     final field = find.byType(TextField).last;
