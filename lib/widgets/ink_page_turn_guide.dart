@@ -35,6 +35,7 @@ InkPageTurnPlan? computeInkPageTurnPlan({
   required double bottomObstacle,
   required double textScale,
   required int direction,
+  double boundaryAllowance = 0,
 }) {
   if (direction == 0 || viewportDimension <= 0) return null;
   final dir = direction > 0 ? 1 : -1;
@@ -44,9 +45,13 @@ InkPageTurnPlan? computeInkPageTurnPlan({
     viewportDimension - math.max(0.0, bottomObstacle),
   );
   final desiredStep = inkPageTurnStep(visibleBottom - visibleTop, textScale);
-  final target = (currentPixels + dir * desiredStep)
-      .clamp(minScrollExtent, maxScrollExtent)
-      .toDouble();
+  final boundary = dir > 0 ? maxScrollExtent : minScrollExtent;
+  final target =
+      (boundary - currentPixels).abs() <= desiredStep + boundaryAllowance
+      ? boundary
+      : (currentPixels + dir * desiredStep)
+            .clamp(minScrollExtent, maxScrollExtent)
+            .toDouble();
   final actualDelta = (target - currentPixels).abs();
   if (actualDelta < 1.0) return null;
 

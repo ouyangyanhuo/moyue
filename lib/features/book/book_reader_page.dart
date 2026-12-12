@@ -1131,13 +1131,19 @@ class _BookReaderPageState extends State<BookReaderPage>
   double get _epubTextScale =>
       (_settings.value.fontSize / 17.0).clamp(0.8, 1.5);
 
+  // Spend at most half the usual overlap to include a short chapter tail
+  // in the last turn, without skipping any part of the final illustration.
+  double _epubBoundaryAllowance(double viewport) {
+    final step = inkPageTurnStep(viewport, _epubTextScale);
+    return math.max(0.0, (viewport - step) / 2);
+  }
+
   (int, int) _scrollPageMetrics(ScrollMetrics pos) {
     final extent = pos.maxScrollExtent - pos.minScrollExtent;
     if (pos.viewportDimension <= 0 || extent < 1) return (0, 1);
     final step = inkPageTurnStep(pos.viewportDimension, _epubTextScale);
-    // The turn planner ignores a sub-pixel remainder and clamps the final
-    // jump to the end even when less than half a step is left.
-    final last = 1 + (extent - 1) ~/ step;
+    final allowance = _epubBoundaryAllowance(pos.viewportDimension);
+    final last = math.max(1, ((extent - allowance) / step).ceil());
     final offset = pos.pixels - pos.minScrollExtent;
     final index = extent - offset < 1
         ? last
@@ -1157,6 +1163,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       bottomObstacle: 0,
       textScale: _epubTextScale,
       direction: direction,
+      boundaryAllowance: _epubBoundaryAllowance(pos.viewportDimension),
     );
   }
 

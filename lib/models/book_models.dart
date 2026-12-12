@@ -304,6 +304,7 @@ class BookContentPosition {
     this.blockId,
     this.textOffset, {
     this.imageFraction,
+    this.anchorDy = 0,
   });
 
   final String blockId;
@@ -312,10 +313,15 @@ class BookContentPosition {
   /// Relative position of the reading line within a potentially multi-page image.
   final double? imageFraction;
 
+  /// Signed distance from the reading line to the caret or image top.
+  /// Preserves a partial line at either chapter boundary across re-layouts.
+  final double anchorDy;
+
   String encode() => jsonEncode({
     'block': blockId,
     'offset': textOffset,
     if (imageFraction != null) 'imageFraction': imageFraction,
+    if (anchorDy != 0) 'anchorDy': anchorDy,
   });
 
   static BookContentPosition? decode(String? raw) {
@@ -325,9 +331,11 @@ class BookContentPosition {
       if (value case {'block': final String block, 'offset': final int offset}
           when block.isNotEmpty && offset >= 0) {
         final fraction = value['imageFraction'];
+        final dy = value['anchorDy'];
         return BookContentPosition(
           block,
           offset,
+          anchorDy: dy is num && dy.isFinite ? dy.toDouble() : 0,
           imageFraction: fraction is num && fraction >= 0 && fraction <= 1
               ? fraction.toDouble()
               : null,

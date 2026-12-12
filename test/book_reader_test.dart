@@ -99,6 +99,7 @@ Uint8List _buildSampleEpubBytes({
   bool hasSection = false,
   Uint8List? cover,
   String caption = '',
+  String? chapterOneBody,
 }) {
   final archive = Archive();
   void addText(String name, String content) {
@@ -158,16 +159,18 @@ Uint8List _buildSampleEpubBytes({
 </body>
 </html>''',
   );
+  chapterOneBody ??= '''
+  <h1 style="text-align: center; color: #000000; background-color: #ffffff;">第一章 农场主假说</h1>
+  <p style="color: red; font-size: 9px;">农场里有一群火鸡<a epub:type="noteref" href="#fn1">1</a>，每天上午十一点都会迎来食物。</p>
+  <p>$caption<img src="../images/cover.png" alt="插图"/></p>
+  <aside epub:type="footnote" id="fn1">这是关于物理规律普适性的著名思想实验。</aside>
+  $chapterOneExtra''';
   addText(
     'OEBPS/text/ch1.xhtml',
     '''<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
 <body>
-  <h1 style="text-align: center; color: #000000; background-color: #ffffff;">第一章 农场主假说</h1>
-  <p style="color: red; font-size: 9px;">农场里有一群火鸡<a epub:type="noteref" href="#fn1">1</a>，每天上午十一点都会迎来食物。</p>
-  <p>$caption<img src="../images/cover.png" alt="插图"/></p>
-  <aside epub:type="footnote" id="fn1">这是关于物理规律普适性的著名思想实验。</aside>
-  $chapterOneExtra
+  $chapterOneBody
 </body>
 </html>''',
   );
@@ -1183,19 +1186,102 @@ void main() {
       expect(find.textContaining('被正确解码的正文'), findsOneWidget);
     });
 
+    final shortPng = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAACAAAAGQCAAAAADqrD3pAAAAJElEQVR4nO3BgQAAA'
+      'ADDoPlTX+EAVQEAAAAAAAAAAAAAAACvATOQAAGFhY0jAAAAAElFTkSuQmCC',
+    );
+    final tallPng = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAACAAAAlgCAAAAADM0WqXAAAAY0lEQVR4nO3BAQEAAACC'
+      'IP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+      'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMCvATVvAAEnja1AAAAAAElFTkSu'
+      'QmCC',
+    );
+
+    // With 11 paragraphs the last screen starts just below a caret.
+    // With 23 the sectioned renderer has an 11 dp tail after two steps.
+    for (final (count, turns, png, drag) in [
+      (11, 1, shortPng, false),
+      (18, 2, shortPng, true),
+      (23, 2, shortPng, false),
+      (2, 5, tallPng, true),
+    ]) {
+      testWidgets('EPUB 章末跨页插图可翻到底、进入下一章并返回（$count 段）', (tester) async {
+        final display = MoyueDisplayPreferences();
+        addTearDown(display.dispose);
+        await BookReaderPreferences.instance.update(const BookReaderSettings());
+        final bytes = _buildSampleEpubBytes(
+          cover: png,
+          chapterOneBody: '<p>开始</p>${'<p>一行正文</p>' * count}'
+              '<p>图注<img src="../images/cover.png"/></p>',
+        );
+        await tester.pumpWidget(
+          DisplayPreferencesScope(
+            controller: display,
+            child: MaterialApp(
+              home: BookReaderPage(
+                document: ReadingDocument(
+                  id: 'epub-tail-$count',
+                  title: '章末插图',
+                  content: '',
+                  kind: DocumentKind.epub,
+                  updatedAt: DateTime(2026),
+                ),
+                initialBytes: bytes,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final viewport = find.byKey(const ValueKey('epub-scroll-view-0'));
+        ScrollPosition position() => tester.state<ScrollableState>(
+          find.descendant(of: viewport, matching: find.byType(Scrollable)).first,
+        ).position;
+        Future<void> turn() async {
+          if (drag) {
+            await tester.dragFrom(const Offset(650, 300), const Offset(-450, 0));
+          } else {
+            await tester.tapAt(const Offset(720, 300));
+          }
+          await tester.pumpAndSettle();
+        }
+
+        expect(position().extentBefore, closeTo(0, 0.1));
+        for (var i = 0; i < turns; i++) {
+          final before = position().pixels;
+          await turn();
+          expect(position().pixels, greaterThan(before + 200));
+        }
+        expect(position().extentAfter, closeTo(0, 0.1));
+        final image = find.byWidgetPredicate(
+          (w) => w is BookScrollMarker && w.isImage,
+        );
+        expect(
+          tester.getBottomLeft(image).dy,
+          lessThanOrEqualTo(tester.getBottomLeft(viewport).dy),
+        );
+        final anchors = tester.widget<BookScrollMarker>(image).anchors;
+        final saved = BookContentPosition.decode(anchors.capture()!.encode())!;
+        expect(anchors.pixelsFor(saved, position()), closeTo(position().pixels, 0.1));
+        final indicator = find.byKey(const ValueKey('book-page-indicator'));
+        expect(tester.widget<Text>(indicator).data, '${turns + 1} / ${turns + 1}');
+
+        await turn();
+        expect(find.byKey(const ValueKey('epub-scroll-view-1')), findsOneWidget);
+        await tester.tapAt(const Offset(70, 300));
+        await tester.pumpAndSettle();
+        expect(position().extentAfter, closeTo(0, 0.1));
+        await turn();
+        expect(find.byKey(const ValueKey('epub-scroll-view-1')), findsOneWidget);
+      });
+    }
+
     testWidgets('EPUB 长图跨页后重排仍停在图内原位置，连续翻页更新页码', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
       await BookReaderPreferences.instance.update(const BookReaderSettings());
       final bytes = _buildSampleEpubBytes(
-        // A 32 × 2400 PNG after a caption in the same paragraph.
         caption: '图注',
-        cover: base64Decode(
-          'iVBORw0KGgoAAAANSUhEUgAAACAAAAlgCAAAAADM0WqXAAAAY0lEQVR4nO3BAQEAAACC'
-          'IP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
-          'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMCvATVvAAEnja1AAAAAAElFTkSu'
-          'QmCC',
-        ),
+        cover: tallPng,
         chapterOneExtra: '<p>文末的正文。</p>' * 50,
       );
       await tester.pumpWidget(

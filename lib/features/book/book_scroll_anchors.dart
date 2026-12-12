@@ -13,7 +13,7 @@ class BookScrollAnchors {
 
   BookContentPosition? capture() {
     _AnchorBox? first;
-    double? firstTop;
+    var firstTop = double.infinity;
     double readingY = 0;
     for (final block in _blocks.values) {
       final viewport = _viewportOf(block);
@@ -34,9 +34,7 @@ class BookScrollAnchors {
           imageFraction: (line - top) / block.size.height,
         );
       }
-      if (firstTop == null ||
-          top < firstTop ||
-          (top == firstTop && block.isImage)) {
+      if (top < firstTop || (top == firstTop && block.isImage)) {
         first = block;
         firstTop = top;
         readingY = line;
@@ -44,9 +42,23 @@ class BookScrollAnchors {
     }
     if (first == null) return null;
     if (first.isImage) {
-      return BookContentPosition(first.blockId, 0, imageFraction: 0);
+      return BookContentPosition(
+        first.blockId,
+        0,
+        imageFraction: 0,
+        anchorDy: firstTop - readingY,
+      );
     }
-    return BookContentPosition(first.blockId, first.textOffsetAt(readingY));
+    // Restoring a freshly captured position must not move the viewport.
+    // In particular the last page can start partway through a line above
+    // the final illustration. Snapping to the caret would undo the last turn.
+    final runs = first._textRuns();
+    final offset = first.textOffsetAt(readingY, runs);
+    return BookContentPosition(
+      first.blockId,
+      offset,
+      anchorDy: first.globalYFor(offset, runs) - readingY,
+    );
   }
 
   String excerpt(BookContentPosition? position) {
@@ -85,9 +97,9 @@ class BookScrollAnchors {
                 Offset(0, block.size.height * (position.imageFraction ?? 0)),
               )
               .dy
-        : block.globalYFor(position.textOffset);
-    final viewportTop = viewport.localToGlobal(Offset.zero).dy;
-    return (scroll.pixels + target - viewportTop - _readingInset).clamp(
+        : block.globalYFor(position.textOffset, block._textRuns());
+    final readingY = viewport.localToGlobal(Offset.zero).dy + _readingInset;
+    return (scroll.pixels + (target - readingY - position.anchorDy)).clamp(
       scroll.minScrollExtent,
       scroll.maxScrollExtent,
     );
@@ -201,9 +213,9 @@ class _AnchorBox extends RenderProxyBox {
     return span?.toPlainText(includeSemanticsLabels: false).length ?? 0;
   }
 
-  int textOffsetAt(double globalY) {
+  int textOffsetAt(double globalY, List<RenderBox> runs) {
     var before = 0;
-    for (final run in _textRuns()) {
+    for (final run in runs) {
       final origin = run.localToGlobal(Offset.zero);
       if (globalY < origin.dy + run.size.height) {
         final y = (globalY - origin.dy).clamp(0.0, run.size.height);
@@ -224,9 +236,8 @@ class _AnchorBox extends RenderProxyBox {
     return (before - indentLength).clamp(0, before);
   }
 
-  double globalYFor(int offset) {
+  double globalYFor(int offset, List<RenderBox> runs) {
     var remaining = offset + indentLength;
-    final runs = _textRuns();
     for (var i = 0; i < runs.length; i++) {
       final run = runs[i];
       final length = _length(run);
