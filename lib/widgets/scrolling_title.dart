@@ -115,7 +115,7 @@ class _ScrollingTitleState extends State<ScrollingTitle>
   double _measuredWidth = 0;
   double _measuredHeight = 0;
 
-  double get _pixelsPerSecond => widget.autoScroll ? 34 : 50;
+  double get _pixelsPerSecond => widget.autoScroll ? 34 : 80;
 
   ScrollController _ensureController() =>
       _controller ??= ScrollController(keepScrollOffset: false);
