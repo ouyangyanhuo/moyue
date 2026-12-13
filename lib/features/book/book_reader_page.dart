@@ -217,11 +217,14 @@ class _BookReaderPageState extends State<BookReaderPage>
   double? _sliderPreviewFraction;
   double? _lastGlassSliderLocalX;
   Timer? _scrubThrottleTimer;
+  Timer? _inChapterScrubTimer;
+  double? _pendingInChapterFraction;
   double? _pendingScrubFraction;
   bool _scrubInFlight = false;
   int _openChapterGeneration = 0;
   Timer? _chapterPrefetch;
   ({int chapterIndex, int charOffset, double chapterFraction})? _undoJumpTarget;
+  final ValueNotifier<bool> _hasUndoJump = ValueNotifier(false);
   int _turnsSinceJump = 0;
 
   // Cached TXT pagination for current chapter & viewport
@@ -253,6 +256,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   void dispose() {
     _scrubThrottleTimer?.cancel();
+    _inChapterScrubTimer?.cancel();
     _pendingScrollSettleTimer?.cancel();
     _chapterPrefetch?.cancel();
     _flushProgressNow();
@@ -266,6 +270,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     _toolbarTitle.dispose();
     _toolbarPercent.dispose();
     _bookmarkUpdates.dispose();
+    _hasUndoJump.dispose();
     _pageTurnGuide.dispose();
     _disposeTurnSnapshot();
     _coverTurnAnim.dispose();
@@ -488,13 +493,17 @@ class _BookReaderPageState extends State<BookReaderPage>
       _positionChanges.value++;
     }
     if (!_chromeVisible) return;
-    _toolbarProgress.value++;
     final preview = _sliderPreviewFraction;
+    // While actively scrubbing, GlassSlider tracks its own internal drag value
+    // at 60/120fps; skip rebuilding the slider and bottom dock on every pixel.
+    if (preview == null) {
+      _toolbarProgress.value++;
+      if (!_userScrolling) _bookmarkUpdates.value++;
+    }
     _toolbarTitle.value = preview == null
         ? _currentChapterTitle()
         : _chapterTitleForFraction(preview);
     _toolbarPercent.value = ((preview ?? _bookFraction) * 1000).round();
-    if (!_userScrolling) _bookmarkUpdates.value++;
   }
 
   void _notifyReadingPosition() {
@@ -972,8 +981,38 @@ class _BookReaderPageState extends State<BookReaderPage>
     _recordJumpOrigin();
     _scrubThrottleTimer?.cancel();
     _scrubThrottleTimer = null;
+    _inChapterScrubTimer?.cancel();
+    _inChapterScrubTimer = null;
+    _pendingInChapterFraction = null;
     _pendingScrubFraction = null;
-    setState(() => _sliderPreviewFraction = value);
+    _sliderPreviewFraction = value;
+    _notifyReadingPosition();
+  }
+
+  void _applyInChapterScrub(double chapterFraction) {
+    final engine = _engine;
+    if (engine == null || _chapter == null) return;
+    final isTxt = _document.kind == DocumentKind.txt;
+    final isPaged = _settings.value.readingMode == BookReadingMode.paged;
+    if (isTxt && isPaged && _txtPositioned && _txtPages.isNotEmpty) {
+      final offset = (chapterFraction * _txtChapterChars).round();
+      if (_txtPagination?.isComplete == true ||
+          offset < _txtPages.last.endCharOffset) {
+        final target = findPageForCharOffset(_txtPages, offset);
+        // Skip repaint & backdrop re-capture while scrubbing within the same page.
+        if (target == _txtPageIndex) return;
+        _jumpTxtToPage(target, recordProgress: false);
+        return;
+      }
+    }
+    unawaited(
+      _openChapter(
+        _chapterIndex,
+        initialFraction: chapterFraction,
+        useFractionForTxt: true,
+        recordProgress: false,
+      ),
+    );
   }
 
   void _onSliderChanged(double value) {
@@ -983,20 +1022,38 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (engine == null || engine.chapterCount == 0) return;
     final located = engine.index.locateFraction(value);
     if (located.chapterIndex == _chapterIndex && _chapter != null) {
-      // Same chapter: update viewport synchronously for immediate tracking.
       _pendingScrubFraction = null;
       _scrubThrottleTimer?.cancel();
       _scrubThrottleTimer = null;
-      unawaited(
-        _openChapter(
-          located.chapterIndex,
-          initialFraction: located.chapterFraction,
-          useFractionForTxt: true,
-          recordProgress: false,
-        ),
-      );
+      final isTxtPaged =
+          _document.kind == DocumentKind.txt &&
+          _settings.value.readingMode == BookReadingMode.paged;
+      if (isTxtPaged) {
+        _inChapterScrubTimer?.cancel();
+        _inChapterScrubTimer = null;
+        _pendingInChapterFraction = null;
+        _applyInChapterScrub(located.chapterFraction);
+        return;
+      }
+      // Scroll viewports (EPUB / TXT scroll): coalesce jumps to ~28Hz so
+      // Impeller's hoisted glass backdrop isn't re-captured on every drag pixel.
+      _pendingInChapterFraction = located.chapterFraction;
+      if (_inChapterScrubTimer?.isActive ?? false) return;
+      _pendingInChapterFraction = null;
+      _applyInChapterScrub(located.chapterFraction);
+      _inChapterScrubTimer = Timer(const Duration(milliseconds: 36), () {
+        _inChapterScrubTimer = null;
+        final next = _pendingInChapterFraction;
+        _pendingInChapterFraction = null;
+        if (mounted && next != null && _sliderPreviewFraction != null) {
+          _applyInChapterScrub(next);
+        }
+      });
       return;
     }
+    _inChapterScrubTimer?.cancel();
+    _inChapterScrubTimer = null;
+    _pendingInChapterFraction = null;
     // Cross-chapter: coalesce to latest target with light throttling so rapid
     // drags across many chapters stay fluid and never show stale chapters.
     _pendingScrubFraction = value;
@@ -1038,9 +1095,13 @@ class _BookReaderPageState extends State<BookReaderPage>
   void _onSliderChangeEnd(double value) {
     _scrubThrottleTimer?.cancel();
     _scrubThrottleTimer = null;
+    _inChapterScrubTimer?.cancel();
+    _inChapterScrubTimer = null;
+    _pendingInChapterFraction = null;
     _pendingScrubFraction = null;
     final engine = _engine;
-    setState(() => _sliderPreviewFraction = null);
+    _sliderPreviewFraction = null;
+    _notifyReadingPosition();
     if (engine == null) return;
     _recordJumpOrigin();
     final located = engine.index.locateFraction(value);
@@ -1528,20 +1589,23 @@ class _BookReaderPageState extends State<BookReaderPage>
       chapterFraction: _chapterFraction,
     );
     _turnsSinceJump = 0;
+    if (!_hasUndoJump.value) _hasUndoJump.value = true;
   }
 
   void _noteManualTurn() {
     if (_undoJumpTarget == null) return;
     _turnsSinceJump++;
     if (_turnsSinceJump >= 4) {
-      setState(() => _undoJumpTarget = null);
+      _undoJumpTarget = null;
+      _hasUndoJump.value = false;
     }
   }
 
   Future<void> _undoLastJump() async {
     final target = _undoJumpTarget;
     if (target == null) return;
-    setState(() => _undoJumpTarget = null);
+    _undoJumpTarget = null;
+    _hasUndoJump.value = false;
     await _openChapter(
       target.chapterIndex,
       initialCharOffset: target.charOffset,
@@ -2785,48 +2849,56 @@ class _BookReaderPageState extends State<BookReaderPage>
                                     );
                                   },
                                 ),
-                                if (_undoJumpTarget != null) ...[
-                                  const SizedBox(width: 8),
-                                  InkWell(
-                                    key: const ValueKey(
-                                      'book-undo-jump-button',
-                                    ),
-                                    onTap: _undoLastJump,
-                                    borderRadius: BorderRadius.circular(
-                                      inkMode ? 2 : 999,
-                                    ),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: inkMode
-                                            ? colors.surface
-                                            : progressFg.withValues(
-                                                alpha: 0.14,
-                                              ),
+                                ValueListenableBuilder<bool>(
+                                  valueListenable: _hasUndoJump,
+                                  builder: (_, hasUndo, _) {
+                                    if (!hasUndo) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Padding(
+                                      padding: const EdgeInsets.only(left: 8),
+                                      child: InkWell(
+                                        key: const ValueKey(
+                                          'book-undo-jump-button',
+                                        ),
+                                        onTap: _undoLastJump,
                                         borderRadius: BorderRadius.circular(
                                           inkMode ? 2 : 999,
                                         ),
-                                        border: inkMode
-                                            ? Border.all(
-                                                color: colors.onSurface,
-                                              )
-                                            : null,
-                                      ),
-                                      child: Text(
-                                        zh ? '返回原处' : 'Undo jump',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                              color: progressFg,
-                                              fontWeight: FontWeight.w600,
-                                              shadows: progressShadows,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: inkMode
+                                                ? colors.surface
+                                                : progressFg.withValues(
+                                                    alpha: 0.14,
+                                                  ),
+                                            borderRadius: BorderRadius.circular(
+                                              inkMode ? 2 : 999,
                                             ),
+                                            border: inkMode
+                                                ? Border.all(
+                                                    color: colors.onSurface,
+                                                  )
+                                                : null,
+                                          ),
+                                          child: Text(
+                                            zh ? '返回原处' : 'Undo jump',
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color: progressFg,
+                                                  fontWeight: FontWeight.w600,
+                                                  shadows: progressShadows,
+                                                ),
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                ],
+                                    );
+                                  },
+                                ),
                               ],
                             ),
                             const SizedBox(height: 4),
@@ -2993,11 +3065,16 @@ class _BookReaderPageState extends State<BookReaderPage>
                                                     final localX =
                                                         _lastGlassSliderLocalX;
                                                     if (localX != null) {
+                                                      final initialTarget =
+                                                          fractionForLocalX(
+                                                            localX,
+                                                          );
                                                       _onSliderChanged(
-                                                        fractionForLocalX(
-                                                          localX,
-                                                        ),
+                                                        initialTarget,
                                                       );
+                                                      // Sync GlassSlider's value once on drag start for
+                                                      // single-step drags where onUpdate hasn't fired yet.
+                                                      _toolbarProgress.value++;
                                                     }
                                                   },
                                                   onChanged: _onSliderChanged,
@@ -3585,13 +3662,31 @@ class _BookFloatingSurface extends StatelessWidget {
         child: child,
       );
     }
-    return GlassContainer(
-      useOwnLayer: false,
-      quality: GlassQuality.premium,
-      settings: moyueGlassSettings(context),
-      shape: LiquidRoundedSuperellipse(borderRadius: borderRadius),
-      padding: padding,
-      child: child,
+    // Render the glass plate as a sibling behind [child] instead of wrapping
+    // [child] inside GlassContainer: GlassContainer sets
+    // InheritedLiquidGlass.avoidsRefraction = true on its entire subtree, which
+    // degrades interactive descendants like GlassSlider to a flat vibrancy fill
+    // without specular refraction and clips the 1.55x lifted jelly thumb.
+    final surfaceSettings = moyueGlassSettings(
+      context,
+    ).copyWith(shadowElevation: 0, shadow: const []);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: GlassContainer(
+              useOwnLayer: true,
+              quality: GlassQuality.premium,
+              settings: surfaceSettings,
+              shape: LiquidRoundedSuperellipse(borderRadius: borderRadius),
+              padding: EdgeInsets.zero,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+        Padding(padding: padding, child: child),
+      ],
     );
   }
 }

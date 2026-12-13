@@ -2575,6 +2575,18 @@ void main() {
       expect(glassSlider.useOwnLayer, isTrue);
       expect(glassSlider.settings, isNotNull);
       expect(glassSlider.quality, isNull);
+      // GlassSlider 不能位于 GlassContainer 子树内部，否则会被 avoidsRefraction 降级失去高光反射
+      expect(
+        find.ancestor(
+          of: glassSliderFinder,
+          matching: find.byType(GlassContainer),
+        ),
+        findsNothing,
+      );
+      final inheritedGlass = tester
+          .element(glassSliderFinder)
+          .dependOnInheritedWidgetOfExactType<InheritedLiquidGlass>();
+      expect(inheritedGlass?.avoidsRefraction ?? false, isFalse);
 
       // 墨水模式：工具栏进度条回退为平面 Material Slider，不渲染 GlassSlider
       display.setMode(ReadingDisplayMode.ink);
