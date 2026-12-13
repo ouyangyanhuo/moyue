@@ -15,11 +15,11 @@ body:
       label: 相关功能模块 / Module
       description: 问题主要发生在哪个功能区域？ / Which feature area is affected?
       options:
-        - 文档阅读（Markdown / HTML / WebView） / Reader
-        - 本地书库与文档包（.moyue / .zip 导入导出） / Library & Document Packages
+        - 文档阅读器 / Reader
+        - 本地书库与文档包 / Library & Document Packages
         - Markdown 编辑与长图导出 / Markdown Editor & Image Export
         - RSS / Atom 订阅 / RSS & Atom Feeds
-        - 阅读外观与设置（主题 / 墨模式 / 多语言） / Appearance & Settings
+        - 阅读外观与设置 / Appearance & Settings
         - 其他 / Other
     validations:
       required: true
@@ -79,8 +79,8 @@ body:
     attributes:
       label: 复现概率 / Frequency
       options:
-        - 必现（每次操作都会触发） / Always
-        - 偶现（有时触发） / Sometimes
+        - 必现 / Always
+        - 偶现 / Sometimes
         - 仅出现过一次 / Once
     validations:
       required: false
