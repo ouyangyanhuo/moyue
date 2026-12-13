@@ -195,7 +195,7 @@ class _StableReaderImageState extends State<StableReaderImage>
   final GlobalKey _imageBoxKey = GlobalKey();
   Future<_ReaderImageData?>? _future;
   _ReaderImageData? _resolvedData;
-  ScrollPosition? _scrollPosition;
+  final List<ScrollPosition> _scrollPositions = [];
   bool _hasEnteredViewport = false;
   bool _preparing = false;
   _ReaderImageData? _measured;
@@ -210,6 +210,103 @@ class _StableReaderImageState extends State<StableReaderImage>
   ScrollPosition? _watching;
   double _lastCheck = 0;
   bool _pinned = false;
+
+  List<ScrollPosition> _collectAncestorScrollPositions() {
+    final positions = <ScrollPosition>[];
+    context.visitAncestorElements((element) {
+      if (element is StatefulElement && element.state is ScrollableState) {
+        final position = (element.state as ScrollableState).position;
+        if (!positions.contains(position)) {
+          positions.add(position);
+        }
+      }
+      return true;
+    });
+    return positions;
+  }
+
+  void _clearScrollListeners() {
+    for (final position in _scrollPositions) {
+      position.removeListener(_scheduleVisibilityCheck);
+    }
+    _scrollPositions.clear();
+  }
+
+  void _syncScrollListeners() {
+    if (_hasEnteredViewport) {
+      _clearScrollListeners();
+      return;
+    }
+    final next = _collectAncestorScrollPositions();
+    for (final position in _scrollPositions) {
+      if (!next.contains(position)) {
+        position.removeListener(_scheduleVisibilityCheck);
+      }
+    }
+    for (final position in next) {
+      if (!_scrollPositions.contains(position)) {
+        position.addListener(_scheduleVisibilityCheck);
+      }
+    }
+    _scrollPositions
+      ..clear()
+      ..addAll(next);
+  }
+
+  /// Resolves the ancestor [ScrollPosition] that actually owns [viewport].
+  ///
+  /// Widgets embedded inside a non-scrolling inner [Scrollable] (such as a
+  /// `WidgetSpan` inside `EditableText` within an outer `CustomScrollView`)
+  /// otherwise get the inner `EditableText` position from `Scrollable.maybeOf`,
+  /// which never scrolls and never fires visibility updates.
+  ScrollPosition? _viewportScrollPosition(RenderAbstractViewport? viewport) {
+    if (viewport == null) return null;
+    final viewportAncestors = <RenderObject>{};
+    RenderObject? cursor = viewport;
+    while (cursor != null) {
+      viewportAncestors.add(cursor);
+      cursor = cursor.parent;
+    }
+    ScrollPosition? matched;
+    context.visitAncestorElements((element) {
+      if (element is StatefulElement && element.state is ScrollableState) {
+        final scrollableRender = element.findRenderObject();
+        if (scrollableRender != null &&
+            viewportAncestors.contains(scrollableRender)) {
+          matched = (element.state as ScrollableState).position;
+          return false;
+        }
+      }
+      return true;
+    });
+    return matched;
+  }
+
+  void _scheduleWatchLoaded() {
+    if (!mounted ||
+        !_hasEnteredViewport ||
+        widget.sessionCache?.maxEncodedBytes == null) {
+      return;
+    }
+    final box = context.findRenderObject();
+    if (box is RenderBox && box.attached) {
+      final viewport = RenderAbstractViewport.maybeOf(box);
+      _watchLoaded(
+        _viewportScrollPosition(viewport) ?? Scrollable.maybeOf(context)?.position,
+      );
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_hasEnteredViewport) return;
+      final currentBox = context.findRenderObject();
+      final viewport = currentBox is RenderBox && currentBox.attached
+          ? RenderAbstractViewport.maybeOf(currentBox)
+          : null;
+      _watchLoaded(
+        _viewportScrollPosition(viewport) ?? Scrollable.maybeOf(context)?.position,
+      );
+    });
+  }
 
   void _pin() {
     if (_pinned) return;
@@ -263,12 +360,12 @@ class _StableReaderImageState extends State<StableReaderImage>
         return;
       }
       _unpin(widget);
-      _scrollPosition = position..addListener(_scheduleVisibilityCheck);
       setState(() {
         _hasEnteredViewport = _preparing = false;
         _future = null;
         _resolvedData = _measured = null;
       });
+      _syncScrollListeners();
     });
   }
 
@@ -283,16 +380,9 @@ class _StableReaderImageState extends State<StableReaderImage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_hasEnteredViewport) {
-      _watchLoaded(Scrollable.maybeOf(context)?.position);
+      _scheduleWatchLoaded();
     }
-    final nextPosition = _hasEnteredViewport
-        ? null
-        : Scrollable.maybeOf(context)?.position;
-    if (_scrollPosition != nextPosition) {
-      _scrollPosition?.removeListener(_scheduleVisibilityCheck);
-      _scrollPosition = nextPosition;
-      _scrollPosition?.addListener(_scheduleVisibilityCheck);
-    }
+    _syncScrollListeners();
     _scheduleVisibilityCheck();
   }
 
@@ -311,13 +401,9 @@ class _StableReaderImageState extends State<StableReaderImage>
       _revealScheduled = false;
       _restoreCachedImage();
       if (_hasEnteredViewport) {
-        _watchLoaded(Scrollable.maybeOf(context)?.position);
+        _scheduleWatchLoaded();
       }
-      _scrollPosition?.removeListener(_scheduleVisibilityCheck);
-      _scrollPosition = _hasEnteredViewport
-          ? null
-          : Scrollable.maybeOf(context)?.position;
-      _scrollPosition?.addListener(_scheduleVisibilityCheck);
+      _syncScrollListeners();
       updateKeepAlive();
       _scheduleVisibilityCheck();
     }
@@ -325,7 +411,7 @@ class _StableReaderImageState extends State<StableReaderImage>
 
   @override
   void dispose() {
-    _scrollPosition?.removeListener(_scheduleVisibilityCheck);
+    _clearScrollListeners();
     _unpin(widget);
     if (widget.sessionCache == null) _resolvedData?.dispose();
     super.dispose();
@@ -368,12 +454,12 @@ class _StableReaderImageState extends State<StableReaderImage>
       _scheduleVisibilityCheck();
       return;
     }
-    final position = _scrollPosition;
     final viewport = RenderAbstractViewport.maybeOf(renderObject);
+    final position = _viewportScrollPosition(viewport);
     if (position == null ||
         viewport == null ||
         !position.hasContentDimensions) {
-      _beginLoad();
+      _beginLoad(position);
       return;
     }
     // Compare painted rectangles in the same coordinate system. Reveal
@@ -383,7 +469,7 @@ class _StableReaderImageState extends State<StableReaderImage>
       Offset.zero & renderObject.size,
     );
     if (!bounds.isEmpty && bounds.overlaps(viewport.paintBounds)) {
-      _beginLoad();
+      _beginLoad(position);
     } else if (widget.prepareDimensions &&
         !_preparing &&
         _measured == null &&
@@ -409,15 +495,18 @@ class _StableReaderImageState extends State<StableReaderImage>
     }
   }
 
-  void _beginLoad() {
+  void _beginLoad([ScrollPosition? viewportPosition]) {
     if (_hasEnteredViewport) return;
     _pin();
-    _watchLoaded(_scrollPosition);
+    if (viewportPosition != null) {
+      _watchLoaded(viewportPosition);
+    } else {
+      _scheduleWatchLoaded();
+    }
     final cachedData = widget.sessionCache?._dataFor(widget.cacheKey);
     final cachedFuture = widget.sessionCache?._futureFor(widget.cacheKey);
     _hasEnteredViewport = true;
-    _scrollPosition?.removeListener(_scheduleVisibilityCheck);
-    _scrollPosition = null;
+    _clearScrollListeners();
     if (cachedData != null) {
       _resolvedData = cachedData;
       _reveal = true;
