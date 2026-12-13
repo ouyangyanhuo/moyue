@@ -37,11 +37,8 @@ extension _EditorTools on _MarkdownEditorPageState {
       (MdStyle.table, Icons.table_chart_outlined, l.editorTable),
       (MdStyle.fence, Icons.data_object, l.editorFence),
       (MdStyle.math, Icons.functions, l.editorMath),
-      (MdStyle.image, Icons.image_outlined, l.image),
-      (MdStyle.link, Icons.link_rounded, l.link),
       (MdStyle.rule, Icons.horizontal_rule, l.editorRule),
       (MdStyle.quote, Icons.format_quote_rounded, l.quote),
-      (MdStyle.list, Icons.format_list_bulleted_rounded, l.list),
       (MdStyle.ordered, Icons.format_list_numbered, l.editorOrdered),
     ];
   }

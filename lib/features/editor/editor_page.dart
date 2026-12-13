@@ -1866,17 +1866,10 @@ class _FormatBar extends StatelessWidget {
                   dimension: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : editor.active.value.contains(style)
-              ? DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, color: colors.onPrimaryContainer),
-                )
               : Icon(icon),
           label: label,
           color: colors.onSurface,
+          active: style != null && editor.active.value.contains(style),
           enabled: style != MdStyle.image || !importingImage,
           onTap: style == null
               ? onInsert
@@ -1970,6 +1963,7 @@ class _FormatBarGlassAction extends StatefulWidget {
     required this.label,
     required this.color,
     required this.onTap,
+    this.active = false,
     this.enabled = true,
   });
 
@@ -1977,6 +1971,7 @@ class _FormatBarGlassAction extends StatefulWidget {
   final String label;
   final Color color;
   final VoidCallback onTap;
+  final bool active;
   final bool enabled;
 
   @override
@@ -1998,8 +1993,67 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
     final effectiveColor = !widget.enabled
         ? widget.color.withValues(alpha: 0.38)
         : widget.color;
+    final highlighted = widget.active || _pressed;
+    final BoxDecoration decoration;
+    if (!highlighted) {
+      decoration = BoxDecoration(borderRadius: BorderRadius.circular(19));
+    } else if (isDark) {
+      final topAlpha = _pressed ? 0.32 : 0.24;
+      final bottomAlpha = _pressed ? 0.18 : 0.12;
+      final borderAlpha = _pressed ? 0.44 : 0.34;
+      decoration = BoxDecoration(
+        borderRadius: BorderRadius.circular(19),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: topAlpha),
+            Colors.white.withValues(alpha: bottomAlpha),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: borderAlpha),
+          width: 0.85,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 6,
+            spreadRadius: -2,
+          ),
+        ],
+      );
+    } else {
+      final topAlpha = _pressed ? 0.72 : 0.62;
+      final bottomAlpha = _pressed ? 0.12 : 0.08;
+      final borderAlpha = _pressed ? 0.88 : 0.78;
+      decoration = BoxDecoration(
+        borderRadius: BorderRadius.circular(19),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: topAlpha),
+            widget.color.withValues(alpha: bottomAlpha),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: borderAlpha),
+          width: 0.85,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: widget.color.withValues(alpha: 0.10),
+            blurRadius: 8,
+            spreadRadius: -2,
+          ),
+        ],
+      );
+    }
+
     return Semantics(
       button: true,
+      selected: widget.active,
       enabled: widget.enabled,
       label: widget.label,
       child: Tooltip(
@@ -2019,22 +2073,7 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
                 curve: Curves.easeOutCubic,
                 width: 38,
                 height: 38,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(19),
-                  color: _pressed
-                      ? (isDark
-                            ? Colors.white.withValues(alpha: 0.18)
-                            : Colors.white.withValues(alpha: 0.48))
-                      : Colors.transparent,
-                  border: _pressed
-                      ? Border.all(
-                          color: Colors.white.withValues(
-                            alpha: isDark ? 0.30 : 0.68,
-                          ),
-                          width: 0.8,
-                        )
-                      : null,
-                ),
+                decoration: decoration,
                 child: AnimatedScale(
                   scale: _pressed && !reduced ? 1.12 : 1.0,
                   duration: const Duration(milliseconds: 140),

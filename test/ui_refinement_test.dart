@@ -1058,7 +1058,7 @@ void main() {
       findsOneWidget,
     );
 
-    // 2. 从 / 快捷栏点击「链接 / 表格 / 代码块 / 数学公式」，全部弹出 Action Sheet 而非 AlertDialog
+    // 2. 从 / 快捷栏点击「表格 / 代码块 / 数学公式」，以及常驻工具栏点击「链接」，均弹出 Action Sheet
     Future<void> expectActionSheetForSlash(
       String query,
       String optionLabel,
@@ -1082,20 +1082,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await expectActionSheetForSlash('/link', '链接');
     await expectActionSheetForSlash('/table', '表格');
     await expectActionSheetForSlash('/code', '代码块');
     await expectActionSheetForSlash('/math', '数学公式');
 
-    // 3. 验证通过 Action Sheet 保存链接能正确写入正文
-    await tester.enterText(bodyField, '/link');
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('editor-glass-slash-menu')),
-        matching: find.text('链接'),
-      ),
-    );
+    // 3. 验证通过常驻工具栏「链接」打开 Action Sheet 并写入正文
+    await tester.enterText(bodyField, '');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.link_rounded));
     await tester.pumpAndSettle();
     final linkSheet = find.byKey(const ValueKey('editor-fields-action-sheet'));
     final linkFields = find.descendant(
