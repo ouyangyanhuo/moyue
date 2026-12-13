@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -39,6 +40,12 @@ import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 
 enum _FolderDropZone { before, inside, after }
+
+// Avoid staging tiny archives on disk. Unknown sizes take the bounded path.
+Future<bool> _streamArchive(PlatformFile file) async {
+  final length = await file.length();
+  return length == null || length >= 64 * 1024;
+}
 
 /// Reorders a single partition (folders-only or documents-only) by moving all
 /// items matching [movingKeys] — preserving their original relative order —
@@ -1607,32 +1614,41 @@ class LibraryPageState extends State<LibraryPage>
       }
       late final ReadingDocument document;
       try {
-        final bytes = await file.readAsBytes();
-        if (DocumentImportPolicy.textExtensions.contains(extension) &&
-            bytes.length > 8 * 1024 * 1024) {
-          throw DocumentFailure(
-            DocumentFailureReason.textTooLarge,
-            l10n.documentTextLimit,
+        if (isPackage && await _streamArchive(file)) {
+          final path = kIsWeb ? null : file.path;
+          document = await MoyueStorageService.instance.importArchive(
+            fileName: file.name,
+            path: path,
+            input: path == null ? file.readAsByteStream() : const Stream.empty(),
+          );
+        } else {
+          final bytes = await file.readAsBytes();
+          if (DocumentImportPolicy.textExtensions.contains(extension) &&
+              bytes.length > 8 * 1024 * 1024) {
+            throw DocumentFailure(
+              DocumentFailureReason.textTooLarge,
+              l10n.documentTextLimit,
+            );
+          }
+          if (DocumentImportPolicy.epubExtensions.contains(extension) &&
+              bytes.length > 80 * 1024 * 1024) {
+            throw const DocumentFailure(
+              DocumentFailureReason.textTooLarge,
+              'EPUB 电子书不能超过 80 MB',
+            );
+          }
+          if (DocumentImportPolicy.txtExtensions.contains(extension) &&
+              bytes.length > 40 * 1024 * 1024) {
+            throw const DocumentFailure(
+              DocumentFailureReason.textTooLarge,
+              'TXT 电子书不能超过 40 MB',
+            );
+          }
+          document = await MoyueStorageService.instance.importDocumentPackage(
+            fileName: file.name,
+            bytes: bytes,
           );
         }
-        if (DocumentImportPolicy.epubExtensions.contains(extension) &&
-            bytes.length > 80 * 1024 * 1024) {
-          throw const DocumentFailure(
-            DocumentFailureReason.textTooLarge,
-            'EPUB 电子书不能超过 80 MB',
-          );
-        }
-        if (DocumentImportPolicy.txtExtensions.contains(extension) &&
-            bytes.length > 40 * 1024 * 1024) {
-          throw const DocumentFailure(
-            DocumentFailureReason.textTooLarge,
-            'TXT 电子书不能超过 40 MB',
-          );
-        }
-        document = await MoyueStorageService.instance.importDocumentPackage(
-          fileName: file.name,
-          bytes: bytes,
-        );
       } finally {
         if (showImportToast) {
           dismissMoyueOverlayMessage(owner: _importToastOwner);
@@ -3213,34 +3229,45 @@ class _FolderPageState extends State<_FolderPage>
         await Future<void>.delayed(Duration.zero);
       }
       try {
-        final bytes = await file.readAsBytes();
-        if (DocumentImportPolicy.textExtensions.contains(extension) &&
-            bytes.length > 8 * 1024 * 1024) {
-          throw DocumentFailure(
-            DocumentFailureReason.textTooLarge,
-            l10n.documentTextLimit,
+        if (isPackage && await _streamArchive(file)) {
+          final path = kIsWeb ? null : file.path;
+          await MoyueStorageService.instance.importArchive(
+            fileName: file.name,
+            path: path,
+            input: path == null ? file.readAsByteStream() : const Stream.empty(),
+            folder: _folder,
+            logicalDirectory: _subPath,
+          );
+        } else {
+          final bytes = await file.readAsBytes();
+          if (DocumentImportPolicy.textExtensions.contains(extension) &&
+              bytes.length > 8 * 1024 * 1024) {
+            throw DocumentFailure(
+              DocumentFailureReason.textTooLarge,
+              l10n.documentTextLimit,
+            );
+          }
+          if (DocumentImportPolicy.epubExtensions.contains(extension) &&
+              bytes.length > 80 * 1024 * 1024) {
+            throw const DocumentFailure(
+              DocumentFailureReason.textTooLarge,
+              'EPUB 电子书不能超过 80 MB',
+            );
+          }
+          if (DocumentImportPolicy.txtExtensions.contains(extension) &&
+              bytes.length > 40 * 1024 * 1024) {
+            throw const DocumentFailure(
+              DocumentFailureReason.textTooLarge,
+              'TXT 电子书不能超过 40 MB',
+            );
+          }
+          await MoyueStorageService.instance.importDocumentPackageIntoFolder(
+            folder: _folder,
+            fileName: file.name,
+            bytes: bytes,
+            logicalDirectory: _subPath,
           );
         }
-        if (DocumentImportPolicy.epubExtensions.contains(extension) &&
-            bytes.length > 80 * 1024 * 1024) {
-          throw const DocumentFailure(
-            DocumentFailureReason.textTooLarge,
-            'EPUB 电子书不能超过 80 MB',
-          );
-        }
-        if (DocumentImportPolicy.txtExtensions.contains(extension) &&
-            bytes.length > 40 * 1024 * 1024) {
-          throw const DocumentFailure(
-            DocumentFailureReason.textTooLarge,
-            'TXT 电子书不能超过 40 MB',
-          );
-        }
-        await MoyueStorageService.instance.importDocumentPackageIntoFolder(
-          folder: _folder,
-          fileName: file.name,
-          bytes: bytes,
-          logicalDirectory: _subPath,
-        );
         await _reloadFolder();
       } finally {
         if (showImportToast) {
@@ -4150,6 +4177,7 @@ class _LibraryEntranceItem extends StatelessWidget {
               )
             : child!;
         return Opacity(
+          key: const ValueKey('library-entrance-opacity'),
           opacity: opacity,
           alwaysIncludeSemantics: true,
           child: content,

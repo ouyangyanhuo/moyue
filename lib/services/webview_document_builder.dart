@@ -19,6 +19,7 @@ class WebViewDocumentBuilder {
   static Future<String> build({
     required String html,
     required Future<Uint8List?> Function(String source) resourceLoader,
+    Future<String?> Function(String source)? mediaUrl,
     required double topInset,
     required double bottomInset,
     String missingResourceLabel = '引用的资源不存在',
@@ -132,6 +133,22 @@ img, video { max-width: 100%; }
       for (final attribute in const ['src', 'poster']) {
         final source = element.attributes[attribute];
         if (source == null || !_isLocal(source)) continue;
+        if (attribute == 'src' &&
+            mediaUrl != null &&
+            documentMediaMimeType(Uri.tryParse(source)) != null) {
+          final owner = element.localName == 'source'
+              ? element.parent
+              : element;
+          if (owner != null &&
+              (owner.localName == 'audio' || owner.localName == 'video')) {
+            final url = await mediaUrl(source);
+            if (url != null) {
+              element.attributes[attribute] = url;
+              owner.attributes.putIfAbsent('preload', () => 'none');
+              continue;
+            }
+          }
+        }
         final bytes = await loadResource(source);
         if (bytes != null) {
           element.attributes[attribute] = _dataUri(

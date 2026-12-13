@@ -87,6 +87,29 @@ class _LocalMediaStore extends _TestFileStore implements LocalPackageFileStore {
   }
 }
 
+class _DiskPackageStore extends _LocalMediaStore {
+  _DiskPackageStore(super.root);
+
+  @override
+  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
+    for (final entry in newFiles.entries) {
+      final file = File(await resolveLocalFile(entry.key));
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(entry.value);
+    }
+  }
+
+  @override
+  Future<Uint8List> readBytes(String relativePath) async {
+    if (relativePath.endsWith('.mp4')) throw StateError('Unexpected full read');
+    return File(await resolveLocalFile(relativePath)).readAsBytes();
+  }
+
+  @override
+  Future<bool> exists(String relativePath) async =>
+      File(await resolveLocalFile(relativePath)).exists();
+}
+
 Uint8List _fakeLargePng(int seed, {int size = 120 * 1024}) {
   final bytes = Uint8List(size);
   bytes.setRange(0, 8, const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -305,6 +328,41 @@ void main() {
         expect(await local.linkedMedia(doc, 'images%5Cfilm%202.mp4'), isNull);
       } finally {
         await local.close();
+      }
+    });
+
+    test('本地文档包按条目落盘和导出，重新导入无需整份读取视频', () async {
+      final disk = DocumentPackageService(store: _DiskPackageStore(temp));
+      try {
+        final clip = Uint8List.fromList(List.generate(300001, (i) => i % 251));
+        final archive = _zipBytes({
+          '文章.md': utf8.encode('![片段](media/video.mp4)'),
+          'media/video.mp4': clip,
+        });
+        final doc = await disk.importArchive(
+          '原文.zip',
+          Stream.fromIterable([archive.sublist(0, 11), archive.sublist(11)]),
+        );
+        final exported = await disk.exportMoyue(doc);
+        expect(exported.path, isNotNull);
+        final file = File(exported.path!);
+        try {
+          final copy = await disk.importArchive(
+            exported.fileName, const Stream.empty(), path: file.path,
+          );
+          expect(copy.content, doc.content);
+          final video = await disk.linkedMedia(copy, 'media/video.mp4');
+          expect(await File(video!.path!).readAsBytes(), clip);
+          await disk.createFolder('归档');
+          final folder = (await disk.loadFolders()).firstWhere((f) => f.name == '归档');
+          final moved = (await disk.moveImportedPackage(copy, folder, '书摘')).single;
+          final movedVideo = await disk.linkedMedia(moved, 'media/video.mp4');
+          expect(await File(movedVideo!.path!).readAsBytes(), clip);
+        } finally {
+          await file.parent.delete(recursive: true);
+        }
+      } finally {
+        await disk.close();
       }
     });
 

@@ -163,6 +163,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   String _layout = '';
   late String _contentHash;
   int _reloadGeneration = 0;
+  ReadingDocument? _pendingRevision;
+  bool _covered = false;
   bool _leaving = false;
   bool _documentLoadFailed = false;
   int _contentLoadGeneration = 0;
@@ -582,6 +584,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _progressSession.dispose();
       _scrollController.cancelRestore();
       _document = widget.document;
+      _pendingRevision = null;
       _expandedMarkdownSelection = false;
       _progressReady = _userNavigated = false;
       _restoreProgress = null;
@@ -636,6 +639,26 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
 
   @override
   Widget build(BuildContext context) {
+    // Keep the route dependency on a lightweight wrapper. Showing a menu
+    // must not rebuild the rendered document.
+    final page = _buildReader(context);
+    return Builder(builder: (routeContext) {
+      _covered = ModalRoute.isCurrentOf(routeContext) == false;
+      if (!_covered && _pendingRevision != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _covered) return;
+          final revision = _pendingRevision;
+          _pendingRevision = null;
+          if (revision != null && revision.id == _document.id) {
+            _applyUpdatedDocument(revision, fromEditor: true);
+          }
+        });
+      }
+      return page;
+    });
+  }
+
+  Widget _buildReader(BuildContext context) {
     final theme = Theme.of(context);
     final display = DisplayPreferencesScope.maybeOf(context);
     final inkMode = display?.isInkMode ?? false;
@@ -759,6 +782,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           : useWebView
           ? WebViewHtmlView(
               key: _webViewKey,
+              mediaLoader: (source) =>
+                  MoyueStorageService.instance.linkedMedia(_document, source),
               onOpenNativeReader: () {
                 setState(() {
                   _useNativeHtmlForDocument = true;
@@ -1389,9 +1414,16 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (changed != null && changed.id != _document.id) return;
     final generation = ++_reloadGeneration;
     if (changed != null) {
-      if (changed.id == _document.id && mounted) _applyUpdatedDocument(changed);
+      // A covered reader does not need to parse each intermediate autosave.
+      if (mounted && _covered) {
+        _pendingRevision = changed;
+      } else if (mounted) {
+        _pendingRevision = null;
+        _applyUpdatedDocument(changed, fromEditor: true);
+      }
       return;
     }
+    _pendingRevision = null;
     try {
       final documents = await MoyueStorageService.instance.loadDocuments();
       final folders = await MoyueStorageService.instance.loadFolders();
@@ -1412,12 +1444,14 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     }
   }
 
-  void _applyUpdatedDocument(ReadingDocument next) {
+  void _applyUpdatedDocument(ReadingDocument next, {bool fromEditor = false}) {
     final contentChanged =
         next.content != _document.content || next.kind != _document.kind;
     if (next.content != _document.content ||
         next.updatedAt != _document.updatedAt) {
-      _imageCache.clear();
+      // Editor attachments have unique names. A text change does not
+      // invalidate the bytes or dimensions of unchanged image references.
+      if (!fromEditor) _imageCache.clear();
       if (next.content != _document.content) {
         _contentHash =
             next.contentFingerprint ?? readingContentFingerprint(next.content);

@@ -7,6 +7,8 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
+import 'package:moyue_application/services/document_media.dart';
+import 'package:moyue_application/services/webview_media_server.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/features/reader/webview_reading_progress.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -21,6 +23,7 @@ class WebViewHtmlView extends StatefulWidget {
   const WebViewHtmlView({
     required this.data,
     required this.resourceLoader,
+    this.mediaLoader,
     required this.topInset,
     required this.bottomInset,
     required this.textScale,
@@ -38,6 +41,7 @@ class WebViewHtmlView extends StatefulWidget {
 
   final String data;
   final Future<Uint8List?> Function(String source) resourceLoader;
+  final DocumentMediaLoader? mediaLoader;
   final double topInset;
   final double bottomInset;
   final double textScale;
@@ -65,6 +69,14 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
   ReaderOverlayTone? _lastSurfaceTone;
   ReadingProgress? _latestProgress;
   int _loadGeneration = 0;
+  WebViewMediaServer? _media;
+
+  @override
+  void dispose() {
+    _loadGeneration++;
+    unawaited(_media?.close());
+    super.dispose();
+  }
 
   bool get _supported =>
       !kIsWeb &&
@@ -113,6 +125,9 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
 
   Future<void> _load() async {
     final generation = ++_loadGeneration;
+    unawaited(_media?.close());
+    final loader = widget.mediaLoader;
+    final media = _media = loader == null ? null : WebViewMediaServer(loader);
     final initialProgress = widget.initialProgress;
     if (!_supported) {
       if (mounted) {
@@ -134,6 +149,7 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
       final html = await WebViewDocumentBuilder.build(
         html: widget.data,
         resourceLoader: widget.resourceLoader,
+        mediaUrl: media?.register,
         topInset: widget.topInset,
         bottomInset: widget.bottomInset,
         missingResourceLabel: context.l10n.referencedResourceMissing,
@@ -196,6 +212,12 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
           },
           onNavigationRequest: (request) {
             final uri = Uri.tryParse(request.url);
+            final origin = media?.origin;
+            if (origin != null && request.url.startsWith(origin)) {
+              return uri?.path == '/'
+                  ? NavigationDecision.navigate
+                  : NavigationDecision.prevent;
+            }
             if (uri == null ||
                 uri.scheme == 'data' ||
                 uri.scheme == 'about' ||
@@ -211,8 +233,9 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
       );
       if (!mounted || generation != _loadGeneration) return;
       _controller = controller;
-      await controller.loadHtmlString(html);
+      await controller.loadHtmlString(html, baseUrl: media?.origin);
     } on Object catch (error, stack) {
+      unawaited(media?.close());
       logMoyueFailure('Initialize HTML WebView', error, stack);
       if (!mounted || generation != _loadGeneration) return;
       setState(() {

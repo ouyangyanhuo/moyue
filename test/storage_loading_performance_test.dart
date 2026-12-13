@@ -251,7 +251,15 @@ void main() {
       updatedAt: DateTime(2026),
       filePath: file.path,
     );
-    // Start real file I/O outside the widget test's fake async zone.
+    // Wait for the actual read in real time. A fixed delay can expire before
+    // the file handle closes, leaving pumpAndSettle spinning in fake time.
+    Future<ReadingDocument> pendingRead() => tester
+        .widget<FutureBuilder<ReadingDocument>>(
+          find.byType(FutureBuilder<ReadingDocument>),
+        )
+        .future!
+        .timeout(const Duration(seconds: 5));
+
     await tester.runAsync(() async {
       await tester.pumpWidget(
         MaterialApp(
@@ -261,7 +269,7 @@ void main() {
           ),
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await pendingRead();
     });
     await tester.pumpAndSettle();
     expect(find.text(content), findsOneWidget);
@@ -293,7 +301,7 @@ void main() {
           ),
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await expectLater(pendingRead(), throwsA(isA<Exception>()));
     });
     await tester.pumpAndSettle();
     expect(built, isFalse);

@@ -147,7 +147,11 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
   String? _sample;
   final RestorableInt _mode = RestorableInt(0);
   final RestorableBool _dirty = RestorableBool(false);
-  bool _saving = false;
+  final _savingState = ValueNotifier(false);
+  bool get _saving => _savingState.value;
+  final _characters = ValueNotifier(0);
+  Timer? _countTimer;
+  int _countGeneration = 0;
   bool _listenersAttached = false;
   Timer? _autosaveTimer;
   String _lastTitleText = '';
@@ -267,6 +271,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     _editor.onStructuredPaste = _offerConversion;
     _lastTitleText = _title.value.text;
     _lastBodyText = _body.value.text;
+    _updateCount(_body.value.text, initial: true);
     _title.value.addListener(_changed);
     _body.value.addListener(_changed);
     _listenersAttached = true;
@@ -316,8 +321,32 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     });
   }
 
-  bool _isEffectivelyEmpty(String value) =>
-      value.replaceAll(RegExp(r'[\u200B-\u200D\uFEFF]'), '').trim().isEmpty;
+  static final _nonBlank = RegExp(r'[^\s\u200B-\u200D\uFEFF]');
+  bool _isEffectivelyEmpty(String value) => !_nonBlank.hasMatch(value);
+
+  static int _countCharacters(String value) => value.characters.length;
+
+  void _updateCount(String text, {bool initial = false}) {
+    _countTimer?.cancel();
+    final generation = ++_countGeneration;
+    if (text.length < 2048) {
+      _characters.value = _countCharacters(text);
+      return;
+    }
+    _countTimer = Timer(
+      initial ? Duration.zero : const Duration(milliseconds: 220),
+      () async {
+        final count = await compute(
+          _countCharacters,
+          text,
+          debugLabel: 'Editor character count',
+        );
+        if (mounted && generation == _countGeneration) {
+          _characters.value = count;
+        }
+      },
+    );
+  }
 
   void _changed() {
     if (_body.value.selection.isValid) {
@@ -331,6 +360,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       _titles = const [];
     }
     _lastTitleText = title;
+    if (body != _lastBodyText) _updateCount(body);
     _lastBodyText = body;
     _scheduleTitle();
     final isBlankNewDraft =
@@ -339,10 +369,10 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         _isEffectivelyEmpty(body);
     if (isBlankNewDraft) {
       _autosaveTimer?.cancel();
-      if (_dirty.value && mounted) setState(() => _dirty.value = false);
+      if (_dirty.value && mounted) _dirty.value = false;
       return;
     }
-    if (!_dirty.value && mounted) setState(() => _dirty.value = true);
+    if (!_dirty.value && mounted) _dirty.value = true;
     _scheduleSave();
   }
 
@@ -387,6 +417,9 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     _title.dispose();
     _body.dispose();
     _mode.dispose();
+    _countTimer?.cancel();
+    _savingState.dispose();
+    _characters.dispose();
     _dirty.dispose();
     super.dispose();
   }
@@ -408,366 +441,394 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
           resizeToAvoidBottomInset: false,
           extendBody: true,
           backgroundColor: Colors.transparent,
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              const Positioned.fill(child: MoyueBackdrop()),
-              SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 66),
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 8, 22, 10),
-                        child: Row(
-                          children: [
-                            Icon(
-                              _dirty.value
-                                  ? Icons.cloud_upload_outlined
-                                  : Icons.cloud_done_outlined,
-                              size: 15,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      _saving
-                                          ? l10n.saving
-                                          : _saveFailed
-                                          ? l10n.editorSaveFailed
-                                          : _dirty.value
-                                          ? l10n.draftQueued
-                                          : l10n.autoSaved,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: _saveFailed
-                                                ? theme.colorScheme.error
-                                                : theme
-                                                      .colorScheme
-                                                      .onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ),
-                                  if (_saveFailed && !_saving) ...[
-                                    const SizedBox(width: 4),
-                                    TextButton(
-                                      style: TextButton.styleFrom(
-                                        minimumSize: Size.zero,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                      onPressed: () => unawaited(
-                                        _persist(popAfter: false, force: true),
-                                      ),
-                                      child: Text(l10n.retryOperation),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              l10n.characterCount(
-                                _body.value.text.characters.length,
-                              ),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: Builder(
-                          builder: (context) {
-                            final inkMode = MoyueMotion.isInkModeOf(context);
-                            final reduced = moyueReduceMotionOf(context);
-                            final toPreview = _mode.value == 1;
-                            return AnimatedSwitcher(
-                              duration: inkMode
-                                  ? Duration.zero
-                                  : reduced
-                                  ? MoyueMotion.reducedFade
-                                  : MoyueMotion.duration(
-                                      context,
-                                      const Duration(milliseconds: 360),
-                                    ),
-                              switchInCurve: MoyueMotion.continuityCurve,
-                              switchOutCurve: Curves.easeOut,
-                              transitionBuilder: (child, animation) {
-                                if (inkMode || reduced) {
-                                  return FadeTransition(
-                                    opacity: animation,
-                                    child: child,
-                                  );
-                                }
-                                final isIncoming =
-                                    child.key ==
-                                    ValueKey(toPreview ? 'preview' : 'edit');
-                                final direction = toPreview ? 1.0 : -1.0;
-                                final beginOffset = isIncoming
-                                    ? Offset(0.05 * direction, 0)
-                                    : Offset(-0.04 * direction, 0);
-                                return FadeTransition(
-                                  opacity: animation,
-                                  child: SlideTransition(
-                                    position: Tween<Offset>(
-                                      begin: beginOffset,
-                                      end: Offset.zero,
-                                    ).animate(animation),
-                                    child: child,
-                                  ),
-                                );
-                              },
-                              child: _mode.value == 0
-                                  ? _EditorCanvas(
-                                      key: const ValueKey('edit'),
-                                      title: _title.value,
-                                      body: _editor,
-                                      titleHint: _titles.firstOrNull,
-                                      onSuggest: _chooseTitle,
-                                      menu: _selectionMenu,
-                                      onTapBody: _tapBody,
-                                      onPaste: _paste,
-
-                                      titleFocus: _titleFocus,
-                                      bodyFocus: _bodyFocus,
-                                      titleUndo: _titleUndo,
-                                      bodyUndo: _bodyUndo,
-                                      bodyScrollController:
-                                          _bodyScrollController,
-                                      bottomScrollClearance:
-                                          _bodyScrollClearance,
-                                    )
-                                  : _PreviewCanvas(
-                                      key: const ValueKey('preview'),
-                                      body: _body.value.text,
-                                      document: _currentDocument,
-                                      imageCache: _previewImageCache,
-                                    ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: SafeArea(
+          body: GlassBackdropGroup.hoisted(
+            key: const ValueKey('editor-chrome-backdrop-group'),
+            enabled: !MoyueMotion.isInkModeOf(context),
+            backdrop: Stack(
+              fit: StackFit.expand,
+              children: [
+                const Positioned.fill(child: MoyueBackdrop()),
+                SafeArea(
                   bottom: false,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                    child: SizedBox(
-                      height: 44,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: MoyueGlassIconButton(
-                              icon: const Icon(
-                                Icons.chevron_left_rounded,
-                                size: 22,
-                              ),
-                              onPressed: _exitWithSave,
-                              semanticLabel: l10n.back,
-                              size: 44,
-                              useOwnLayer: true,
-                              settings: moyueGlassSettings(context),
-                            ),
-                          ),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: ListenableBuilder(
-                              listenable: Listenable.merge([
-                                _titleFocus,
-                                _bodyFocus,
-                                _titleUndo,
-                                _editor.history,
-                              ]),
-                              builder: (context, _) {
-                                final undo = _activeUndo;
-                                final enabled = _mode.value == 0;
-                                return MoyueGlassActionGroup(
-                                  key: const ValueKey(
-                                    'editor-top-actions-pill',
-                                  ),
-                                  height: 44,
-                                  itemWidth: 40,
-                                  iconSize: 21,
-                                  horizontalPadding: 4,
-                                  useOwnLayer: true,
-                                  settings: moyueGlassSettings(context),
-                                  actions: [
-                                    MoyueGlassGroupAction(
-                                      icon: const Icon(
-                                        Icons.undo_rounded,
-                                        size: 21,
-                                      ),
-                                      onPressed: enabled && undo.value.canUndo
-                                          ? (undo == _titleUndo
-                                                ? undo.undo
-                                                : () => _editor.undo())
-                                          : null,
-                                      semanticLabel: l10n.undo,
-                                    ),
-                                    MoyueGlassGroupAction(
-                                      icon: const Icon(
-                                        Icons.redo_rounded,
-                                        size: 21,
-                                      ),
-                                      onPressed: enabled && undo.value.canRedo
-                                          ? (undo == _titleUndo
-                                                ? undo.redo
-                                                : () =>
-                                                      _editor.undo(redo: true))
-                                          : null,
-                                      semanticLabel: l10n.redo,
-                                    ),
-                                    MoyueGlassGroupAction(
-                                      icon: const Icon(
-                                        Icons.more_horiz_rounded,
-                                        size: 22,
-                                      ),
-                                      onPressed: _more,
-                                      semanticLabel: l10n.editorMore,
-                                    ),
-                                    MoyueGlassGroupAction(
-                                      icon: AnimatedSwitcher(
-                                        duration:
-                                            MoyueMotion.isInkModeOf(context)
-                                            ? Duration.zero
-                                            : moyueReduceMotionOf(context)
-                                            ? MoyueMotion.reducedFade
-                                            : MoyueMotion.duration(
-                                                context,
-                                                const Duration(
-                                                  milliseconds: 280,
-                                                ),
+                    padding: const EdgeInsets.only(top: 66),
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(22, 8, 22, 10),
+                          child: ListenableBuilder(
+                            listenable: Listenable.merge([
+                              _dirty,
+                              _savingState,
+                            ]),
+                            builder: (context, _) => Row(
+                              children: [
+                                Icon(
+                                  _dirty.value
+                                      ? Icons.cloud_upload_outlined
+                                      : Icons.cloud_done_outlined,
+                                  size: 15,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          _saving
+                                              ? l10n.saving
+                                              : _saveFailed
+                                              ? l10n.editorSaveFailed
+                                              : _dirty.value
+                                              ? l10n.draftQueued
+                                              : l10n.autoSaved,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: _saveFailed
+                                                    ? theme.colorScheme.error
+                                                    : theme
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
                                               ),
-                                        switchInCurve:
-                                            MoyueMotion.continuityCurve,
-                                        transitionBuilder: (child, animation) =>
-                                            moyueReduceMotionOf(context)
-                                            ? FadeTransition(
-                                                opacity: animation,
-                                                child: child,
-                                              )
-                                            : FadeTransition(
-                                                opacity: animation,
-                                                child: ScaleTransition(
-                                                  scale: Tween<double>(
-                                                    begin: 0.72,
-                                                    end: 1.0,
-                                                  ).animate(animation),
-                                                  child: child,
-                                                ),
-                                              ),
-                                        child: Icon(
-                                          _mode.value == 0
-                                              ? Icons.visibility_outlined
-                                              : Icons.edit_outlined,
-                                          key: ValueKey(_mode.value),
-                                          size: 20,
                                         ),
                                       ),
-                                      onPressed: () {
-                                        final nextMode = _mode.value == 0
-                                            ? 1
-                                            : 0;
-                                        if (nextMode == 1) {
-                                          _editor.commitComposition();
-                                          FocusManager.instance.primaryFocus
-                                              ?.unfocus();
-                                        }
-                                        setState(() {
-                                          _mode.value = nextMode;
-                                        });
-                                      },
-                                      semanticLabel: _mode.value == 0
-                                          ? l10n.preview
-                                          : l10n.continueEditing,
-                                    ),
-                                    MoyueGlassGroupAction(
-                                      icon: _saving
-                                          ? const SizedBox.square(
-                                              dimension: 18,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                              ),
-                                            )
-                                          : const Icon(
-                                              Icons.check_rounded,
-                                              size: 21,
+                                      if (_saveFailed && !_saving) ...[
+                                        const SizedBox(width: 4),
+                                        TextButton(
+                                          style: TextButton.styleFrom(
+                                            minimumSize: Size.zero,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 4,
                                             ),
-                                      onPressed: _saving ? null : _save,
-                                      semanticLabel: l10n.save,
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                          ),
+                                          onPressed: () => unawaited(
+                                            _persist(
+                                              popAfter: false,
+                                              force: true,
+                                            ),
+                                          ),
+                                          child: Text(l10n.retryOperation),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                ValueListenableBuilder<int>(
+                                  valueListenable: _characters,
+                                  builder: (_, count, child) => Text(
+                                    l10n.characterCount(count),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
                                     ),
-                                  ],
-                                );
-                              },
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        Expanded(
+                          child: Builder(
+                            builder: (context) {
+                              final inkMode = MoyueMotion.isInkModeOf(context);
+                              final reduced = moyueReduceMotionOf(context);
+                              final toPreview = _mode.value == 1;
+                              return AnimatedSwitcher(
+                                duration: inkMode
+                                    ? Duration.zero
+                                    : reduced
+                                    ? MoyueMotion.reducedFade
+                                    : MoyueMotion.duration(
+                                        context,
+                                        const Duration(milliseconds: 360),
+                                      ),
+                                switchInCurve: MoyueMotion.continuityCurve,
+                                switchOutCurve: Curves.easeOut,
+                                transitionBuilder: (child, animation) {
+                                  if (inkMode || reduced) {
+                                    return FadeTransition(
+                                      opacity: animation,
+                                      child: child,
+                                    );
+                                  }
+                                  final isIncoming =
+                                      child.key ==
+                                      ValueKey(toPreview ? 'preview' : 'edit');
+                                  final direction = toPreview ? 1.0 : -1.0;
+                                  final beginOffset = isIncoming
+                                      ? Offset(0.05 * direction, 0)
+                                      : Offset(-0.04 * direction, 0);
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: beginOffset,
+                                        end: Offset.zero,
+                                      ).animate(animation),
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                child: _mode.value == 0
+                                    ? _EditorCanvas(
+                                        key: const ValueKey('edit'),
+                                        title: _title.value,
+                                        body: _editor,
+                                        titleHint: _titles.firstOrNull,
+                                        onSuggest: _chooseTitle,
+                                        menu: _selectionMenu,
+                                        onTapBody: _tapBody,
+                                        onPaste: _paste,
+
+                                        titleFocus: _titleFocus,
+                                        bodyFocus: _bodyFocus,
+                                        titleUndo: _titleUndo,
+                                        bodyUndo: _bodyUndo,
+                                        bodyScrollController:
+                                            _bodyScrollController,
+                                        bottomScrollClearance:
+                                            _bodyScrollClearance,
+                                      )
+                                    : _PreviewCanvas(
+                                        key: const ValueKey('preview'),
+                                        body: _body.value.text,
+                                        document: _currentDocument,
+                                        imageCache: _previewImageCache,
+                                      ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-              _EditorKeyboardDock(
-                editor: _editor,
-                onInsert: _insertMenu,
-                enabled: _mode.value == 0,
-                titleFocus: _titleFocus,
-                bodyFocus: _bodyFocus,
-                bodyScrollClearance: _bodyScrollClearance,
-                rawKeyboardInset: _rawKeyboardInset,
-                onKeyboardSettledOpen: _ensureCaretAboveKeyboard,
-                onFormat: _applyFormat,
-                onInsertImage: _insertImage,
-                onHideKeyboard: _hideKeyboard,
-                importingImage: _importingImage,
-              ),
-              if (_mode.value == 0) _slashMenu(),
-              ValueListenableBuilder<double>(
-                valueListenable: _rawKeyboardInset,
-                builder: (context, keyboardInset, _) {
-                  final dockAboveKeyboard =
-                      keyboardInset > 0 &&
-                      _mode.value == 0 &&
-                      _bodyFocus.hasFocus;
-                  final safeBottom = MediaQuery.paddingOf(context).bottom;
-                  final bottomInset = keyboardInset > 0
-                      ? keyboardInset + (dockAboveKeyboard ? 76 : 20)
-                      : safeBottom +
-                            (_mode.value == 0 && _bodyScrollClearance.value > 0
-                                ? 76
-                                : 20);
-                  return Positioned.fill(
-                    child: MoyueTransientMessageOverlay(
-                      message: _editorMessage,
-                      bottomInset: bottomInset,
-                      onDismiss: _dismissMessage,
+              ],
+            ),
+            overlay: Positioned.fill(
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        child: SizedBox(
+                          height: 44,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: MoyueGlassIconButton(
+                                  icon: const Icon(
+                                    Icons.chevron_left_rounded,
+                                    size: 22,
+                                  ),
+                                  onPressed: _exitWithSave,
+                                  semanticLabel: l10n.back,
+                                  size: 44,
+                                  useOwnLayer: true,
+                                  settings: moyueGlassSettings(context),
+                                ),
+                              ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: ListenableBuilder(
+                                  listenable: Listenable.merge([
+                                    _titleFocus,
+                                    _bodyFocus,
+                                    _titleUndo,
+                                    _editor.history,
+                                    _savingState,
+                                  ]),
+                                  builder: (context, _) {
+                                    final undo = _activeUndo;
+                                    final enabled = _mode.value == 0;
+                                    return MoyueGlassActionGroup(
+                                      key: const ValueKey(
+                                        'editor-top-actions-pill',
+                                      ),
+                                      height: 44,
+                                      itemWidth: 40,
+                                      iconSize: 21,
+                                      horizontalPadding: 4,
+                                      useOwnLayer: true,
+                                      settings: moyueGlassSettings(context),
+                                      actions: [
+                                        MoyueGlassGroupAction(
+                                          icon: const Icon(
+                                            Icons.undo_rounded,
+                                            size: 21,
+                                          ),
+                                          onPressed:
+                                              enabled && undo.value.canUndo
+                                              ? (undo == _titleUndo
+                                                    ? undo.undo
+                                                    : () => _editor.undo())
+                                              : null,
+                                          semanticLabel: l10n.undo,
+                                        ),
+                                        MoyueGlassGroupAction(
+                                          icon: const Icon(
+                                            Icons.redo_rounded,
+                                            size: 21,
+                                          ),
+                                          onPressed:
+                                              enabled && undo.value.canRedo
+                                              ? (undo == _titleUndo
+                                                    ? undo.redo
+                                                    : () => _editor.undo(
+                                                        redo: true,
+                                                      ))
+                                              : null,
+                                          semanticLabel: l10n.redo,
+                                        ),
+                                        MoyueGlassGroupAction(
+                                          icon: const Icon(
+                                            Icons.more_horiz_rounded,
+                                            size: 22,
+                                          ),
+                                          onPressed: _more,
+                                          semanticLabel: l10n.editorMore,
+                                        ),
+                                        MoyueGlassGroupAction(
+                                          icon: AnimatedSwitcher(
+                                            duration:
+                                                MoyueMotion.isInkModeOf(context)
+                                                ? Duration.zero
+                                                : moyueReduceMotionOf(context)
+                                                ? MoyueMotion.reducedFade
+                                                : MoyueMotion.duration(
+                                                    context,
+                                                    const Duration(
+                                                      milliseconds: 280,
+                                                    ),
+                                                  ),
+                                            switchInCurve:
+                                                MoyueMotion.continuityCurve,
+                                            transitionBuilder:
+                                                (child, animation) =>
+                                                    moyueReduceMotionOf(context)
+                                                    ? FadeTransition(
+                                                        opacity: animation,
+                                                        child: child,
+                                                      )
+                                                    : FadeTransition(
+                                                        opacity: animation,
+                                                        child: ScaleTransition(
+                                                          scale: Tween<double>(
+                                                            begin: 0.72,
+                                                            end: 1.0,
+                                                          ).animate(animation),
+                                                          child: child,
+                                                        ),
+                                                      ),
+                                            child: Icon(
+                                              _mode.value == 0
+                                                  ? Icons.visibility_outlined
+                                                  : Icons.edit_outlined,
+                                              key: ValueKey(_mode.value),
+                                              size: 20,
+                                            ),
+                                          ),
+                                          onPressed: () {
+                                            final nextMode = _mode.value == 0
+                                                ? 1
+                                                : 0;
+                                            if (nextMode == 1) {
+                                              _editor.commitComposition();
+                                              FocusManager.instance.primaryFocus
+                                                  ?.unfocus();
+                                            }
+                                            setState(() {
+                                              _mode.value = nextMode;
+                                            });
+                                          },
+                                          semanticLabel: _mode.value == 0
+                                              ? l10n.preview
+                                              : l10n.continueEditing,
+                                        ),
+                                        MoyueGlassGroupAction(
+                                          icon: _saving
+                                              ? const SizedBox.square(
+                                                  dimension: 18,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                )
+                                              : const Icon(
+                                                  Icons.check_rounded,
+                                                  size: 21,
+                                                ),
+                                          onPressed: _saving ? null : _save,
+                                          semanticLabel: l10n.save,
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  );
-                },
+                  ),
+                  _EditorKeyboardDock(
+                    editor: _editor,
+                    onInsert: _insertMenu,
+                    enabled: _mode.value == 0,
+                    titleFocus: _titleFocus,
+                    bodyFocus: _bodyFocus,
+                    bodyScrollClearance: _bodyScrollClearance,
+                    rawKeyboardInset: _rawKeyboardInset,
+                    onKeyboardSettledOpen: _ensureCaretAboveKeyboard,
+                    onFormat: _applyFormat,
+                    onInsertImage: _insertImage,
+                    onHideKeyboard: _hideKeyboard,
+                    importingImage: _importingImage,
+                  ),
+                  if (_mode.value == 0) _slashMenu(),
+                  ValueListenableBuilder<double>(
+                    valueListenable: _rawKeyboardInset,
+                    builder: (context, keyboardInset, _) {
+                      final dockAboveKeyboard =
+                          keyboardInset > 0 &&
+                          _mode.value == 0 &&
+                          _bodyFocus.hasFocus;
+                      final safeBottom = MediaQuery.paddingOf(context).bottom;
+                      final bottomInset = keyboardInset > 0
+                          ? keyboardInset + (dockAboveKeyboard ? 76 : 20)
+                          : safeBottom +
+                                (_mode.value == 0 &&
+                                        _bodyScrollClearance.value > 0
+                                    ? 76
+                                    : 20);
+                      return Positioned.fill(
+                        child: MoyueTransientMessageOverlay(
+                          message: _editorMessage,
+                          bottomInset: bottomInset,
+                          onDismiss: _dismissMessage,
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1005,7 +1066,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         _isEffectivelyEmpty(manual) &&
         _isEffectivelyEmpty(contentSnapshot)) {
       if (_dirty.value && mounted) {
-        setState(() => _dirty.value = false);
+        _dirty.value = false;
       }
       if (popAfter) {
         final autoSaved = _currentDocument;
@@ -1044,7 +1105,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     final titleSnapshot = _title.value.text;
     final completion = Completer<void>();
     _saveCompletion = completion;
-    if (mounted) setState(() => _saving = true);
+    if (mounted) _savingState.value = true;
     var saved = false;
     try {
       final document = _currentDocument == null && widget.targetFolder != null
@@ -1085,7 +1146,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
       _saveFailed = true;
       if (popAfter && mounted) _message(context.l10n.editorSaveFailed);
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) _savingState.value = false;
       completion.complete();
       if (identical(_saveCompletion, completion)) _saveCompletion = null;
     }
@@ -1544,6 +1605,7 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
 
   EditorKeyboardController? _keyboard;
   double _lastSettledInset = 0;
+  bool _hasInset = false;
   bool _dismissingWithKeyboard = false;
 
   bool get _isDesktop =>
@@ -1631,7 +1693,11 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
         if (mounted) widget.onKeyboardSettledOpen(settled);
       });
     }
-    setState(() {});
+    final hasInset = keyboard.liveInset > 0;
+    if (_hasInset != hasInset) {
+      _hasInset = hasInset;
+      setState(() {});
+    }
   }
 
   void _syncExternalNotifiers() {
@@ -1680,7 +1746,6 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
     }
 
     final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
-    final bottom = math.max(safeBottom + 12, liveInset + 10);
     final bar = ValueListenableBuilder<Set<MdStyle>>(
       valueListenable: widget.editor.active,
       builder: (_, styles, child) => _FormatBar(
@@ -1693,20 +1758,34 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
       ),
     );
 
-    Widget content = KeyedSubtree(
-      key: const ValueKey('keyboard-format-dock'),
-      child: bar,
+    return ValueListenableBuilder<double>(
+      valueListenable: widget.rawKeyboardInset,
+      child: KeyedSubtree(
+        key: const ValueKey('keyboard-format-dock'),
+        child: bar,
+      ),
+      builder: (context, inset, child) {
+        final bottom = math.max(safeBottom + 12, inset + 10);
+        final fade = (inset / 72.0).clamp(0.0, 1.0);
+        return Positioned(
+          left: 12,
+          right: 12,
+          bottom: bottom,
+          child: dismissing
+              ? IgnorePointer(
+                  child: MoyueMotion.isInkModeOf(context)
+                      ? child!
+                      : GlassMaterializeTransition(
+                          animation: AlwaysStoppedAnimation(fade),
+                          scaleFrom: 1,
+                          contentSigma: 0,
+                          child: child!,
+                        ),
+                )
+              : child!,
+        );
+      },
     );
-    if (dismissing) {
-      final fade = (liveInset / 72.0).clamp(0.0, 1.0);
-      content = IgnorePointer(
-        child: MoyueMotion.isInkModeOf(context)
-            ? content
-            : Opacity(opacity: fade, child: content),
-      );
-    }
-
-    return Positioned(left: 12, right: 12, bottom: bottom, child: content);
   }
 }
 

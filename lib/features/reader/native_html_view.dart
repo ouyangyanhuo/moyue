@@ -218,11 +218,21 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
   Future<Uint8List?> _loadResource(String source) {
     final loader = widget.resourceLoader;
     if (loader == null) return Future<Uint8List?>.value();
-    return _resourceFutures.putIfAbsent(source, () async {
+    final existing = _resourceFutures[source];
+    if (existing != null) return existing;
+    Future<Uint8List?> read() async {
       try {
         return await loader(source);
       } on Object {
         return null;
+      }
+    }
+    // Only coalesce in-flight requests. The session LRU owns completed bytes.
+    final pending = read();
+    _resourceFutures[source] = pending;
+    return pending.whenComplete(() {
+      if (identical(_resourceFutures[source], pending)) {
+        _resourceFutures.remove(source);
       }
     });
   }

@@ -53,7 +53,7 @@ class SystemShareService {
     List<ReadingDocument> documents = const [],
     List<MoyueExport> folders = const [],
   }) async {
-    final files = <({Uint8List bytes, String name, String mimeType})>[];
+    final files = <({XFile file, String name})>[];
     for (final entry in documents) {
       final Uint8List bytes;
       final ReadingDocument document;
@@ -67,28 +67,28 @@ class SystemShareService {
       final extension = document.kind.extension;
       final safeTitle = _safeName(document.title, fallback: document.id);
       files.add((
-        bytes: bytes,
+        file: XFile.fromData(bytes, mimeType: _mimeTypeFor(document.kind)),
         name: safeTitle.toLowerCase().endsWith('.$extension')
             ? safeTitle
             : '$safeTitle.$extension',
-        mimeType: _mimeTypeFor(document.kind),
       ));
     }
     for (final folder in folders) {
       files.add((
-        bytes: folder.bytes,
+        file: folder.path != null
+            ? XFile(folder.path!, mimeType: 'application/vnd.moyue.package+zip')
+            : XFile.fromData(
+                folder.bytes,
+                mimeType: 'application/vnd.moyue.package+zip',
+              ),
         name: folder.fileName,
-        mimeType: 'application/vnd.moyue.package+zip',
       ));
     }
     if (files.isEmpty) throw StateError('没有可分享的项目');
     if (!context.mounted) throw StateError('分享页面已关闭');
     return _share(
       ShareParams(
-        files: [
-          for (final file in files)
-            XFile.fromData(file.bytes, mimeType: file.mimeType),
-        ],
+        files: [for (final file in files) file.file],
         fileNameOverrides: [for (final file in files) file.name],
         sharePositionOrigin: _shareOrigin(context),
       ),
@@ -98,12 +98,7 @@ class SystemShareService {
   static Future<ShareResult> shareMoyue(
     BuildContext context,
     MoyueExport export,
-  ) => shareBytes(
-    context,
-    bytes: export.bytes,
-    fileName: export.fileName,
-    mimeType: 'application/vnd.moyue.package+zip',
-  );
+  ) => shareSelection(context, folders: [export]);
 
   static Future<ShareResult> shareText(
     BuildContext context, {

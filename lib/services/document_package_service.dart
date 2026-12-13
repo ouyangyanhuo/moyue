@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:moyue_application/services/package_archive_codec.dart';
+import 'package:moyue_application/services/package_payload.dart';
+import 'package:moyue_application/services/package_stream.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
@@ -39,9 +41,17 @@ _MarkdownSavePayload _prepareMarkdownSave((String, bool) request) {
 }
 
 class MoyueExport {
-  const MoyueExport({required this.fileName, required this.bytes});
+  const MoyueExport({required String fileName, required Uint8List bytes})
+      : this._(fileName, bytes, null);
+  const MoyueExport._(this.fileName, this._bytes, this.path);
+  const MoyueExport.file(this.fileName, String filePath)
+      : path = filePath, _bytes = null;
+
   final String fileName;
-  final Uint8List bytes;
+  final String? path;
+  final Uint8List? _bytes;
+  // Compatibility for callers that explicitly request a byte buffer.
+  Uint8List get bytes => _bytes ?? readExport(path!);
 }
 
 class DocumentPackageService {
@@ -1067,6 +1077,24 @@ class DocumentPackageService {
   Future<ReadingDocument> importFile(String fileName, Uint8List bytes) =>
       _importFile(fileName, bytes);
 
+  Future<ReadingDocument> importArchive(
+    String fileName,
+    Stream<List<int>> input, {
+    String? path,
+  }) async {
+    if (!DocumentImportPolicy.isPackageFileName(fileName)) {
+      throw const DocumentFailure(
+        DocumentFailureReason.unsupportedType, '仅支持 .zip、.moyue 文档包',
+      );
+    }
+    final entries = await openPackageStream(input, path: path);
+    try {
+      return await _importPayload(fileName, entries);
+    } finally {
+      await entries.close();
+    }
+  }
+
   Future<ReadingDocument> _importFile(
     String fileName,
     Uint8List bytes, {
@@ -1090,7 +1118,7 @@ class DocumentPackageService {
       }
       return _importEntries(
         sourceName: fileName,
-        entries: entries,
+        entries: PackagePayload.memory(entries),
         single: true,
         attachResourcesToPrimary: attachedImages.isNotEmpty,
         compressImages: compressImages,
@@ -1107,18 +1135,28 @@ class DocumentPackageService {
         '仅支持 .zip、.moyue、.md、.html、.htm、.epub 或 .txt 文件',
       );
     }
+    if (bytes.length >= 2 * 1024 * 1024 && _files is LocalPackageFileStore) {
+      return importArchive(fileName, Stream.value(bytes));
+    }
     final decoded = await PackageArchiveCodec.decode(bytes);
+    return _importPayload(fileName, PackagePayload.memory(decoded.files, decoded.hashes));
+  }
+
+  Future<ReadingDocument> _importPayload(
+    String fileName, PackagePayload entries,
+  ) async {
+    final extension = _extension(fileName);
     if (extension == 'moyue') {
       return _importMoyueV2(
         sourceName: fileName,
-        entries: decoded.files,
-        contentHashes: decoded.hashes,
+        entries: entries,
+        contentHashes: entries.hashes,
       );
     }
     return _importEntries(
       sourceName: fileName,
-      entries: decoded.files,
-      contentHashes: decoded.hashes,
+      entries: entries,
+      contentHashes: entries.hashes,
       single: false,
     );
   }
@@ -1151,7 +1189,12 @@ class DocumentPackageService {
       );
     }
 
-    final importedPrimary = await importFile(fileName, bytes);
+    return moveImportedPackage(await importFile(fileName, bytes), folder, logicalDirectory);
+  }
+
+  Future<List<ReadingDocument>> moveImportedPackage(
+    ReadingDocument importedPrimary, LibraryFolder folder, String logicalDirectory,
+  ) async {
     final sourceFolderId = importedPrimary.folderId;
     if (sourceFolderId == null) {
       throw StateError('文档包已导入，但无法读取它的文件夹索引');
@@ -1220,10 +1263,10 @@ class DocumentPackageService {
   /// - 完整恢复显式嵌套/空子目录以及每篇文档的创建/编辑时间与来源。
   Future<ReadingDocument> _importMoyueV2({
     required String sourceName,
-    required Map<String, Uint8List> entries,
+    required PackagePayload entries,
     required Map<String, String> contentHashes,
   }) async {
-    final metaBytes = entries['meta.json'];
+    final metaBytes = entries.containsKey('meta.json') ? await entries.read('meta.json') : null;
     if (metaBytes == null) {
       throw const DocumentFailure(
         DocumentFailureReason.invalidArchive,
@@ -1446,7 +1489,7 @@ class DocumentPackageService {
     final resources = <ResourceRecord>[];
     final books = <BookRecord>[];
     final booksByDocId = <String, BookRecord>{};
-    final files = <String, Uint8List>{};
+    final files = entries.files;
     final newlyWrittenBlobs = <String>{};
     final sourceDocumentIds = <String, DocumentRecord>{};
 
@@ -1458,7 +1501,6 @@ class DocumentPackageService {
         documentId,
         p.posix.basename(entry.logicalPath),
       );
-      final data = entries[entry.archivePath]!;
       final entryKind = _kindFor(entry.logicalPath);
       var entryName = p.posix.basenameWithoutExtension(entry.logicalPath);
       if (entryKind.isBook) {
@@ -1466,7 +1508,7 @@ class DocumentPackageService {
           documentId: documentId,
           kind: entryKind,
           fallbackTitle: entryName,
-          bytes: data,
+          bytes: await entries.read(entry.archivePath),
           filesToWrite: files,
           pendingBlobWrites: newlyWrittenBlobs,
         );
@@ -1484,7 +1526,7 @@ class DocumentPackageService {
         isPrimary: entry == primaryEntry,
         contentHash:
             contentHashes[entry.archivePath] ??
-            await PackageArchiveCodec.hash(data),
+            await PackageArchiveCodec.hash(await entries.read(entry.archivePath)),
         createdAt: entry.createdAt ?? now,
         updatedAt: now,
         origin: entry.origin,
@@ -1493,7 +1535,7 @@ class DocumentPackageService {
       );
       documents.add(record);
       sourceDocumentIds[entry.sourceId] = record;
-      files[relativePath] = data;
+      entries.attach(entry.archivePath, relativePath);
       if (documents.length % 64 == 0) await Future<void>.delayed(Duration.zero);
     }
 
@@ -1513,8 +1555,7 @@ class DocumentPackageService {
     for (final entry in resourceEntries) {
       final blobInfo = declaredBlobs[entry.blobHash];
       if (blobInfo == null) continue;
-      final data = entries[blobInfo.archivePath];
-      if (data == null) continue;
+      if (!entries.containsKey(blobInfo.archivePath)) continue;
 
       final attachedDocument = entry.documentId == null
           ? null
@@ -1535,6 +1576,7 @@ class DocumentPackageService {
       if (isImage) {
         var resolved = resolvedBlobs[entry.blobHash];
         if (resolved == null) {
+          final data = await entries.read(blobInfo.archivePath);
           final actualHash =
               contentHashes[blobInfo.archivePath] ??
               await PackageArchiveCodec.hash(data);
@@ -1551,7 +1593,7 @@ class DocumentPackageService {
           if (alreadyInCas || blobInfo.optimized) {
             if (!alreadyInCas) {
               newlyWrittenBlobs.add(directBlobPath);
-              files[directBlobPath] = data;
+              entries.attach(blobInfo.archivePath, directBlobPath);
             }
             resolved = (
               blobPath: directBlobPath,
@@ -1569,7 +1611,7 @@ class DocumentPackageService {
               pendingBlobWrites: newlyWrittenBlobs,
             );
             if (prepared.needsWrite) {
-              files[prepared.blobPath] = prepared.bytes;
+              await entries.addImage(prepared.blobPath, prepared.bytes);
             }
             resolved = (
               blobPath: prepared.blobPath,
@@ -1604,13 +1646,11 @@ class DocumentPackageService {
             name: p.posix.basename(entry.logicalPath),
             mimeType: blobInfo.mimeType,
             relativePath: relativePath,
-            contentHash:
-                contentHashes[blobInfo.archivePath] ??
-                await PackageArchiveCodec.hash(data),
-            sizeBytes: data.length,
+            contentHash: contentHashes[blobInfo.archivePath]!,
+            sizeBytes: entries.sizes[blobInfo.archivePath]!,
           ),
         );
-        files[relativePath] = data;
+        entries.attach(blobInfo.archivePath, relativePath);
       }
       if (resources.length % 64 == 0) await Future<void>.delayed(Duration.zero);
     }
@@ -1634,7 +1674,7 @@ class DocumentPackageService {
       books: books,
       writeFiles: () async {
         try {
-          await _files.writeFiles(files);
+          await entries.commit(_files);
         } on Object {
           await _files.deleteFolder(folderPath);
           for (final blobPath in newlyWrittenBlobs) {
@@ -1669,7 +1709,7 @@ class DocumentPackageService {
       title: primary.name,
       content: kind.isBook
           ? ''
-          : decodeImportedText(entries[primaryEntry.archivePath]!),
+          : decodeImportedText(await entries.read(primaryEntry.archivePath)),
       contentLoaded: !kind.isBook,
       kind: kind,
       updatedAt: now,
@@ -1694,7 +1734,7 @@ class DocumentPackageService {
   /// 导入普通 `.zip` 或单文件（`.md` / `.html` / `.epub` / `.txt` / RSS 离线保存）。
   Future<ReadingDocument> _importEntries({
     required String sourceName,
-    required Map<String, Uint8List> entries,
+    required PackagePayload entries,
     required bool single,
     bool attachResourcesToPrimary = false,
     bool compressImages = true,
@@ -1732,14 +1772,13 @@ class DocumentPackageService {
     final resources = <ResourceRecord>[];
     final books = <BookRecord>[];
     final booksByDocId = <String, BookRecord>{};
-    final files = <String, Uint8List>{};
+    final files = entries.files;
     final newlyWrittenBlobs = <String>{};
 
     final sourceDocumentIds = <String, DocumentRecord>{};
     for (final entry in documentEntries) {
       final documentId = '$folderId-doc-${documents.length + 1}';
       final relativePath = '$folderPath/${entry.logicalPath}';
-      final data = entries[entry.archivePath]!;
       final entryKind = _kindFor(entry.logicalPath);
       var entryName = p.posix.basenameWithoutExtension(entry.logicalPath);
       if (entryKind.isBook) {
@@ -1747,7 +1786,7 @@ class DocumentPackageService {
           documentId: documentId,
           kind: entryKind,
           fallbackTitle: entryName,
-          bytes: data,
+          bytes: await entries.read(entry.archivePath),
           filesToWrite: files,
           pendingBlobWrites: newlyWrittenBlobs,
         );
@@ -1765,7 +1804,7 @@ class DocumentPackageService {
         isPrimary: entry == primaryEntry,
         contentHash:
             contentHashes[entry.archivePath] ??
-            await PackageArchiveCodec.hash(data),
+            await PackageArchiveCodec.hash(await entries.read(entry.archivePath)),
         createdAt: now,
         updatedAt: now,
         origin: origin,
@@ -1773,7 +1812,7 @@ class DocumentPackageService {
       );
       documents.add(record);
       sourceDocumentIds[entry.sourceId] = record;
-      files[relativePath] = data;
+      entries.attach(entry.archivePath, relativePath);
       if (documents.length % 64 == 0) await Future<void>.delayed(Duration.zero);
     }
 
@@ -1805,8 +1844,8 @@ class DocumentPackageService {
                 entry.logicalPath,
               ),
             );
-      final data = entries[entry.archivePath]!;
       if (_isImageFileName(entry.logicalPath)) {
+        final data = await entries.read(entry.archivePath);
         final prepared = await _prepareImageBlob(
           fileName: entry.logicalPath,
           bytes: data,
@@ -1830,7 +1869,7 @@ class DocumentPackageService {
           ),
         );
         if (prepared.needsWrite) {
-          files[prepared.blobPath] = prepared.bytes;
+          await entries.addImage(prepared.blobPath, prepared.bytes);
         }
       } else {
         resources.add(
@@ -1843,11 +1882,11 @@ class DocumentPackageService {
             relativePath: relativePath,
             contentHash:
                 contentHashes[entry.archivePath] ??
-                await PackageArchiveCodec.hash(data),
-            sizeBytes: data.length,
+                await PackageArchiveCodec.hash(await entries.read(entry.archivePath)),
+            sizeBytes: entries.sizes[entry.archivePath]!,
           ),
         );
-        files[relativePath] = data;
+        entries.attach(entry.archivePath, relativePath);
       }
       if (resources.length % 64 == 0) await Future<void>.delayed(Duration.zero);
     }
@@ -1871,7 +1910,7 @@ class DocumentPackageService {
       books: books,
       writeFiles: () async {
         try {
-          await _files.writeFiles(files);
+          await entries.commit(_files);
         } on Object {
           await _files.deleteFolder(folderPath);
           for (final blobPath in newlyWrittenBlobs) {
@@ -1893,7 +1932,7 @@ class DocumentPackageService {
       content: kind.isBook
           ? ''
           : (decodedPrimaryContent ??
-                decodeImportedText(entries[primaryEntry.archivePath]!)),
+                decodeImportedText(await entries.read(primaryEntry.archivePath))),
       contentLoaded: !kind.isBook,
       kind: kind,
       updatedAt: now,
@@ -2159,6 +2198,21 @@ class DocumentPackageService {
     final targetFiles = <String, Uint8List>{
       targetPath: await _files.readBytes(sourcePath),
     };
+    // Archive imports into an existing folder take this move path. Defer
+    // indexed attachments to the same transaction as the document itself.
+    final copies = <String, String>{};
+    final store = _files;
+    Future<bool> stageAttachment(String source, String target) async {
+      if (store is LocalPackageFileStore) {
+        if (!await store.exists(source)) return false;
+        copies[await store.resolveLocalFile(target)] =
+            await store.resolveLocalFile(source);
+      } else {
+        targetFiles[target] = await store.readBytes(source);
+      }
+      return true;
+    }
+
     final resources = <ResourceRecord>[];
     final handledTargetResources = <String>{};
     final indexedResources = await db.packageResources(sourceFolderId);
@@ -2202,8 +2256,7 @@ class DocumentPackageService {
         continue;
       }
       try {
-        final bytes = await _files.readBytes(sourceResource);
-        targetFiles[targetResource] = bytes;
+        if (!await stageAttachment(sourceResource, targetResource)) continue;
         handledTargetResources.add(targetResource);
         resources.add(
           ResourceRecord(
@@ -2272,8 +2325,18 @@ class DocumentPackageService {
         continue;
       }
       try {
-        final bytes = await _files.readBytes(sourceResource);
-        targetFiles[targetResource] = bytes;
+        final String hash;
+        final int length;
+        if (sourceRow != null) {
+          if (!await stageAttachment(sourceResource, targetResource)) continue;
+          hash = sourceRow['content_hash']! as String;
+          length = sourceRow['size_bytes']! as int;
+        } else {
+          final bytes = await _files.readBytes(sourceResource);
+          targetFiles[targetResource] = bytes;
+          hash = await PackageArchiveCodec.hash(bytes);
+          length = bytes.length;
+        }
         handledTargetResources.add(targetResource);
         final resourceKey = sha256
             .convert(utf8.encode(targetResource))
@@ -2287,8 +2350,8 @@ class DocumentPackageService {
             name: p.posix.basename(targetResource),
             mimeType: _mimeType(targetResource),
             relativePath: targetResource,
-            contentHash: sha256.convert(bytes).toString(),
-            sizeBytes: bytes.length,
+            contentHash: hash,
+            sizeBytes: length,
           ),
         );
       } on Object {
@@ -2304,7 +2367,7 @@ class DocumentPackageService {
       relativePath: targetPath,
       logicalPath: requestedLogicalPath,
       isPrimary: targetDocuments.isEmpty,
-      contentHash: sha256.convert(targetFiles[targetPath]!).toString(),
+      contentHash: await PackageArchiveCodec.hash(targetFiles[targetPath]!),
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         currentRow['created_at']! as int,
       ),
@@ -2317,7 +2380,12 @@ class DocumentPackageService {
       document: record,
       sourceFolderId: sourceFolderId,
       resources: resources,
-      writeFiles: () => _files.writeFiles(targetFiles),
+      writeFiles: () async {
+        await store.writeFiles(targetFiles);
+        for (final entry in copies.entries) {
+          await copyPackageFile(entry.value, entry.key);
+        }
+      },
     );
 
     try {
@@ -3482,7 +3550,10 @@ class DocumentPackageService {
       exportBytes = nextSize;
     }
 
-    final documentBytesById = <String, Uint8List>{};
+    final documentLinks = <String, Set<String>>{};
+    final diskFiles = <String, String>{};
+    final store = _files;
+    final local = store is LocalPackageFileStore ? store : null;
     final documentMeta = <Map<String, Object?>>[];
     final blobsMeta = <String, Map<String, Object?>>{};
     final resourceMeta = <Map<String, Object?>>[];
@@ -3507,8 +3578,12 @@ class DocumentPackageService {
           : (row['kind'] == 'html' ? 'html' : 'md');
       final archivePath = 'docs/$exportId.$docExt';
       final bytes = await _files.readBytes(row['relative_path']! as String);
-      addExportFile(archivePath, bytes);
-      documentBytesById[id] = bytes;
+      if (local == null) {
+        addExportFile(archivePath, bytes);
+      } else {
+        diskFiles[archivePath] = await local.resolveLocalFile(row['relative_path']! as String);
+      }
+      documentLinks[id] = _localAssetReferences(decodeImportedText(bytes));
       documentMeta.add({
         'id': exportId,
         'archive_path': archivePath,
@@ -3524,16 +3599,25 @@ class DocumentPackageService {
 
     Future<String> stageBlob({
       required String hash,
+      required String relative,
+      required String? blobPath,
       required String fallbackName,
       required String mimeType,
       required int? compressionQuality,
       required Future<Uint8List> Function() loadBytes,
     }) async {
       if (blobsMeta.containsKey(hash)) return hash;
-      final bytes = await loadBytes();
-      final effectiveHash = hash.isNotEmpty
+      String? path;
+      if (local != null) {
+        final source = blobPath != null && blobPath.isNotEmpty && await local.exists(blobPath)
+            ? blobPath : relative;
+        path = await local.resolveLocalFile(source);
+      }
+      final info = path == null ? null : await inspectExport(path, hash);
+      final bytes = info?.prefix ?? await loadBytes();
+      final effectiveHash = info?.hash ?? (hash.isNotEmpty
           ? hash
-          : await PackageArchiveCodec.hash(bytes);
+          : await PackageArchiveCodec.hash(bytes));
       if (blobsMeta.containsKey(effectiveHash)) return effectiveHash;
       final sniffedExt = ImageCompressionService.sniffImageExtension(bytes);
       final nameExt = p.posix
@@ -3544,11 +3628,15 @@ class DocumentPackageService {
           ? sniffedExt
           : (nameExt.isNotEmpty ? nameExt : 'bin');
       final archivePath = 'blobs/$effectiveHash.$ext';
-      addExportFile(archivePath, bytes);
+      if (path == null) {
+        addExportFile(archivePath, bytes);
+      } else {
+        diskFiles[archivePath] = path;
+      }
       blobsMeta[effectiveHash] = {
         'archive_path': archivePath,
         'mime_type': sniffedExt != null ? _mimeType('a.$sniffedExt') : mimeType,
-        'size': bytes.length,
+        'size': info?.size ?? bytes.length,
         'optimized': compressionQuality != null,
         'compression_quality': ?compressionQuality,
       };
@@ -3574,6 +3662,8 @@ class DocumentPackageService {
         }
       }
       final blobHash = await stageBlob(
+        relative: relative,
+        blobPath: row['blob_path'] as String?,
         hash: (row['content_hash'] as String?) ?? '',
         fallbackName: logicalPath,
         mimeType: (row['mime_type'] as String?) ?? _mimeType(logicalPath),
@@ -3596,8 +3686,7 @@ class DocumentPackageService {
       final documentId = document['id']! as String;
       final exportDocId = exportDocIdByDbId[documentId]!;
       final documentPath = document['relative_path']! as String;
-      final content = decodeImportedText(documentBytesById[documentId]!);
-      for (final link in _localAssetReferences(content)) {
+      for (final link in documentLinks[documentId]!) {
         final relative = p.posix.normalize(
           p.posix.join(p.posix.dirname(documentPath), link),
         );
@@ -3607,6 +3696,8 @@ class DocumentPackageService {
         String blobHash;
         try {
           blobHash = await stageBlob(
+            relative: relative,
+            blobPath: indexedRow?['blob_path'] as String?,
             hash: (indexedRow?['content_hash'] as String?) ?? '',
             fallbackName: link,
             mimeType:
@@ -3664,9 +3755,14 @@ class DocumentPackageService {
         utf8.encode(const JsonEncoder.withIndent('  ').convert(meta)),
       ),
     );
+    final fileName = '${_safeFileName(logicalRoot.isEmpty ? folder['name']! as String : p.posix.basename(logicalRoot))}.moyue';
+    if (local != null) {
+      return MoyueExport.file(
+        fileName, await exportPackageFiles(diskFiles, archive, fileName),
+      );
+    }
     return MoyueExport(
-      fileName:
-          '${_safeFileName(logicalRoot.isEmpty ? folder['name']! as String : p.posix.basename(logicalRoot))}.moyue',
+      fileName: fileName,
       bytes: await PackageArchiveCodec.encode(archive),
     );
   }
@@ -4004,9 +4100,9 @@ class DocumentPackageService {
 
   List<int> bytesForId(
     String sourceName,
-    Map<String, Uint8List> entries,
+    PackagePayload entries,
   ) => utf8.encode(
-    '$sourceName:${entries.keys.join('|')}:${entries.values.fold<int>(0, (sum, value) => sum + value.length)}',
+    '$sourceName:${entries.keys.join('|')}:${entries.sizes.values.fold<int>(0, (sum, value) => sum + value)}',
   );
 
   String _safeArchivePath(String value) {

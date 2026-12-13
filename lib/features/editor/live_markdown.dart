@@ -260,6 +260,67 @@ class EditProjection {
   final runs = <MdRun>[];
   final offsets = <int>[];
 
+  EditProjection._splice(this.source, String visible) {
+    text = visible;
+  }
+
+  /// A normal IME edit only changes one logical line. Verify both boundaries
+  /// against the actual new source (autocorrect may replace a larger range).
+  /// Never splice through multiline atoms or change a block delimiter.
+  EditProjection update(String next, int caret, ParagraphCache cache) {
+    if (source == next) return this;
+    EditProjection rebuild() => EditProjection(next, cache);
+    if (caret < 0 || caret > source.length || runs.isEmpty) return rebuild();
+    final start = caret == 0 ? 0 : source.lastIndexOf('\n', caret - 1) + 1;
+    final nl = source.indexOf('\n', caret);
+    final end = nl < 0 ? source.length : nl;
+    final shift = next.length - source.length;
+    final newEnd = end + shift;
+    if (newEnd < start ||
+        !next.startsWith(source.substring(0, start)) ||
+        !next.endsWith(source.substring(end))) {
+      return rebuild();
+    }
+    final line = next.substring(start, newEnd);
+    final oldLine = source.substring(start, end);
+    if (line.contains('\n') || _structural(line) || _structural(oldLine)) {
+      return rebuild();
+    }
+    final first = _index(start - 1, raw: true) + 1;
+    final after = _index(end - 1, raw: true) + 1;
+    if ((first > 0 && runs[first - 1].text != '\n') ||
+        (after > 0 && runs[after - 1].end > end)) {
+      return rebuild();
+    }
+    final a = first == runs.length ? text.length : offsets[first];
+    final b = after == runs.length ? text.length : offsets[after];
+    final part = EditProjection(line, cache);
+    final result = EditProjection._splice(
+      next,
+      text.replaceRange(a, b, part.text),
+    );
+    result.runs.addAll(runs.getRange(0, first));
+    result.offsets.addAll(offsets.getRange(0, first));
+    for (var i = 0; i < part.runs.length; i++) {
+      result.runs.add(part.runs[i].shift(start));
+      result.offsets.add(a + part.offsets[i]);
+    }
+    final delta = part.text.length - (b - a);
+    for (var i = after; i < runs.length; i++) {
+      result.runs.add(shift == 0 ? runs[i] : runs[i].shift(shift));
+      result.offsets.add(offsets[i] + delta);
+    }
+    return result;
+  }
+
+  static bool _structural(String line) {
+    final trimmed = line.trim();
+    return line.contains('|') ||
+        trimmed.startsWith('\x60\x60\x60') ||
+        trimmed.startsWith('~~~') ||
+        trimmed == r'$$';
+  }
+
   int _index(int v, {bool raw = false}) {
     var lo = 0, hi = runs.length;
     while (lo < hi) {
@@ -461,7 +522,7 @@ class LiveMarkdownController extends TextEditingController {
   }
 
   bool _initialized = false;
-  void _rebuild({bool reset = false}) {
+  void _rebuild({bool reset = false, int? previousCaret}) {
     if (!_initialized || reset) {
       _split();
       final pos = source.selection.extentOffset;
@@ -469,7 +530,10 @@ class LiveMarkdownController extends TextEditingController {
       if (_initialized) window.value++;
       _initialized = true;
     }
-    projection = EditProjection(chunk(index), cache, live: live);
+    final current = chunk(index);
+    projection = live && !reset && previousCaret != null
+        ? projection.update(current, previousCaret - start, cache)
+        : EditProjection(current, cache, live: live);
     final sel = source.selection;
     int map(int v) =>
         projection.visible((v - start).clamp(0, projection.source.length));
@@ -546,6 +610,7 @@ class LiveMarkdownController extends TextEditingController {
       }
     }
     _rebuild(
+      previousCaret: old.selection.extentOffset,
       reset:
           outside ||
           (count == 1 &&
@@ -818,7 +883,10 @@ class LiveMarkdownController extends TextEditingController {
       _rebuild();
       return;
     }
-    _typing = insert.length <= 2 && insert != '\n' && b - a <= 1;
+    _typing =
+        (insert.length <= 2 || committing) &&
+        !insert.contains('\n') &&
+        b - a <= 1;
     try {
       source.value = change;
     } finally {

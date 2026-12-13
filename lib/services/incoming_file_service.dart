@@ -123,21 +123,28 @@ class IncomingFileService extends ChangeNotifier {
           'Unsupported file extension',
         );
       }
-      final bytes = await readIncomingFile(file.path);
-      final extension = _extension(file.name);
-      final limit = DocumentImportPolicy.textExtensions.contains(extension)
-          ? _documentLimit
-          : _packageLimit;
-      if (bytes.length > limit) {
-        final reason = limit == _documentLimit
-            ? DocumentFailureReason.textTooLarge
-            : DocumentFailureReason.packageTooLarge;
-        throw DocumentFailure(reason, 'Incoming file exceeds its size limit');
+      if (isPackage) {
+        await MoyueStorageService.instance.importArchive(
+          fileName: file.name,
+          path: file.path,
+        );
+      } else {
+        final bytes = await readIncomingFile(file.path);
+        final extension = _extension(file.name);
+        final limit = DocumentImportPolicy.textExtensions.contains(extension)
+            ? _documentLimit
+            : _packageLimit;
+        if (bytes.length > limit) {
+          final reason = limit == _documentLimit
+              ? DocumentFailureReason.textTooLarge
+              : DocumentFailureReason.packageTooLarge;
+          throw DocumentFailure(reason, 'Incoming file exceeds its size limit');
+        }
+        await MoyueStorageService.instance.importDocumentPackage(
+          fileName: file.name,
+          bytes: bytes,
+        );
       }
-      await MoyueStorageService.instance.importDocumentPackage(
-        fileName: file.name,
-        bytes: bytes,
-      );
       _importingPackageFileName = null;
       _emit(fileName: file.name, succeeded: true);
     } on Object catch (error, stack) {

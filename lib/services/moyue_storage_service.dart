@@ -325,6 +325,21 @@ class MoyueStorageService extends ChangeNotifier {
     return result;
   }
 
+  Future<ReadingDocument> importArchive({
+    required String fileName,
+    String? path,
+    Stream<List<int>> input = const Stream.empty(),
+    LibraryFolder? folder,
+    String logicalDirectory = '',
+  }) async {
+    final primary = await _packages.importArchive(fileName, input, path: path);
+    final document = folder == null
+        ? primary
+        : (await _packages.moveImportedPackage(primary, folder, logicalDirectory)).first;
+    notifyListeners();
+    return document;
+  }
+
   Future<ReadingDocument> importDocumentPackage({
     required String fileName,
     required Uint8List bytes,

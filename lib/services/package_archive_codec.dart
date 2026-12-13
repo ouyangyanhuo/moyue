@@ -120,11 +120,17 @@ class PackageArchiveCodec {
         'ico',
       }.contains(_extension(path));
 
-  static DecodedPackageArchive _decode(
-    (Uint8List, PackageArchiveLimits) request,
+  static List<(String, ZipFileHeader)> inspect(
+    InputStream input,
+    PackageArchiveLimits limits,
   ) {
-    final (bytes, limits) = request;
-    final directory = ZipDirectory()..read(InputMemoryStream(bytes));
+    if (input.length > limits.compressedBytes) {
+      throw const DocumentFailure(
+        DocumentFailureReason.packageTooLarge,
+        '压缩包超过大小限制',
+      );
+    }
+    final directory = ZipDirectory()..read(input);
     if (directory.fileHeaders.length > limits.entries) {
       throw const DocumentFailure(
         DocumentFailureReason.packageTooLarge,
@@ -174,6 +180,26 @@ class PackageArchiveCodec {
         'ZIP 或 .moyue 中至少需要包含 2 个文件',
       );
     }
+    return pending;
+  }
+
+  static void extract(ZipFileHeader header, OutputStream output) {
+    final file = header.file!;
+    if (file.compressionMethod == CompressionType.deflate) {
+      inflatePackageEntry(file.getStream(decompress: false), output);
+    } else if (file.compressionMethod == CompressionType.bzip2 ||
+        file.compressionMethod == CompressionType.none) {
+      file.decompress(output);
+    } else {
+      throw const FormatException('不支持此 ZIP 压缩算法');
+    }
+  }
+
+  static DecodedPackageArchive _decode(
+    (Uint8List, PackageArchiveLimits) request,
+  ) {
+    final (bytes, limits) = request;
+    final pending = inspect(InputMemoryStream(bytes), limits);
     final files = <String, Uint8List>{};
     final hashes = <String, String>{};
     var total = 0;
@@ -184,14 +210,7 @@ class PackageArchiveCodec {
             ? limits.fileBytes
             : limits.totalBytes - total,
       );
-      if (file.compressionMethod == CompressionType.deflate) {
-        inflatePackageEntry(file.getStream(decompress: false), output);
-      } else if (file.compressionMethod == CompressionType.bzip2 ||
-          file.compressionMethod == CompressionType.none) {
-        file.decompress(output);
-      } else {
-        throw const FormatException('不支持此 ZIP 压缩算法');
-      }
+      extract(header, output);
       final data = output.getBytes();
       if (data.length != header.uncompressedSize ||
           data.length != file.uncompressedSize ||

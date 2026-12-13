@@ -34,15 +34,15 @@ int? readerImageDecodeWidth({
   return (source.width * scale).ceil().clamp(1, source.width.ceil());
 }
 
-/// Keeps images that have already entered the viewport alive for the lifetime
-/// of one reader page. The cache owns both encoded bytes and intrinsic size,
-/// so a lazily rebuilt Markdown sliver can immediately reuse the same image.
+/// Retain geometry for the session. Only visible/nearby widgets may pin
+/// encoded bytes over the LRU budget.
 class ReaderImageSessionCache {
-  ReaderImageSessionCache({this.maxEncodedBytes});
+  ReaderImageSessionCache({this.maxEncodedBytes = 24 * 1024 * 1024});
 
   final int? maxEncodedBytes;
   final Map<Object, _ReaderImageCacheEntry> _entries = {};
   final _active = <Object, int>{};
+  final _dimensions = <Object, Size>{};
   int _encodedBytes = 0;
 
   _ReaderImageData? _dataFor(Object key) {
@@ -81,6 +81,7 @@ class ReaderImageSessionCache {
       if (data == null) continue;
       _entries.remove(key);
       _encodedBytes -= data.bytes.length;
+      data.evictDecoded();
       data.dispose();
       if (_encodedBytes <= limit) break;
     }
@@ -105,6 +106,7 @@ class ReaderImageSessionCache {
         return null;
       }
       entry.data = data;
+      if (data != null) _dimensions[key] = data.size;
       _encodedBytes += data?.bytes.length ?? 0;
       _trim();
       return data;
@@ -115,12 +117,16 @@ class ReaderImageSessionCache {
   }
 
   int get length => _entries.length;
+  int get encodedBytes => _encodedBytes;
+  Size? dimensionsFor(Object key) => _dimensions[key];
 
   void clear() {
     for (final entry in _entries.values) {
+      entry.data?.evictDecoded();
       entry.data?.dispose();
     }
     _entries.clear();
+    _dimensions.clear();
     _encodedBytes = 0;
   }
 }
@@ -198,12 +204,77 @@ class _StableReaderImageState extends State<StableReaderImage>
   bool _revealScheduled = false;
 
   @override
-  bool get wantKeepAlive => _hasEnteredViewport;
+  bool get wantKeepAlive =>
+      _hasEnteredViewport && widget.sessionCache?.maxEncodedBytes == null;
+
+  ScrollPosition? _watching;
+  double _lastCheck = 0;
+  bool _pinned = false;
+
+  void _pin() {
+    if (_pinned) return;
+    widget.sessionCache?._retain(widget.cacheKey);
+    _pinned = true;
+  }
+
+  void _unpin(StableReaderImage owner) {
+    if (_pinned) owner.sessionCache?._release(owner.cacheKey);
+    _pinned = false;
+    _watching?.removeListener(_checkDistance);
+    _watching = null;
+  }
+
+  void _watchLoaded(ScrollPosition? position) {
+    if (position == null ||
+        widget.sessionCache?.maxEncodedBytes == null ||
+        _watching == position) {
+      return;
+    }
+    _watching?.removeListener(_checkDistance);
+    _watching = position;
+    _lastCheck = position.hasPixels ? position.pixels : 0;
+    position.addListener(_checkDistance);
+  }
+
+  // Whole-document selection keeps offscreen elements mounted. Release their
+  // FutureBuilder and ImageStream once they are well outside the viewport.
+  void _checkDistance() {
+    final position = _watching;
+    if (position == null ||
+        !position.hasContentDimensions ||
+        (position.pixels - _lastCheck).abs() <
+            position.viewportDimension * .75) {
+      return;
+    }
+    _lastCheck = position.pixels;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || position != _watching || !_hasEnteredViewport) return;
+      final box = context.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) return;
+      final viewport = RenderAbstractViewport.maybeOf(box);
+      if (viewport == null) return;
+      final bounds = MatrixUtils.transformRect(
+        box.getTransformTo(viewport),
+        Offset.zero & box.size,
+      );
+      if (bounds.overlaps(
+        viewport.paintBounds.inflate(position.viewportDimension),
+      )) {
+        return;
+      }
+      _unpin(widget);
+      _scrollPosition = position..addListener(_scheduleVisibilityCheck);
+      setState(() {
+        _hasEnteredViewport = _preparing = false;
+        _future = null;
+        _resolvedData = _measured = null;
+      });
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.sessionCache?._retain(widget.cacheKey);
     _restoreCachedImage();
     _scheduleVisibilityCheck();
   }
@@ -211,6 +282,9 @@ class _StableReaderImageState extends State<StableReaderImage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_hasEnteredViewport) {
+      _watchLoaded(Scrollable.maybeOf(context)?.position);
+    }
     final nextPosition = _hasEnteredViewport
         ? null
         : Scrollable.maybeOf(context)?.position;
@@ -227,8 +301,7 @@ class _StableReaderImageState extends State<StableReaderImage>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.cacheKey != widget.cacheKey ||
         oldWidget.sessionCache != widget.sessionCache) {
-      oldWidget.sessionCache?._release(oldWidget.cacheKey);
-      widget.sessionCache?._retain(widget.cacheKey);
+      _unpin(oldWidget);
       _future = null;
       _resolvedData = null;
       _hasEnteredViewport = false;
@@ -237,6 +310,9 @@ class _StableReaderImageState extends State<StableReaderImage>
       _reveal = false;
       _revealScheduled = false;
       _restoreCachedImage();
+      if (_hasEnteredViewport) {
+        _watchLoaded(Scrollable.maybeOf(context)?.position);
+      }
       _scrollPosition?.removeListener(_scheduleVisibilityCheck);
       _scrollPosition = _hasEnteredViewport
           ? null
@@ -250,7 +326,7 @@ class _StableReaderImageState extends State<StableReaderImage>
   @override
   void dispose() {
     _scrollPosition?.removeListener(_scheduleVisibilityCheck);
-    widget.sessionCache?._release(widget.cacheKey);
+    _unpin(widget);
     if (widget.sessionCache == null) _resolvedData?.dispose();
     super.dispose();
   }
@@ -259,6 +335,7 @@ class _StableReaderImageState extends State<StableReaderImage>
     final cache = widget.sessionCache;
     final cachedData = cache?._dataFor(widget.cacheKey);
     final cachedFuture = cache?._futureFor(widget.cacheKey);
+    if (cachedData != null || cachedFuture != null) _pin();
     if (cachedData != null) {
       if (widget.prepareDimensions) {
         _measured = cachedData;
@@ -316,6 +393,7 @@ class _StableReaderImageState extends State<StableReaderImage>
       final cache = widget.sessionCache;
       if (cache == null) return;
       final key = widget.cacheKey;
+      _pin();
       _preparing = true;
       cache._load(key, _load).then((data) {
         if (!mounted ||
@@ -333,6 +411,8 @@ class _StableReaderImageState extends State<StableReaderImage>
 
   void _beginLoad() {
     if (_hasEnteredViewport) return;
+    _pin();
+    _watchLoaded(_scrollPosition);
     final cachedData = widget.sessionCache?._dataFor(widget.cacheKey);
     final cachedFuture = widget.sessionCache?._futureFor(widget.cacheKey);
     _hasEnteredViewport = true;
@@ -391,7 +471,7 @@ class _StableReaderImageState extends State<StableReaderImage>
       if (measured != null) {
         return LayoutBuilder(
           builder: (_, constraints) => SizedBox.fromSize(
-            size: _displaySize(constraints, measured),
+            size: _displaySize(constraints, measured.size),
             child: _placeholder(context),
           ),
         );
@@ -418,81 +498,79 @@ class _StableReaderImageState extends State<StableReaderImage>
     );
   }
 
-  Widget _buildResolved(BuildContext context, _ReaderImageData data) =>
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final size = _displaySize(constraints, data);
-          final display = DisplayPreferencesScope.maybeOf(context);
-          final inkMode = display?.isInkMode ?? false;
-          final decodeWidth = readerImageDecodeWidth(
-            source: Size(
-              data.pixelWidth.toDouble(),
-              data.pixelHeight.toDouble(),
-            ),
-            display: size,
-            pixelRatio: MediaQuery.devicePixelRatioOf(context),
-            fit: widget.fit,
-          );
-          final image = inkMode
-              ? _buildInkImage(context, data, size)
-              : Image.memory(
-                  data.bytes,
-                  cacheWidth: decodeWidth,
-                  width: size.width,
-                  height: size.height,
-                  fit: widget.fit,
-                  alignment: widget.alignment,
-                  gaplessPlayback: true,
-                  errorBuilder: (context, error, stackTrace) =>
-                      widget.errorBuilder?.call(context) ??
-                      const MissingResourcePlaceholder(),
-                  frameBuilder:
-                      (context, child, frame, wasSynchronouslyLoaded) {
-                        if (frame != null || wasSynchronouslyLoaded) {
-                          _scheduleReveal();
-                        }
-                        return _revealStack(context, child);
-                      },
-                );
-          final result = SizedBox(
-            key: _imageBoxKey,
-            width: size.width,
-            height: size.height,
-            child: image,
-          );
-          if (widget.onTap == null && widget.onTapImage == null) return result;
-          return Semantics(
-            button: true,
-            image: true,
-            label: widget.semanticLabel,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                Rect? sourceRect;
-                final renderBox = _imageBoxKey.currentContext
-                    ?.findRenderObject();
-                if (renderBox is RenderBox && renderBox.hasSize) {
-                  sourceRect =
-                      renderBox.localToGlobal(Offset.zero) & renderBox.size;
-                }
-                widget.onTapImage?.call(
-                  ReaderImageTapPayload(
-                    bytes: data.bytes,
-                    sourceRect: sourceRect,
-                    intrinsicSize: Size(
-                      data.pixelWidth.toDouble(),
-                      data.pixelHeight.toDouble(),
-                    ),
-                    previewCacheWidth: decodeWidth,
-                  ),
-                );
-                widget.onTap?.call(data.bytes);
-              },
-              child: result,
-            ),
-          );
-        },
+  Widget _buildResolved(
+    BuildContext context,
+    _ReaderImageData data,
+  ) => LayoutBuilder(
+    builder: (context, constraints) {
+      final size = _displaySize(constraints, data.size);
+      final display = DisplayPreferencesScope.maybeOf(context);
+      final inkMode = display?.isInkMode ?? false;
+      final decodeWidth = readerImageDecodeWidth(
+        source: Size(data.pixelWidth.toDouble(), data.pixelHeight.toDouble()),
+        display: size,
+        pixelRatio: MediaQuery.devicePixelRatioOf(context),
+        fit: widget.fit,
       );
+      if (!inkMode) data.decodedWidths.add(decodeWidth);
+      final image = inkMode
+          ? _buildInkImage(context, data, size)
+          : Image.memory(
+              data.bytes,
+              cacheWidth: decodeWidth,
+              width: size.width,
+              height: size.height,
+              fit: widget.fit,
+              alignment: widget.alignment,
+              gaplessPlayback: true,
+              errorBuilder: (context, error, stackTrace) =>
+                  widget.errorBuilder?.call(context) ??
+                  const MissingResourcePlaceholder(),
+              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                if (frame != null || wasSynchronouslyLoaded) {
+                  _scheduleReveal();
+                }
+                return _revealStack(context, child);
+              },
+            );
+      final result = SizedBox(
+        key: _imageBoxKey,
+        width: size.width,
+        height: size.height,
+        child: image,
+      );
+      if (widget.onTap == null && widget.onTapImage == null) return result;
+      return Semantics(
+        button: true,
+        image: true,
+        label: widget.semanticLabel,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            Rect? sourceRect;
+            final renderBox = _imageBoxKey.currentContext?.findRenderObject();
+            if (renderBox is RenderBox && renderBox.hasSize) {
+              sourceRect =
+                  renderBox.localToGlobal(Offset.zero) & renderBox.size;
+            }
+            widget.onTapImage?.call(
+              ReaderImageTapPayload(
+                bytes: data.bytes,
+                sourceRect: sourceRect,
+                intrinsicSize: Size(
+                  data.pixelWidth.toDouble(),
+                  data.pixelHeight.toDouble(),
+                ),
+                previewCacheWidth: decodeWidth,
+              ),
+            );
+            widget.onTap?.call(data.bytes);
+          },
+          child: result,
+        ),
+      );
+    },
+  );
 
   Widget _buildInkImage(
     BuildContext context,
@@ -549,8 +627,8 @@ class _StableReaderImageState extends State<StableReaderImage>
     ],
   );
 
-  Size _displaySize(BoxConstraints constraints, _ReaderImageData data) {
-    final ratio = data.pixelWidth / data.pixelHeight;
+  Size _displaySize(BoxConstraints constraints, Size data) {
+    final ratio = data.aspectRatio;
     var width = widget.width;
     var height = widget.height;
     if (width != null && !width.isFinite) width = null;
@@ -558,9 +636,9 @@ class _StableReaderImageState extends State<StableReaderImage>
 
     final maxWidth = constraints.hasBoundedWidth
         ? constraints.maxWidth
-        : data.pixelWidth.toDouble();
+        : data.width;
     if (width == null && height == null) {
-      width = math.min(data.pixelWidth.toDouble(), maxWidth);
+      width = math.min(data.width, maxWidth);
       height = width / ratio;
     } else if (width == null) {
       width = height! * ratio;
@@ -576,6 +654,15 @@ class _StableReaderImageState extends State<StableReaderImage>
   }
 
   Widget _initialPlaceholder(BuildContext context, {bool error = false}) {
+    final size = widget.sessionCache?.dimensionsFor(widget.cacheKey);
+    if (size != null) {
+      return LayoutBuilder(
+        builder: (context, constraints) => SizedBox.fromSize(
+          size: _displaySize(constraints, size),
+          child: _placeholder(context, error: error),
+        ),
+      );
+    }
     if (widget.width != null && widget.height != null) {
       return SizedBox(
         width: widget.width,
@@ -614,6 +701,21 @@ class _ReaderImageData {
   final Uint8List bytes;
   final int pixelWidth;
   final int pixelHeight;
+  Size get size => Size(pixelWidth.toDouble(), pixelHeight.toDouble());
+  final decodedWidths = <int?>{};
+
+  void evictDecoded() {
+    for (final width in decodedWidths) {
+      final provider = ResizeImage.resizeIfNeeded(
+        width,
+        null,
+        MemoryImage(bytes),
+      );
+      provider.evict();
+    }
+    decodedWidths.clear();
+  }
+
   final Map<String, Future<ui.Image?>> _inkImages = {};
   final Set<ui.Image> _resolvedInkImages = {};
   bool _disposed = false;

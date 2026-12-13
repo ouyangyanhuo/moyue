@@ -38,11 +38,7 @@ void main() {
 
     double rowOpacity(int index) {
       final row = find.byKey(ValueKey('lib-doc-row-startup-ready-$index'));
-      return tester
-          .widget<Opacity>(
-            find.descendant(of: row, matching: find.byType(Opacity)).last,
-          )
-          .opacity;
+      return tester.widget<Opacity>(_entranceOpacity(row)).opacity;
     }
 
     expect(rowOpacity(0), 0);
@@ -75,11 +71,8 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.pumpWidget(library(loading: false));
     final row = find.byKey(const ValueKey('lib-doc-row-slow-start'));
-    double currentOpacity() => tester
-        .widget<Opacity>(
-          find.descendant(of: row, matching: find.byType(Opacity)).last,
-        )
-        .opacity;
+    double currentOpacity() =>
+        tester.widget<Opacity>(_entranceOpacity(row)).opacity;
     expect(currentOpacity(), 0);
     await tester.pump(const Duration(milliseconds: 80));
     expect(currentOpacity(), allOf(greaterThan(0), lessThan(1)));
@@ -169,3 +162,9 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }
+
+// Rows also contain a nested drag-selection opacity, normally fixed at 1.
+Finder _entranceOpacity(Finder row) => find.descendant(
+  of: row,
+  matching: find.byKey(const ValueKey('library-entrance-opacity')),
+);

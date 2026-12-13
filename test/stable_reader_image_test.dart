@@ -369,6 +369,33 @@ void main() {
     );
   });
 
+  testWidgets('超过缓存预算时保留可见图片，释放已离屏的旧图片', (tester) async {
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC'
+      'AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    final cache = ReaderImageSessionCache(maxEncodedBytes: bytes.length);
+    addTearDown(cache.clear);
+    Widget image(String key) => StableReaderImage(
+      key: ValueKey(key),
+      cacheKey: key,
+      sessionCache: cache,
+      width: 40,
+      height: 40,
+      loader: () async => bytes,
+    );
+    Widget view(bool both) => MaterialApp(
+      home: Column(children: [if (both) image('old'), image('current')]),
+    );
+    await tester.pumpWidget(view(true));
+    await tester.pumpAndSettle();
+    expect(cache.length, 2);
+    await tester.pumpWidget(view(false));
+    await tester.pumpAndSettle();
+    expect(cache.cachedBytesFor('old'), isNull);
+    expect(cache.cachedBytesFor('current'), bytes);
+  });
+
   testWidgets('已阅图片即使 Widget 被回收也会从阅读会话缓存直接恢复', (tester) async {
     final bytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC'
