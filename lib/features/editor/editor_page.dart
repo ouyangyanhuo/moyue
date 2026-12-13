@@ -26,6 +26,7 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -592,147 +593,134 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                           ),
                           Align(
                             alignment: Alignment.centerRight,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ListenableBuilder(
-                                  listenable: Listenable.merge([
-                                    _titleFocus,
-                                    _bodyFocus,
-                                    _titleUndo,
-                                    _editor.history,
-                                  ]),
-                                  builder: (context, _) {
-                                    final undo = _activeUndo;
-                                    final enabled = _mode.value == 0;
-                                    return Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        MoyueGlassIconButton(
-                                          icon: const Icon(
-                                            Icons.undo_rounded,
-                                            size: 21,
-                                          ),
-                                          onPressed:
-                                              enabled && undo.value.canUndo
-                                              ? (undo == _titleUndo
-                                                    ? undo.undo
-                                                    : () => _editor.undo())
-                                              : null,
-                                          semanticLabel: l10n.undo,
-                                          size: 44,
-                                          useOwnLayer: true,
-                                          settings: moyueGlassSettings(context),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        MoyueGlassIconButton(
-                                          icon: const Icon(
-                                            Icons.redo_rounded,
-                                            size: 21,
-                                          ),
-                                          onPressed:
-                                              enabled && undo.value.canRedo
-                                              ? (undo == _titleUndo
-                                                    ? undo.redo
-                                                    : () => _editor.undo(
-                                                        redo: true,
-                                                      ))
-                                              : null,
-                                          semanticLabel: l10n.redo,
-                                          size: 44,
-                                          useOwnLayer: true,
-                                          settings: moyueGlassSettings(context),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                                const SizedBox(width: 4),
-                                MoyueGlassIconButton(
-                                  icon: const Icon(
-                                    Icons.more_horiz_rounded,
-                                    size: 22,
+                            child: ListenableBuilder(
+                              listenable: Listenable.merge([
+                                _titleFocus,
+                                _bodyFocus,
+                                _titleUndo,
+                                _editor.history,
+                              ]),
+                              builder: (context, _) {
+                                final undo = _activeUndo;
+                                final enabled = _mode.value == 0;
+                                return MoyueGlassActionGroup(
+                                  key: const ValueKey(
+                                    'editor-top-actions-pill',
                                   ),
-                                  onPressed: _more,
-                                  semanticLabel: l10n.editorMore,
-                                  size: 44,
+                                  height: 44,
+                                  itemWidth: 40,
+                                  iconSize: 21,
+                                  horizontalPadding: 4,
                                   useOwnLayer: true,
                                   settings: moyueGlassSettings(context),
-                                ),
-                                const SizedBox(width: 4),
-                                MoyueGlassIconButton(
-                                  icon: AnimatedSwitcher(
-                                    duration: MoyueMotion.isInkModeOf(context)
-                                        ? Duration.zero
-                                        : moyueReduceMotionOf(context)
-                                        ? MoyueMotion.reducedFade
-                                        : MoyueMotion.duration(
-                                            context,
-                                            const Duration(milliseconds: 280),
-                                          ),
-                                    switchInCurve: MoyueMotion.continuityCurve,
-                                    transitionBuilder: (child, animation) =>
-                                        moyueReduceMotionOf(context)
-                                        ? FadeTransition(
-                                            opacity: animation,
-                                            child: child,
-                                          )
-                                        : FadeTransition(
-                                            opacity: animation,
-                                            child: ScaleTransition(
-                                              scale: Tween<double>(
-                                                begin: 0.72,
-                                                end: 1.0,
-                                              ).animate(animation),
-                                              child: child,
-                                            ),
-                                          ),
-                                    child: Icon(
-                                      _mode.value == 0
-                                          ? Icons.visibility_outlined
-                                          : Icons.edit_outlined,
-                                      key: ValueKey(_mode.value),
-                                      size: 20,
+                                  actions: [
+                                    MoyueGlassGroupAction(
+                                      icon: const Icon(
+                                        Icons.undo_rounded,
+                                        size: 21,
+                                      ),
+                                      onPressed: enabled && undo.value.canUndo
+                                          ? (undo == _titleUndo
+                                                ? undo.undo
+                                                : () => _editor.undo())
+                                          : null,
+                                      semanticLabel: l10n.undo,
                                     ),
-                                  ),
-                                  onPressed: () {
-                                    final nextMode = _mode.value == 0 ? 1 : 0;
-                                    if (nextMode == 1) {
-                                      _editor.commitComposition();
-                                      FocusManager.instance.primaryFocus
-                                          ?.unfocus();
-                                    }
-                                    setState(() {
-                                      _mode.value = nextMode;
-                                    });
-                                  },
-                                  semanticLabel: _mode.value == 0
-                                      ? l10n.preview
-                                      : l10n.continueEditing,
-                                  size: 44,
-                                  useOwnLayer: true,
-                                  settings: moyueGlassSettings(context),
-                                ),
-                                const SizedBox(width: 4),
-                                MoyueGlassIconButton(
-                                  icon: _saving
-                                      ? const SizedBox.square(
-                                          dimension: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.check_rounded,
-                                          size: 21,
+                                    MoyueGlassGroupAction(
+                                      icon: const Icon(
+                                        Icons.redo_rounded,
+                                        size: 21,
+                                      ),
+                                      onPressed: enabled && undo.value.canRedo
+                                          ? (undo == _titleUndo
+                                                ? undo.redo
+                                                : () =>
+                                                      _editor.undo(redo: true))
+                                          : null,
+                                      semanticLabel: l10n.redo,
+                                    ),
+                                    MoyueGlassGroupAction(
+                                      icon: const Icon(
+                                        Icons.more_horiz_rounded,
+                                        size: 22,
+                                      ),
+                                      onPressed: _more,
+                                      semanticLabel: l10n.editorMore,
+                                    ),
+                                    MoyueGlassGroupAction(
+                                      icon: AnimatedSwitcher(
+                                        duration:
+                                            MoyueMotion.isInkModeOf(context)
+                                            ? Duration.zero
+                                            : moyueReduceMotionOf(context)
+                                            ? MoyueMotion.reducedFade
+                                            : MoyueMotion.duration(
+                                                context,
+                                                const Duration(
+                                                  milliseconds: 280,
+                                                ),
+                                              ),
+                                        switchInCurve:
+                                            MoyueMotion.continuityCurve,
+                                        transitionBuilder: (child, animation) =>
+                                            moyueReduceMotionOf(context)
+                                            ? FadeTransition(
+                                                opacity: animation,
+                                                child: child,
+                                              )
+                                            : FadeTransition(
+                                                opacity: animation,
+                                                child: ScaleTransition(
+                                                  scale: Tween<double>(
+                                                    begin: 0.72,
+                                                    end: 1.0,
+                                                  ).animate(animation),
+                                                  child: child,
+                                                ),
+                                              ),
+                                        child: Icon(
+                                          _mode.value == 0
+                                              ? Icons.visibility_outlined
+                                              : Icons.edit_outlined,
+                                          key: ValueKey(_mode.value),
+                                          size: 20,
                                         ),
-                                  onPressed: _saving ? null : _save,
-                                  semanticLabel: l10n.save,
-                                  size: 44,
-                                  useOwnLayer: true,
-                                  settings: moyueGlassSettings(context),
-                                ),
-                              ],
+                                      ),
+                                      onPressed: () {
+                                        final nextMode = _mode.value == 0
+                                            ? 1
+                                            : 0;
+                                        if (nextMode == 1) {
+                                          _editor.commitComposition();
+                                          FocusManager.instance.primaryFocus
+                                              ?.unfocus();
+                                        }
+                                        setState(() {
+                                          _mode.value = nextMode;
+                                        });
+                                      },
+                                      semanticLabel: _mode.value == 0
+                                          ? l10n.preview
+                                          : l10n.continueEditing,
+                                    ),
+                                    MoyueGlassGroupAction(
+                                      icon: _saving
+                                          ? const SizedBox.square(
+                                              dimension: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.check_rounded,
+                                              size: 21,
+                                            ),
+                                      onPressed: _saving ? null : _save,
+                                      semanticLabel: l10n.save,
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                           ),
                         ],

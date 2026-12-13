@@ -6,6 +6,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
@@ -17,6 +18,7 @@ import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
+import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
@@ -388,19 +390,24 @@ void main() {
     );
     expect(titlePill.foregroundColor, Colors.black);
 
-    final toolbarButtons = tester
-        .widgetList<MoyueGlassIconButton>(
-          find.descendant(
-            of: find.byKey(const ValueKey('reader-chrome-toolbar')),
-            matching: find.byType(MoyueGlassIconButton),
-          ),
-        )
-        .toList();
-    expect(toolbarButtons, hasLength(4));
-    expect(toolbarButtons[0].foregroundColor, Colors.white);
-    expect(toolbarButtons[1].foregroundColor, Colors.black);
-    expect(toolbarButtons[2].foregroundColor, Colors.white);
-    expect(toolbarButtons[3].foregroundColor, Colors.black);
+    final toolbarGroup = tester.widget<MoyueGlassActionGroup>(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-chrome-toolbar')),
+        matching: find.byType(MoyueGlassActionGroup),
+      ),
+    );
+    expect(toolbarGroup.actions, hasLength(4));
+    expect(toolbarGroup.actions[0].foregroundColor, Colors.white);
+    expect(toolbarGroup.actions[1].foregroundColor, Colors.black);
+    expect(toolbarGroup.actions[2].foregroundColor, Colors.white);
+    expect(toolbarGroup.actions[3].foregroundColor, Colors.black);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-chrome-toolbar')),
+        matching: find.byType(GlassContainer),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('阅读首页文件夹行与文档行高度完全一致', (tester) async {
@@ -802,6 +809,82 @@ void main() {
       await tester.pump();
     }
     expect(callbacks, greaterThan(0));
+  });
+
+  testWidgets('Markdown/HTML 阅读器左下角工具与 Markdown 编辑器右上角工具各自合并为单个玻璃胶囊', (
+    tester,
+  ) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    // 1. HTML 阅读器左下角工具合并为单个 MoyueGlassActionGroup 胶囊
+    final htmlDoc = ReadingDocument(
+      id: 'html-grouped-toolbar',
+      title: '网页文稿',
+      content: '<h1>标题</h1><p>正文</p>',
+      kind: DocumentKind.html,
+      updatedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ReaderDetailPage(
+            document: htmlDoc,
+            initialProgress: Future.value(null),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final readerPillFinder = find.byKey(const ValueKey('reader-toolbar-pill'));
+    expect(readerPillFinder, findsOneWidget);
+    expect(
+      find.descendant(
+        of: readerPillFinder,
+        matching: find.byType(GlassContainer),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<MoyueGlassActionGroup>(readerPillFinder).actions,
+      hasLength(4),
+    );
+
+    // 2. Markdown 编辑器右上角工具合并为单个 MoyueGlassActionGroup 胶囊（与左侧返回键同高 44px）
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: const MaterialApp(
+          locale: Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MarkdownEditorPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final editorPillFinder = find.byKey(
+      const ValueKey('editor-top-actions-pill'),
+    );
+    expect(editorPillFinder, findsOneWidget);
+    expect(
+      find.descendant(
+        of: editorPillFinder,
+        matching: find.byType(GlassContainer),
+      ),
+      findsOneWidget,
+    );
+    final editorGroup = tester.widget<MoyueGlassActionGroup>(editorPillFinder);
+    expect(editorGroup.actions, hasLength(5));
+    expect(tester.getRect(editorPillFinder).height, 44.0);
+    // 顶部只剩左侧返回键为独立圆形玻璃按钮
+    expect(find.byType(MoyueGlassIconButton), findsOneWidget);
   });
 }
 

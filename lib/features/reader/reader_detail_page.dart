@@ -39,7 +39,7 @@ import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
-import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
@@ -685,14 +685,14 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         .clamp(0.65, 0.97);
     final bottomSlotXRatios = useWebView
         ? <double>[
-            ((12.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
-            ((12.0 + 48.0 + 8.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 4.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 4.0 + 44.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),
           ]
         : <double>[
-            ((12.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
-            ((12.0 + 48.0 + 8.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
-            ((12.0 + 48.0 * 2 + 16.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
-            ((12.0 + 48.0 * 3 + 24.0 + 24.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 4.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 4.0 + 44.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 4.0 + 44.0 * 2 + 22.0) / viewportWidth).clamp(0.03, 0.97),
+            ((12.0 + 4.0 + 44.0 * 3 + 22.0) / viewportWidth).clamp(0.03, 0.97),
           ];
     final renderingMode = _expandedMarkdownSelection
         ? MarkdownRenderingMode.wholeDocument
@@ -2298,62 +2298,51 @@ class _ReaderToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final controls = <Widget>[
-      _button(
-        context,
-        icon: Icons.format_list_bulleted_rounded,
-        label: l10n.tableOfContents,
+    final actions = <MoyueGlassGroupAction>[
+      MoyueGlassGroupAction(
+        icon: const Icon(Icons.format_list_bulleted_rounded),
+        semanticLabel: l10n.tableOfContents,
         onPressed: onTableOfContents,
         foregroundColor: tocForegroundColor,
       ),
       if (showTextControls) ...[
-        const SizedBox(width: 8),
-        _button(
-          context,
-          icon: Icons.text_decrease_rounded,
-          label: l10n.decreaseFontSize,
+        MoyueGlassGroupAction(
+          icon: const Icon(Icons.text_decrease_rounded),
+          semanticLabel: l10n.decreaseFontSize,
           onPressed: textControlsEnabled ? onDecreaseText : null,
           foregroundColor: decreaseForegroundColor,
         ),
-        const SizedBox(width: 8),
-        _button(
-          context,
-          icon: Icons.text_increase_rounded,
-          label: l10n.increaseFontSize,
+        MoyueGlassGroupAction(
+          icon: const Icon(Icons.text_increase_rounded),
+          semanticLabel: l10n.increaseFontSize,
           onPressed: textControlsEnabled ? onIncreaseText : null,
           foregroundColor: increaseForegroundColor,
         ),
       ],
-      const SizedBox(width: 8),
-      _button(
-        context,
-        icon: Icons.ios_share_rounded,
-        label: l10n.shareDocument,
+      MoyueGlassGroupAction(
+        icon: const Icon(Icons.ios_share_rounded),
+        semanticLabel: l10n.shareDocument,
         onPressed: onShare,
         foregroundColor: shareForegroundColor,
       ),
     ];
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(mainAxisSize: MainAxisSize.min, children: controls),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: MoyueGlassActionGroup(
+          key: const ValueKey('reader-toolbar-pill'),
+          actions: actions,
+          height: 48,
+          itemWidth: 44,
+          iconSize: 22,
+          horizontalPadding: 4,
+          useOwnLayer: true,
+          settings: moyueGlassSettings(context),
+        ),
+      ),
     );
   }
-
-  Widget _button(
-    BuildContext context, {
-    required IconData icon,
-    required String label,
-    required VoidCallback? onPressed,
-    required Color foregroundColor,
-  }) => MoyueGlassIconButton(
-    icon: Icon(icon),
-    onPressed: onPressed,
-    semanticLabel: label,
-    foregroundColor: foregroundColor,
-    size: 48,
-    useOwnLayer: true,
-    settings: moyueGlassSettings(context),
-  );
 }
 
 class _MarkdownDocument extends StatelessWidget {
