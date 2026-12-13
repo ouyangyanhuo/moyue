@@ -117,6 +117,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.plugins.add(DocumentPlaybackPlugin())
         editorKeyboardObserver = EditorKeyboardObserver(
             this, flutterEngine.dartExecutor.binaryMessenger
         )

@@ -61,9 +61,29 @@ const openSourceProjects = <OpenSourceProject>[
     source: 'https://github.com/media-kit/media-kit/tree/main/media_kit_video',
   ),
   (
-    name: 'media_kit_libs_video',
+    name: 'AndroidX Media3 (ExoPlayer)',
+    license: 'Apache-2.0',
+    source: 'https://github.com/androidx/media',
+  ),
+  (
+    name: 'media_kit_libs_ios_video',
     license: 'MIT',
-    source: 'https://pub.dev/packages/media_kit_libs_video',
+    source: 'https://pub.dev/packages/media_kit_libs_ios_video',
+  ),
+  (
+    name: 'media_kit_libs_macos_video',
+    license: 'MIT',
+    source: 'https://pub.dev/packages/media_kit_libs_macos_video',
+  ),
+  (
+    name: 'media_kit_libs_linux',
+    license: 'MIT',
+    source: 'https://pub.dev/packages/media_kit_libs_linux',
+  ),
+  (
+    name: 'media_kit_libs_windows_video',
+    license: 'MIT',
+    source: 'https://pub.dev/packages/media_kit_libs_windows_video',
   ),
   (
     name: 'flutter_markdown_plus',

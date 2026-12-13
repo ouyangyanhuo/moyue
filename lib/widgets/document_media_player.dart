@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/document_media.dart';
+import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 
@@ -104,14 +105,18 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
     updateKeepAlive();
   }
 
-  Future<Media?> _resolve(int generation) async {
+  Future<({Uri? uri, Uint8List? bytes, String? mime})?> _resolve(
+    int generation,
+  ) async {
     for (final raw in widget.sources) {
       if (generation != _generation) return null;
       final link = raw.trim();
       final uri = Uri.tryParse(link.startsWith('//') ? 'https:$link' : link);
       if (uri == null || link.isEmpty) continue;
       if (uri.isScheme('https') || uri.isScheme('http')) {
-        if (uri.host.isNotEmpty) return Media(uri.toString());
+        if (uri.host.isNotEmpty) {
+          return (uri: uri, bytes: null, mime: null);
+        }
         continue;
       }
       final mime = documentMediaMimeType(uri);
@@ -124,14 +129,14 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
         final source = await loader(link);
         if (generation != _generation) return null;
         if (source?.path case final path?) {
-          return Media(Uri.file(path).toString());
+          return (uri: Uri.file(path), bytes: null, mime: mime);
         }
         bytes = source?.bytes;
       } else {
         bytes = await widget.loadResource?.call(link);
       }
       if (generation == _generation && bytes != null && bytes.isNotEmpty) {
-        return Media.memory(bytes, type: mime);
+        return (uri: null, bytes: bytes, mime: mime);
       }
     }
     return null;
@@ -154,8 +159,12 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
         _stop(_Status.missing);
         return;
       }
-      MediaKit.ensureInitialized();
+      final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+          ? Media3Player()
+          : null;
+      if (android == null) MediaKit.ensureInitialized();
       final player = _player = Player(
+        platformPlayer: android,
         configuration: const PlayerConfiguration(
           bufferSize: 8 * 1024 * 1024,
           protocolWhitelist: ['file', 'http', 'https', 'tcp', 'tls', 'crypto'],
@@ -165,12 +174,20 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
         if (generation == _generation) _stop(_Status.failed);
       });
       if (widget.kind == DocumentMediaKind.video) {
-        _video = VideoController(player);
+        _video = android?.attachVideo(player) ?? VideoController(player);
         setState(() {});
         await _video!.platform.future;
         if (generation != _generation) return;
       }
-      await player.open(media);
+      if (android != null) {
+        await android.openDocument(uri: media.uri, bytes: media.bytes);
+      } else {
+        final source = media.uri != null
+            ? Media(media.uri.toString())
+            : await Media.memory(media.bytes!, type: media.mime);
+        if (generation != _generation) return;
+        await player.open(source);
+      }
       if (generation == _generation) setState(() => _status = _Status.ready);
     } on Object {
       if (generation == _generation) _stop(_Status.failed);

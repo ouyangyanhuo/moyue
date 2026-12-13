@@ -63,7 +63,7 @@ void main() {
 
   test('墨模式不再打包字体且纸纹资源保持轻量', () {
     expect(File('assets/fonts/SourceHanSerifSC-VF.ttf').existsSync(), isFalse);
-    final texture = File('assets/textures/ink_paper_fibers.png');
+    final texture = File('assets/textures/ink_paper_fibers.webp');
     expect(texture.existsSync(), isTrue);
     expect(texture.lengthSync(), lessThan(150 * 1024));
   });

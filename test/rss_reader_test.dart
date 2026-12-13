@@ -77,6 +77,7 @@ class _FakeStorage implements MoyueStorageService {
     required String title,
     required String content,
     required DocumentKind kind,
+    String? encoding,
     ReadingDocument? existingDocument,
     Map<String, Uint8List> attachedImages = const {},
     bool cleanupUnusedImages = false,

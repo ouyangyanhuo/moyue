@@ -62,7 +62,11 @@ dependencies:
   intl: any
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
-  media_kit_libs_video: ^1.0.7
+  # Android uses Media3. The all-platform bundle would also package libmpv.
+  media_kit_libs_ios_video: ^1.1.4
+  media_kit_libs_macos_video: ^1.1.4
+  media_kit_libs_linux: ^1.2.1
+  media_kit_libs_windows_video: ^1.0.11
 
 dev_dependencies:
   flutter_test:
@@ -96,11 +100,11 @@ flutter:
 
   assets:
     - assets/images/author_avatar.webp
-    - assets/textures/ink_paper_fibers.png
-    - assets/textures/paper_daolin.png
-    - assets/textures/paper_cotton.png
-    - assets/textures/paper_xuan.png
-    - assets/textures/paper_preview_scene.png
+    - assets/textures/ink_paper_fibers.webp
+    - assets/textures/paper_daolin.webp
+    - assets/textures/paper_cotton.webp
+    - assets/textures/paper_xuan.webp
+    - assets/textures/paper_preview_scene.webp
     - assets/textures/glass_preview_backdrop.jpg
     - assets/scripts/readability.js
 

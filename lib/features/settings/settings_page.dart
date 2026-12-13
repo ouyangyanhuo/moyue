@@ -2033,7 +2033,7 @@ class _PaperAppearanceSheet extends StatelessWidget {
                     ),
                     IgnorePointer(
                       child: Image.asset(
-                        'assets/textures/paper_preview_scene.png',
+                        'assets/textures/paper_preview_scene.webp',
                         key: const ValueKey('paper-appearance-preview-image'),
                         fit: BoxFit.cover,
                         filterQuality: FilterQuality.medium,

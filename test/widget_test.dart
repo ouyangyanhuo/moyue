@@ -2386,7 +2386,7 @@ void main() {
     );
     expect(
       (previewImage.image as AssetImage).assetName,
-      'assets/textures/paper_preview_scene.png',
+      'assets/textures/paper_preview_scene.webp',
     );
     expect(find.byKey(const ValueKey('paper-style-daolin')), findsOneWidget);
     expect(find.byKey(const ValueKey('paper-style-cotton')), findsOneWidget);
@@ -3295,6 +3295,7 @@ class _RecordingEditorStorage implements MoyueStorageService {
     required String title,
     required String content,
     required DocumentKind kind,
+    String? encoding,
     ReadingDocument? existingDocument,
     Map<String, Uint8List> attachedImages = const {},
     Map<String, int?> attachedImageCompressionQualities = const {},

@@ -31,7 +31,7 @@ void main() {
       expect(grain.image, isA<AssetImage>());
       expect(
         (grain.image as AssetImage).assetName,
-        'assets/textures/paper_daolin.png',
+        'assets/textures/paper_daolin.webp',
       );
       expect(grain.repeat, ImageRepeat.repeat);
       expect(grain.fit, BoxFit.none);
@@ -101,7 +101,7 @@ void main() {
     await tester.pump();
     expect(
       (currentGrain()!.image as AssetImage).assetName,
-      'assets/textures/paper_cotton.png',
+      'assets/textures/paper_cotton.webp',
     );
 
     display.setPaperStyle(MoyuePaperStyle.xuan);
@@ -109,7 +109,7 @@ void main() {
     await tester.pump();
     expect(
       (currentGrain()!.image as AssetImage).assetName,
-      'assets/textures/paper_xuan.png',
+      'assets/textures/paper_xuan.webp',
     );
     expect(currentGrain()!.opacity, closeTo(1.0, 0.001));
 

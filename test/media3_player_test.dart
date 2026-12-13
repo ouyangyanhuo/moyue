@@ -1,0 +1,184 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:moyue_application/services/document_media.dart';
+import 'package:moyue_application/services/media3_player.dart';
+import 'package:moyue_application/widgets/document_media_player.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('com.moyue.application/media3');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final calls = <MethodCall>[];
+
+  setUp(() {
+    calls.clear();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+  });
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  Future<void> event(String name, int id, Map<String, Object> data) async {
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(MethodCall(name, {'id': id, ...data})),
+      (_) {},
+    );
+  }
+
+  const state = {
+    'playing': true,
+    'completed': false,
+    'buffering': false,
+    'rate': 1.5,
+    'duration': 90000,
+    'position': 30000,
+    'buffer': 48000,
+  };
+
+  test('Media3 forwards controls, updates the video texture and ignores stale events', () async {
+    final backend = Media3Player();
+    final player = Player(platformPlayer: backend);
+    final video = backend.attachVideo(player);
+    await backend.openDocument(uri: Uri.parse('https://example.org/film.mp4'));
+    final id = calls.single.arguments['id'] as int;
+    expect(calls.single.arguments['video'], true);
+    await event('state', id - 1, state);
+    expect(player.state.position, Duration.zero);
+    await event('state', id, state);
+    expect(player.state.rate, 1.5);
+    expect(player.state.playing, isTrue);
+    expect(player.state.position, const Duration(seconds: 30));
+    expect(player.state.duration, const Duration(seconds: 90));
+    expect(player.state.buffer, const Duration(seconds: 48));
+    await event('video', id, {'texture': 12, 'width': 1280, 'height': 720});
+    await event('frame', id, {});
+    await video.waitUntilFirstFrameRendered;
+    expect(video.id.value, 12);
+    expect(video.rect.value?.size, const Size(1280, 720));
+    await player.pause();
+    await player.play();
+    await player.playOrPause();
+    await player.seek(const Duration(milliseconds: 2305));
+    expect(calls.last.arguments['value'], 2305);
+    await player.setRate(.75);
+    expect(calls.last.arguments['value'], .75);
+    await event('state', id, {...state, 'completed': true, 'playing': false});
+    expect(player.state.completed, isTrue);
+    final error = player.stream.error.first;
+    await event('error', id, {'code': 'decoder'});
+    expect(await error, 'decoder');
+    await player.dispose();
+    expect(calls.map((c) => c.method), [
+      'open',
+      'pause',
+      'play',
+      'toggle',
+      'seek',
+      'rate',
+      'dispose',
+    ]);
+  });
+
+  Widget screen(DocumentMediaPlayer child) => MaterialApp(
+    home: Scaffold(
+      body: Center(child: SizedBox(width: 340, child: child)),
+    ),
+  );
+
+  testWidgets(
+    'Android audio keeps inline controls, pauses in background and can retry',
+    (tester) async {
+      await tester.pumpWidget(
+        screen(
+          DocumentMediaPlayer(
+            kind: DocumentMediaKind.audio,
+            sources: const ['音乐.mp3'],
+            loadMedia: (_) async =>
+                DocumentMediaSource.memory(Uint8List.fromList([1, 2, 3])),
+          ),
+        ),
+      );
+      expect(calls, isEmpty);
+      await tester.tap(find.byType(DocumentMediaPlayer));
+      await tester.pump();
+      expect(calls.single.arguments['bytes'], [1, 2, 3]);
+      final id = calls.single.arguments['id'] as int;
+      await event('state', id, state);
+      await tester.pump();
+      expect(find.text('0:30 / 1:30'), findsOneWidget);
+      expect(find.text('1.5×'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.pause_rounded));
+      expect(calls.last.method, 'toggle');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(calls.last.method, 'pause');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await event('error', id, {'code': 'decoder'});
+      await tester.pump();
+      expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.refresh_rounded));
+      await tester.pump();
+      expect(calls.last.method, 'open');
+      expect(calls.last.arguments['id'], isNot(id));
+      await tester.pumpWidget(const SizedBox());
+      expect(calls.last.method, 'dispose');
+    },
+  );
+
+  testWidgets(
+    'Android video uses the original Flutter controls and a single texture',
+    (tester) async {
+      await tester.pumpWidget(
+        screen(
+          DocumentMediaPlayer(
+            kind: DocumentMediaKind.video,
+            sources: const ['片段.mp4'],
+            loadMedia: (_) async =>
+                const DocumentMediaSource.file('/library/片段 1.mp4'),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(DocumentMediaPlayer));
+      await tester.pump();
+      final id = calls.single.arguments['id'] as int;
+      expect(
+        Uri.parse(calls.single.arguments['uri'] as String)
+            .toFilePath(windows: false),
+        '/library/片段 1.mp4',
+      );
+      await event('video', id, {'texture': 42, 'width': 640, 'height': 360});
+      await event('state', id, {...state, 'playing': false});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.widget<Texture>(find.byType(Texture)).textureId, 42);
+      expect(find.byType(Video), findsOneWidget);
+      await tester.tap(find.byType(Video));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(MaterialFullscreenButton), findsOneWidget);
+      await tester.tap(find.byType(MaterialFullscreenButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(calls.where((call) => call.method == 'open'), hasLength(1));
+      expect(
+        tester
+            .widgetList<Texture>(find.byType(Texture))
+            .map((t) => t.textureId)
+            .toSet(),
+        {42},
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 4));
+      expect(calls.last.method, 'dispose');
+    },
+  );
+}

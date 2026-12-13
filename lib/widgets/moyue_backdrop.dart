@@ -4,9 +4,9 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Asset path for each paper style's 512×512 seamless dual-tone texture.
 String moyuePaperTextureAsset(MoyuePaperStyle style) => switch (style) {
-  MoyuePaperStyle.daolin => 'assets/textures/paper_daolin.png',
-  MoyuePaperStyle.cotton => 'assets/textures/paper_cotton.png',
-  MoyuePaperStyle.xuan => 'assets/textures/paper_xuan.png',
+  MoyuePaperStyle.daolin => 'assets/textures/paper_daolin.webp',
+  MoyuePaperStyle.cotton => 'assets/textures/paper_cotton.webp',
+  MoyuePaperStyle.xuan => 'assets/textures/paper_xuan.webp',
 };
 
 ({
@@ -226,7 +226,7 @@ class MoyueInkPaperTexture extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             image: DecorationImage(
-              image: const AssetImage('assets/textures/ink_paper_fibers.png'),
+              image: const AssetImage('assets/textures/ink_paper_fibers.webp'),
               repeat: ImageRepeat.repeat,
               fit: BoxFit.none,
               alignment: Alignment.topLeft,
