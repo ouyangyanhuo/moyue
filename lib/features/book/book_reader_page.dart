@@ -232,6 +232,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   Ticker? _scrollChaseTicker;
   double? _scrubTargetScrollFraction;
   Duration? _lastScrollChaseElapsed;
+  Duration? _scrollChaseReleaseElapsed;
   Timer? _scrubThrottleTimer;
   double? _pendingScrubFraction;
   bool _scrubInFlight = false;
@@ -996,6 +997,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     _scrollChaseTicker?.stop();
     _scrubTargetScrollFraction = null;
     _lastScrollChaseElapsed = null;
+    _scrollChaseReleaseElapsed = null;
   }
 
   void _startScrollChase(double chapterFraction) {
@@ -1030,9 +1032,13 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
 
     _scrubTargetScrollFraction = clamped;
+    if (_sliderPreviewFraction != null) {
+      _scrollChaseReleaseElapsed = null;
+    }
     final ticker = _scrollChaseTicker ??= createTicker(_onScrollChaseTick);
     if (!ticker.isActive) {
       _lastScrollChaseElapsed = null;
+      _scrollChaseReleaseElapsed = null;
       ticker.start();
     }
   }
@@ -1053,6 +1059,13 @@ class _BookReaderPageState extends State<BookReaderPage>
       return;
     }
 
+    final isReleased = _sliderPreviewFraction == null;
+    if (isReleased) {
+      _scrollChaseReleaseElapsed ??= elapsed;
+    } else {
+      _scrollChaseReleaseElapsed = null;
+    }
+
     final dtMs = _lastScrollChaseElapsed == null
         ? 16.67
         : ((elapsed - _lastScrollChaseElapsed!).inMicroseconds / 1000.0).clamp(
@@ -1062,8 +1075,15 @@ class _BookReaderPageState extends State<BookReaderPage>
     _lastScrollChaseElapsed = elapsed;
 
     final targetPixels = _pixelsAtFraction(scroll, targetFraction);
-    final delta = targetPixels - scroll.pixels;
-    if (delta.abs() <= 0.6) {
+    final prevPixels = scroll.pixels;
+    final delta = targetPixels - prevPixels;
+    final releaseTimedOut =
+        isReleased &&
+        _scrollChaseReleaseElapsed != null &&
+        (elapsed - _scrollChaseReleaseElapsed!) >=
+            const Duration(milliseconds: 420);
+
+    if (delta.abs() <= 0.8 || releaseTimedOut) {
       _applyingPendingScroll = true;
       try {
         if ((scroll.pixels - targetPixels).abs() > 0.01) {
@@ -1073,7 +1093,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         _applyingPendingScroll = false;
       }
       _syncEpubMetrics();
-      if (_sliderPreviewFraction == null) {
+      if (isReleased) {
         _stopScrollChase();
       }
       return;
@@ -1081,7 +1101,10 @@ class _BookReaderPageState extends State<BookReaderPage>
 
     // Frame-rate independent exponential damping (~0.34 per 60Hz frame).
     final alpha = 1.0 - math.pow(1.0 - 0.34, dtMs / 16.67).toDouble();
-    final nextPixels = scroll.pixels + delta * alpha;
+    final nextPixels = (prevPixels + delta * alpha).clamp(
+      scroll.minScrollExtent,
+      scroll.maxScrollExtent,
+    );
     _applyingPendingScroll = true;
     try {
       _scrollController.jumpTo(nextPixels);
@@ -1089,6 +1112,10 @@ class _BookReaderPageState extends State<BookReaderPage>
       _applyingPendingScroll = false;
     }
     _syncEpubMetrics();
+    // Guard against lazy sliver extent clamping preventing further progress.
+    if (isReleased && (scroll.pixels - prevPixels).abs() < 0.05) {
+      _stopScrollChase();
+    }
   }
 
   void _triggerScrubContentTransition({
