@@ -1,0 +1,60 @@
+name: 功能建议 / Feature Request
+description: 为墨阅（Moyue）提出新功能想法或现有体验改进建议 / Suggest a new feature or improvement for Moyue
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢为墨阅提出建议！在提交前，可以先看看 [Issues](https://github.com/ouyangyanhuo/moyue/issues) 中是否已有类似讨论。  
+        Thank you for your suggestion! Please check existing [Issues](https://github.com/ouyangyanhuo/moyue/issues) first to avoid duplicates.
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 所属模块 / Module
+      description: 该建议主要涉及哪个功能区域？ / Which feature area does this relate to?
+      options:
+        - 文档阅读（Markdown / HTML / WebView） / Reader
+        - 本地书库与文档包（.moyue / .zip 导入导出） / Library & Document Packages
+        - Markdown 编辑与长图导出 / Markdown Editor & Image Export
+        - RSS / Atom 订阅 / RSS & Atom Feeds
+        - 阅读外观与设置（主题 / 墨模式 / 多语言） / Appearance & Settings
+        - 全新功能 / 其他 / New Feature / Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 功能概述 / Summary
+      description: 用一两句话概括你希望新增或改进的功能。 / A brief summary of the feature or improvement you'd like to see.
+      placeholder: 例如：希望在阅读页面支持双指缩放调节正文字号。 / e.g. Support pinch-to-zoom to adjust font size in the reader.
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: 使用场景与需求背景 / Use Case & Motivation
+      description: 这个功能能解决什么痛点？你在什么场景下会用到它？ / What problem does this solve, and when would you use it?
+      placeholder: 例如：在夜间单手或卧姿阅读时，进设置菜单调字号不够方便…… / e.g. Opening settings to change font size while reading in bed is inconvenient...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望的实现方式（可选） / Proposed Solution (Optional)
+      description: 如果你对交互形式、界面布局或配置项有具体想法，欢迎描述。 / Describe how you envision this working (UI, interactions, or settings).
+      placeholder: 例如：可以在阅读页右下角或顶栏菜单增加快捷调节滑块…… / e.g. Add a quick slider in the reader menu...
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充说明或参考（可选） / Additional Context (Optional)
+      description: 可附上其他应用的参考截图、设计草图或相关文档链接。 / Attach reference screenshots, mockups, or links if helpful.
+    validations:
+      required: false
