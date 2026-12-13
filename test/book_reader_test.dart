@@ -2664,11 +2664,13 @@ void main() {
 
       await drag.up();
       await tester.pumpAndSettle();
-      // 松手后动画收敛回静止态，不残留 Transform 包裹
-      expect(
-        find.descendant(of: motionLayer, matching: find.byType(Transform)),
-        findsNothing,
+      // 松手后动画收敛回单位矩阵，不残留位移或缩放
+      final settledTransform = tester.widget<Transform>(
+        find
+            .descendant(of: motionLayer, matching: find.byType(Transform))
+            .first,
       );
+      expect(settledTransform.transform, Matrix4.identity());
 
       // 2. 滚动模式：拖动进度条时正文按帧阻尼追随并收敛到位
       await BookReaderPreferences.instance.update(
@@ -2720,10 +2722,16 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 40));
-      expect(
-        find.descendant(of: motionLayer, matching: find.byType(Transform)),
-        findsNothing,
+      final inkTransform = tester.widget<Transform>(
+        find
+            .descendant(of: motionLayer, matching: find.byType(Transform))
+            .first,
       );
+      expect(inkTransform.transform, Matrix4.identity());
+      final inkOpacity = tester.widget<Opacity>(
+        find.descendant(of: motionLayer, matching: find.byType(Opacity)).first,
+      );
+      expect(inkOpacity.opacity, 1.0);
       await inkDrag.up();
       await tester.pumpAndSettle();
     });

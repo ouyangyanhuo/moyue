@@ -2674,16 +2674,16 @@ class _BookReaderPageState extends State<BookReaderPage>
                                     !reduced &&
                                     _scrubSlideAnim.value < 1.0 &&
                                     _scrubMotionDirection != 0;
-                                if (recedeRaw <= 0.0005 && !slideAnimating) {
-                                  return content!;
-                                }
-                                final recedeT = Curves.easeOutCubic.transform(
-                                  recedeRaw.clamp(0.0, 1.0),
-                                );
-                                final scale = 1.0 - 0.015 * recedeT;
+                                double scale = 1.0;
                                 double dx = 0.0;
                                 double dy = 0.0;
                                 double opacity = 1.0;
+                                if (recedeRaw > 0.0005) {
+                                  final recedeT = Curves.easeOutCubic.transform(
+                                    recedeRaw.clamp(0.0, 1.0),
+                                  );
+                                  scale = 1.0 - 0.015 * recedeT;
+                                }
                                 if (slideAnimating) {
                                   final slideT = Curves.easeOutCubic.transform(
                                     _scrubSlideAnim.value.clamp(0.0, 1.0),
@@ -2705,26 +2705,27 @@ class _BookReaderPageState extends State<BookReaderPage>
                                     1.0,
                                   );
                                 }
-                                Widget transformed = Transform(
-                                  alignment: Alignment.center,
-                                  transform:
-                                      Matrix4.translationValues(dx, dy, 0.0)
+                                // Keep fixed tree depth so CustomScrollView /
+                                // HtmlWidget / ScrollController never remount
+                                // when scrub animations start or settle.
+                                final matrix = (scale == 1.0 && dx == 0.0 && dy == 0.0)
+                                    ? Matrix4.identity()
+                                    : (Matrix4.translationValues(dx, dy, 0.0)
                                         ..multiply(
                                           Matrix4.diagonal3Values(
                                             scale,
                                             scale,
                                             1.0,
                                           ),
-                                        ),
-                                  child: content,
+                                        ));
+                                return Opacity(
+                                  opacity: opacity,
+                                  child: Transform(
+                                    alignment: Alignment.center,
+                                    transform: matrix,
+                                    child: content,
+                                  ),
                                 );
-                                if (opacity < 0.999) {
-                                  transformed = Opacity(
-                                    opacity: opacity,
-                                    child: transformed,
-                                  );
-                                }
-                                return transformed;
                               },
                             ),
                             Positioned.fill(
