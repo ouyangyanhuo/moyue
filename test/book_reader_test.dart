@@ -2599,5 +2599,133 @@ void main() {
       );
       expect(find.byType(Slider), findsOneWidget);
     });
+
+    testWidgets('进度条拖动触发分页方向微滑与书页轻退聚焦、滚动阻尼追随，墨水模式保持零动画', (tester) async {
+      await BookReaderPreferences.instance.update(
+        const BookReaderSettings(readingMode: BookReadingMode.paged),
+      );
+      final bytes = Uint8List.fromList(
+        utf8.encode(
+          '第一章 动画测试\n${List.filled(90, '这是一段用于测试拖动进度条方向微滑与滚动阻尼追随的长段落文字内容。').join('\n')}',
+        ),
+      );
+      final doc = ReadingDocument(
+        id: 'txt-scrub-animation-test',
+        title: '拖动动效测试',
+        content: '',
+        kind: DocumentKind.txt,
+        updatedAt: DateTime(2026),
+      );
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      Widget buildApp({bool inkMode = false}) => DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: buildMoyueTheme(
+            brightness: Brightness.light,
+            inkMode: inkMode,
+            seedColor: MoyuePalette.moss,
+            fontFamily: MoyueFontFamily.system,
+          ),
+          home: BookReaderPage(document: doc, initialBytes: bytes),
+        ),
+      );
+
+      // 1. 分页模式：向右拖动跨页时，book-scrub-motion-layer 触发轻退缩放与正向微滑
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+
+      final sliderFinder = find.byKey(const ValueKey('book-progress-slider'));
+      final sliderRect = tester.getRect(sliderFinder);
+      final motionLayer = find.byKey(const ValueKey('book-scrub-motion-layer'));
+
+      final drag = await tester.startGesture(
+        Offset(sliderRect.left + 16, sliderRect.center.dy),
+      );
+      await tester.pump();
+      await drag.moveTo(
+        Offset(sliderRect.left + sliderRect.width * 0.8, sliderRect.center.dy),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+
+      final midTransform = tester.widget<Transform>(
+        find
+            .descendant(of: motionLayer, matching: find.byType(Transform))
+            .first,
+      );
+      // 轻退缩放 < 1.0 且正向翻页从右侧微滑进入（tx > 0）
+      expect(midTransform.transform.storage[0], lessThan(1.0));
+      expect(midTransform.transform.storage[12], greaterThan(0.0));
+
+      await drag.up();
+      await tester.pumpAndSettle();
+      // 松手后动画收敛回静止态，不残留 Transform 包裹
+      expect(
+        find.descendant(of: motionLayer, matching: find.byType(Transform)),
+        findsNothing,
+      );
+
+      // 2. 滚动模式：拖动进度条时正文按帧阻尼追随并收敛到位
+      await BookReaderPreferences.instance.update(
+        const BookReaderSettings(readingMode: BookReadingMode.scroll),
+      );
+      await tester.pumpAndSettle();
+      final scrollableFinder = find
+          .descendant(of: motionLayer, matching: find.byType(Scrollable))
+          .first;
+      final scrollPosition = tester
+          .state<ScrollableState>(scrollableFinder)
+          .position;
+      // 先回到开头，再向右拖动进度条验证逐帧阻尼追随
+      await tester.tapAt(Offset(sliderRect.left + 14, sliderRect.center.dy));
+      await tester.pumpAndSettle();
+      final startPixels = scrollPosition.pixels;
+
+      final scrollDrag = await tester.startGesture(
+        Offset(sliderRect.left + 16, sliderRect.center.dy),
+      );
+      await tester.pump();
+      await scrollDrag.moveTo(
+        Offset(sliderRect.left + sliderRect.width * 0.75, sliderRect.center.dy),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 24));
+      final earlyOffset = scrollPosition.pixels;
+      expect(earlyOffset, greaterThan(startPixels));
+      await scrollDrag.up();
+      await tester.pumpAndSettle();
+      expect(scrollPosition.pixels, greaterThan(earlyOffset));
+
+      // 3. 墨水模式：拖动期间不产生缩放或透明微滑层
+      await BookReaderPreferences.instance.update(
+        const BookReaderSettings(readingMode: BookReadingMode.paged),
+      );
+      display.setMode(ReadingDisplayMode.ink);
+      await tester.pumpWidget(buildApp(inkMode: true));
+      await tester.pumpAndSettle();
+      final inkSliderRect = tester.getRect(sliderFinder);
+      final inkDrag = await tester.startGesture(
+        Offset(inkSliderRect.left + 16, inkSliderRect.center.dy),
+      );
+      await tester.pump();
+      await inkDrag.moveTo(
+        Offset(
+          inkSliderRect.left + inkSliderRect.width * 0.8,
+          inkSliderRect.center.dy,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(
+        find.descendant(of: motionLayer, matching: find.byType(Transform)),
+        findsNothing,
+      );
+      await inkDrag.up();
+      await tester.pumpAndSettle();
+    });
   });
 }

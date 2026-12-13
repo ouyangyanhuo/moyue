@@ -117,7 +117,7 @@ class BookReaderPage extends StatefulWidget {
 }
 
 class _BookReaderPageState extends State<BookReaderPage>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   final _settings = BookReaderPreferences.instance.notifier;
   late BookReadingMode _readingMode = _settings.value.readingMode;
   final _imageCache = ReaderImageSessionCache(
@@ -216,9 +216,23 @@ class _BookReaderPageState extends State<BookReaderPage>
   // Progress slider live scrubbing + undo-jump anchor
   double? _sliderPreviewFraction;
   double? _lastGlassSliderLocalX;
+  double _lastScrubFraction = 0.0;
+  int _scrubMotionDirection = 0;
+  bool _scrubMotionVertical = false;
+  late final AnimationController _scrubSlideAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 125),
+    value: 1.0,
+  );
+  late final AnimationController _scrubRecedeAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 160),
+    reverseDuration: const Duration(milliseconds: 210),
+  );
+  Ticker? _scrollChaseTicker;
+  double? _scrubTargetScrollFraction;
+  Duration? _lastScrollChaseElapsed;
   Timer? _scrubThrottleTimer;
-  Timer? _inChapterScrubTimer;
-  double? _pendingInChapterFraction;
   double? _pendingScrubFraction;
   bool _scrubInFlight = false;
   int _openChapterGeneration = 0;
@@ -256,7 +270,11 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   void dispose() {
     _scrubThrottleTimer?.cancel();
-    _inChapterScrubTimer?.cancel();
+    _stopScrollChase();
+    _scrollChaseTicker?.dispose();
+    _scrollChaseTicker = null;
+    _scrubSlideAnim.dispose();
+    _scrubRecedeAnim.dispose();
     _pendingScrollSettleTimer?.cancel();
     _chapterPrefetch?.cancel();
     _flushProgressNow();
@@ -974,22 +992,138 @@ class _BookReaderPageState extends State<BookReaderPage>
     return true;
   }
 
-  void _onSliderChangeStart(double value) {
+  void _stopScrollChase() {
+    _scrollChaseTicker?.stop();
+    _scrubTargetScrollFraction = null;
+    _lastScrollChaseElapsed = null;
+  }
+
+  void _startScrollChase(double chapterFraction) {
+    final engine = _engine;
+    if (engine == null || _chapter == null) return;
+    final clamped = chapterFraction.clamp(0.0, 1.0);
+    _chapterFraction = clamped;
+    _bookFraction = engine.index.bookFractionFor(
+      chapterIndex: _chapterIndex,
+      chapterFraction: clamped,
+    );
+    if (_document.kind == DocumentKind.txt && _txtChapterChars > 0) {
+      _txtCharOffset = (clamped * _txtChapterChars).round().clamp(
+        0,
+        _txtChapterChars,
+      );
+    }
+
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    if (inkMode || reduced || !_scrollController.hasClients) {
+      _stopScrollChase();
+      unawaited(
+        _openChapter(
+          _chapterIndex,
+          initialFraction: clamped,
+          useFractionForTxt: true,
+          recordProgress: false,
+        ),
+      );
+      return;
+    }
+
+    _scrubTargetScrollFraction = clamped;
+    final ticker = _scrollChaseTicker ??= createTicker(_onScrollChaseTick);
+    if (!ticker.isActive) {
+      _lastScrollChaseElapsed = null;
+      ticker.start();
+    }
+  }
+
+  void _onScrollChaseTick(Duration elapsed) {
+    if (!mounted) {
+      _stopScrollChase();
+      return;
+    }
+    final targetFraction = _scrubTargetScrollFraction;
+    if (targetFraction == null || !_scrollController.hasClients) {
+      _stopScrollChase();
+      return;
+    }
+    final scroll = _scrollController.position;
+    if (scroll.maxScrollExtent <= scroll.minScrollExtent) {
+      _stopScrollChase();
+      return;
+    }
+
+    final dtMs = _lastScrollChaseElapsed == null
+        ? 16.67
+        : ((elapsed - _lastScrollChaseElapsed!).inMicroseconds / 1000.0).clamp(
+            6.0,
+            50.0,
+          );
+    _lastScrollChaseElapsed = elapsed;
+
+    final targetPixels = _pixelsAtFraction(scroll, targetFraction);
+    final delta = targetPixels - scroll.pixels;
+    if (delta.abs() <= 0.6) {
+      _applyingPendingScroll = true;
+      try {
+        if ((scroll.pixels - targetPixels).abs() > 0.01) {
+          _scrollController.jumpTo(targetPixels);
+        }
+      } finally {
+        _applyingPendingScroll = false;
+      }
+      _syncEpubMetrics();
+      if (_sliderPreviewFraction == null) {
+        _stopScrollChase();
+      }
+      return;
+    }
+
+    // Frame-rate independent exponential damping (~0.34 per 60Hz frame).
+    final alpha = 1.0 - math.pow(1.0 - 0.34, dtMs / 16.67).toDouble();
+    final nextPixels = scroll.pixels + delta * alpha;
+    _applyingPendingScroll = true;
+    try {
+      _scrollController.jumpTo(nextPixels);
+    } finally {
+      _applyingPendingScroll = false;
+    }
+    _syncEpubMetrics();
+  }
+
+  void _triggerScrubContentTransition({
+    required int direction,
+    required bool vertical,
+  }) {
+    if (!mounted || direction == 0) return;
+    if (MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context)) {
+      return;
+    }
+    _scrubMotionDirection = direction > 0 ? 1 : -1;
+    _scrubMotionVertical = vertical;
+    unawaited(_scrubSlideAnim.forward(from: 0.0));
+  }
+
+  void _onSliderChangeStart(double value, {bool fromTap = false}) {
     _pinnedContent = null;
     _clearPendingScrollTarget();
     _finishOrClearTurnAnimation();
+    _stopScrollChase();
     _recordJumpOrigin();
     _scrubThrottleTimer?.cancel();
     _scrubThrottleTimer = null;
-    _inChapterScrubTimer?.cancel();
-    _inChapterScrubTimer = null;
-    _pendingInChapterFraction = null;
     _pendingScrubFraction = null;
+    _lastScrubFraction = value;
     _sliderPreviewFraction = value;
+    if (!fromTap &&
+        !MoyueMotion.isInkModeOf(context) &&
+        !moyueReduceMotionOf(context)) {
+      unawaited(_scrubRecedeAnim.forward());
+    }
     _notifyReadingPosition();
   }
 
-  void _applyInChapterScrub(double chapterFraction) {
+  void _applyInChapterScrub(double chapterFraction, {required int direction}) {
     final engine = _engine;
     if (engine == null || _chapter == null) return;
     final isTxt = _document.kind == DocumentKind.txt;
@@ -1001,9 +1135,37 @@ class _BookReaderPageState extends State<BookReaderPage>
         final target = findPageForCharOffset(_txtPages, offset);
         // Skip repaint & backdrop re-capture while scrubbing within the same page.
         if (target == _txtPageIndex) return;
+        final pageDir = target > _txtPageIndex ? 1 : -1;
         _jumpTxtToPage(target, recordProgress: false);
+        _triggerScrubContentTransition(direction: pageDir, vertical: false);
         return;
       }
+    }
+    if (!isTxt && isPaged && _scrollController.hasClients) {
+      final scroll = _scrollController.position;
+      if (scroll.maxScrollExtent > scroll.minScrollExtent &&
+          _epubTotalPages > 1) {
+        final targetPage = (chapterFraction * (_epubTotalPages - 1))
+            .round()
+            .clamp(0, _epubTotalPages - 1);
+        if (targetPage == _epubPageIndex) return;
+        final pageDir = targetPage > _epubPageIndex ? 1 : -1;
+        final snappedFraction = targetPage / (_epubTotalPages - 1);
+        unawaited(
+          _openChapter(
+            _chapterIndex,
+            initialFraction: snappedFraction,
+            useFractionForTxt: true,
+            recordProgress: false,
+          ),
+        );
+        _triggerScrubContentTransition(direction: pageDir, vertical: false);
+        return;
+      }
+    }
+    if (!isPaged) {
+      _startScrollChase(chapterFraction);
+      return;
     }
     unawaited(
       _openChapter(
@@ -1013,9 +1175,16 @@ class _BookReaderPageState extends State<BookReaderPage>
         recordProgress: false,
       ),
     );
+    _triggerScrubContentTransition(direction: direction, vertical: false);
   }
 
   void _onSliderChanged(double value) {
+    final delta = value - _lastScrubFraction;
+    if (delta.abs() > 0.0002) {
+      _scrubMotionDirection = delta > 0 ? 1 : -1;
+      _lastScrubFraction = value;
+    }
+    final dir = _scrubMotionDirection == 0 ? 1 : _scrubMotionDirection;
     _sliderPreviewFraction = value;
     _notifyReadingPosition();
     final engine = _engine;
@@ -1025,35 +1194,10 @@ class _BookReaderPageState extends State<BookReaderPage>
       _pendingScrubFraction = null;
       _scrubThrottleTimer?.cancel();
       _scrubThrottleTimer = null;
-      final isTxtPaged =
-          _document.kind == DocumentKind.txt &&
-          _settings.value.readingMode == BookReadingMode.paged;
-      if (isTxtPaged) {
-        _inChapterScrubTimer?.cancel();
-        _inChapterScrubTimer = null;
-        _pendingInChapterFraction = null;
-        _applyInChapterScrub(located.chapterFraction);
-        return;
-      }
-      // Scroll viewports (EPUB / TXT scroll): coalesce jumps to ~28Hz so
-      // Impeller's hoisted glass backdrop isn't re-captured on every drag pixel.
-      _pendingInChapterFraction = located.chapterFraction;
-      if (_inChapterScrubTimer?.isActive ?? false) return;
-      _pendingInChapterFraction = null;
-      _applyInChapterScrub(located.chapterFraction);
-      _inChapterScrubTimer = Timer(const Duration(milliseconds: 36), () {
-        _inChapterScrubTimer = null;
-        final next = _pendingInChapterFraction;
-        _pendingInChapterFraction = null;
-        if (mounted && next != null && _sliderPreviewFraction != null) {
-          _applyInChapterScrub(next);
-        }
-      });
+      _applyInChapterScrub(located.chapterFraction, direction: dir);
       return;
     }
-    _inChapterScrubTimer?.cancel();
-    _inChapterScrubTimer = null;
-    _pendingInChapterFraction = null;
+    _stopScrollChase();
     // Cross-chapter: coalesce to latest target with light throttling so rapid
     // drags across many chapters stay fluid and never show stale chapters.
     _pendingScrubFraction = value;
@@ -1066,7 +1210,12 @@ class _BookReaderPageState extends State<BookReaderPage>
     final engine = _engine;
     if (target == null || engine == null || !mounted) return;
     _pendingScrubFraction = null;
+    final prevChapter = _chapterIndex;
     final located = engine.index.locateFraction(target);
+    final chapterDir = located.chapterIndex == prevChapter
+        ? (_scrubMotionDirection == 0 ? 1 : _scrubMotionDirection)
+        : (located.chapterIndex > prevChapter ? 1 : -1);
+    final isVertical = _settings.value.readingMode != BookReadingMode.paged;
     _scrubInFlight = true;
     _scrubThrottleTimer?.cancel();
     _scrubThrottleTimer = Timer(const Duration(milliseconds: 48), () {
@@ -1081,7 +1230,14 @@ class _BookReaderPageState extends State<BookReaderPage>
         initialFraction: located.chapterFraction,
         useFractionForTxt: true,
         recordProgress: false,
-      ).whenComplete(() {
+      ).then((_) {
+        if (mounted && located.chapterIndex != prevChapter) {
+          _triggerScrubContentTransition(
+            direction: chapterDir,
+            vertical: isVertical,
+          );
+        }
+      }).whenComplete(() {
         _scrubInFlight = false;
         if (!mounted) return;
         if (_pendingScrubFraction != null &&
@@ -1095,23 +1251,48 @@ class _BookReaderPageState extends State<BookReaderPage>
   void _onSliderChangeEnd(double value) {
     _scrubThrottleTimer?.cancel();
     _scrubThrottleTimer = null;
-    _inChapterScrubTimer?.cancel();
-    _inChapterScrubTimer = null;
-    _pendingInChapterFraction = null;
     _pendingScrubFraction = null;
+    if (_scrubRecedeAnim.value > 0 ||
+        _scrubRecedeAnim.status == AnimationStatus.forward) {
+      unawaited(_scrubRecedeAnim.reverse());
+    }
     final engine = _engine;
     _sliderPreviewFraction = null;
     _notifyReadingPosition();
     if (engine == null) return;
     _recordJumpOrigin();
     final located = engine.index.locateFraction(value);
+    final isPaged = _settings.value.readingMode == BookReadingMode.paged;
+    final sameChapterScroll =
+        !isPaged &&
+        located.chapterIndex == _chapterIndex &&
+        _chapter != null &&
+        _scrollController.hasClients &&
+        !MoyueMotion.isInkModeOf(context) &&
+        !moyueReduceMotionOf(context);
+    if (sameChapterScroll) {
+      // Let the damped scroll chase glide smoothly to the exact release target
+      // instead of snapping abruptly, and schedule progress persistence right away.
+      _startScrollChase(located.chapterFraction);
+      _scheduleProgressSave();
+      return;
+    }
+    _stopScrollChase();
+    final prevChapter = _chapterIndex;
     unawaited(
       _openChapter(
         located.chapterIndex,
         initialFraction: located.chapterFraction,
         useFractionForTxt: true,
         recordProgress: true,
-      ),
+      ).then((_) {
+        if (mounted && located.chapterIndex != prevChapter) {
+          _triggerScrubContentTransition(
+            direction: located.chapterIndex > prevChapter ? 1 : -1,
+            vertical: !isPaged,
+          );
+        }
+      }),
     );
   }
 
@@ -1275,6 +1456,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       return;
     }
     _clearPendingScrollTarget();
+    _stopScrollChase();
     if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
       setState(_finishOrClearTurnAnimation);
     }
@@ -2440,15 +2622,83 @@ class _BookReaderPageState extends State<BookReaderPage>
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            LayoutBuilder(
-                              builder: (context, constraints) =>
-                                  _buildReaderContent(
-                                    constraints: constraints,
-                                    settings: settings,
-                                    bodyStyle: bodyStyle,
-                                    titleStyle: titleStyle,
-                                    inkMode: inkMode,
-                                  ),
+                            AnimatedBuilder(
+                              key: const ValueKey('book-scrub-motion-layer'),
+                              animation: Listenable.merge([
+                                _scrubSlideAnim,
+                                _scrubRecedeAnim,
+                              ]),
+                              child: LayoutBuilder(
+                                builder: (context, constraints) =>
+                                    _buildReaderContent(
+                                      constraints: constraints,
+                                      settings: settings,
+                                      bodyStyle: bodyStyle,
+                                      titleStyle: titleStyle,
+                                      inkMode: inkMode,
+                                    ),
+                              ),
+                              builder: (context, content) {
+                                final recedeRaw = (inkMode || reduced)
+                                    ? 0.0
+                                    : _scrubRecedeAnim.value;
+                                final slideAnimating =
+                                    !inkMode &&
+                                    !reduced &&
+                                    _scrubSlideAnim.value < 1.0 &&
+                                    _scrubMotionDirection != 0;
+                                if (recedeRaw <= 0.0005 && !slideAnimating) {
+                                  return content!;
+                                }
+                                final recedeT = Curves.easeOutCubic.transform(
+                                  recedeRaw.clamp(0.0, 1.0),
+                                );
+                                final scale = 1.0 - 0.015 * recedeT;
+                                double dx = 0.0;
+                                double dy = 0.0;
+                                double opacity = 1.0;
+                                if (slideAnimating) {
+                                  final slideT = Curves.easeOutCubic.transform(
+                                    _scrubSlideAnim.value.clamp(0.0, 1.0),
+                                  );
+                                  final remaining = 1.0 - slideT;
+                                  if (_scrubMotionVertical) {
+                                    dy =
+                                        _scrubMotionDirection *
+                                        18.0 *
+                                        remaining;
+                                  } else {
+                                    dx =
+                                        _scrubMotionDirection *
+                                        20.0 *
+                                        remaining;
+                                  }
+                                  opacity = (0.74 + 0.26 * slideT).clamp(
+                                    0.0,
+                                    1.0,
+                                  );
+                                }
+                                Widget transformed = Transform(
+                                  alignment: Alignment.center,
+                                  transform:
+                                      Matrix4.translationValues(dx, dy, 0.0)
+                                        ..multiply(
+                                          Matrix4.diagonal3Values(
+                                            scale,
+                                            scale,
+                                            1.0,
+                                          ),
+                                        ),
+                                  child: content,
+                                );
+                                if (opacity < 0.999) {
+                                  transformed = Opacity(
+                                    opacity: opacity,
+                                    child: transformed,
+                                  );
+                                }
+                                return transformed;
+                              },
                             ),
                             Positioned.fill(
                               child: InkPageTurnGuideOverlay(
@@ -3032,6 +3282,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                                                       );
                                                   _onSliderChangeStart(
                                                     displayFraction,
+                                                    fromTap: true,
                                                   );
                                                   _onSliderChanged(target);
                                                   _onSliderChangeEnd(target);
@@ -3526,6 +3777,7 @@ class _BookReaderPageState extends State<BookReaderPage>
               _userScrolling = true;
               _pinnedContent = null;
               _clearPendingScrollTarget();
+              _stopScrollChase();
               _pendingEpubAnchor = null;
             } else if (notification is ScrollEndNotification) {
               _userScrolling = false;
