@@ -51,6 +51,21 @@ const openSourceProjects = <OpenSourceProject>[
     source: 'https://github.com/vicajilau/flutter_file_picker',
   ),
   (
+    name: 'media_kit',
+    license: 'MIT',
+    source: 'https://github.com/media-kit/media-kit/tree/main/media_kit',
+  ),
+  (
+    name: 'media_kit_video',
+    license: 'MIT',
+    source: 'https://github.com/media-kit/media-kit/tree/main/media_kit_video',
+  ),
+  (
+    name: 'media_kit_libs_video',
+    license: 'MIT',
+    source: 'https://pub.dev/packages/media_kit_libs_video',
+  ),
+  (
     name: 'flutter_markdown_plus',
     license: 'BSD-3-Clause',
     source: 'https://github.com/foresightmobile/flutter_markdown_plus',

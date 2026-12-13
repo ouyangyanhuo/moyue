@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:markdown/markdown.dart' as md;
 
 import '../reader/markdown_math.dart';
+import '../reader/document_media_bindings.dart';
 import 'editor_intelligence.dart';
 import 'live_markdown.dart';
 
@@ -1441,17 +1442,26 @@ class _PreviewCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final media = DocumentMediaBindings.forDocument(document);
     final preview = Markdown(
       data: body,
       selectable: true,
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
-      inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
-      blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
+      inlineSyntaxes: [
+        MediaInlineSyntax(),
+        ...buildMoyueMarkdownInlineSyntaxes(),
+      ],
+      blockSyntaxes: [MediaBlockSyntax(), ...buildMoyueMarkdownBlockSyntaxes()],
+      onTapLink: (text, href, _) =>
+          media.openLink(context, Uri.tryParse(href ?? ''), title: text),
       builders: {
+        ...media.builders,
         'pre': buildMoyueCodeBlockBuilder(context),
         ...buildMoyueMarkdownMathBuilders(),
       },
       imageBuilder: (uri, title, alt) {
+        final player = media.fromUri(uri, alt ?? title);
+        if (player != null) return player;
         final current = document;
         if (current == null) return const SizedBox.shrink();
         return ClipRRect(

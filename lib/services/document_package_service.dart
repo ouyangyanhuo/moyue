@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:moyue_application/services/package_archive_codec.dart';
+import 'package:moyue_application/services/document_media.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:http/http.dart' as http;
@@ -318,6 +319,7 @@ class DocumentPackageService {
 
     final stored = await _files.listFiles(imagesDir);
     for (final path in stored) {
+      if (!_isImageFileName(path)) continue;
       final link = '$imageDirName/${p.posix.basename(path)}';
       if (referenced.contains(link)) continue;
       await _files.deleteFile(path);
@@ -338,6 +340,7 @@ class DocumentPackageService {
         for (final row in indexedRows) {
           final relativePath = row['relative_path']! as String;
           if (p.posix.dirname(relativePath) != imagesDir) continue;
+          if (!_isImageFileName(relativePath)) continue;
           final link = '$imageDirName/${p.posix.basename(relativePath)}';
           if (referenced.contains(link)) continue;
           final removedBlob = await db.deleteResourceByRelativePath(
@@ -403,7 +406,11 @@ class DocumentPackageService {
       link = uri.path;
       if (link.startsWith('./')) link = link.substring(2);
       if (link.isEmpty || link.startsWith('/')) return;
-      references.add(Uri.decodeComponent(link));
+      try {
+        references.add(Uri.decodeComponent(link));
+      } on FormatException {
+        // Ignore malformed optional links during cleanup and export.
+      }
     }
 
     final markdown = RegExp(r'!\[[^\]]*\]\(\s*<?([^)<>\s]+)>?\s*');
@@ -416,6 +423,13 @@ class DocumentPackageService {
     );
     for (final match in html.allMatches(content)) {
       addMatch(match.group(1)!);
+    }
+    final posters = RegExp(
+      r'''<video\b[^>]*?\sposter\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))''',
+      caseSensitive: false,
+    );
+    for (final match in posters.allMatches(content)) {
+      addMatch(match[1] ?? match[2] ?? match[3]!);
     }
     return references;
   }
@@ -3691,11 +3705,53 @@ class DocumentPackageService {
       }
       return Uint8List.fromList(bytes);
     }
-    if (uri.hasScheme || uri.path.isEmpty) return null;
+    final paths = await _linkedPaths(document, uri);
+    if (paths == null) return null;
+    for (final path in paths) {
+      try {
+        return await _files.readBytes(path);
+      } on Object {
+        // A missing CAS blob can still have a loose file at its logical path.
+      }
+    }
+    return null;
+  }
+
+  Future<DocumentMediaSource?> linkedMedia(
+    ReadingDocument document,
+    String link,
+  ) async {
+    try {
+      final uri = Uri.tryParse(link.trim());
+      if (uri == null || DocumentMediaKind.fromUri(uri) == null) return null;
+      final paths = await _linkedPaths(document, uri);
+      if (paths == null) return null;
+      final store = _files;
+      for (final path in paths) {
+        if (!await store.exists(path)) continue;
+        if (store is LocalPackageFileStore) {
+          return DocumentMediaSource.file(await store.resolveLocalFile(path));
+        }
+        return DocumentMediaSource.memory(await store.readBytes(path));
+      }
+    } on Object {
+      // Unavailable attachments must not interrupt the document.
+    }
+    return null;
+  }
+
+  Future<List<String>?> _linkedPaths(ReadingDocument document, Uri uri) async {
+    if (uri.hasScheme || uri.hasAuthority || uri.path.isEmpty) return null;
     final documentPath = document.relativePath;
     final folderId = document.folderId;
     if (documentPath == null || folderId == null) return null;
     var relative = Uri.decodeComponent(uri.path);
+    if (relative.startsWith('/') ||
+        relative.contains('\\') ||
+        relative.contains('\x00') ||
+        relative.contains(':')) {
+      return null;
+    }
     if (relative.startsWith('./')) relative = relative.substring(2);
     final folder = await (await index).folder(folderId);
     if (folder == null) return null;
@@ -3710,16 +3766,12 @@ class DocumentPackageService {
       final resourceRow = await (await index).resourceByRelativePath(resolved);
       final blobPath = resourceRow?['blob_path'] as String?;
       if (blobPath != null && blobPath.isNotEmpty) {
-        return await _files.readBytes(blobPath);
+        return [blobPath, resolved];
       }
     } on Object {
       // 索引不可用或 CAS 缺失时回退按逻辑路径直接读盘。
     }
-    try {
-      return await _files.readBytes(resolved);
-    } on Object {
-      return null;
-    }
+    return [resolved];
   }
 
   Future<Uint8List?> _readRemoteResource(Uri uri) async {
@@ -4011,15 +4063,48 @@ class DocumentPackageService {
 
   Set<String> _localAssetReferences(String content) {
     final links = extractImageReferences(content);
+    void addLocal(String raw, {bool mediaOnly = false}) {
+      final uri = Uri.tryParse(raw);
+      if (uri == null ||
+          uri.hasScheme ||
+          uri.hasAuthority ||
+          raw.startsWith('/')) {
+        return;
+      }
+      if (mediaOnly && DocumentMediaKind.fromUri(uri) == null) return;
+      try {
+        final path = Uri.decodeComponent(uri.path)
+            .replaceFirst(RegExp(r'^\./'), '');
+        if (path.isNotEmpty &&
+            !path.startsWith('/') &&
+            !path.contains('\\') &&
+            !path.contains(':')) {
+          links.add(path);
+        }
+      } on FormatException {
+        // Ignore a malformed optional attachment.
+      }
+    }
+
+    final mediaLink = RegExp(r'\[[^\]]*\]\(\s*(?:<([^>]+)>|([^\s)]+))');
+    for (final match in mediaLink.allMatches(content)) {
+      addLocal(match.group(1) ?? match.group(2)!, mediaOnly: true);
+    }
     final htmlAsset = RegExp(
-      r'''<(?:link|script|video|source)[^>]+(?:href|src)\s*=\s*["']([^"']+)["']''',
+      r'''<(link|script|video|audio|source|a)\b[^>]*>''',
+      caseSensitive: false,
+    );
+    final attribute = RegExp(
+      r'''\s(?:href|src)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))''',
       caseSensitive: false,
     );
     for (final match in htmlAsset.allMatches(content)) {
-      final raw = match.group(1)!;
-      final uri = Uri.tryParse(raw);
-      if (uri == null || uri.hasScheme || raw.startsWith('/')) continue;
-      links.add(raw.startsWith('./') ? raw.substring(2) : uri.path);
+      for (final attr in attribute.allMatches(match[0]!)) {
+        addLocal(
+          attr.group(1) ?? attr.group(2) ?? attr.group(3)!,
+          mediaOnly: match[1]!.toLowerCase() == 'a',
+        );
+      }
     }
     final cssAsset = RegExp(
       r'''url\(\s*(["']?)([^"')]+)\1\s*\)''',
@@ -4049,12 +4134,7 @@ class DocumentPackageService {
       'ico' => 'image/x-icon',
       'css' => 'text/css',
       'js' => 'text/javascript',
-      'mp4' => 'video/mp4',
-      'webm' => 'video/webm',
-      'mov' => 'video/quicktime',
-      'm4v' => 'video/x-m4v',
-      'ogv' => 'video/ogg',
-      _ => 'application/octet-stream',
+      _ => documentMediaTypes[_extension(path)] ?? 'application/octet-stream',
     };
   }
 }

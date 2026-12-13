@@ -18,6 +18,8 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
+import 'package:moyue_application/features/reader/document_media_bindings.dart';
+import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/features/reader/markdown_chunk_preparation.dart';
 import 'package:moyue_application/features/reader/markdown_chunker.dart';
 import 'package:moyue_application/features/reader/markdown_math.dart';
@@ -797,6 +799,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                 key: _htmlKey,
                 data: _document.content,
                 resourceCacheKey: _document.id,
+                mediaLoader: (source) =>
+                    MoyueStorageService.instance.linkedMedia(_document, source),
+                onMediaInteraction: _suppressChromeToggle,
                 imageCache: _imageCache,
                 onContentAvailable: _prepareNativeRestore,
                 resourceLoader: (source) => MoyueStorageService.instance
@@ -1456,8 +1461,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (kind == DocumentKind.markdown) {
       final nodes = md.Document(
         extensionSet: md.ExtensionSet.gitHubWeb,
-        blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
-        inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
+        blockSyntaxes: [MediaBlockSyntax(), ...buildMoyueMarkdownBlockSyntaxes()],
+        inlineSyntaxes: [MediaInlineSyntax(), ...buildMoyueMarkdownInlineSyntaxes()],
       ).parseLines(content.split('\n'));
       final headingElements = <md.Element>[];
       void collect(md.Node node) {
@@ -1914,7 +1919,11 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       if (node is! md.Element) return;
       if (node.tag == 'img') {
         final source = node.attributes['src'];
-        if (source != null && source.isNotEmpty) sources.add(source);
+        if (source != null &&
+            source.isNotEmpty &&
+            DocumentMediaKind.fromUri(Uri.tryParse(source)) == null) {
+          sources.add(source);
+        }
       }
       for (final child in node.children ?? const <md.Node>[]) {
         collect(child);
@@ -2384,8 +2393,18 @@ class _MarkdownDocument extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final styleSheet = buildMoyueMarkdownStyleSheet(context);
-    final blockSyntaxes = buildMoyueMarkdownBlockSyntaxes();
-    final inlineSyntaxes = buildMoyueMarkdownInlineSyntaxes();
+    final media = DocumentMediaBindings.forDocument(
+      document,
+      onInteraction: onInteractiveTap,
+    );
+    final blockSyntaxes = [
+      MediaBlockSyntax(),
+      ...buildMoyueMarkdownBlockSyntaxes(),
+    ];
+    final inlineSyntaxes = [
+      MediaInlineSyntax(),
+      ...buildMoyueMarkdownInlineSyntaxes(),
+    ];
     Map<String, MarkdownElementBuilder> buildElementBuilders({
       int headingStartIndex = 0,
     }) {
@@ -2394,6 +2413,7 @@ class _MarkdownDocument extends StatelessWidget {
         startIndex: headingStartIndex,
       );
       return <String, MarkdownElementBuilder>{
+        ...media.builders,
         ...buildMoyueMarkdownMathBuilders(),
         'pre': buildMoyueCodeBlockBuilder(context),
         for (final tag in const ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
@@ -2401,36 +2421,37 @@ class _MarkdownDocument extends StatelessWidget {
       };
     }
 
-    Widget imageBuilder(Uri uri, String? title, String? alt) => ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: StableReaderImage(
-        cacheKey: '${document.id}:${uri.toString()}',
-        sessionCache: imageCache,
-        loader: () => MoyueStorageService.instance.readLinkedResource(
-          document,
-          uri.toString(),
-        ),
-        fit: BoxFit.contain,
-        semanticLabel: alt,
-        onTapImage: (payload) {
-          onInteractiveTap?.call();
-          unawaited(
-            ImageLightbox.show(
-              context,
-              payload.bytes,
-              sourceRect: payload.sourceRect,
-              intrinsicSize: payload.intrinsicSize,
-              sourceBorderRadius: BorderRadius.circular(12),
-              previewCacheWidth: payload.previewCacheWidth,
+    Widget imageBuilder(Uri uri, String? title, String? alt) =>
+        media.fromUri(uri, alt ?? title) ??
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: StableReaderImage(
+            cacheKey: '${document.id}:${uri.toString()}',
+            sessionCache: imageCache,
+            loader: () => MoyueStorageService.instance.readLinkedResource(
+              document,
+              uri.toString(),
             ),
-          );
-        },
-      ),
-    );
-    void onTapLink(String _, String? href, String _) {
-      onInteractiveTap?.call();
+            fit: BoxFit.contain,
+            semanticLabel: alt,
+            onTapImage: (payload) {
+              onInteractiveTap?.call();
+              unawaited(
+                ImageLightbox.show(
+                  context,
+                  payload.bytes,
+                  sourceRect: payload.sourceRect,
+                  intrinsicSize: payload.intrinsicSize,
+                  sourceBorderRadius: BorderRadius.circular(12),
+                  previewCacheWidth: payload.previewCacheWidth,
+                ),
+              );
+            },
+          ),
+        );
+    void onTapLink(String text, String? href, String _) {
       final uri = href == null ? null : Uri.tryParse(href);
-      unawaited(openMoyueExternalLink(context, uri));
+      unawaited(media.openLink(context, uri, title: text));
     }
 
     final markdown = switch (renderingMode) {
@@ -2598,14 +2619,20 @@ class _MarkdownShareCanvas extends StatelessWidget {
     child: MarkdownBody(
       data: data,
       selectable: false,
-      blockSyntaxes: buildMoyueMarkdownBlockSyntaxes(),
-      inlineSyntaxes: buildMoyueMarkdownInlineSyntaxes(),
+      blockSyntaxes: [MediaBlockSyntax(), ...buildMoyueMarkdownBlockSyntaxes()],
+      inlineSyntaxes: [
+        MediaInlineSyntax(),
+        ...buildMoyueMarkdownInlineSyntaxes(),
+      ],
       builders: {
+        ...const DocumentMediaBindings().builders,
         ...buildMoyueMarkdownMathBuilders(),
         'pre': buildMoyueCodeBlockBuilder(context),
       },
       styleSheet: buildMoyueMarkdownStyleSheet(context),
       imageBuilder: (uri, title, alt) {
+        final media = const DocumentMediaBindings().fromUri(uri, alt ?? title);
+        if (media != null) return media;
         final image = images[uri.toString()];
         if (image == null) {
           return Container(

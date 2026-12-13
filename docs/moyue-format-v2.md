@@ -26,7 +26,7 @@ notebook.moyue (ZIP)
 - **Text entries** (`meta.json`, `.md`, `.html`, `.htm`, `.css`, `.js`, `.svg`,
   `.bmp`, `.ico`) are compressed with ZIP Deflate.
 - **Pre-compressed media** (`.webp`, `.jpg`, `.jpeg`, `.png`, `.gif`, `.avif`,
-  `.heic`, `.heif`, `.mp4`, `.webm`, `.mov`, `.m4v`, `.ogv`) are stored with
+  `.heic`, `.heif`, and the audio and video formats listed below) are stored with
   ZIP STORE (`CompressionType.none`) to avoid redundant CPU work during export
   and import.
 
@@ -118,8 +118,30 @@ notebook.moyue (ZIP)
 - A package must contain at least two files including `meta.json`.
 - Allowed archive file extensions: `meta.json`, `.md`, `.html`, `.htm`, `.css`,
   `.js`, images (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `avif`, `heic`,
-  `heif`, `bmp`, `ico`), and videos (`mp4`, `webm`, `mov`, `m4v`, `ogv`).
+  `heif`, `bmp`, `ico`), audio (`mp3`, `m4a`, `aac`, `wav`, `flac`, `ogg`,
+  `oga`, `opus`), and video (`mp4`, `webm`, `mov`, `m4v`, `ogv`).
 - Unknown fields are ignored for forward compatibility within v2.
+
+## Referencing media
+
+Keep the document and its attachments together when importing a ZIP. For
+example, an archive containing `notes.md`, `media/song.mp3`, `media/clip.mp4`
+and `images/cover.jpg` can use these references in `notes.md`:
+
+```markdown
+![Song](media/song.mp3)
+
+<video controls poster="images/cover.jpg">
+  <source src="media/clip.mp4" type="video/mp4">
+</video>
+
+[Watch separately](media/clip.mp4)
+```
+
+Markdown and native HTML use tap-to-play controls. Direct media links open
+a player sheet. HTTP(S) sources are streamed and remain external on export.
+Offline media use the existing relative resource paths and blob records.
+The archive limits still apply, including 64 MiB per file.
 
 ## Import Transaction & Local CAS Deduplication
 

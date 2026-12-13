@@ -10,6 +10,21 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get playAudio => '播放音频';
+
+  @override
+  String get playVideo => '播放视频';
+
+  @override
+  String get pauseMedia => '暂停播放';
+
+  @override
+  String get playbackSpeed => '播放速度';
+
+  @override
+  String get mediaPlaybackFailed => '无法播放，请检查网络或文件格式';
+
+  @override
   String get appName => '墨阅';
 
   @override

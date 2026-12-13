@@ -7,6 +7,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/document_package_service.dart';
+import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/storage/storage_backend.dart';
 import 'package:moyue_application/services/storage/storage_backend_base.dart';
@@ -571,6 +572,11 @@ class MoyueStorageService extends ChangeNotifier {
     ReadingDocument document,
     String link,
   ) => _packages.readLinkedResource(document, link);
+
+  Future<DocumentMediaSource?> linkedMedia(
+    ReadingDocument document,
+    String link,
+  ) => _packages.linkedMedia(document, link);
 
   /// 把编辑器选中的图片写入文档目录的 images/ 子目录，
   /// 返回 Markdown 相对链接；文档不支持时返回 null。

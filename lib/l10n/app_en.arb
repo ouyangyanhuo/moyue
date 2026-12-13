@@ -1,5 +1,10 @@
 {
   "@@locale": "en",
+  "playAudio": "Play audio",
+  "playVideo": "Play video",
+  "pauseMedia": "Pause playback",
+  "playbackSpeed": "Playback speed",
+  "mediaPlaybackFailed": "Could not play. Check your connection or the file format.",
   "appName": "Moyue",
   "@appName": {"description": "The localized application name"},
   "readingTab": "Reading",

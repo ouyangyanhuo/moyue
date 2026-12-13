@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
+import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
@@ -274,12 +275,9 @@ img, video { max-width: 100%; }
       '.avif' => 'image/avif',
       '.bmp' => 'image/bmp',
       '.ico' => 'image/x-icon',
-      '.mp4' => 'video/mp4',
-      '.webm' => 'video/webm',
-      '.mov' => 'video/quicktime',
-      '.m4v' => 'video/x-m4v',
-      '.ogv' => 'video/ogg',
-      _ => 'application/octet-stream',
+      _ =>
+        documentMediaTypes[extension.replaceFirst('.', '')] ??
+            'application/octet-stream',
     };
   }
 }

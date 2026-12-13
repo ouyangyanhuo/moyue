@@ -3,6 +3,15 @@ import 'package:moyue_application/services/document_package_service.dart';
 
 void main() {
   group('DocumentPackageService.extractImageReferences', () {
+    test('视频封面在编辑器保存时保留', () {
+      expect(
+        DocumentPackageService.extractImageReferences(
+          '<video src="movie.mp4" poster="images/title%202.jpg"></video>',
+        ),
+        {'images/title 2.jpg'},
+      );
+    });
+
     test('提取 Markdown 图片链接', () {
       final refs = DocumentPackageService.extractImageReferences(
         '前文\n![截图](images/img_1.png)\n![带空格]( images/pic%202.webp )',

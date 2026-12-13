@@ -1,5 +1,10 @@
 {
   "@@locale": "zh",
+  "playAudio": "播放音频",
+  "playVideo": "播放视频",
+  "pauseMedia": "暂停播放",
+  "playbackSpeed": "播放速度",
+  "mediaPlaybackFailed": "无法播放，请检查网络或文件格式",
   "appName": "墨阅",
   "@appName": {"description": "本地化应用名称"},
   "readingTab": "阅读",

@@ -10,6 +10,22 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get playAudio => 'Play audio';
+
+  @override
+  String get playVideo => 'Play video';
+
+  @override
+  String get pauseMedia => 'Pause playback';
+
+  @override
+  String get playbackSpeed => 'Playback speed';
+
+  @override
+  String get mediaPlaybackFailed =>
+      'Could not play. Check your connection or the file format.';
+
+  @override
   String get appName => 'Moyue';
 
   @override

@@ -2,6 +2,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:moyue_application/core/files/document_failure.dart';
+import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
 
@@ -87,19 +88,19 @@ class PackageArchiveCodec {
     'avif',
     'heic',
     'heif',
-    'mp4',
-    'webm',
-    'mov',
-    'm4v',
-    'ogv',
   };
 
   /// 已压缩媒体文件在 ZIP 中使用 STORE（不压缩），避免纯 Dart Deflate 浪费 CPU。
-  static bool shouldStoreUncompressed(String path) => _precompressedExtensions
-      .contains(p.posix.extension(path).replaceFirst('.', '').toLowerCase());
+  static bool shouldStoreUncompressed(String path) =>
+      _precompressedExtensions.contains(_extension(path)) ||
+      documentMediaTypes.containsKey(_extension(path));
+
+  static String _extension(String path) =>
+      p.posix.extension(path).replaceFirst('.', '').toLowerCase();
 
   static bool allowedPath(String path) =>
       path == 'meta.json' ||
+      documentMediaTypes.containsKey(_extension(path)) ||
       const {
         'md',
         'html',
@@ -117,12 +118,7 @@ class PackageArchiveCodec {
         'heif',
         'bmp',
         'ico',
-        'mp4',
-        'webm',
-        'mov',
-        'm4v',
-        'ogv',
-      }.contains(p.posix.extension(path).replaceFirst('.', '').toLowerCase());
+      }.contains(_extension(path));
 
   static DecodedPackageArchive _decode(
     (Uint8List, PackageArchiveLimits) request,

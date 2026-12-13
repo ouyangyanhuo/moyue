@@ -3,10 +3,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
-import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/dom.dart' as dom;
+import 'package:moyue_application/features/reader/document_media_bindings.dart';
+import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
@@ -21,6 +22,8 @@ class NativeHtmlView extends StatefulWidget {
   const NativeHtmlView({
     required this.data,
     this.resourceLoader,
+    this.mediaLoader,
+    this.onMediaInteraction,
     this.resourceCacheKey,
     this.imageCache,
     this.onContentAvailable,
@@ -30,6 +33,8 @@ class NativeHtmlView extends StatefulWidget {
 
   final String data;
   final Future<Uint8List?> Function(String source)? resourceLoader;
+  final DocumentMediaLoader? mediaLoader;
+  final VoidCallback? onMediaInteraction;
   final Object? resourceCacheKey;
   final ReaderImageSessionCache? imageCache;
   final VoidCallback? onContentAvailable;
@@ -250,7 +255,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
           if (_engineAnchors.contains(uri.fragment)) return false;
           return _scrollToAnchor(uri.fragment);
         }
-        return openMoyueExternalLink(context, uri);
+        return _media.openLink(context, uri);
       },
       onErrorBuilder: (context, element, error) =>
           const ['img', 'video', 'audio', 'source'].contains(element.localName)
@@ -268,7 +273,16 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
     );
   }
 
+  DocumentMediaBindings get _media => DocumentMediaBindings(
+    loadMedia: widget.mediaLoader,
+    loadResource: widget.resourceLoader,
+    onInteraction: widget.onMediaInteraction,
+  );
+
   Widget? _customElement(BuildContext context, dom.Element element) {
+    if (element.localName == 'audio' || element.localName == 'video') {
+      return _media.fromElement(element);
+    }
     if (element.classes.contains('segmented')) {
       final periodButtons = element.querySelectorAll('[data-period]');
       if (periodButtons.isNotEmpty) return _periodSelector(periodButtons);

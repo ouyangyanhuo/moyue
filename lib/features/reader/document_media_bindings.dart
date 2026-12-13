@@ -1,0 +1,176 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html;
+import 'package:markdown/markdown.dart' as md;
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
+import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/document_media.dart';
+import 'package:moyue_application/services/moyue_storage_service.dart';
+import 'package:moyue_application/widgets/document_media_player.dart';
+
+class DocumentMediaBindings {
+  const DocumentMediaBindings({
+    this.loadMedia,
+    this.loadResource,
+    this.onInteraction,
+  });
+
+  factory DocumentMediaBindings.forDocument(
+    ReadingDocument? document, {
+    VoidCallback? onInteraction,
+  }) {
+    final store = MoyueStorageService.instance;
+    return DocumentMediaBindings(
+      loadMedia: document == null
+          ? null
+          : (link) => store.linkedMedia(document, link),
+      loadResource: document == null
+          ? null
+          : (link) => store.readLinkedResource(document, link),
+      onInteraction: onInteraction,
+    );
+  }
+
+  final DocumentMediaLoader? loadMedia;
+  final Future<Uint8List?> Function(String source)? loadResource;
+  final VoidCallback? onInteraction;
+
+  Map<String, MarkdownElementBuilder> get builders => {
+    _blockTag: _MediaBuilder(this, block: true),
+    _inlineTag: _MediaBuilder(this, block: false),
+  };
+
+  Widget? fromUri(Uri uri, String? title) {
+    final kind = DocumentMediaKind.fromUri(uri);
+    if (kind == null) return null;
+    return DocumentMediaPlayer(
+      kind: kind,
+      sources: [uri.toString()],
+      title: title,
+      loadMedia: loadMedia,
+      loadResource: loadResource,
+      onInteraction: onInteraction,
+    );
+  }
+
+  Widget fromElement(dom.Element element) {
+    final attrs = element.attributes;
+    return DocumentMediaPlayer(
+      kind: element.localName == 'audio'
+          ? DocumentMediaKind.audio
+          : DocumentMediaKind.video,
+      sources: [
+        ?attrs['src'],
+        for (final source in element.querySelectorAll('source[src]'))
+          source.attributes['src']!,
+      ],
+      title: attrs['title'] ?? attrs['aria-label'],
+      poster: attrs['poster'],
+      loadMedia: loadMedia,
+      loadResource: loadResource,
+      onInteraction: onInteraction,
+    );
+  }
+
+  Future<bool> openLink(BuildContext context, Uri? uri, {String? title}) async {
+    onInteraction?.call();
+    final player = uri == null ? null : fromUri(uri, title);
+    if (player == null) return openMoyueExternalLink(context, uri);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        child: player,
+      ),
+    );
+    return true;
+  }
+}
+
+const _blockTag = 'moyue-media-block';
+const _inlineTag = 'moyue-media-inline';
+const _markup = r'<(audio|video)\b[^>]*?(?:/>|>[\s\S]*?</\1\s*>|>)';
+
+/// Use Markdown syntaxes rather than rewriting source, so code fences and
+/// inline code stay literal and reader offsets still refer to the original.
+class MediaBlockSyntax extends md.BlockSyntax {
+  @override
+  final pattern = RegExp(r'^ {0,3}<(audio|video)\b', caseSensitive: false);
+  static final _single = RegExp(
+    '^$_markup'
+    r'$',
+    caseSensitive: false,
+  );
+
+  @override
+  md.Node? parse(md.BlockParser parser) {
+    final first = parser.current.content.trim();
+    final tag = pattern.firstMatch(first)!.group(1)!.toLowerCase();
+    var count = 1;
+    var markup = first;
+    if (!first.endsWith('/>') && !first.toLowerCase().contains('</$tag')) {
+      final buffer = StringBuffer(first);
+      for (var i = 1; i < 64; i++) {
+        final line = parser.peek(i)?.content;
+        if (line == null || line.trim().isEmpty) break;
+        buffer.write('\n$line');
+        if (line.toLowerCase().contains('</$tag')) {
+          markup = buffer.toString().trimRight();
+          count = i + 1;
+          break;
+        }
+      }
+    }
+    if (!_single.hasMatch(markup)) return null;
+    for (var i = 0; i < count; i++) {
+      parser.advance();
+    }
+    return md.Element.empty(_blockTag)..attributes['markup'] = markup;
+  }
+}
+
+class MediaInlineSyntax extends md.InlineSyntax {
+  MediaInlineSyntax()
+    : super(_markup, startCharacter: 0x3c, caseSensitive: false);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(
+      md.Element.empty(_inlineTag)..attributes['markup'] = match[0]!,
+    );
+    return true;
+  }
+}
+
+class _MediaBuilder extends MarkdownElementBuilder {
+  _MediaBuilder(this.bindings, {required this.block});
+  final DocumentMediaBindings bindings;
+  final bool block;
+
+  @override
+  bool isBlockElement() => block;
+
+  @override
+  Widget visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final fragment = html.parseFragment(element.attributes['markup']!);
+    final players = fragment.children
+        .where((e) => e.localName == 'audio' || e.localName == 'video')
+        .map(bindings.fromElement)
+        .toList();
+    if (players.isEmpty) return const SizedBox.shrink();
+    if (players.length == 1) return players.single;
+    return Column(mainAxisSize: MainAxisSize.min, spacing: 8, children: players);
+  }
+}

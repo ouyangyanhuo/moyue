@@ -73,6 +73,20 @@ class _TestFileStore implements PackageFileStore {
   }
 }
 
+class _LocalMediaStore extends _TestFileStore implements LocalPackageFileStore {
+  _LocalMediaStore(super.root);
+
+  @override
+  Future<String> resolveLocalFile(String relativePath) async =>
+      p.join(root.path, relativePath);
+
+  @override
+  Future<Uint8List> readBytes(String relativePath) {
+    if (relativePath.endsWith('.mp4')) throw StateError('Unexpected full read');
+    return super.readBytes(relativePath);
+  }
+}
+
 Uint8List _fakeLargePng(int seed, {int size = 120 * 1024}) {
   final bytes = Uint8List(size);
   bytes.setRange(0, 8, const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -270,6 +284,62 @@ void main() {
       // 删除文档 B 后，引用计数归零，blob 自动物理释放
       await service.deleteDocument(docB);
       expect(await store.listFiles('blobs'), isEmpty);
+    });
+
+    test('设备端按相对路径解析媒体，不经 Dart 整文件读取', () async {
+      final local = DocumentPackageService(store: _LocalMediaStore(temp));
+      try {
+        final doc = await local.importFile(
+          'video.zip',
+          _zipBytes({
+            'index.html': utf8.encode(
+              '<video src="images/film%202.mp4"></video>',
+            ),
+            'images/film 2.mp4': [1, 2, 3],
+          }),
+        );
+        final source = await local.linkedMedia(doc, 'images/film%202.mp4');
+        expect(source?.path, endsWith('images/film 2.mp4'));
+        expect(source?.bytes, isNull);
+        expect(await local.linkedMedia(doc, '/images/film%202.mp4'), isNull);
+        expect(await local.linkedMedia(doc, 'images%5Cfilm%202.mp4'), isNull);
+      } finally {
+        await local.close();
+      }
+    });
+
+    test('ZIP 媒体可离线读取、导出并重新导入，拒绝越界路径', () async {
+      final audio = utf8.encode('audio sample');
+      final video = utf8.encode('video sample');
+      final doc = await service.importFile(
+        'media.zip',
+        _zipBytes({
+          'notes.md': utf8.encode(
+            '![听](assets/song.mp3)\n\n<video src="assets/电影.mp4"></video>',
+          ),
+          'assets/song.mp3': audio,
+          'assets/电影.mp4': video,
+        }),
+      );
+      final archive = await service.exportMoyue(doc);
+      final copy = await service.importFile(archive.fileName, archive.bytes);
+      for (final item in [doc, copy]) {
+        expect(
+          (await service.linkedMedia(item, './assets/song.mp3?t=1'))?.bytes,
+          audio,
+        );
+        expect(
+          (await service.linkedMedia(item, 'assets/电影.mp4'))?.bytes,
+          video,
+        );
+        expect(
+          await service.linkedMedia(item, 'file:///assets/song.mp3'),
+          isNull,
+        );
+        expect(await service.linkedMedia(item, '../../outside.mp3'), isNull);
+        expect(await service.linkedMedia(item, 'missing.mp3'), isNull);
+        expect(await service.linkedMedia(item, 'notes.md'), isNull);
+      }
     });
 
     test('.zip 与 .moyue 导入自动压缩并全局去重，且移动/导出/WebView 内联均正常', () async {

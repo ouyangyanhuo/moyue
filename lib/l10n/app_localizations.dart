@@ -98,6 +98,36 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @playAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Play audio'**
+  String get playAudio;
+
+  /// No description provided for @playVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Play video'**
+  String get playVideo;
+
+  /// No description provided for @pauseMedia.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause playback'**
+  String get pauseMedia;
+
+  /// No description provided for @playbackSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback speed'**
+  String get playbackSpeed;
+
+  /// No description provided for @mediaPlaybackFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not play. Check your connection or the file format.'**
+  String get mediaPlaybackFailed;
+
   /// The localized application name
   ///
   /// In en, this message translates to:
