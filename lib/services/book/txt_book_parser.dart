@@ -14,7 +14,14 @@ abstract final class TxtEncodingOption {
   static const shiftJisName = 'shift_jis';
   static const latin1Name = 'latin1';
 
-  static const all = <String>[auto, utf8Name, gbkName, utf16Name, shiftJisName];
+  static const all = <String>[
+    auto,
+    utf8Name,
+    gbkName,
+    utf16Name,
+    shiftJisName,
+    latin1Name,
+  ];
 
   static String labelOf(String encoding, {required bool chinese}) =>
       switch (encoding.toLowerCase()) {
@@ -101,17 +108,72 @@ String _decodeWithExplicitEncoding(Uint8List bytes, String encoding) {
           : bytes;
       return utf8.decode(data, allowMalformed: true);
     case TxtEncodingOption.gbkName:
-      return gbk.decode(bytes);
+      return gbk.decode(bytes, allowMalformed: true);
     case TxtEncodingOption.utf16Name:
-      return utf16.decode(bytes);
+      try {
+        return utf16.decode(bytes);
+      } on Object {
+        return utf8.decode(bytes, allowMalformed: true);
+      }
     case TxtEncodingOption.shiftJisName:
-      return shiftJis.decode(bytes);
+      try {
+        return const ShiftJISCodec(allowMalformed: true).decode(bytes);
+      } on Object {
+        return utf8.decode(bytes, allowMalformed: true);
+      }
     case TxtEncodingOption.latin1Name:
-      return latin1.decode(bytes);
+      return latin1.decode(bytes, allowInvalid: true);
     default:
       final codec = Charset.getByName(encoding);
-      if (codec != null) return codec.decode(bytes);
+      if (codec != null) {
+        try {
+          return codec.decode(bytes);
+        } on Object {
+          return utf8.decode(bytes, allowMalformed: true);
+        }
+      }
       return utf8.decode(bytes, allowMalformed: true);
+  }
+}
+
+/// Encodes plain text into bytes using the specified [encoding].
+Uint8List encodeTxtBytes(
+  String text, {
+  String encoding = TxtEncodingOption.utf8Name,
+}) {
+  final normalized = encoding.trim().toLowerCase();
+  switch (normalized) {
+    case TxtEncodingOption.gbkName:
+      try {
+        return Uint8List.fromList(gbk.encode(text));
+      } on Object {
+        return Uint8List.fromList(utf8.encode(text));
+      }
+    case TxtEncodingOption.utf16Name:
+      return Uint8List.fromList(utf16.encode(text));
+    case TxtEncodingOption.shiftJisName:
+      try {
+        final raw = shiftJis.encode(text);
+        final out = Uint8List(raw.length);
+        for (var i = 0; i < raw.length; i++) {
+          final v = raw[i];
+          out[i] = (v >= 0 && v <= 0xff) ? v : 0x3f;
+        }
+        return out;
+      } on Object {
+        return Uint8List.fromList(utf8.encode(text));
+      }
+    case TxtEncodingOption.latin1Name:
+      final out = Uint8List(text.length);
+      for (var i = 0; i < text.length; i++) {
+        final unit = text.codeUnitAt(i);
+        out[i] = unit <= 0xff ? unit : 0x3f;
+      }
+      return out;
+    case TxtEncodingOption.utf8Name:
+    case TxtEncodingOption.auto:
+    default:
+      return Uint8List.fromList(utf8.encode(text));
   }
 }
 

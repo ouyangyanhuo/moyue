@@ -30,6 +30,7 @@ import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
@@ -56,7 +57,7 @@ Route<ReadingDocument?> markdownEditorRoute(
           title: value['title']! as String,
           content: value['content']! as String,
           contentLoaded: value['contentLoaded'] as bool? ?? true,
-          kind: DocumentKind.markdown,
+          kind: DocumentKind.fromStorage(value['kind']),
           updatedAt: DateTime.fromMillisecondsSinceEpoch(
             value['updatedAt']! as int,
           ),
@@ -64,6 +65,7 @@ Route<ReadingDocument?> markdownEditorRoute(
           folderId: value['folderId'] as String?,
           relativePath: value['relativePath'] as String?,
           logicalPath: value['logicalPath'] as String?,
+          bookEncoding: value['bookEncoding'] as String?,
         );
   final targetFolderId = value?['targetFolderId'] as String?;
   final targetFolder = targetFolderId == null
@@ -109,11 +111,13 @@ Map<String, Object?>? markdownEditorArguments(
     'title': document.title,
     'content': document.content,
     'contentLoaded': document.contentLoaded,
+    'kind': document.kind.name,
     'updatedAt': document.updatedAt.millisecondsSinceEpoch,
     'filePath': document.filePath,
     'folderId': document.folderId,
     'relativePath': document.relativePath,
     'logicalPath': document.logicalPath,
+    'bookEncoding': document.bookEncoding,
   };
 }
 
@@ -168,6 +172,11 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
   final ValueNotifier<double> _bodyScrollClearance = ValueNotifier(0);
   final ValueNotifier<double> _rawKeyboardInset = ValueNotifier(0);
   ReadingDocument? _currentDocument;
+  bool get _isTxt =>
+      (_currentDocument?.kind ?? widget.document?.kind) == DocumentKind.txt;
+  String _txtEncoding = TxtEncodingOption.utf8Name;
+  bool _txtBodyEdited = false;
+  bool _applyingEncodingReload = false;
   bool _importingImage = false;
   String? _editorMessage;
   bool _saveFailed = false;
@@ -183,6 +192,10 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentDocument = widget.document;
+    _txtEncoding =
+        widget.document?.bookEncoding?.trim().isNotEmpty == true
+        ? widget.document!.bookEncoding!.trim().toLowerCase()
+        : TxtEncodingOption.utf8Name;
     _title = RestorableTextEditingController(
       text: widget.document?.title ?? '',
     );
@@ -243,30 +256,40 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         title: m['title'],
         content: _body.value.text,
         contentLoaded: !_dirty.value,
-        kind: DocumentKind.markdown,
+        kind: DocumentKind.fromStorage(m['kind']),
         updatedAt: DateTime.fromMillisecondsSinceEpoch(m['updatedAt']),
         filePath: m['filePath'],
         folderId: m['folderId'],
         relativePath: m['relativePath'],
         logicalPath: m['logicalPath'],
+        bookEncoding: m['bookEncoding'] as String?,
       );
+      if (_currentDocument?.bookEncoding?.trim().isNotEmpty == true) {
+        _txtEncoding = _currentDocument!.bookEncoding!.trim().toLowerCase();
+      }
+    }
+    if (_isTxt) {
+      _mode.value = 0;
     }
     _editor = LiveMarkdownController(
       _body.value,
       live:
+          !_isTxt &&
           DisplayPreferencesScope.maybeOf(context)?.markdownEditorMode !=
-          MarkdownEditorMode.source,
+              MarkdownEditorMode.source,
       embed: _embed,
     );
-    _editor.onFence = (range) {
-      final snapshot = _body.value.text;
-      scheduleMicrotask(() {
-        if (mounted && snapshot == _body.value.text) {
-          unawaited(_insert(MdStyle.fence, range: range));
-        }
-      });
-    };
-    _editor.onStructuredPaste = _offerConversion;
+    if (!_isTxt) {
+      _editor.onFence = (range) {
+        final snapshot = _body.value.text;
+        scheduleMicrotask(() {
+          if (mounted && snapshot == _body.value.text) {
+            unawaited(_insert(MdStyle.fence, range: range));
+          }
+        });
+      };
+      _editor.onStructuredPaste = _offerConversion;
+    }
     _lastTitleText = _title.value.text;
     _lastBodyText = _body.value.text;
     _updateCount(_body.value.text, initial: true);
@@ -350,9 +373,13 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     if (_body.value.selection.isValid) {
       _caret.value = _body.value.selection.extentOffset;
     }
+    if (_applyingEncodingReload) return;
     final title = _title.value.text;
     final body = _body.value.text;
     if (title == _lastTitleText && body == _lastBodyText) return;
+    if (body != _lastBodyText && _isTxt) {
+      _txtBodyEdited = true;
+    }
     if (_isEffectivelyEmpty(title) && body.isEmpty) {
       _sample = null;
       _titles = const [];
@@ -519,6 +546,22 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                   ),
                                 ),
                                 const SizedBox(width: 8),
+                                if (_isTxt) ...[
+                                  Text(
+                                    TxtEncodingOption.labelOf(
+                                      _txtEncoding,
+                                      chinese:
+                                          Localizations.localeOf(
+                                            context,
+                                          ).languageCode ==
+                                          'zh',
+                                    ),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ],
                                 ValueListenableBuilder<int>(
                                   valueListenable: _characters,
                                   builder: (_, count, child) => Text(
@@ -574,15 +617,16 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                     ),
                                   );
                                 },
-                                child: _mode.value == 0
+                                child: _mode.value == 0 || _isTxt
                                     ? _EditorCanvas(
                                         key: const ValueKey('edit'),
                                         title: _title.value,
                                         body: _editor,
+                                        plainText: _isTxt,
                                         titleHint: _titles.firstOrNull,
                                         onSuggest: _chooseTitle,
                                         menu: _selectionMenu,
-                                        onTapBody: _tapBody,
+                                        onTapBody: _isTxt ? (_) {} : _tapBody,
                                         onPaste: _paste,
 
                                         titleFocus: _titleFocus,
@@ -692,71 +736,95 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                               : null,
                                           semanticLabel: l10n.redo,
                                         ),
-                                        MoyueGlassGroupAction(
-                                          icon: const Icon(
-                                            Icons.more_horiz_rounded,
-                                            size: 22,
-                                          ),
-                                          onPressed: _more,
-                                          semanticLabel: l10n.editorMore,
-                                        ),
-                                        MoyueGlassGroupAction(
-                                          icon: AnimatedSwitcher(
-                                            duration:
-                                                MoyueMotion.isInkModeOf(context)
-                                                ? Duration.zero
-                                                : moyueReduceMotionOf(context)
-                                                ? MoyueMotion.reducedFade
-                                                : MoyueMotion.duration(
-                                                    context,
-                                                    const Duration(
-                                                      milliseconds: 280,
-                                                    ),
-                                                  ),
-                                            switchInCurve:
-                                                MoyueMotion.continuityCurve,
-                                            transitionBuilder:
-                                                (child, animation) =>
-                                                    moyueReduceMotionOf(context)
-                                                    ? FadeTransition(
-                                                        opacity: animation,
-                                                        child: child,
-                                                      )
-                                                    : FadeTransition(
-                                                        opacity: animation,
-                                                        child: ScaleTransition(
-                                                          scale: Tween<double>(
-                                                            begin: 0.72,
-                                                            end: 1.0,
-                                                          ).animate(animation),
-                                                          child: child,
-                                                        ),
-                                                      ),
-                                            child: Icon(
-                                              _mode.value == 0
-                                                  ? Icons.visibility_outlined
-                                                  : Icons.edit_outlined,
-                                              key: ValueKey(_mode.value),
-                                              size: 20,
+                                        if (_isTxt)
+                                          MoyueGlassGroupAction(
+                                            icon: const Icon(
+                                              Icons.abc_rounded,
+                                              size: 22,
                                             ),
+                                            onPressed: _showEncodingSheet,
+                                            semanticLabel: l10n.editorEncoding,
+                                          )
+                                        else ...[
+                                          MoyueGlassGroupAction(
+                                            icon: const Icon(
+                                              Icons.more_horiz_rounded,
+                                              size: 22,
+                                            ),
+                                            onPressed: _more,
+                                            semanticLabel: l10n.editorMore,
                                           ),
-                                          onPressed: () {
-                                            final nextMode = _mode.value == 0
-                                                ? 1
-                                                : 0;
-                                            if (nextMode == 1) {
-                                              _editor.commitComposition();
-                                              FocusManager.instance.primaryFocus
-                                                  ?.unfocus();
-                                            }
-                                            setState(() {
-                                              _mode.value = nextMode;
-                                            });
-                                          },
-                                          semanticLabel: _mode.value == 0
-                                              ? l10n.preview
-                                              : l10n.continueEditing,
-                                        ),
+                                          MoyueGlassGroupAction(
+                                            icon: AnimatedSwitcher(
+                                              duration:
+                                                  MoyueMotion.isInkModeOf(
+                                                    context,
+                                                  )
+                                                  ? Duration.zero
+                                                  : moyueReduceMotionOf(context)
+                                                  ? MoyueMotion.reducedFade
+                                                  : MoyueMotion.duration(
+                                                      context,
+                                                      const Duration(
+                                                        milliseconds: 280,
+                                                      ),
+                                                    ),
+                                              switchInCurve:
+                                                  MoyueMotion.continuityCurve,
+                                              transitionBuilder:
+                                                  (child, animation) =>
+                                                      moyueReduceMotionOf(
+                                                        context,
+                                                      )
+                                                      ? FadeTransition(
+                                                          opacity: animation,
+                                                          child: child,
+                                                        )
+                                                      : FadeTransition(
+                                                          opacity: animation,
+                                                          child:
+                                                              ScaleTransition(
+                                                                scale:
+                                                                    Tween<
+                                                                      double
+                                                                    >(
+                                                                      begin:
+                                                                          0.72,
+                                                                      end: 1.0,
+                                                                    ).animate(
+                                                                      animation,
+                                                                    ),
+                                                                child: child,
+                                                              ),
+                                                        ),
+                                              child: Icon(
+                                                _mode.value == 0
+                                                    ? Icons.visibility_outlined
+                                                    : Icons.edit_outlined,
+                                                key: ValueKey(_mode.value),
+                                                size: 20,
+                                              ),
+                                            ),
+                                            onPressed: () {
+                                              final nextMode = _mode.value == 0
+                                                  ? 1
+                                                  : 0;
+                                              if (nextMode == 1) {
+                                                _editor.commitComposition();
+                                                FocusManager
+                                                    .instance
+                                                    .primaryFocus
+                                                    ?.unfocus();
+                                              }
+                                              setState(() {
+                                                _mode.value = nextMode;
+                                              });
+                                            },
+                                            semanticLabel: _mode.value == 0
+                                                ? l10n.preview
+                                                : l10n.continueEditing,
+                                          ),
+                                        ],
                                         MoyueGlassGroupAction(
                                           icon: _saving
                                               ? const SizedBox.square(
@@ -787,6 +855,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                   _EditorKeyboardDock(
                     editor: _editor,
                     enabled: _mode.value == 0,
+                    showToolbar: !_isTxt,
                     titleFocus: _titleFocus,
                     bodyFocus: _bodyFocus,
                     bodyScrollClearance: _bodyScrollClearance,
@@ -801,6 +870,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                     valueListenable: _rawKeyboardInset,
                     builder: (context, keyboardInset, _) {
                       final dockAboveKeyboard =
+                          !_isTxt &&
                           keyboardInset > 0 &&
                           _mode.value == 0 &&
                           _bodyFocus.hasFocus;
@@ -1092,7 +1162,9 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     final title = _effectiveTitle;
     if (!_dirty.value && !force) {
       if (popAfter && mounted && ModalRoute.of(context)?.isCurrent == true) {
-        unawaited(_cleanupImages(pendingContent: contentSnapshot));
+        if (!_isTxt) {
+          unawaited(_cleanupImages(pendingContent: contentSnapshot));
+        }
         Navigator.pop(context, _currentDocument);
       }
       return;
@@ -1103,7 +1175,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     if (mounted) _savingState.value = true;
     var saved = false;
     try {
-      final document = _currentDocument == null && widget.targetFolder != null
+      final document =
+          !_isTxt && _currentDocument == null && widget.targetFolder != null
           ? await _storage.createMarkdownInFolder(
               folder: widget.targetFolder!,
               title: title,
@@ -1113,10 +1186,17 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
           : await _storage.saveDocument(
               title: title,
               content: contentSnapshot,
-              kind: DocumentKind.markdown,
+              kind: _isTxt ? DocumentKind.txt : DocumentKind.markdown,
               existingDocument: _currentDocument,
+              encoding: _isTxt ? _txtEncoding : null,
             );
       _currentDocument = document;
+      if (_isTxt && document.bookEncoding?.trim().isNotEmpty == true) {
+        _txtEncoding = document.bookEncoding!.trim().toLowerCase();
+      }
+      if (_isTxt && contentSnapshot == _body.value.text) {
+        _txtBodyEdited = false;
+      }
       saved = true;
       unawaited(
         RssArticleCacheService.instance.unlinkByDocumentId(document.id),
@@ -1159,6 +1239,10 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     }
   }
 
+  void _refreshUi([VoidCallback? fn]) {
+    if (mounted) setState(fn ?? () {});
+  }
+
   void _applyFormat(MdStyle format) {
     _bodyFocus.requestFocus();
     if (format == MdStyle.heading) {
@@ -1193,10 +1277,12 @@ class _EditorCanvas extends StatelessWidget {
     required this.bodyUndo,
     required this.bodyScrollController,
     required this.bottomScrollClearance,
+    this.plainText = false,
     super.key,
   });
   final TextEditingController title;
   final LiveMarkdownController body;
+  final bool plainText;
   final String? titleHint;
   final VoidCallback onSuggest, onPaste;
   final EditableTextContextMenuBuilder menu;
@@ -1209,6 +1295,7 @@ class _EditorCanvas extends StatelessWidget {
   final ValueNotifier<double> bottomScrollClearance;
 
   KeyEventResult _onBodyKey(FocusNode _, KeyEvent event) {
+    if (plainText) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
     if (event is KeyUpEvent ||
         (event.logicalKey != LogicalKeyboardKey.enter &&
@@ -1263,11 +1350,13 @@ class _EditorCanvas extends StatelessWidget {
               decoration: InputDecoration(
                 hintText: titleHint ?? l10n.optionalTitle,
                 hintMaxLines: 1,
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 19),
-                  tooltip: l10n.suggestTitle,
-                  onPressed: onSuggest,
-                ),
+                suffixIcon: plainText
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 19),
+                        tooltip: l10n.suggestTitle,
+                        onPressed: onSuggest,
+                      ),
                 filled: false,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
@@ -1289,7 +1378,10 @@ class _EditorCanvas extends StatelessWidget {
                     itemBuilder: (ctx, i) {
                       final part = first + i;
                       final textKey = GlobalKey();
-                      final p = EditProjection(body.chunk(part), body.cache);
+                      final chunkText = body.chunk(part);
+                      final p = plainText
+                          ? null
+                          : EditProjection(chunkText, body.cache);
                       return Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: Builder(
@@ -1308,15 +1400,17 @@ class _EditorCanvas extends StatelessWidget {
                               body.activate(part, offset);
                               bodyFocus.requestFocus();
                             },
-                            child: Text.rich(
-                              p.span(
-                                ctx,
-                                bodyStyle,
-                                (r, s) => body.embed(ctx, r, s),
-                              ),
-                              key: textKey,
-                              style: bodyStyle,
-                            ),
+                            child: plainText
+                                ? Text(chunkText, key: textKey, style: bodyStyle)
+                                : Text.rich(
+                                    p!.span(
+                                      ctx,
+                                      bodyStyle,
+                                      (r, s) => body.embed(ctx, r, s),
+                                    ),
+                                    key: textKey,
+                                    style: bodyStyle,
+                                  ),
                           ),
                         ),
                       );
@@ -1577,9 +1671,11 @@ class _EditorKeyboardDock extends StatefulWidget {
     required this.onInsertImage,
     required this.onHideKeyboard,
     required this.importingImage,
+    this.showToolbar = true,
   });
 
   final bool enabled;
+  final bool showToolbar;
   final FocusNode titleFocus;
   final FocusNode bodyFocus;
   final ValueNotifier<double> bodyScrollClearance;
@@ -1706,6 +1802,8 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
     }
     final nextClearance = !widget.enabled
         ? 0.0
+        : !widget.showToolbar
+        ? (settled > 0 ? settled + 16.0 : 0.0)
         : settled > 0
         ? settled + _toolbarScrollReserve
         : _dockActive
@@ -1727,7 +1825,7 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
   @override
   Widget build(BuildContext context) {
     final keyboard = _keyboard;
-    if (keyboard == null || !widget.enabled) {
+    if (keyboard == null || !widget.enabled || !widget.showToolbar) {
       return const SizedBox.shrink();
     }
     final liveInset = keyboard.liveInset;

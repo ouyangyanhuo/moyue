@@ -673,7 +673,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         MediaQuery.paddingOf(context).bottom + (inkBookLayout ? 52 : 92);
     final horizontalInset = inkBookLayout ? 26.0 : 24.0;
     final adaptivePaper = usesAdaptiveReaderPaper(context);
-    final readerSurface = _document.kind == DocumentKind.markdown
+    final readerSurface =
+        _document.kind == DocumentKind.markdown ||
+            _document.kind == DocumentKind.txt
         ? moyueMarkdownPaletteOf(context).surface
         : theme.colorScheme.surface;
     final fallbackBrightness = ThemeData.estimateBrightnessForColor(
@@ -689,6 +691,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           ? 'web'
           : _document.kind == DocumentKind.html
           ? 'html'
+          : _document.kind == DocumentKind.txt
+          ? 'txt'
           : _expandedMarkdownSelection
           ? MarkdownRenderingMode.wholeDocument.name
           : display?.markdownRenderingMode.name ?? 'segmented',
@@ -728,9 +732,13 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         renderingMode == MarkdownRenderingMode.segmented &&
         chunkDoc != null &&
         chunkDoc.isMultiChunk;
-    if (bodyReady && _document.kind == DocumentKind.markdown) {
+    if (bodyReady &&
+        (_document.kind == DocumentKind.markdown ||
+            _document.kind == DocumentKind.txt)) {
       _prepareMarkdownRestore(
-        chunkDoc: useChunkedMarkdown ? chunkDoc : null,
+        chunkDoc: _document.kind == DocumentKind.markdown && useChunkedMarkdown
+            ? chunkDoc
+            : null,
         topInset: readerTopInset,
       );
     }
@@ -778,6 +786,16 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                   WidgetsBinding.instance.scheduleFrame();
                 });
               },
+            )
+          : _document.kind == DocumentKind.txt
+          ? _PlainTextDocument(
+              data: _document.content,
+              topInset: readerTopInset,
+              horizontalInset: horizontalInset,
+              bottomInset: readerBottomInset,
+              controller: _scrollController,
+              onSelectionChanged: (hasSelection) =>
+                  _hasActiveSelection = hasSelection,
             )
           : useWebView
           ? WebViewHtmlView(
@@ -943,9 +961,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                         title: _document.title,
                         onBack: _leaveReader,
                         onTitleTap: canRename ? _renameCurrentDocument : null,
-                        onEdit:
-                            !widget.readOnly &&
-                                _document.kind == DocumentKind.markdown
+                        editTooltip: _document.kind == DocumentKind.txt
+                            ? context.l10n.editTxt
+                            : context.l10n.editMarkdown,
+                        onEdit: !widget.readOnly && _document.kind.isEditable
                             ? _editDocument
                             : null,
                       );
@@ -1092,8 +1111,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                                 );
                                               final canEdit =
                                                   !widget.readOnly &&
-                                                  _document.kind ==
-                                                      DocumentKind.markdown;
+                                                  _document.kind.isEditable;
                                               final canRename =
                                                   !widget.readOnly &&
                                                   _document.folderId != null;
@@ -1110,7 +1128,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                                     ? Icons.edit_outlined
                                                     : null,
                                                 actionLabel: canEdit
-                                                    ? context.l10n.editMarkdown
+                                                    ? (_document.kind ==
+                                                              DocumentKind.txt
+                                                          ? context.l10n.editTxt
+                                                          : context
+                                                                .l10n
+                                                                .editMarkdown)
                                                     : null,
                                                 onAction: canEdit
                                                     ? _editDocument
@@ -1492,6 +1515,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
 
   static List<_ReaderHeading> _parseHeadings((DocumentKind, String) input) {
     final (kind, content) = input;
+    if (kind == DocumentKind.txt) {
+      return const <_ReaderHeading>[];
+    }
     if (kind == DocumentKind.markdown) {
       final nodes = md.Document(
         extensionSet: md.ExtensionSet.gitHubWeb,
@@ -1673,13 +1699,18 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         await SystemShareService.shareDocument(context, _document);
         return;
       }
+      final isTxt = _document.kind == DocumentKind.txt;
       final option = await _showReaderActionMenu<_MarkdownShareOption>(
-        title: context.l10n.shareMarkdown,
+        title: isTxt
+            ? context.l10n.shareTxt
+            : context.l10n.shareMarkdown,
         message: context.l10n.chooseMarkdownShareFormat,
         actions: [
           MoyueMenuAction(
             value: _MarkdownShareOption.file,
-            label: context.l10n.shareAsFile,
+            label: isTxt
+                ? context.l10n.shareAsTxtFile
+                : context.l10n.shareAsFile,
             icon: Icons.description_outlined,
           ),
           MoyueMenuAction(
@@ -1797,7 +1828,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final pixelRatio =
         (MediaQuery.devicePixelRatioOf(context).clamp(2.0, 2.5) * 2).round() /
         2.0;
-    final loadedImages = await _loadMarkdownShareImages();
+    final isTxt = _document.kind == DocumentKind.txt;
+    final loadedImages = isTxt
+        ? const <String, ui.Image>{}
+        : await _loadMarkdownShareImages();
     if (!mounted) {
       for (final image in loadedImages.values) {
         image.dispose();
@@ -1827,10 +1861,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                       color: moyueMarkdownPaletteOf(context).surface,
                       child: SizedBox(
                         width: captureWidth,
-                        child: _MarkdownShareCanvas(
-                          data: _document.content,
-                          images: loadedImages,
-                        ),
+                        child: isTxt
+                            ? _PlainTextShareCanvas(data: _document.content)
+                            : _MarkdownShareCanvas(
+                                data: _document.content,
+                                images: loadedImages,
+                              ),
                       ),
                     ),
                   ),
@@ -2105,6 +2141,7 @@ class _InkReaderHeader extends StatelessWidget {
     required this.onBack,
     required this.onEdit,
     this.onTitleTap,
+    this.editTooltip,
     super.key,
   });
 
@@ -2112,6 +2149,7 @@ class _InkReaderHeader extends StatelessWidget {
   final VoidCallback onBack;
   final VoidCallback? onEdit;
   final VoidCallback? onTitleTap;
+  final String? editTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -2177,7 +2215,7 @@ class _InkReaderHeader extends StatelessWidget {
                   if (onEdit != null)
                     IconButton(
                       icon: const Icon(Icons.edit_outlined, size: 20),
-                      tooltip: l10n.editMarkdown,
+                      tooltip: editTooltip ?? l10n.editMarkdown,
                       color: colors.onSurface,
                       onPressed: onEdit,
                     )
@@ -2626,6 +2664,119 @@ TextSelectionToolbarAnchors _markdownSelectionMenuAnchors(
         MediaQuery.sizeOf(context).width / 2,
         MediaQuery.paddingOf(context).top + 140,
       ),
+    );
+  }
+}
+
+class _PlainTextDocument extends StatefulWidget {
+  const _PlainTextDocument({
+    required this.data,
+    required this.topInset,
+    required this.horizontalInset,
+    required this.bottomInset,
+    required this.controller,
+    required this.onSelectionChanged,
+  });
+
+  final String data;
+  final double topInset;
+  final double horizontalInset;
+  final double bottomInset;
+  final ScrollController controller;
+  final ValueChanged<bool> onSelectionChanged;
+
+  @override
+  State<_PlainTextDocument> createState() => _PlainTextDocumentState();
+}
+
+class _PlainTextDocumentState extends State<_PlainTextDocument> {
+  static const int _chunkTargetChars = 2400;
+  String? _cachedData;
+  List<String> _chunks = const [];
+
+  List<String> get _resolvedChunks {
+    if (_cachedData == widget.data) return _chunks;
+    _cachedData = widget.data;
+    _chunks = _splitPlainTextChunks(widget.data);
+    return _chunks;
+  }
+
+  static List<String> _splitPlainTextChunks(String text) {
+    if (text.length <= _chunkTargetChars) return [text];
+    final result = <String>[];
+    final lines = text.split('\n');
+    final buffer = StringBuffer();
+    for (var i = 0; i < lines.length; i++) {
+      if (buffer.isNotEmpty) buffer.write('\n');
+      buffer.write(lines[i]);
+      if (buffer.length >= _chunkTargetChars && i < lines.length - 1) {
+        result.add(buffer.toString());
+        buffer.clear();
+      }
+    }
+    if (buffer.isNotEmpty || result.isEmpty) {
+      result.add(buffer.toString());
+    }
+    return result;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final styleSheet = buildMoyueMarkdownStyleSheet(context);
+    final textStyle =
+        styleSheet.p ??
+        Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.75);
+    final chunks = _resolvedChunks;
+    final padding = EdgeInsets.fromLTRB(
+      widget.horizontalInset,
+      widget.topInset,
+      widget.horizontalInset,
+      widget.bottomInset,
+    );
+    final Widget body;
+    if (chunks.length <= 1) {
+      body = SingleChildScrollView(
+        controller: widget.controller,
+        padding: padding,
+        child: SizedBox(
+          width: double.infinity,
+          child: Text(widget.data, style: textStyle),
+        ),
+      );
+    } else {
+      body = ListView.builder(
+        controller: widget.controller,
+        padding: padding,
+        itemCount: chunks.length,
+        itemBuilder: (context, index) => Padding(
+          padding: EdgeInsets.only(bottom: index == chunks.length - 1 ? 0 : 12),
+          child: Text(chunks[index], style: textStyle),
+        ),
+      );
+    }
+    return SelectionArea(
+      onSelectionChanged: (selection) => widget.onSelectionChanged(
+        selection != null && selection.plainText.isNotEmpty,
+      ),
+      child: body,
+    );
+  }
+}
+
+class _PlainTextShareCanvas extends StatelessWidget {
+  const _PlainTextShareCanvas({required this.data});
+
+  final String data;
+
+  @override
+  Widget build(BuildContext context) {
+    final styleSheet = buildMoyueMarkdownStyleSheet(context);
+    final textStyle =
+        styleSheet.p ??
+        Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.75);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 34, 32, 38),
+      child: Text(data, style: textStyle),
     );
   }
 }

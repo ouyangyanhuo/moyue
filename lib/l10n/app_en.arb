@@ -319,6 +319,7 @@
   "noMatchingArticles": "No matching articles",
   "pullToRefreshSources": "Pull to refresh subscriptions",
   "editMarkdown": "Edit Markdown",
+  "editTxt": "Edit TXT",
   "documentHasNoHeadings": "This document has no heading outline",
   "tableOfContents": "Table of contents",
   "chooseHeadingToJump": "Choose a heading to jump to it",
@@ -328,8 +329,10 @@
   "increaseFontSize": "Increase font size",
   "shareDocument": "Share document",
   "shareMarkdown": "Share Markdown",
+  "shareTxt": "Share TXT",
   "chooseMarkdownShareFormat": "Share the file, plain text, or one image of the complete rendered document",
   "shareAsFile": "Share Markdown file",
+  "shareAsTxtFile": "Share TXT file",
   "shareAsText": "Share as plain text",
   "shareAsImage": "Share full rendered document as image",
   "cannotCreateShareImage": "Could not create the share image",
@@ -372,6 +375,21 @@
   "editorDeleteRow": "Delete row",
   "editorAddColumn": "Add column",
   "editorDeleteColumn": "Delete column",
+  "editorEncoding": "Encoding",
+  "editorEncodingRedecodeHint": "Re-decodes the original file with the selected encoding",
+  "editorEncodingSaveHint": "Saves current edits with the selected encoding",
+  "editorEncodingSwitched": "Switched to {encoding}",
+  "@editorEncodingSwitched": {
+    "placeholders": {
+      "encoding": {}
+    }
+  },
+  "editorEncodingSaveSet": "Save encoding set to {encoding}",
+  "@editorEncodingSaveSet": {
+    "placeholders": {
+      "encoding": {}
+    }
+  },
   "editorTableHeader": "Column",
   "editorView": "View image",
   "editorReplaceImage": "Replace image",

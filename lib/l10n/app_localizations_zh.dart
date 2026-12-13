@@ -927,6 +927,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editMarkdown => '编辑 Markdown';
 
   @override
+  String get editTxt => '编辑 TXT';
+
+  @override
   String get documentHasNoHeadings => '当前文档没有标题目录';
 
   @override
@@ -953,10 +956,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shareMarkdown => '分享 Markdown';
 
   @override
+  String get shareTxt => '分享 TXT';
+
+  @override
   String get chooseMarkdownShareFormat => '选择分享文件、纯文字或整篇排版图片';
 
   @override
   String get shareAsFile => '分享 Markdown 文件';
+
+  @override
+  String get shareAsTxtFile => '分享 TXT 文件';
 
   @override
   String get shareAsText => '分享为纯文字';
@@ -1079,6 +1088,25 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorDeleteColumn => '删除列';
+
+  @override
+  String get editorEncoding => '编码设置';
+
+  @override
+  String get editorEncodingRedecodeHint => '切换后将按所选编码重新读取原文';
+
+  @override
+  String get editorEncodingSaveHint => '已有修改，保存时将按所选编码写入';
+
+  @override
+  String editorEncodingSwitched(Object encoding) {
+    return '已切换为 $encoding';
+  }
+
+  @override
+  String editorEncodingSaveSet(Object encoding) {
+    return '保存编码已设为 $encoding';
+  }
 
   @override
   String get editorTableHeader => '列';

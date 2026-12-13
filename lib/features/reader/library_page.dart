@@ -948,7 +948,7 @@ class LibraryPageState extends State<LibraryPage>
                         _toggleSelection(document);
                       } else {
                         Navigator.of(context).push(
-                          document.isBook
+                          document.kind.usesBookReader
                               ? bookReaderRoute(
                                   context,
                                   document,
@@ -1600,7 +1600,7 @@ class LibraryPageState extends State<LibraryPage>
       final isPackage = DocumentImportPolicy.packageExtensions.contains(
         extension,
       );
-      final isBook = DocumentImportPolicy.bookExtensions.contains(extension);
+      final isBook = DocumentImportPolicy.epubExtensions.contains(extension);
       final showImportToast = isPackage || isBook;
       if (showImportToast) {
         final zh = Localizations.localeOf(context).languageCode == 'zh';
@@ -1656,7 +1656,7 @@ class LibraryPageState extends State<LibraryPage>
       }
       if (!mounted) return;
       await Navigator.of(context).push(
-        document.isBook
+        document.kind.usesBookReader
             ? bookReaderRoute(context, document)
             : readerDetailRoute(context, document),
       );
@@ -2227,7 +2227,7 @@ class _FolderPageState extends State<_FolderPage>
                     _toggleSelection(document);
                   } else {
                     Navigator.of(context).push(
-                      document.isBook
+                      document.kind.usesBookReader
                           ? bookReaderRoute(
                               context,
                               document,
@@ -3216,7 +3216,7 @@ class _FolderPageState extends State<_FolderPage>
       final isPackage = DocumentImportPolicy.packageExtensions.contains(
         extension,
       );
-      final isBook = DocumentImportPolicy.bookExtensions.contains(extension);
+      final isBook = DocumentImportPolicy.epubExtensions.contains(extension);
       final showImportToast = isPackage || isBook;
       if (showImportToast) {
         final zh = Localizations.localeOf(context).languageCode == 'zh';
@@ -3517,17 +3517,10 @@ String _documentSubtitleLabel(BuildContext context, ReadingDocument document) {
     return _documentActivityLabel(context, document);
   }
   if (document.kind == DocumentKind.txt) {
-    final parts = <String>[];
     final chars = document.bookTotalChars ?? 0;
-    final chapters = document.bookChapterCount ?? 0;
     if (chars > 0) {
-      parts.add(formatBookWordCount(chars, chinese: zh));
+      return formatBookWordCount(chars, chinese: zh);
     }
-    if (chapters > 0) {
-      parts.add(zh ? '共 $chapters 章' : '$chapters chapters');
-    }
-    if (parts.isNotEmpty) return parts.join('  ');
-    return _documentActivityLabel(context, document);
   }
   return _documentActivityLabel(context, document);
 }

@@ -318,6 +318,7 @@
   "noMatchingArticles": "没有匹配的文章",
   "pullToRefreshSources": "下拉刷新订阅源",
   "editMarkdown": "编辑 Markdown",
+  "editTxt": "编辑 TXT",
   "documentHasNoHeadings": "当前文档没有标题目录",
   "tableOfContents": "目录",
   "chooseHeadingToJump": "选择标题以跳转",
@@ -327,8 +328,10 @@
   "increaseFontSize": "放大字体",
   "shareDocument": "分享文档",
   "shareMarkdown": "分享 Markdown",
+  "shareTxt": "分享 TXT",
   "chooseMarkdownShareFormat": "选择分享文件、纯文字或整篇排版图片",
   "shareAsFile": "分享 Markdown 文件",
+  "shareAsTxtFile": "分享 TXT 文件",
   "shareAsText": "分享为纯文字",
   "shareAsImage": "分享整篇排版图片",
   "cannotCreateShareImage": "无法生成分享图片",
@@ -371,6 +374,21 @@
   "editorDeleteRow": "删除行",
   "editorAddColumn": "新增列",
   "editorDeleteColumn": "删除列",
+  "editorEncoding": "编码设置",
+  "editorEncodingRedecodeHint": "切换后将按所选编码重新读取原文",
+  "editorEncodingSaveHint": "已有修改，保存时将按所选编码写入",
+  "editorEncodingSwitched": "已切换为 {encoding}",
+  "@editorEncodingSwitched": {
+    "placeholders": {
+      "encoding": {}
+    }
+  },
+  "editorEncodingSaveSet": "保存编码已设为 {encoding}",
+  "@editorEncodingSaveSet": {
+    "placeholders": {
+      "encoding": {}
+    }
+  },
   "editorTableHeader": "列",
   "editorView": "查看原图",
   "editorReplaceImage": "替换图片",

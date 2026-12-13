@@ -92,6 +92,20 @@ class MoyueStorageService extends ChangeNotifier {
   Future<BookIndexData?> loadBookIndex(ReadingDocument document) =>
       _packages.loadBookIndex(document);
 
+  Future<ReadingDocument> updateTxtEncoding(
+    ReadingDocument document,
+    String encoding,
+  ) async {
+    final result = await _packages.updateTxtEncoding(document, encoding);
+    _changedDocument = result;
+    try {
+      notifyListeners();
+    } finally {
+      _changedDocument = null;
+    }
+    return result;
+  }
+
   Future<BookIndexData> loadTxtReaderIndex(
     ReadingDocument document, {
     String? encoding,
@@ -289,26 +303,33 @@ class MoyueStorageService extends ChangeNotifier {
     required String content,
     required DocumentKind kind,
     ReadingDocument? existingDocument,
+    String? encoding,
     Map<String, Uint8List> attachedImages = const {},
     bool cleanupUnusedImages = false,
     bool compressAttachedImages = true,
     Map<String, int?> attachedImageCompressionQualities = const {},
   }) async {
-    final result = kind == DocumentKind.markdown
-        ? await _packages.saveMarkdown(
-            title: title,
-            content: content,
-            existing: existingDocument,
-            attachedImages: attachedImages,
-            cleanupUnusedImages: cleanupUnusedImages,
-            compressAttachedImages: compressAttachedImages,
-            attachedImageCompressionQualities:
-                attachedImageCompressionQualities,
-          )
-        : await _packages.importFile(
-            '$title.html',
-            Uint8List.fromList(utf8.encode(content)),
-          );
+    final result = switch (kind) {
+      DocumentKind.markdown => await _packages.saveMarkdown(
+        title: title,
+        content: content,
+        existing: existingDocument,
+        attachedImages: attachedImages,
+        cleanupUnusedImages: cleanupUnusedImages,
+        compressAttachedImages: compressAttachedImages,
+        attachedImageCompressionQualities: attachedImageCompressionQualities,
+      ),
+      DocumentKind.txt => await _packages.saveTxt(
+        title: title,
+        content: content,
+        existing: existingDocument,
+        encoding: encoding,
+      ),
+      _ => await _packages.importFile(
+        '$title.html',
+        Uint8List.fromList(utf8.encode(content)),
+      ),
+    };
     if (existingDocument != null && existingDocument.folderId == null) {
       await _backend.deleteDocument(existingDocument);
     }

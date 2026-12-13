@@ -54,6 +54,31 @@ class MoyueExport {
   Uint8List get bytes => _bytes ?? readExport(path!);
 }
 
+({String content, String fingerprint, String encoding}) _decodeTxtPayload(
+  (Uint8List, String) request,
+) {
+  final (bytes, preferred) = request;
+  final decoded = decodeTxtBytes(bytes, preferredEncoding: preferred);
+  final text = normalizeTxtNewlines(decoded.text);
+  return (
+    content: text,
+    fingerprint: readingContentFingerprint(text),
+    encoding: decoded.detectedEncoding,
+  );
+}
+
+({Uint8List bytes, String hash, String fingerprint}) _encodeTxtPayload(
+  (String, String) request,
+) {
+  final (content, encoding) = request;
+  final bytes = encodeTxtBytes(content, encoding: encoding);
+  return (
+    bytes: bytes,
+    hash: sha256.convert(bytes).toString(),
+    fingerprint: readingContentFingerprint(content),
+  );
+}
+
 class DocumentPackageService {
   /// [store] 与 [documentsLoader] 供测试注入内存实现，
   /// 生产环境保持默认的平台存储与索引查询。
@@ -445,11 +470,75 @@ class DocumentPackageService {
   }
 
   Future<ReadingDocument> readDocument(ReadingDocument document) async {
-    if (document.kind.isBook) return document;
+    if (document.kind == DocumentKind.epub) return document;
     if (document.contentLoaded) return document;
     final path = document.relativePath;
     if (path == null) throw StateError('文档路径不存在');
-    return decodeReadingDocument(document, await _files.readBytes(path));
+    final bytes = await _files.readBytes(path);
+    if (document.kind == DocumentKind.txt) {
+      return _decodeTxtReadingDocument(document, bytes);
+    }
+    return decodeReadingDocument(document, bytes);
+  }
+
+  Future<ReadingDocument> _decodeTxtReadingDocument(
+    ReadingDocument document,
+    Uint8List bytes, {
+    String? preferredEncoding,
+  }) async {
+    final preferred =
+        preferredEncoding ??
+        document.bookEncoding ??
+        (await loadBookIndex(document))?.encoding ??
+        TxtEncodingOption.auto;
+    final request = (bytes, preferred);
+    final decoded = bytes.length < backgroundDocumentTextThreshold
+        ? _decodeTxtPayload(request)
+        : await compute(
+            _decodeTxtPayload,
+            request,
+            debugLabel: 'Read TXT text',
+          );
+    return document.copyWith(
+      content: decoded.content,
+      contentFingerprint: decoded.fingerprint,
+      bookEncoding: decoded.encoding,
+      bookTotalChars: decoded.content.length,
+      bookFileSizeBytes: bytes.length,
+    );
+  }
+
+  Future<ReadingDocument> updateTxtEncoding(
+    ReadingDocument document,
+    String encoding,
+  ) async {
+    final path = document.relativePath;
+    if (path == null) throw StateError('文档路径不存在');
+    final bytes = await _files.readBytes(path);
+    final decoded = await _decodeTxtReadingDocument(
+      document,
+      bytes,
+      preferredEncoding: encoding,
+    );
+    final persistedEncoding = encoding == TxtEncodingOption.auto
+        ? (decoded.bookEncoding ?? TxtEncodingOption.utf8Name)
+        : encoding.trim().toLowerCase();
+    final existingBook = await loadBookIndex(document);
+    await (await index).upsertBook(
+      BookRecord(
+        documentId: document.id,
+        author: existingBook?.author,
+        description: existingBook?.description,
+        coverBlobPath: existingBook?.coverBlobPath,
+        encoding: persistedEncoding,
+        chapterCount: 0,
+        totalChars: decoded.content.length,
+        fileSizeBytes: bytes.length,
+        tocJson: '[]',
+        spineJson: '[]',
+      ),
+    );
+    return decoded.copyWith(bookEncoding: persistedEncoding);
   }
 
   // Opening the library initializes the index. Cache maintenance should not
@@ -2114,6 +2203,125 @@ class DocumentPackageService {
       }
     }
     return saved;
+  }
+
+  Future<ReadingDocument> saveTxt({
+    required String title,
+    required String content,
+    ReadingDocument? existing,
+    String? encoding,
+  }) async {
+    final normalizedContent = normalizeTxtNewlines(content);
+    final requested = encoding?.trim().toLowerCase();
+    final existingEnc = existing?.bookEncoding?.trim().toLowerCase();
+    final saveEncoding =
+        (requested != null &&
+            requested.isNotEmpty &&
+            requested != TxtEncodingOption.auto)
+        ? requested
+        : (existingEnc != null &&
+              existingEnc.isNotEmpty &&
+              existingEnc != TxtEncodingOption.auto)
+        ? existingEnc
+        : TxtEncodingOption.utf8Name;
+    final request = (normalizedContent, saveEncoding);
+    final payload = normalizedContent.length < backgroundDocumentTextThreshold
+        ? _encodeTxtPayload(request)
+        : await compute(_encodeTxtPayload, request, debugLabel: 'TXT save');
+
+    final folderId = existing?.folderId;
+    final relativePath = existing?.relativePath;
+    if (existing == null || folderId == null || relativePath == null) {
+      final imported = await _importFile(
+        '$title.txt',
+        payload.bytes,
+        contentHash: payload.hash,
+        origin: existing == null ? DocumentOrigin.created : existing.origin,
+      );
+      await (await index).upsertBook(
+        BookRecord(
+          documentId: imported.id,
+          encoding: saveEncoding,
+          chapterCount: 0,
+          totalChars: normalizedContent.length,
+          fileSizeBytes: payload.bytes.length,
+          tocJson: '[]',
+          spineJson: '[]',
+        ),
+      );
+      return imported.copyWith(
+        content: normalizedContent,
+        contentFingerprint: payload.fingerprint,
+        bookEncoding: saveEncoding,
+        bookTotalChars: normalizedContent.length,
+        bookFileSizeBytes: payload.bytes.length,
+      );
+    }
+
+    final now = DateTime.now();
+    final db = await index;
+    final currentRow = await db.packageDocument(folderId, existing.id);
+    if (currentRow == null) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing,
+        '源文档索引不存在',
+      );
+    }
+    final sameDecodedText =
+        existing.contentLoaded &&
+        existing.updatedAt.millisecondsSinceEpoch == currentRow['updated_at'] &&
+        existing.content == normalizedContent;
+    final bodyEdited =
+        currentRow['content_hash'] != payload.hash && !sameDecodedText;
+    final editedAt = bodyEdited ? now : currentRow.documentDate('edited_at');
+    final createdAt = currentRow.documentDate('created_at')!;
+    final updated = DocumentRecord(
+      id: existing.id,
+      folderId: folderId,
+      name: title,
+      kind: 'txt',
+      relativePath: relativePath,
+      logicalPath: _renamedLogicalPath(existing, title, 'txt'),
+      isPrimary: currentRow['is_primary'] == 1,
+      contentHash: payload.hash,
+      createdAt: createdAt,
+      updatedAt: now,
+      editedAt: editedAt,
+      origin: currentRow.documentOrigin,
+      sourceUrl: currentRow['source_url'] as String?,
+    );
+    await db.updateDocument(
+      updated,
+      writeFile: () => _files.writeFiles({updated.relativePath: payload.bytes}),
+    );
+    final existingBook = await loadBookIndex(existing);
+    await db.upsertBook(
+      BookRecord(
+        documentId: existing.id,
+        author: existingBook?.author,
+        description: existingBook?.description,
+        coverBlobPath: existingBook?.coverBlobPath,
+        encoding: saveEncoding,
+        chapterCount: 0,
+        totalChars: normalizedContent.length,
+        fileSizeBytes: payload.bytes.length,
+        tocJson: '[]',
+        spineJson: '[]',
+      ),
+    );
+    return existing.copyWith(
+      title: title,
+      content: normalizedContent,
+      contentFingerprint: payload.fingerprint,
+      updatedAt: now,
+      createdAt: createdAt,
+      editedAt: editedAt,
+      origin: updated.origin,
+      logicalPath: updated.logicalPath,
+      bookEncoding: saveEncoding,
+      bookTotalChars: normalizedContent.length,
+      bookFileSizeBytes: payload.bytes.length,
+    );
   }
 
   /// 把单个文档移动到另一个用户文件夹。目标中的同名文档不会被覆盖，

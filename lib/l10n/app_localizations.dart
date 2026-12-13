@@ -1808,6 +1808,12 @@ abstract class AppLocalizations {
   /// **'Edit Markdown'**
   String get editMarkdown;
 
+  /// No description provided for @editTxt.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit TXT'**
+  String get editTxt;
+
   /// No description provided for @documentHasNoHeadings.
   ///
   /// In en, this message translates to:
@@ -1856,6 +1862,12 @@ abstract class AppLocalizations {
   /// **'Share Markdown'**
   String get shareMarkdown;
 
+  /// No description provided for @shareTxt.
+  ///
+  /// In en, this message translates to:
+  /// **'Share TXT'**
+  String get shareTxt;
+
   /// No description provided for @chooseMarkdownShareFormat.
   ///
   /// In en, this message translates to:
@@ -1867,6 +1879,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share Markdown file'**
   String get shareAsFile;
+
+  /// No description provided for @shareAsTxtFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Share TXT file'**
+  String get shareAsTxtFile;
 
   /// No description provided for @shareAsText.
   ///
@@ -2095,6 +2113,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Delete column'**
   String get editorDeleteColumn;
+
+  /// No description provided for @editorEncoding.
+  ///
+  /// In en, this message translates to:
+  /// **'Encoding'**
+  String get editorEncoding;
+
+  /// No description provided for @editorEncodingRedecodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-decodes the original file with the selected encoding'**
+  String get editorEncodingRedecodeHint;
+
+  /// No description provided for @editorEncodingSaveHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Saves current edits with the selected encoding'**
+  String get editorEncodingSaveHint;
+
+  /// No description provided for @editorEncodingSwitched.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched to {encoding}'**
+  String editorEncodingSwitched(Object encoding);
+
+  /// No description provided for @editorEncodingSaveSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Save encoding set to {encoding}'**
+  String editorEncodingSaveSet(Object encoding);
 
   /// No description provided for @editorTableHeader.
   ///

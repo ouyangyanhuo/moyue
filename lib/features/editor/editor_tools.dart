@@ -429,6 +429,11 @@ extension _EditorTools on _MarkdownEditorPageState {
   }
 
   Widget _selectionMenu(BuildContext ctx, EditableTextState state) {
+    if (_isTxt) {
+      return AdaptiveTextSelectionToolbar.editableText(
+        editableTextState: state,
+      );
+    }
     void run(VoidCallback action) {
       state.hideToolbar();
       action();
@@ -468,6 +473,87 @@ extension _EditorTools on _MarkdownEditorPageState {
             }),
           ),
       ],
+    );
+  }
+
+  Future<void> _showEncodingSheet() async {
+    _editor.commitComposition();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final l = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: false,
+      backgroundColor: inkMode ? colors.surface : colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(inkMode ? 6 : 22),
+        ),
+        side: inkMode
+            ? BorderSide(color: colors.onSurface, width: 1.2)
+            : BorderSide.none,
+      ),
+      builder: (_) => _TxtEncodingActionSheet(
+        currentEncoding: _txtEncoding,
+        hasUnsavedEdits: _txtBodyEdited,
+      ),
+    );
+    if (!mounted || selected == null) return;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    if (!_txtBodyEdited && _currentDocument != null) {
+      try {
+        final updated = await _storage.updateTxtEncoding(
+          _currentDocument!,
+          selected,
+        );
+        if (!mounted) return;
+        final resolvedEncoding =
+            updated.bookEncoding?.trim().isNotEmpty == true
+            ? updated.bookEncoding!.trim().toLowerCase()
+            : selected;
+        _applyingEncodingReload = true;
+        try {
+          _currentDocument = updated;
+          _txtEncoding = resolvedEncoding;
+          _body.value.value = TextEditingValue(
+            text: updated.content,
+            selection: const TextSelection.collapsed(offset: 0),
+          );
+          _lastBodyText = updated.content;
+          _draftMeta.value = jsonEncode(
+            markdownEditorArguments(updated.metadata),
+          );
+          _updateCount(updated.content);
+        } finally {
+          _applyingEncodingReload = false;
+        }
+        _refreshUi();
+        _message(
+          l.editorEncodingSwitched(
+            TxtEncodingOption.labelOf(resolvedEncoding, chinese: zh),
+          ),
+        );
+      } on Object catch (error, stack) {
+        logMoyueFailure('Switch TXT encoding', error, stack);
+        if (mounted) _message(l.operationRetryHint);
+      }
+      return;
+    }
+
+    final normalized = selected == TxtEncodingOption.auto
+        ? TxtEncodingOption.utf8Name
+        : selected;
+    _refreshUi(() {
+      _txtEncoding = normalized;
+      _dirty.value = true;
+    });
+    _scheduleSave();
+    _message(
+      l.editorEncodingSaveSet(
+        TxtEncodingOption.labelOf(normalized, chinese: zh),
+      ),
     );
   }
 
@@ -622,6 +708,179 @@ class _FieldsDialogState extends State<_FieldsDialog> {
         ] else
           FilledButton(onPressed: () => submit(), child: Text(l.save)),
       ],
+    );
+  }
+}
+
+class _TxtEncodingActionSheet extends StatelessWidget {
+  const _TxtEncodingActionSheet({
+    required this.currentEncoding,
+    required this.hasUnsavedEdits,
+  });
+
+  final String currentEncoding;
+  final bool hasUnsavedEdits;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l = context.l10n;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final normalizedCurrent = currentEncoding.trim().toLowerCase();
+
+    return Padding(
+      key: const ValueKey('editor-encoding-action-sheet'),
+      padding: EdgeInsets.only(top: 10, bottom: safeBottom + 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 34,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colors.onSurface.withValues(
+                  alpha: inkMode ? 0.55 : 0.18,
+                ),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: SizedBox(
+              height: 36,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.onSurfaceVariant,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: const Size(48, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        l.cancel,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: 15,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    l.editorEncoding,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Divider(
+            height: 1,
+            thickness: inkMode ? 0.9 : 0.7,
+            color: inkMode
+                ? colors.onSurface.withValues(alpha: 0.32)
+                : colors.outlineVariant.withValues(alpha: 0.55),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+            child: Text(
+              hasUnsavedEdits
+                  ? l.editorEncodingSaveHint
+                  : l.editorEncodingRedecodeHint,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final enc in TxtEncodingOption.all) ...[
+                  Builder(
+                    builder: (context) {
+                      final selected = normalizedCurrent == enc.toLowerCase();
+                      final label = TxtEncodingOption.labelOf(enc, chinese: zh);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Material(
+                          color: selected
+                              ? (inkMode
+                                    ? colors.onSurface.withValues(alpha: 0.08)
+                                    : colors.onSurface.withValues(
+                                        alpha: isDark ? 0.10 : 0.06,
+                                      ))
+                              : Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              inkMode ? 4 : 12,
+                            ),
+                            side: selected && inkMode
+                                ? BorderSide(color: colors.onSurface, width: 1)
+                                : BorderSide.none,
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => Navigator.pop(context, enc),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 13,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      label,
+                                      style: theme.textTheme.bodyLarge
+                                          ?.copyWith(
+                                            fontSize: 15.5,
+                                            fontWeight: selected
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                            color: colors.onSurface,
+                                          ),
+                                    ),
+                                  ),
+                                  if (selected)
+                                    Icon(
+                                      Icons.check_rounded,
+                                      size: 20,
+                                      color: inkMode
+                                          ? colors.onSurface
+                                          : colors.primary,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

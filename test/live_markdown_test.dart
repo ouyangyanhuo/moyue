@@ -557,7 +557,7 @@ void main() {
     await tester.tapAt(rect.center);
     await tester.pumpAndSettle();
     expect(find.text('单元格换行'), findsOneWidget);
-    expect(find.text('新增一行'), findsOneWidget);
+    expect(find.text('新增行'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
     final sheet = find.byKey(const ValueKey('editor-fields-action-sheet'));
     expect(sheet, findsOneWidget);
@@ -572,7 +572,7 @@ void main() {
     await tester.tap(find.text('单元格换行'));
     await tester.pump();
     expect(controller.text, contains('第<br>一行'));
-    await tester.tap(find.text('新增一行'));
+    await tester.tap(find.text('新增行'));
     await tester.pump();
     expect(controller.text, endsWith('\n|  |  |'));
     await tester.tap(find.descendant(of: sheet, matching: find.text('保存')));

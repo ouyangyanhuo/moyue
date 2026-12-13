@@ -997,6 +997,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editMarkdown => 'Edit Markdown';
 
   @override
+  String get editTxt => 'Edit TXT';
+
+  @override
   String get documentHasNoHeadings => 'This document has no heading outline';
 
   @override
@@ -1023,11 +1026,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareMarkdown => 'Share Markdown';
 
   @override
+  String get shareTxt => 'Share TXT';
+
+  @override
   String get chooseMarkdownShareFormat =>
       'Share the file, plain text, or one image of the complete rendered document';
 
   @override
   String get shareAsFile => 'Share Markdown file';
+
+  @override
+  String get shareAsTxtFile => 'Share TXT file';
 
   @override
   String get shareAsText => 'Share as plain text';
@@ -1152,6 +1161,27 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorDeleteColumn => 'Delete column';
+
+  @override
+  String get editorEncoding => 'Encoding';
+
+  @override
+  String get editorEncodingRedecodeHint =>
+      'Re-decodes the original file with the selected encoding';
+
+  @override
+  String get editorEncodingSaveHint =>
+      'Saves current edits with the selected encoding';
+
+  @override
+  String editorEncodingSwitched(Object encoding) {
+    return 'Switched to $encoding';
+  }
+
+  @override
+  String editorEncodingSaveSet(Object encoding) {
+    return 'Save encoding set to $encoding';
+  }
 
   @override
   String get editorTableHeader => 'Column';
