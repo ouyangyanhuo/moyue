@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
+import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
@@ -27,6 +28,7 @@ import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
+import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
@@ -1581,5 +1583,62 @@ void main() {
         expect(find.byType(MoyueFloatingPill), findsNothing);
       },
     );
+
+    testWidgets('RSS 文章阅读器背景与 Markdown 阅读器保持一致（默认纸纹底色 / 自定义主题纸纹 / 墨水模式）', (
+      tester,
+    ) async {
+      final article = FeedArticle(
+        id: 'rss-paper-backdrop-test',
+        sourceId: 'src-paper',
+        sourceTitle: 'Paper Feed',
+        title: '背景一致测试',
+        link: Uri.parse('https://example.com/rss-paper-backdrop-test'),
+        summary: '摘要',
+        contentHtml: '<p>这是一篇用于验证 RSS 阅读背景的测试文章。</p>',
+        publishedAt: DateTime(2026, 4, 20),
+      );
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      Widget buildApp({bool inkMode = false}) => DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          theme: buildMoyueTheme(
+            brightness: Brightness.light,
+            inkMode: inkMode,
+            seedColor: MoyuePalette.moss,
+            fontFamily: MoyueFontFamily.system,
+          ),
+          home: RssArticleReaderPage(article: article),
+        ),
+      );
+
+      // 1. 默认自适应主题：与 Markdown 一致使用 MoyuePaperSurface(useAppBackdrop: true) -> MoyueBackdrop
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+      final adaptiveSurface = tester.widget<MoyuePaperSurface>(
+        find.byType(MoyuePaperSurface),
+      );
+      expect(adaptiveSurface.useAppBackdrop, isTrue);
+      expect(find.byType(MoyueBackdrop), findsOneWidget);
+
+      // 2. 切换自定义 Markdown 主题：使用对应主题底色并保留纸纹肌理
+      final customTheme = MoyueMarkdownThemeRegistry.themes.firstWhere(
+        (item) => item.id != MoyueMarkdownThemeRegistry.defaultThemeId,
+      );
+      display.setMarkdownThemeId(customTheme.id);
+      await tester.pumpAndSettle();
+      final themedSurface = tester.widget<MoyuePaperSurface>(
+        find.byType(MoyuePaperSurface),
+      );
+      expect(themedSurface.useAppBackdrop, isFalse);
+      expect(find.byType(MoyueBackdrop), findsNothing);
+
+      // 3. 墨水模式：与 Markdown 墨水模式一致渲染 MoyueInkPaperTexture
+      display.setMode(ReadingDisplayMode.ink);
+      await tester.pumpWidget(buildApp(inkMode: true));
+      await tester.pumpAndSettle();
+      expect(find.byType(MoyueInkPaperTexture), findsOneWidget);
+    });
   });
 }

@@ -1076,6 +1076,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     final l10n = context.l10n;
     final display = DisplayPreferencesScope.maybeOf(context);
     final inkMode = display?.isInkMode ?? false;
+    final adaptivePaper = usesAdaptiveReaderPaper(context);
     final palette = moyueMarkdownPaletteOf(context);
     final theme = Theme.of(context);
     final mediaQuery = MediaQuery.of(context);
@@ -1402,9 +1403,14 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (inkMode && display != null) ...[
-            const Positioned.fill(child: MoyueBackdrop()),
-            Positioned.fill(child: readerScrollBody),
+          if (inkMode) ...[
+            Positioned.fill(
+              child: ColoredBox(
+                color: palette.surface,
+                child: readerScrollBody,
+              ),
+            ),
+            const Positioned.fill(child: MoyueInkPaperTexture()),
             Positioned.fill(
               child: InkPageTurnGuideOverlay(
                 controller: _inkPageGuide,
@@ -1422,7 +1428,11 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                 topActionXRatio: topActionXRatio,
                 bottomSlotXRatios: const [],
                 onChanged: _updateOverlayTone,
-                child: readerScrollBody,
+                child: MoyuePaperSurface(
+                  color: palette.surface,
+                  useAppBackdrop: adaptivePaper,
+                  child: readerScrollBody,
+                ),
               ),
             ),
             if (inkMode)
