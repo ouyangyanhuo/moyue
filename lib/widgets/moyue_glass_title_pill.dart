@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -147,7 +148,36 @@ class MoyueGlassTitlePill extends StatelessWidget {
       color: foregroundColor,
       shadows: textShadows,
     );
-    final pill = GlassContainer(
+    final titleChild = _buildTitleContent(
+      style: titleStyle,
+      edgeFadeWidth: 20,
+      useHero: true,
+    );
+    if (onTap == null) {
+      return GlassContainer(
+        width: width,
+        height: 42,
+        useOwnLayer: useOwnLayer,
+        quality: GlassQuality.premium,
+        platformViewBackdrop: false,
+        settings: useOwnLayer ? settings : null,
+        shape: const LiquidRoundedSuperellipse(borderRadius: 21),
+        padding: const EdgeInsets.symmetric(
+          horizontal: _glassHorizontalPadding,
+        ),
+        alignment: Alignment.center,
+        child: titleChild,
+      );
+    }
+
+    final isDark = theme.brightness == Brightness.dark;
+    final reduced = moyueReduceMotionOf(context);
+    final glowColor = isDark
+        ? const Color(0x28FFFFFF)
+        : const Color(0x36FFFFFF);
+    return GlassButton.custom(
+      onTap: onTap!,
+      label: semanticLabel ?? title,
       width: width,
       height: 42,
       useOwnLayer: useOwnLayer,
@@ -155,19 +185,28 @@ class MoyueGlassTitlePill extends StatelessWidget {
       platformViewBackdrop: false,
       settings: useOwnLayer ? settings : null,
       shape: const LiquidRoundedSuperellipse(borderRadius: 21),
-      padding: const EdgeInsets.symmetric(horizontal: _glassHorizontalPadding),
-      alignment: Alignment.center,
-      child: _buildTitleContent(
-        style: titleStyle,
-        edgeFadeWidth: 20,
-        useHero: true,
+      interactionScale: reduced ? 1.0 : 1.045,
+      stretch: reduced ? 0.0 : 0.18,
+      resistance: 0.016,
+      anchorStretch: true,
+      anchorStretchSettings: const AnchorStretchSettings(
+        intensity: 0.18,
+        squashFactor: 0.12,
+        translationDamping: 0.12,
+        bounciness: 0.14,
       ),
-    );
-    if (onTap == null) return pill;
-    return Semantics(
-      button: true,
-      label: semanticLabel,
-      child: GestureDetector(onTap: onTap, child: pill),
+      persistPressOnDrag: false,
+      glowColor: glowColor,
+      glowRadius: 1.5,
+      glowBlurRadius: 16.0,
+      glowOpacity: 0.82,
+      ambientBaseLight: isDark ? 0.05 : 0.03,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: _glassHorizontalPadding,
+        ),
+        child: Center(child: titleChild),
+      ),
     );
   }
 }

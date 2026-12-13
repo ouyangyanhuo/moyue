@@ -124,8 +124,10 @@ void main() {
     expect(dock.settings?.glassColor.a, 0);
 
     final glassTheme = tester.widget<GlassTheme>(find.byType(GlassTheme));
-    expect(glassTheme.data.light.settings?.fresnelStrength, 0);
-    expect(glassTheme.data.dark.settings?.fresnelStrength, 0);
+    expect(glassTheme.data.light.settings?.fresnelStrength, 0.12);
+    expect(glassTheme.data.dark.settings?.fresnelStrength, 0.14);
+    expect(glassTheme.data.light.settings?.ambientStrength, 0.10);
+    expect(glassTheme.data.dark.settings?.ambientStrength, 0.10);
     expect(glassTheme.data.light.settings?.edgeAbsorption, 0.06);
     expect(glassTheme.data.dark.settings?.edgeAbsorption, 0.09);
     for (final button in tester.widgetList<MoyueGlassIconButton>(
@@ -147,13 +149,14 @@ void main() {
     )) {
       // 所有玻璃圆钮都必须保持 premium，并由 FloatingPageShell /
       // FloatingDocumentHeader 固定在滚动视口之外的浮层里，
-      // 保证按压位移效果与阅读页完全一致。
+      // 保证按压膨胀、触点内发光与位移弹性在全应用保持一致。
       expect(button.quality, GlassQuality.premium);
-      expect(button.glowColor, Colors.transparent);
-      expect(button.glowOpacity, 0);
-      expect(button.ambientBaseLight, 0);
+      expect(button.glowColor, isNot(Colors.transparent));
+      expect(button.glowOpacity, greaterThan(0.5));
+      expect(button.ambientBaseLight, greaterThan(0));
+      expect(button.interactionScale, greaterThanOrEqualTo(1.1));
       expect(button.anchorStretch, isTrue);
-      expect(button.stretch, 0.46);
+      expect(button.stretch, 0.48);
       expect(button.settings?.shadow, isEmpty);
     }
   });

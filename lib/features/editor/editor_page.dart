@@ -1809,6 +1809,8 @@ class _FormatBar extends StatelessWidget {
 
     // 将 premium 玻璃容器放在 SingleChildScrollView 外部固定渲染，
     // 仅让内部图标行横向滚动，避免滚动视口裁剪破坏背景折射与模糊。
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const formatBarShape = LiquidRoundedSuperellipse(borderRadius: 23);
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
@@ -1819,32 +1821,42 @@ class _FormatBar extends StatelessWidget {
           quality: GlassQuality.premium,
           platformViewBackdrop: false,
           settings: glassSettings,
-          shape: const LiquidRoundedSuperellipse(borderRadius: 23),
+          shape: formatBarShape,
           padding: EdgeInsets.zero,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(23),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    key: const ValueKey('editor-format-bar-scroll'),
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: glassItems,
+            child: GlassGlow(
+              clipper: const ShapeBorderClipper(shape: formatBarShape),
+              glowColor: isDark
+                  ? const Color(0x2AFFFFFF)
+                  : const Color(0x36FFFFFF),
+              glowRadius: 1.4,
+              glowBlurRadius: 14.0,
+              glowOpacity: 0.85,
+              glowOnTapOnly: true,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      key: const ValueKey('editor-format-bar-scroll'),
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: glassItems,
+                      ),
                     ),
                   ),
-                ),
-                if (onHideKeyboard != null)
-                  _glassItem(
-                    Icons.keyboard_hide_rounded,
-                    l10n.hideKeyboard,
-                    colors.onSurface,
-                    onHideKeyboard!,
-                  ),
-              ],
+                  if (onHideKeyboard != null)
+                    _glassItem(
+                      Icons.keyboard_hide_rounded,
+                      l10n.hideKeyboard,
+                      colors.onSurface,
+                      onHideKeyboard!,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1902,10 +1914,10 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reduced = moyueReduceMotionOf(context);
     final effectiveColor = !widget.enabled
         ? widget.color.withValues(alpha: 0.38)
-        : _pressed
-        ? widget.color.withValues(alpha: 0.52)
         : widget.color;
     return Semantics(
       button: true,
@@ -1923,9 +1935,38 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
             width: 46,
             height: 46,
             child: Center(
-              child: IconTheme(
-                data: IconThemeData(size: 22, color: effectiveColor),
-                child: widget.icon,
+              child: AnimatedContainer(
+                duration: Duration(milliseconds: reduced ? 60 : 140),
+                curve: Curves.easeOutCubic,
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(19),
+                  color: _pressed
+                      ? (isDark
+                            ? Colors.white.withValues(alpha: 0.18)
+                            : Colors.white.withValues(alpha: 0.48))
+                      : Colors.transparent,
+                  border: _pressed
+                      ? Border.all(
+                          color: Colors.white.withValues(
+                            alpha: isDark ? 0.30 : 0.68,
+                          ),
+                          width: 0.8,
+                        )
+                      : null,
+                ),
+                child: AnimatedScale(
+                  scale: _pressed && !reduced ? 1.12 : 1.0,
+                  duration: const Duration(milliseconds: 140),
+                  curve: Curves.easeOutBack,
+                  child: Center(
+                    child: IconTheme(
+                      data: IconThemeData(size: 22, color: effectiveColor),
+                      child: widget.icon,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

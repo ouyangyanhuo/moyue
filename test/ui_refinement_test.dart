@@ -404,7 +404,14 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('reader-chrome-toolbar')),
-        matching: find.byType(GlassContainer),
+        matching: find.byType(GlassButton),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-chrome-toolbar')),
+        matching: find.byType(GlassGlow),
       ),
       findsOneWidget,
     );
@@ -846,7 +853,14 @@ void main() {
     expect(
       find.descendant(
         of: readerPillFinder,
-        matching: find.byType(GlassContainer),
+        matching: find.byType(GlassButton),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: readerPillFinder,
+        matching: find.byType(GlassGlow),
       ),
       findsOneWidget,
     );
@@ -876,7 +890,7 @@ void main() {
     expect(
       find.descendant(
         of: editorPillFinder,
-        matching: find.byType(GlassContainer),
+        matching: find.byType(GlassButton),
       ),
       findsOneWidget,
     );
@@ -885,6 +899,120 @@ void main() {
     expect(tester.getRect(editorPillFinder).height, 44.0);
     // 顶部只剩左侧返回键为独立圆形玻璃按钮
     expect(find.byType(MoyueGlassIconButton), findsOneWidget);
+  });
+
+  testWidgets('液态玻璃胶囊支持触点发光、滑动切键与拖出取消，墨水模式保持静止克制', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final triggered = <String>[];
+
+    Widget buildHarness({required bool inkMode}) {
+      return DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          theme: buildMoyueTheme(
+            brightness: Brightness.light,
+            inkMode: inkMode,
+            seedColor: MoyuePalette.moss,
+            fontFamily: MoyueFontFamily.system,
+          ),
+          home: Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  MoyueGlassActionGroup(
+                    key: const ValueKey('liquid-test-pill'),
+                    actions: [
+                      MoyueGlassGroupAction(
+                        key: const ValueKey('slot-a'),
+                        icon: const Icon(Icons.looks_one_rounded),
+                        semanticLabel: 'A',
+                        onPressed: () => triggered.add('A'),
+                      ),
+                      MoyueGlassGroupAction(
+                        key: const ValueKey('slot-b'),
+                        icon: const Icon(Icons.looks_two_rounded),
+                        semanticLabel: 'B',
+                        onPressed: null,
+                      ),
+                      MoyueGlassGroupAction(
+                        key: const ValueKey('slot-c'),
+                        icon: const Icon(Icons.looks_3_rounded),
+                        semanticLabel: 'C',
+                        onPressed: () => triggered.add('C'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  MoyueGlassTitlePill(
+                    key: const ValueKey('tappable-title-pill'),
+                    title: '可点击标题',
+                    onTap: () => triggered.add('TITLE'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildHarness(inkMode: false));
+    await tester.pumpAndSettle();
+
+    final shell = tester.widget<GlassButton>(
+      find.descendant(
+        of: find.byKey(const ValueKey('liquid-test-pill')),
+        matching: find.byType(GlassButton),
+      ),
+    );
+    expect(shell.interactionScale, greaterThan(1.04));
+    expect(shell.stretch, greaterThan(0.15));
+    expect(shell.glowOpacity, greaterThan(0.5));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tappable-title-pill')),
+        matching: find.byType(GlassButton),
+      ),
+      findsOneWidget,
+    );
+
+    // 1. 直接点击槽位 A
+    await tester.tap(find.byKey(const ValueKey('slot-a')));
+    await tester.pumpAndSettle();
+    expect(triggered, ['A']);
+
+    // 2. 按住槽位 A 滑过禁用槽位 B 到槽位 C 松手，应触发 C 且不重复触发 A
+    final slotACenter = tester.getCenter(find.byKey(const ValueKey('slot-a')));
+    final slotCCenter = tester.getCenter(find.byKey(const ValueKey('slot-c')));
+    final gesture = await tester.startGesture(slotACenter);
+    await tester.pump(const Duration(milliseconds: 60));
+    await gesture.moveTo(slotCCenter);
+    await tester.pump(const Duration(milliseconds: 80));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(triggered, ['A', 'C']);
+
+    // 3. 拖出胶囊垂直容差范围松手，取消触发
+    final cancelGesture = await tester.startGesture(slotACenter);
+    await tester.pump(const Duration(milliseconds: 50));
+    await cancelGesture.moveTo(slotACenter + const Offset(0, 120));
+    await tester.pump(const Duration(milliseconds: 50));
+    await cancelGesture.up();
+    await tester.pumpAndSettle();
+    expect(triggered, ['A', 'C']);
+
+    // 4. 点击可交互标题胶囊
+    await tester.tap(find.byKey(const ValueKey('tappable-title-pill')));
+    await tester.pumpAndSettle();
+    expect(triggered, ['A', 'C', 'TITLE']);
+
+    // 5. 墨水模式下不使用 GlassButton / GlassGlow
+    await tester.pumpWidget(buildHarness(inkMode: true));
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassButton), findsNothing);
+    expect(find.byType(GlassGlow), findsNothing);
   });
 }
 

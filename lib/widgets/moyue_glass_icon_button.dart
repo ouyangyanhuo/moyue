@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Moyue's standalone icon button interaction.
@@ -97,6 +98,12 @@ class MoyueGlassIconButton extends StatelessWidget {
             ),
           ];
 
+    final isDark = theme.brightness == Brightness.dark;
+    final reduced = moyueReduceMotionOf(context);
+    final glowColor = isDark
+        ? const Color(0x2EFFFFFF)
+        : const Color(0x3CFFFFFF);
+
     return GlassButton.custom(
       onTap: onPressed ?? () {},
       enabled: enabled,
@@ -110,14 +117,22 @@ class MoyueGlassIconButton extends StatelessWidget {
       // HCPP is disabled for Android WebView, so its TLHC texture joins this
       // same Impeller scene and can be sampled by the real premium renderer.
       platformViewBackdrop: false,
-      interactionScale: 1.03,
-      stretch: 0.46,
-      resistance: 0.02,
+      interactionScale: (!enabled || reduced) ? 1.0 : 1.14,
+      stretch: (!enabled || reduced) ? 0.0 : 0.48,
+      resistance: 0.016,
       anchorStretch: true,
+      anchorStretchSettings: const AnchorStretchSettings(
+        intensity: 0.32,
+        squashFactor: 0.18,
+        translationDamping: 0.14,
+        bounciness: 0.16,
+      ),
       persistPressOnDrag: true,
-      glowColor: Colors.transparent,
-      glowOpacity: 0,
-      ambientBaseLight: 0,
+      glowColor: enabled ? glowColor : Colors.transparent,
+      glowRadius: enabled ? 1.45 : 0.0,
+      glowBlurRadius: 14.0,
+      glowOpacity: enabled ? 0.85 : 0.0,
+      ambientBaseLight: enabled ? (isDark ? 0.06 : 0.035) : 0.0,
       child: IconTheme(
         data: IconThemeData(
           color: iconColor,

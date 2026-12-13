@@ -305,9 +305,9 @@ class _MoyueGlassTheme extends StatelessWidget {
         light: GlassThemeVariant.light.copyWith(
           settings: GlassThemeVariant.light.settings?.copyWith(
             glassColor: moyueGlassTint(Brightness.light, opacity),
-            lightIntensity: inkMode ? 0.22 : 0.28,
-            ambientStrength: 0,
-            fresnelStrength: inkMode ? 0.08 : 0,
+            lightIntensity: inkMode ? 0.22 : 0.32,
+            ambientStrength: inkMode ? 0 : 0.10,
+            fresnelStrength: inkMode ? 0.08 : 0.12,
             edgeAbsorption: 0.06,
             saturation: inkMode ? 0 : null,
             chromaticAberration: inkMode ? 0 : null,
@@ -316,15 +316,15 @@ class _MoyueGlassTheme extends StatelessWidget {
         dark: GlassThemeVariant.dark.copyWith(
           settings: GlassThemeVariant.dark.settings?.copyWith(
             glassColor: moyueGlassTint(Brightness.dark, opacity),
-            lightIntensity: inkMode ? 0.18 : 0.22,
-            ambientStrength: 0,
-            fresnelStrength: inkMode ? 0.08 : 0,
+            lightIntensity: inkMode ? 0.18 : 0.26,
+            ambientStrength: inkMode ? 0 : 0.10,
+            fresnelStrength: inkMode ? 0.08 : 0.14,
             edgeAbsorption: 0.09,
             saturation: inkMode ? 0 : null,
             chromaticAberration: inkMode ? 0 : null,
           ),
         ),
-        interaction: GlassInteractionSettings(stretch: inkMode ? 0 : 0.18),
+        interaction: GlassInteractionSettings(stretch: inkMode ? 0 : 0.24),
       ),
       child: child,
     );

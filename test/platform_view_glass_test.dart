@@ -72,7 +72,7 @@ void main() {
         matching: find.byType(GlassContainer),
       ),
     );
-    expect(webButtons, hasLength(3));
+    expect(webButtons, hasLength(2));
     expect(
       webButtons.map((button) => button.quality),
       everyElement(GlassQuality.premium),
@@ -83,7 +83,7 @@ void main() {
     );
     expect(webTitle.quality, GlassQuality.premium);
     expect(webTitle.platformViewBackdrop, isFalse);
-    _expectReaderBackdropGroups(tester, headerButtons: 1, toolbarButtons: 2);
+    _expectReaderBackdropGroups(tester, headerButtons: 1, toolbarButtons: 1);
 
     final webHeaderSignatures = _headerSignatures(tester);
     final webTitleSignature = _titleSignature(webTitle);
@@ -117,7 +117,7 @@ void main() {
       ),
     );
     expect(_titleSignature(nativeTitle), webTitleSignature);
-    _expectReaderBackdropGroups(tester, headerButtons: 2, toolbarButtons: 4);
+    _expectReaderBackdropGroups(tester, headerButtons: 2, toolbarButtons: 1);
   });
 }
 

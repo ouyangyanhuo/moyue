@@ -32,6 +32,7 @@ import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
+import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/rename_document_dialog.dart';
@@ -2937,55 +2938,62 @@ class _BookReaderPageState extends State<BookReaderPage>
                         ),
                       ),
                       const SizedBox(height: 10),
-                      _BookFloatingSurface(
-                        inkMode: inkMode,
-                        borderRadius: inkMode ? 4 : 26,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 5,
-                        ),
-                        child: Row(
-                          children: [
-                            _BookDockAction(
-                              key: const ValueKey('book-dock-toc'),
-                              icon: Icons.format_list_bulleted_rounded,
-                              label: zh ? '目录' : 'Contents',
-                              foregroundColor: dockSlotFg(0),
-                              onTap: _openTocSheet,
-                            ),
-                            _BookDockAction(
-                              key: const ValueKey('book-dock-typography'),
-                              icon: Icons.text_fields_rounded,
-                              label: zh ? '排版' : 'Layout',
-                              foregroundColor: dockSlotFg(1),
-                              onTap: _openTypographySheet,
-                            ),
-                            ListenableBuilder(
-                              listenable: _bookmarkUpdates,
-                              builder: (_, _) {
-                                final isBookmarked =
-                                    _matchingCurrentBookmark() != null;
-                                return _BookDockAction(
-                                  key: const ValueKey('book-dock-bookmark'),
-                                  icon: isBookmarked
+                      ListenableBuilder(
+                        listenable: _bookmarkUpdates,
+                        builder: (_, _) {
+                          final isBookmarked =
+                              _matchingCurrentBookmark() != null;
+                          return MoyueGlassActionGroup(
+                            key: const ValueKey('book-chrome-dock'),
+                            expandSlots: true,
+                            height: 54,
+                            iconSize: 19,
+                            horizontalPadding: 6,
+                            borderRadius: 27,
+                            useOwnLayer: true,
+                            actions: [
+                              MoyueGlassGroupAction(
+                                key: const ValueKey('book-dock-toc'),
+                                icon: const Icon(
+                                  Icons.format_list_bulleted_rounded,
+                                ),
+                                label: zh ? '目录' : 'Contents',
+                                semanticLabel: zh ? '目录' : 'Contents',
+                                foregroundColor: dockSlotFg(0),
+                                onPressed: _openTocSheet,
+                              ),
+                              MoyueGlassGroupAction(
+                                key: const ValueKey('book-dock-typography'),
+                                icon: const Icon(Icons.text_fields_rounded),
+                                label: zh ? '排版' : 'Layout',
+                                semanticLabel: zh ? '排版' : 'Layout',
+                                foregroundColor: dockSlotFg(1),
+                                onPressed: _openTypographySheet,
+                              ),
+                              MoyueGlassGroupAction(
+                                key: const ValueKey('book-dock-bookmark'),
+                                icon: Icon(
+                                  isBookmarked
                                       ? Icons.bookmark_rounded
                                       : Icons.bookmark_outline_rounded,
-                                  label: zh ? '书签' : 'Bookmark',
-                                  active: isBookmarked,
-                                  foregroundColor: dockSlotFg(2),
-                                  onTap: _toggleBookmark,
-                                );
-                              },
-                            ),
-                            _BookDockAction(
-                              key: const ValueKey('book-dock-more'),
-                              icon: Icons.more_horiz_rounded,
-                              label: zh ? '更多' : 'More',
-                              foregroundColor: dockSlotFg(3),
-                              onTap: _openBookDetails,
-                            ),
-                          ],
-                        ),
+                                ),
+                                label: zh ? '书签' : 'Bookmark',
+                                semanticLabel: zh ? '书签' : 'Bookmark',
+                                active: isBookmarked,
+                                foregroundColor: dockSlotFg(2),
+                                onPressed: _toggleBookmark,
+                              ),
+                              MoyueGlassGroupAction(
+                                key: const ValueKey('book-dock-more'),
+                                icon: const Icon(Icons.more_horiz_rounded),
+                                label: zh ? '更多' : 'More',
+                                semanticLabel: zh ? '更多' : 'More',
+                                foregroundColor: dockSlotFg(3),
+                                onPressed: _openBookDetails,
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   );
@@ -3470,71 +3478,6 @@ class _BookFloatingSurface extends StatelessWidget {
       shape: LiquidRoundedSuperellipse(borderRadius: borderRadius),
       padding: padding,
       child: child,
-    );
-  }
-}
-
-class _BookDockAction extends StatelessWidget {
-  const _BookDockAction({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.active = false,
-    this.foregroundColor,
-    super.key,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool active;
-  final Color? foregroundColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
-    final color =
-        foregroundColor ??
-        (active
-            ? (inkMode ? colors.onSurface : colors.primary)
-            : colors.onSurface);
-    final shadows = inkMode || foregroundColor == null
-        ? null
-        : [
-            Shadow(
-              color: color.computeLuminance() > 0.5
-                  ? const Color(0x55000000)
-                  : const Color(0x45FFFFFF),
-              blurRadius: 4,
-            ),
-          ];
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(inkMode ? 4 : 18),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 19, color: color, shadows: shadows),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                maxLines: 1,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: 10.5,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  color: color,
-                  shadows: shadows,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
