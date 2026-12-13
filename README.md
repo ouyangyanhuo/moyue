@@ -4,7 +4,7 @@
 
 <h1 align="center">墨阅 - Moyue</h1>
 
-<p align="center">在手机上阅读 Markdown、HTML 和 RSS，整理本地文档，也随手写几段。</p>
+<p align="center">在手机上阅读 Markdown、HTML、TXT、EPUB 和 RSS，整理本地文档，也随手写几段。</p>
 
 <p align="center">
   <a href="https://github.com/ouyangyanhuo/moyue/releases/latest"><img src="https://img.shields.io/github/v/release/ouyangyanhuo/moyue?label=Release" alt="最新发布版本"></a>
@@ -19,7 +19,8 @@
   <a href="#界面截图">界面截图</a> |
   <a href="#快速上手">快速上手</a> |
   <a href="#本地开发">本地开发</a> |
-  <a href="https://github.com/ouyangyanhuo/moyue/issues">反馈问题</a>
+  <a href="https://github.com/ouyangyanhuo/moyue/issues">反馈问题</a> |
+  <a href="README_EN.md">English</a>
 </p>
 
 墨阅以纸面排版为主，搭配 Material 3 和 Liquid Glass 控件。Markdown 和 HTML 默认用 Flutter 组件排版，长篇 Markdown 按段加载，并记住读到的位置。遇到依赖复杂样式或脚本的 HTML，可以在设置中启用系统 WebView。
@@ -28,11 +29,11 @@
 
 | 功能 | 你可以做什么 |
 | --- | --- |
-| 文档阅读 | 用目录跳转、调节字号、恢复上次阅读位置，查看 LaTeX 公式、语法高亮代码块和图片。 |
-| 本地书库 | 用多级文件夹整理文档，按关键词搜索、多选分享、拖拽移动，并把文件夹导出为 `.moyue` 文档包。 |
-| Markdown 编辑 | 边写边预览，用工具栏插入格式和图片，撤销或重做修改。编辑器会自动保存。 |
+| 文档阅读 | 用目录跳转、脚注查看（EPUB）、调节字号、纸张/覆盖翻页与拖动进度条定位、恢复上次阅读位置，查看 LaTeX 公式、语法高亮代码块、灯箱缩放图片与内联音视频。 |
+| 本地书库 | 用多级文件夹整理文档与电子书，支持长标题横滑预览、拖拽排序与移动、关键词搜索、多选分享，并把文件夹导出为 `.moyue` 文档包。 |
+| 文档编辑 | 支持实时 Markdown 与源码双模式，以及 TXT 纯文本编辑与编码切换；提供悬浮格式栏（标题、列表缩进、表格行列操作）与自动保存。 |
 | RSS / Atom | 添加 HTTPS 订阅源，在应用内阅读订阅内容。订阅只有摘要时，可尝试提取网页正文。已缓存的订阅和文章正文可离线查看。 |
-| 阅读外观 | 切换浅色、深色和阅读配色，或启用减少动效、采用灰阶图像的墨模式。界面支持简体中文和 English。 |
+| 阅读外观 | 切换浅色、深色和阅读配色，选择道林、棉浆、宣纸等纸纹与强度，或启用减少动效、采用灰阶图像的墨模式。界面支持简体中文和 English。 |
 
 ## 界面截图
 
@@ -72,8 +73,10 @@ Android 版要求 **Android 7.0（API 24）及以上**。大多数手机选择 `
 | 扩展名 | 用途 |
 | --- | --- |
 | `.md` | 阅读与编辑 Markdown。 |
+| `.txt` | 阅读与编辑纯文本文档，支持切换字符编码与分页/滚动模式。 |
+| `.epub` | 导入并本地直读 EPUB 电子书，支持书籍元数据、目录跳转、脚注弹层与跨章节书签。 |
 | `.html`、`.htm` | 阅读 HTML。 |
-| `.moyue`、`.zip` | 导入符合墨阅格式的文档包，可包含多篇文档及相对路径引用的图片等资源。 |
+| `.moyue`、`.zip` | 导入符合墨阅格式的文档包，可包含多篇文档及相对路径引用的图片、音视频等资源。 |
 
 `.moyue` 是根目录包含 `meta.json` 的 ZIP 归档（v2 格式，内置 `blobs/` 去重池与媒体 STORE 直存）。打包规则、元数据示例及导入校验见 [墨阅文档包格式 v2](docs/moyue-format-v2.md)。
 
@@ -131,7 +134,7 @@ APK 输出到 `build/app/outputs/flutter-apk/`。本地可通过 `KEYSTORE_PATH`
 
 ## 反馈与贡献
 
-欢迎通过 [GitHub Issues](https://github.com/ouyangyanhuo/moyue/issues) 报告问题或提出功能建议。报告问题时，请附上应用版本、设备型号、Android 版本和复现步骤。涉及排版或订阅解析时，可附上能够公开分享的最小示例。
+欢迎通过 [GitHub Issues](https://github.com/ouyangyanhuo/moyue/issues) 报告问题或提出功能建议（已提供中英双语 Issue 模板）。报告问题时，请按模板附上应用版本、设备型号、系统版本和复现步骤。涉及排版或订阅解析时，可附上能够公开分享的最小示例。
 
 ## 许可
 
