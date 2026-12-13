@@ -548,14 +548,15 @@ void main() {
       greaterThan(tester.getSize(cells.first).height * 2),
     );
     await tester.tapAt(rect.center);
-    await tester.pump(const Duration(milliseconds: 320));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('单元格换行'), findsOneWidget);
     expect(find.text('新增一行'), findsOneWidget);
-    final dialog = find.byType(AlertDialog);
+    expect(find.byType(AlertDialog), findsNothing);
+    final sheet = find.byKey(const ValueKey('editor-fields-action-sheet'));
+    expect(sheet, findsOneWidget);
     final controller = tester
         .widget<TextField>(
-          find.descendant(of: dialog, matching: find.byType(TextField)),
+          find.descendant(of: sheet, matching: find.byType(TextField)),
         )
         .controller!;
     controller.selection = TextSelection.collapsed(
@@ -567,7 +568,7 @@ void main() {
     await tester.tap(find.text('新增一行'));
     await tester.pump();
     expect(controller.text, endsWith('\n|  |  |'));
-    await tester.tap(find.descendant(of: dialog, matching: find.text('保存')));
+    await tester.tap(find.descendant(of: sheet, matching: find.text('保存')));
     await tester.pumpAndSettle();
     expect(c.source.text, endsWith('\n|  |  |\n后文'));
     expect(find.byType(Table), findsOneWidget);

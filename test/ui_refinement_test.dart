@@ -1014,6 +1014,124 @@ void main() {
     expect(find.byType(GlassButton), findsNothing);
     expect(find.byType(GlassGlow), findsNothing);
   });
+
+  testWidgets('Markdown 编辑器 / 快捷栏使用液态玻璃，链接/表格/代码块/数学公式使用 Action Sheet', (
+    tester,
+  ) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    Widget buildEditor({bool inkMode = false}) => DisplayPreferencesScope(
+      controller: display,
+      child: MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: buildMoyueTheme(
+          brightness: Brightness.light,
+          inkMode: inkMode,
+          seedColor: MoyuePalette.moss,
+          fontFamily: MoyueFontFamily.system,
+        ),
+        home: MarkdownEditorPage(key: ValueKey('editor-slash-test-$inkMode')),
+      ),
+    );
+
+    await tester.pumpWidget(buildEditor());
+    await tester.pumpAndSettle();
+
+    final bodyField = find.byKey(const ValueKey('editor-body-min-height'));
+    await tester.tap(bodyField);
+    await tester.pumpAndSettle();
+
+    // 1. 输入 / 打开快捷工具栏：普通模式为 premium Liquid Glass 胶囊 + 触点内发光
+    await tester.enterText(bodyField, '/');
+    await tester.pumpAndSettle();
+    final glassSlashFinder = find.byKey(
+      const ValueKey('editor-glass-slash-menu'),
+    );
+    expect(glassSlashFinder, findsOneWidget);
+    final slashGlass = tester.widget<GlassContainer>(glassSlashFinder);
+    expect(slashGlass.quality, GlassQuality.premium);
+    expect(
+      find.descendant(of: glassSlashFinder, matching: find.byType(GlassGlow)),
+      findsOneWidget,
+    );
+
+    // 2. 从 / 快捷栏点击「链接 / 表格 / 代码块 / 数学公式」，全部弹出 Action Sheet 而非 AlertDialog
+    Future<void> expectActionSheetForSlash(
+      String query,
+      String optionLabel,
+    ) async {
+      await tester.enterText(bodyField, query);
+      await tester.pumpAndSettle();
+      final slashFinder = find.byKey(const ValueKey('editor-glass-slash-menu'));
+      expect(slashFinder, findsOneWidget);
+      await tester.tap(
+        find.descendant(of: slashFinder, matching: find.text(optionLabel)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      final sheet = find.byKey(const ValueKey('editor-fields-action-sheet'));
+      expect(sheet, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('editor-fields-sheet-handle')),
+        findsOneWidget,
+      );
+      await tester.tap(find.descendant(of: sheet, matching: find.text('取消')));
+      await tester.pumpAndSettle();
+    }
+
+    await expectActionSheetForSlash('/link', '链接');
+    await expectActionSheetForSlash('/table', '表格');
+    await expectActionSheetForSlash('/code', '代码块');
+    await expectActionSheetForSlash('/math', '数学公式');
+
+    // 3. 验证通过 Action Sheet 保存链接能正确写入正文
+    await tester.enterText(bodyField, '/link');
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('editor-glass-slash-menu')),
+        matching: find.text('链接'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final linkSheet = find.byKey(const ValueKey('editor-fields-action-sheet'));
+    final linkFields = find.descendant(
+      of: linkSheet,
+      matching: find.byType(TextField),
+    );
+    expect(linkFields, findsNWidgets(2));
+    await tester.enterText(linkFields.first, '墨阅');
+    await tester.enterText(linkFields.last, 'https://moyue.app');
+    await tester.tap(find.descendant(of: linkSheet, matching: find.text('保存')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(
+      tester.widget<TextField>(bodyField).controller!.text,
+      contains('墨阅'),
+    );
+
+    // 4. 墨水模式下 / 快捷栏回退为平面边框条，不使用 GlassContainer
+    display.setMode(ReadingDisplayMode.ink);
+    await tester.pumpWidget(buildEditor(inkMode: true));
+    await tester.pump(const Duration(milliseconds: 320));
+    await tester.tap(bodyField);
+    await tester.pump();
+    await tester.enterText(bodyField, '/');
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('ink-editor-slash-menu')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('editor-glass-slash-menu')),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
 }
 
 Offset _chromeSlide(WidgetTester tester, String key) => tester

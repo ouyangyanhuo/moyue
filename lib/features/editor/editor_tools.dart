@@ -126,56 +126,155 @@ extension _EditorTools on _MarkdownEditorPageState {
           )
           .toList();
       if (actions.isEmpty) return const SizedBox.shrink();
-      return Positioned(
-        left: 16,
-        right: 16,
-        bottom:
-            math.max(
-              MediaQuery.viewPaddingOf(ctx).bottom,
-              _rawKeyboardInset.value,
-            ) +
-            70,
-        child: Material(
-          elevation: 3,
-          borderRadius: BorderRadius.circular(18),
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            height: 54,
-            child: Row(
-              children: [
-                Expanded(
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
+
+      void selectSlashItem(_Action item) {
+        _slash.value = '';
+        final b = _normalizedBodySelection().end;
+        if (b < v.length ||
+            _body.value.text.substring(b - v.length, b) != v) {
+          return;
+        }
+        _body.value.value = editRange(_body.value.text, b - v.length, b, '');
+        _runInsert(item);
+      }
+
+      final inkMode = MoyueMotion.isInkModeOf(ctx);
+      final theme = Theme.of(ctx);
+      final colors = theme.colorScheme;
+      final safeBottom = MediaQuery.viewPaddingOf(ctx).bottom;
+      final dockBottom = math.max(safeBottom + 12, _rawKeyboardInset.value + 10);
+      final bottom = dockBottom + 56;
+
+      if (inkMode) {
+        return Positioned(
+          left: 12,
+          right: 12,
+          bottom: bottom,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Material(
+                key: const ValueKey('ink-editor-slash-menu'),
+                color: colors.surface,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(4),
+                  side: BorderSide(color: colors.onSurface, width: 1),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SizedBox(
+                  height: 46,
+                  child: Row(
                     children: [
-                      for (final item in actions)
-                        TextButton.icon(
-                          icon: Icon(item.$2, size: 18),
-                          label: Text(item.$3),
-                          onPressed: () {
-                            _slash.value = '';
-                            final b = _normalizedBodySelection().end;
-                            if (b < v.length ||
-                                _body.value.text.substring(b - v.length, b) !=
-                                    v) {
-                              return;
-                            }
-                            _body.value.value = editRange(
-                              _body.value.text,
-                              b - v.length,
-                              b,
-                              '',
-                            );
-                            _runInsert(item);
-                          },
+                      Expanded(
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          children: [
+                            for (final item in actions)
+                              TextButton.icon(
+                                icon: Icon(item.$2, size: 17),
+                                label: Text(item.$3),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: colors.onSurface,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                ),
+                                onPressed: () => selectSlashItem(item),
+                              ),
+                          ],
                         ),
+                      ),
+                      Container(
+                        width: 0.8,
+                        height: 22,
+                        color: colors.onSurface.withValues(alpha: 0.25),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        color: colors.onSurface,
+                        onPressed: () => _slash.value = '',
+                      ),
                     ],
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: () => _slash.value = '',
+              ),
+            ),
+          ),
+        );
+      }
+
+      final isDark = theme.brightness == Brightness.dark;
+      final glassSettings = moyueGlassSettings(
+        ctx,
+      ).copyWith(shadowElevation: 0, shadow: const []);
+      const slashBarShape = LiquidRoundedSuperellipse(borderRadius: 23);
+
+      return Positioned(
+        left: 12,
+        right: 12,
+        bottom: bottom,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: GlassContainer(
+              key: const ValueKey('editor-glass-slash-menu'),
+              height: 46,
+              useOwnLayer: true,
+              quality: GlassQuality.premium,
+              platformViewBackdrop: false,
+              settings: glassSettings,
+              shape: slashBarShape,
+              padding: EdgeInsets.zero,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(23),
+                child: GlassGlow(
+                  clipper: const ShapeBorderClipper(shape: slashBarShape),
+                  glowColor: isDark
+                      ? const Color(0x2AFFFFFF)
+                      : const Color(0x36FFFFFF),
+                  glowRadius: 1.4,
+                  glowBlurRadius: 14.0,
+                  glowOpacity: 0.85,
+                  glowOnTapOnly: true,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: const ValueKey('editor-slash-menu-scroll'),
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final item in actions)
+                                _SlashGlassAction(
+                                  icon: item.$2,
+                                  label: item.$3,
+                                  color: colors.onSurface,
+                                  onTap: () => selectSlashItem(item),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: 0.7,
+                        height: 22,
+                        color: colors.onSurface.withValues(alpha: 0.14),
+                      ),
+                      _FormatBarGlassAction(
+                        icon: const Icon(Icons.close_rounded, size: 19),
+                        label: ctx.l10n.cancel,
+                        color: colors.onSurface,
+                        onTap: () => _slash.value = '',
+                      ),
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -189,16 +288,31 @@ extension _EditorTools on _MarkdownEditorPageState {
     bool code = false,
     bool table = false,
     bool multiline = false,
-  }) => showDialog<List<String>>(
-    context: context,
-    builder: (ctx) => _FieldsDialog(
-      title: title,
-      fields: fields,
-      code: code,
-      table: table,
-      multiline: multiline,
-    ),
-  );
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    return showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: false,
+      backgroundColor: inkMode ? colors.surface : colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(inkMode ? 6 : 22),
+        ),
+        side: inkMode
+            ? BorderSide(color: colors.onSurface, width: 1.2)
+            : BorderSide.none,
+      ),
+      builder: (_) => _EditorFieldsSheet(
+        title: title,
+        fields: fields,
+        code: code,
+        table: table,
+        multiline: multiline,
+      ),
+    );
+  }
 
   void _replace(TextSelection range, String text, {bool block = false}) {
     final raw = _body.value.text;
@@ -646,14 +760,11 @@ class _FieldsDialog extends StatefulWidget {
   const _FieldsDialog({
     required this.title,
     required this.fields,
-    this.multiline = false,
-    this.code = false,
-    this.table = false,
     this.find = false,
   });
   final String title;
   final List<(String, String)> fields;
-  final bool multiline, code, table, find;
+  final bool find;
   @override
   State<_FieldsDialog> createState() => _FieldsDialogState();
 }
@@ -688,88 +799,10 @@ class _FieldsDialogState extends State<_FieldsDialog> {
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: TextField(
                   controller: inputs[i],
-                  textInputAction: widget.multiline && i == inputs.length - 1
-                      ? TextInputAction.newline
-                      : null,
                   autofocus: widget.find ? i == 0 : i == inputs.length - 1,
                   decoration: InputDecoration(labelText: widget.fields[i].$1),
-                  minLines: widget.multiline && i == inputs.length - 1 ? 4 : 1,
-                  maxLines: widget.multiline && i == inputs.length - 1 ? 12 : 1,
-                  style: widget.multiline
-                      ? const TextStyle(fontFamily: 'monospace')
-                      : null,
                   autocorrect: false,
                   enableSuggestions: false,
-                ),
-              ),
-            if (widget.table)
-              Wrap(
-                children: [
-                  TextButton.icon(
-                    icon: const Icon(Icons.keyboard_return_rounded),
-                    label: Text(l.editorCellBreak),
-                    onPressed: () {
-                      final c = inputs.last;
-                      c.value = insertTableCellBreak(c.value);
-                    },
-                  ),
-                  TextButton.icon(
-                    icon: const Icon(Icons.playlist_add_rounded),
-                    label: Text(l.editorAddRow),
-                    onPressed: () {
-                      final c = inputs.last;
-                      c.value = insertTableRow(c.value);
-                    },
-                  ),
-                ],
-              ),
-            if (widget.code)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final token in [
-                      '  ',
-                      '()',
-                      '[]',
-                      '{}',
-                      ';',
-                      '=',
-                      '=>',
-                      '``',
-                    ])
-                      TextButton(
-                        onPressed: () {
-                          final c = inputs.last;
-                          final s = c.selection.isValid
-                              ? c.selection
-                              : TextSelection.collapsed(offset: c.text.length);
-                          final pair = const [
-                            '()',
-                            '[]',
-                            '{}',
-                            '``',
-                          ].contains(token);
-                          c.value = editRange(
-                            c.text,
-                            s.start,
-                            s.end,
-                            pair
-                                ? '${token[0]}${s.textInside(c.text)}${token[1]}'
-                                : token,
-                            caret: pair ? s.end + 1 : null,
-                          );
-                        },
-                        child: Text(token == '  ' ? '⇥' : token),
-                      ),
-                    IconButton(
-                      icon: const Icon(Icons.copy),
-                      tooltip: l.copyCode,
-                      onPressed: () => Clipboard.setData(
-                        ClipboardData(text: inputs.last.text),
-                      ),
-                    ),
-                  ],
                 ),
               ),
           ],
@@ -793,6 +826,565 @@ class _FieldsDialogState extends State<_FieldsDialog> {
         ] else
           FilledButton(onPressed: () => submit(), child: Text(l.save)),
       ],
+    );
+  }
+}
+
+class _EditorFieldsSheet extends StatefulWidget {
+  const _EditorFieldsSheet({
+    required this.title,
+    required this.fields,
+    this.multiline = false,
+    this.code = false,
+    this.table = false,
+  });
+
+  final String title;
+  final List<(String, String)> fields;
+  final bool multiline;
+  final bool code;
+  final bool table;
+
+  @override
+  State<_EditorFieldsSheet> createState() => _EditorFieldsSheetState();
+}
+
+class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
+  late final List<TextEditingController> _inputs;
+  late final List<FocusNode> _focusNodes;
+
+  @override
+  void initState() {
+    super.initState();
+    _inputs = [
+      for (final field in widget.fields)
+        TextEditingController(text: field.$2)..addListener(_onFieldChanged),
+    ];
+    _focusNodes = [
+      for (var i = 0; i < widget.fields.length; i++)
+        FocusNode()..addListener(_onFieldChanged),
+    ];
+  }
+
+  @override
+  void dispose() {
+    for (final c in _inputs) {
+      c.removeListener(_onFieldChanged);
+      c.dispose();
+    }
+    for (final f in _focusNodes) {
+      f.removeListener(_onFieldChanged);
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  void _onFieldChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _submit() {
+    Navigator.pop(context, [for (final c in _inputs) c.text]);
+  }
+
+  Widget _buildInputBox(BuildContext context, int index) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final controller = _inputs[index];
+    final focusNode = _focusNodes[index];
+    final isLast = index == _inputs.length - 1;
+    final isMultilineField = widget.multiline && isLast;
+    final label = widget.fields[index].$1;
+
+    final underlineColor = inkMode
+        ? colors.onSurface
+        : focusNode.hasFocus
+        ? colors.primary
+        : colors.outlineVariant;
+    final underlineWidth = inkMode
+        ? 1.8
+        : focusNode.hasFocus
+        ? 1.6
+        : 1.0;
+
+    final strippedFieldTheme = theme.copyWith(
+      inputDecorationTheme: const InputDecorationTheme(
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        errorBorder: InputBorder.none,
+        focusedErrorBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        contentPadding: EdgeInsets.zero,
+        isDense: true,
+      ),
+    );
+
+    const flatDecoration = InputDecoration(
+      filled: false,
+      isCollapsed: true,
+      contentPadding: EdgeInsets.zero,
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      errorBorder: InputBorder.none,
+      focusedErrorBorder: InputBorder.none,
+      disabledBorder: InputBorder.none,
+    );
+
+    final textField = Theme(
+      data: strippedFieldTheme,
+      child: TextField(
+        controller: controller,
+        focusNode: focusNode,
+        autofocus: isLast,
+        minLines: isMultilineField ? 4 : 1,
+        maxLines: isMultilineField ? 9 : 1,
+        scrollPhysics: const BouncingScrollPhysics(),
+        textInputAction: isMultilineField
+            ? TextInputAction.newline
+            : isLast
+            ? TextInputAction.done
+            : TextInputAction.next,
+        onSubmitted: isMultilineField
+            ? null
+            : (_) {
+                if (isLast) {
+                  _submit();
+                } else {
+                  _focusNodes[index + 1].requestFocus();
+                }
+              },
+        autocorrect: false,
+        enableSuggestions: false,
+        style: isMultilineField
+            ? theme.textTheme.bodyMedium?.copyWith(
+                fontFamily: 'monospace',
+                fontSize: 14,
+                height: 1.5,
+                color: colors.onSurface,
+              )
+            : theme.textTheme.bodyLarge?.copyWith(
+                fontSize: 15.5,
+                height: 1.35,
+                color: colors.onSurface,
+              ),
+        decoration: flatDecoration.copyWith(
+          hintText: label,
+          hintStyle: theme.textTheme.bodyMedium?.copyWith(
+            fontSize: 14.5,
+            color: colors.onSurfaceVariant.withValues(alpha: 0.56),
+          ),
+        ),
+      ),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 6),
+          child: Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+        Container(
+          key: ValueKey('editor-sheet-input-$index'),
+          height: isMultilineField ? null : 46,
+          decoration: BoxDecoration(
+            color: inkMode
+                ? colors.onSurface.withValues(alpha: 0.035)
+                : colors.onSurface.withValues(alpha: isDark ? 0.065 : 0.048),
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(inkMode ? 4 : 8),
+            ),
+            border: Border(
+              bottom: BorderSide(color: underlineColor, width: underlineWidth),
+            ),
+          ),
+          padding: isMultilineField
+              ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
+              : const EdgeInsets.fromLTRB(12, 0, 8, 0),
+          child: isMultilineField
+              ? textField
+              : Row(
+                  children: [
+                    Expanded(child: textField),
+                    if (controller.text.isNotEmpty)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          controller.clear();
+                          focusNode.requestFocus();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 17,
+                            color: colors.onSurfaceVariant.withValues(
+                              alpha: 0.72,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHelperChip(
+    BuildContext context, {
+    required String label,
+    required VoidCallback onTap,
+    IconData? icon,
+    String? tooltip,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final chip = Material(
+      color: inkMode
+          ? colors.surface
+          : colors.onSurface.withValues(alpha: isDark ? 0.08 : 0.06),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 8),
+        side: inkMode
+            ? BorderSide(color: colors.onSurface.withValues(alpha: 0.55))
+            : BorderSide.none,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: icon != null ? 10 : 12,
+            vertical: 7,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 16, color: colors.onSurface),
+                if (label.isNotEmpty) const SizedBox(width: 5),
+              ],
+              if (label.isNotEmpty)
+                Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (tooltip == null) return chip;
+    return Tooltip(message: tooltip, child: chip);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l = context.l10n;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final bottomPadding = keyboardBottom > 0
+        ? keyboardBottom + 14
+        : safeBottom + 18;
+    final maxBodyHeight = math.max(
+      180.0,
+      MediaQuery.sizeOf(context).height * 0.72 - keyboardBottom,
+    );
+
+    return Padding(
+      key: const ValueKey('editor-fields-action-sheet'),
+      padding: EdgeInsets.only(top: 10, bottom: bottomPadding),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              key: const ValueKey('editor-fields-sheet-handle'),
+              width: 34,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colors.onSurface.withValues(
+                  alpha: inkMode ? 0.55 : 0.18,
+                ),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: SizedBox(
+              height: 36,
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.onSurfaceVariant,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      minimumSize: const Size(48, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      l.cancel,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 15,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _submit,
+                    style: TextButton.styleFrom(
+                      foregroundColor: inkMode
+                          ? colors.onSurface
+                          : colors.primary,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      minimumSize: const Size(48, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      l.save,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: inkMode ? colors.onSurface : colors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Divider(
+            height: 1,
+            thickness: inkMode ? 0.9 : 0.7,
+            color: inkMode
+                ? colors.onSurface.withValues(alpha: 0.32)
+                : colors.outlineVariant.withValues(alpha: 0.55),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxBodyHeight),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < _inputs.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 14),
+                    _buildInputBox(context, i),
+                  ],
+                  if (widget.table) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _buildHelperChip(
+                          context,
+                          icon: Icons.keyboard_return_rounded,
+                          label: l.editorCellBreak,
+                          onTap: () {
+                            final c = _inputs.last;
+                            c.value = insertTableCellBreak(c.value);
+                          },
+                        ),
+                        _buildHelperChip(
+                          context,
+                          icon: Icons.playlist_add_rounded,
+                          label: l.editorAddRow,
+                          onTap: () {
+                            final c = _inputs.last;
+                            c.value = insertTableRow(c.value);
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (widget.code) ...[
+                    const SizedBox(height: 12),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      child: Row(
+                        children: [
+                          for (final token in [
+                            '  ',
+                            '()',
+                            '[]',
+                            '{}',
+                            ';',
+                            '=',
+                            '=>',
+                            '``',
+                          ]) ...[
+                            _buildHelperChip(
+                              context,
+                              label: token == '  ' ? '⇥' : token,
+                              onTap: () {
+                                final c = _inputs.last;
+                                final s = c.selection.isValid
+                                    ? c.selection
+                                    : TextSelection.collapsed(
+                                        offset: c.text.length,
+                                      );
+                                final pair = const [
+                                  '()',
+                                  '[]',
+                                  '{}',
+                                  '``',
+                                ].contains(token);
+                                c.value = editRange(
+                                  c.text,
+                                  s.start,
+                                  s.end,
+                                  pair
+                                      ? '${token[0]}${s.textInside(c.text)}${token[1]}'
+                                      : token,
+                                  caret: pair ? s.end + 1 : null,
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          _buildHelperChip(
+                            context,
+                            icon: Icons.copy_rounded,
+                            label: '',
+                            tooltip: l.copyCode,
+                            onTap: () => Clipboard.setData(
+                              ClipboardData(text: _inputs.last.text),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SlashGlassAction extends StatefulWidget {
+  const _SlashGlassAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  State<_SlashGlassAction> createState() => _SlashGlassActionState();
+}
+
+class _SlashGlassActionState extends State<_SlashGlassAction> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value || !mounted) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final reduced = moyueReduceMotionOf(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onTapDown: (_) => _setPressed(true),
+      onTapUp: (_) => _setPressed(false),
+      onTapCancel: () => _setPressed(false),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        child: AnimatedContainer(
+          duration: Duration(milliseconds: reduced ? 60 : 140),
+          curve: Curves.easeOutCubic,
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            color: _pressed
+                ? (isDark
+                      ? Colors.white.withValues(alpha: 0.18)
+                      : Colors.white.withValues(alpha: 0.48))
+                : Colors.transparent,
+            border: _pressed
+                ? Border.all(
+                    color: Colors.white.withValues(alpha: isDark ? 0.30 : 0.68),
+                    width: 0.8,
+                  )
+                : null,
+          ),
+          child: AnimatedScale(
+            scale: _pressed && !reduced ? 1.06 : 1.0,
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutBack,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(widget.icon, size: 17, color: widget.color),
+                const SizedBox(width: 6),
+                Text(
+                  widget.label,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: widget.color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
