@@ -215,6 +215,7 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   // Progress slider live scrubbing + undo-jump anchor
   double? _sliderPreviewFraction;
+  double? _lastGlassSliderLocalX;
   Timer? _scrubThrottleTimer;
   double? _pendingScrubFraction;
   bool _scrubInFlight = false;
@@ -2860,45 +2861,158 @@ class _BookReaderPageState extends State<BookReaderPage>
                                         },
                                 ),
                                 Expanded(
-                                  child: SliderTheme(
-                                    data: SliderTheme.of(context).copyWith(
-                                      trackHeight: 2.8,
-                                      activeTrackColor: progressFg,
-                                      inactiveTrackColor: progressFg.withValues(
-                                        alpha: 0.24,
-                                      ),
-                                      thumbColor: progressFg,
-                                      overlayColor: progressFg.withValues(
-                                        alpha: 0.14,
-                                      ),
-                                      thumbShape: const RoundSliderThumbShape(
-                                        enabledThumbRadius: 6.5,
-                                      ),
-                                      overlayShape:
-                                          const RoundSliderOverlayShape(
-                                            overlayRadius: 14,
+                                  child: ListenableBuilder(
+                                    listenable: _toolbarProgress,
+                                    builder: (_, _) {
+                                      final displayFraction =
+                                          (_sliderPreviewFraction ??
+                                                  _bookFraction)
+                                              .clamp(0.0, 1.0);
+                                      if (inkMode) {
+                                        return SliderTheme(
+                                          data: SliderTheme.of(context).copyWith(
+                                            trackHeight: 2.8,
+                                            activeTrackColor: progressFg,
+                                            inactiveTrackColor: progressFg
+                                                .withValues(alpha: 0.24),
+                                            thumbColor: progressFg,
+                                            overlayColor: progressFg.withValues(
+                                              alpha: 0.14,
+                                            ),
+                                            thumbShape:
+                                                const RoundSliderThumbShape(
+                                                  enabledThumbRadius: 6.5,
+                                                ),
+                                            overlayShape:
+                                                const RoundSliderOverlayShape(
+                                                  overlayRadius: 14,
+                                                ),
                                           ),
-                                    ),
-                                    child: ListenableBuilder(
-                                      listenable: _toolbarProgress,
-                                      builder: (_, _) {
-                                        final displayFraction =
-                                            _sliderPreviewFraction ??
-                                            _bookFraction;
-                                        return Slider(
-                                          key: const ValueKey(
-                                            'book-progress-slider',
+                                          child: Slider(
+                                            key: const ValueKey(
+                                              'book-progress-slider',
+                                            ),
+                                            value: displayFraction,
+                                            onChangeStart: _onSliderChangeStart,
+                                            onChanged: _onSliderChanged,
+                                            onChangeEnd: _onSliderChangeEnd,
                                           ),
-                                          value: displayFraction.clamp(
-                                            0.0,
-                                            1.0,
-                                          ),
-                                          onChangeStart: _onSliderChangeStart,
-                                          onChanged: _onSliderChanged,
-                                          onChangeEnd: _onSliderChangeEnd,
                                         );
-                                      },
-                                    ),
+                                      }
+                                      const thumbRadius = 14.0;
+                                      final overDarkImageInLight =
+                                          !isDark &&
+                                          progressFg.computeLuminance() > 0.5;
+                                      final sliderActiveColor =
+                                          overDarkImageInLight
+                                          ? Colors.white
+                                          : colors.primary;
+                                      final sliderInactiveColor =
+                                          overDarkImageInLight
+                                          ? Colors.white.withValues(alpha: 0.28)
+                                          : colors.outlineVariant.withValues(
+                                              alpha: 0.45,
+                                            );
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 2,
+                                        ),
+                                        child: LayoutBuilder(
+                                          builder: (context, constraints) {
+                                            double fractionForLocalX(
+                                              double localX,
+                                            ) {
+                                              final trackWidth = math.max(
+                                                1.0,
+                                                constraints.maxWidth -
+                                                    thumbRadius * 2,
+                                              );
+                                              final isRtl =
+                                                  Directionality.of(context) ==
+                                                  TextDirection.rtl;
+                                              final raw =
+                                                  ((localX - thumbRadius) /
+                                                          trackWidth)
+                                                      .clamp(0.0, 1.0);
+                                              return isRtl ? 1.0 - raw : raw;
+                                            }
+
+                                            return Listener(
+                                              behavior: HitTestBehavior.opaque,
+                                              onPointerDown: (e) =>
+                                                  _lastGlassSliderLocalX =
+                                                      e.localPosition.dx,
+                                              onPointerMove: (e) =>
+                                                  _lastGlassSliderLocalX =
+                                                      e.localPosition.dx,
+                                              child: GestureDetector(
+                                                key: const ValueKey(
+                                                  'book-progress-slider',
+                                                ),
+                                                behavior:
+                                                    HitTestBehavior.opaque,
+                                                onTapUp: (details) {
+                                                  final target =
+                                                      fractionForLocalX(
+                                                        details
+                                                            .localPosition
+                                                            .dx,
+                                                      );
+                                                  _onSliderChangeStart(
+                                                    displayFraction,
+                                                  );
+                                                  _onSliderChanged(target);
+                                                  _onSliderChangeEnd(target);
+                                                },
+                                                child: GlassSlider(
+                                                  value: displayFraction,
+                                                  label: zh
+                                                      ? '阅读进度'
+                                                      : 'Reading progress',
+                                                  semanticFormatterCallback:
+                                                      (v) =>
+                                                          '${(v * 100).toStringAsFixed(1)}%',
+                                                  activeColor:
+                                                      sliderActiveColor,
+                                                  inactiveColor:
+                                                      sliderInactiveColor,
+                                                  thumbColor: Colors.white,
+                                                  trackHeight: 6,
+                                                  thumbRadius: thumbRadius,
+                                                  useOwnLayer: true,
+                                                  settings: moyueGlassSettings(
+                                                    context,
+                                                  ),
+                                                  interactionBehavior: reduced
+                                                      ? GlassInteractionBehavior
+                                                            .none
+                                                      : GlassInteractionBehavior
+                                                            .full,
+                                                  onChangeStart: (v) {
+                                                    _onSliderChangeStart(v);
+                                                    final localX =
+                                                        _lastGlassSliderLocalX;
+                                                    if (localX != null) {
+                                                      _onSliderChanged(
+                                                        fractionForLocalX(
+                                                          localX,
+                                                        ),
+                                                      );
+                                                    }
+                                                  },
+                                                  onChanged: _onSliderChanged,
+                                                  onChangeEnd: (v) {
+                                                    _lastGlassSliderLocalX =
+                                                        null;
+                                                    _onSliderChangeEnd(v);
+                                                  },
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                                 IconButton(

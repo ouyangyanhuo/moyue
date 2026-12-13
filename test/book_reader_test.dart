@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:charset/charset.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
@@ -2447,6 +2448,17 @@ void main() {
             ?.color,
         Colors.white,
       );
+      expect(
+        tester
+            .widget<GlassSlider>(
+              find.descendant(
+                of: find.byKey(const ValueKey('book-progress-slider')),
+                matching: find.byType(GlassSlider),
+              ),
+            )
+            .activeColor,
+        Colors.white,
+      );
 
       sampler.onChanged(
         const ReaderOverlayTone(
@@ -2515,6 +2527,65 @@ void main() {
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(find.text('全宽重命名新书名'), findsOneWidget);
+    });
+
+    testWidgets('普通模式使用 Liquid Glass 进度条，墨水模式保持简洁原生滑块', (tester) async {
+      final bytes = Uint8List.fromList(
+        utf8.encode(
+          '第一章 测试\n${List.filled(60, '这是一段用于测试液态玻璃进度条渲染的文本。').join('\n')}',
+        ),
+      );
+      final doc = ReadingDocument(
+        id: 'txt-glass-slider',
+        title: '进度条测试',
+        content: '',
+        kind: DocumentKind.txt,
+        updatedAt: DateTime(2026),
+      );
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+
+      Widget buildApp({bool inkMode = false}) => DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: buildMoyueTheme(
+            brightness: Brightness.light,
+            inkMode: inkMode,
+            seedColor: MoyuePalette.moss,
+            fontFamily: MoyueFontFamily.system,
+          ),
+          home: BookReaderPage(document: doc, initialBytes: bytes),
+        ),
+      );
+
+      // 普通模式：工具栏进度条使用与设置页玻璃透度同款配置的 GlassSlider
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+      final glassSliderFinder = find.descendant(
+        of: find.byKey(const ValueKey('book-progress-slider')),
+        matching: find.byType(GlassSlider),
+      );
+      expect(glassSliderFinder, findsOneWidget);
+      final glassSlider = tester.widget<GlassSlider>(glassSliderFinder);
+      expect(glassSlider.trackHeight, 6);
+      expect(glassSlider.thumbRadius, 14);
+      expect(glassSlider.useOwnLayer, isTrue);
+      expect(glassSlider.settings, isNotNull);
+      expect(glassSlider.quality, isNull);
+
+      // 墨水模式：工具栏进度条回退为平面 Material Slider，不渲染 GlassSlider
+      display.setMode(ReadingDisplayMode.ink);
+      await tester.pumpWidget(buildApp(inkMode: true));
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassSlider), findsNothing);
+      expect(
+        find.byKey(const ValueKey('book-progress-slider')),
+        findsOneWidget,
+      );
+      expect(find.byType(Slider), findsOneWidget);
     });
   });
 }
