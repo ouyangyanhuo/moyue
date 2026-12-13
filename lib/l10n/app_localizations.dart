@@ -2078,11 +2078,23 @@ abstract class AppLocalizations {
   /// **'Add row'**
   String get editorAddRow;
 
+  /// No description provided for @editorDeleteRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete row'**
+  String get editorDeleteRow;
+
   /// No description provided for @editorAddColumn.
   ///
   /// In en, this message translates to:
   /// **'Add column'**
   String get editorAddColumn;
+
+  /// No description provided for @editorDeleteColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete column'**
+  String get editorDeleteColumn;
 
   /// No description provided for @editorTableHeader.
   ///

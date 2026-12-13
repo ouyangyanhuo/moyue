@@ -784,12 +784,29 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
       children: [
         Padding(
           padding: const EdgeInsets.only(left: 2, bottom: 6),
-          child: Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-              fontWeight: FontWeight.w500,
-            ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (widget.table && isLast)
+                _buildHelperChip(
+                  context,
+                  icon: Icons.keyboard_return_rounded,
+                  label: context.l10n.editorCellBreak,
+                  compact: true,
+                  onTap: () {
+                    controller.value = insertTableCellBreak(controller.value);
+                    focusNode.requestFocus();
+                  },
+                ),
+            ],
           ),
         ),
         Container(
@@ -845,41 +862,55 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
     required VoidCallback onTap,
     IconData? icon,
     String? tooltip,
+    bool enabled = true,
+    bool expand = false,
+    bool compact = false,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
     final isDark = theme.brightness == Brightness.dark;
+    final fg = enabled
+        ? colors.onSurface
+        : colors.onSurface.withValues(alpha: inkMode ? 0.32 : 0.34);
+    final bg = inkMode
+        ? colors.surface
+        : colors.onSurface.withValues(
+            alpha: enabled
+                ? (isDark ? 0.08 : 0.06)
+                : (isDark ? 0.04 : 0.03),
+          );
+    final borderColor = inkMode
+        ? colors.onSurface.withValues(alpha: enabled ? 0.55 : 0.22)
+        : Colors.transparent;
     final chip = Material(
-      color: inkMode
-          ? colors.surface
-          : colors.onSurface.withValues(alpha: isDark ? 0.08 : 0.06),
+      color: bg,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(inkMode ? 4 : 8),
-        side: inkMode
-            ? BorderSide(color: colors.onSurface.withValues(alpha: 0.55))
-            : BorderSide.none,
+        borderRadius: BorderRadius.circular(inkMode ? 4 : (expand ? 10 : 8)),
+        side: inkMode ? BorderSide(color: borderColor) : BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: icon != null ? 10 : 12,
-            vertical: 7,
+            horizontal: compact ? 9 : (icon != null ? 10 : 12),
+            vertical: compact ? 4 : (expand ? 9 : 7),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 16, color: colors.onSurface),
+                Icon(icon, size: compact ? 14 : 16, color: fg),
                 if (label.isNotEmpty) const SizedBox(width: 5),
               ],
               if (label.isNotEmpty)
                 Text(
                   label,
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: colors.onSurface,
+                    fontSize: compact ? 12 : null,
+                    color: fg,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1008,41 +1039,81 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
                   ],
                   if (widget.table) ...[
                     const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _buildHelperChip(
-                          context,
-                          icon: Icons.keyboard_return_rounded,
-                          label: l.editorCellBreak,
-                          onTap: () {
-                            final c = _inputs.last;
-                            c.value = insertTableCellBreak(c.value);
-                          },
-                        ),
-                        _buildHelperChip(
-                          context,
-                          icon: Icons.playlist_add_rounded,
-                          label: l.editorAddRow,
-                          onTap: () {
-                            final c = _inputs.last;
-                            c.value = insertTableRow(c.value);
-                          },
-                        ),
-                        _buildHelperChip(
-                          context,
-                          icon: Icons.view_column_outlined,
-                          label: l.editorAddColumn,
-                          onTap: () {
-                            final c = _inputs.last;
-                            c.value = insertTableColumn(
-                              c.value,
-                              headerLabel: l.editorTableHeader,
-                            );
-                          },
-                        ),
-                      ],
+                    Builder(
+                      builder: (context) {
+                        final tableText = _inputs.last.text;
+                        final canRemoveRow = canDeleteTableRow(tableText);
+                        final canRemoveCol = canDeleteTableColumn(tableText);
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildHelperChip(
+                                    context,
+                                    icon: Icons.add_rounded,
+                                    label: l.editorAddRow,
+                                    expand: true,
+                                    onTap: () {
+                                      final c = _inputs.last;
+                                      c.value = insertTableRow(c.value);
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _buildHelperChip(
+                                    context,
+                                    icon: Icons.remove_rounded,
+                                    label: l.editorDeleteRow,
+                                    expand: true,
+                                    enabled: canRemoveRow,
+                                    onTap: () {
+                                      final c = _inputs.last;
+                                      c.value = deleteTableRow(c.value);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildHelperChip(
+                                    context,
+                                    icon: Icons.add_rounded,
+                                    label: l.editorAddColumn,
+                                    expand: true,
+                                    onTap: () {
+                                      final c = _inputs.last;
+                                      c.value = insertTableColumn(
+                                        c.value,
+                                        headerLabel: l.editorTableHeader,
+                                      );
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _buildHelperChip(
+                                    context,
+                                    icon: Icons.remove_rounded,
+                                    label: l.editorDeleteColumn,
+                                    expand: true,
+                                    enabled: canRemoveCol,
+                                    onTap: () {
+                                      final c = _inputs.last;
+                                      c.value = deleteTableColumn(c.value);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ],
                   if (widget.code) ...[

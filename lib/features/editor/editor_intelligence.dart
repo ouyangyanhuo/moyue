@@ -296,6 +296,203 @@ TextEditingValue insertTableColumn(
   );
 }
 
+bool _isEscapedPipe(String text, int index) {
+  var slashes = 0;
+  for (var i = index - 1; i >= 0 && text.codeUnitAt(i) == 0x5C; i--) {
+    slashes++;
+  }
+  return slashes.isOdd;
+}
+
+List<String> _splitTableCells(String line) {
+  final trimmed = line.trim();
+  if (trimmed.isEmpty) return const [];
+  var start = 0;
+  var end = trimmed.length;
+  if (trimmed.startsWith('|')) start = 1;
+  if (end > start &&
+      trimmed.endsWith('|') &&
+      !_isEscapedPipe(trimmed, end - 1)) {
+    end -= 1;
+  }
+  final cells = <String>[];
+  var cellStart = start;
+  for (var i = start; i < end; i++) {
+    if (trimmed.codeUnitAt(i) == 0x7C && !_isEscapedPipe(trimmed, i)) {
+      cells.add(trimmed.substring(cellStart, i));
+      cellStart = i + 1;
+    }
+  }
+  cells.add(trimmed.substring(cellStart, end));
+  return cells;
+}
+
+(int lineIndex, int lineStart) _locateTableLine(
+  List<String> lines,
+  int cursor,
+) {
+  var offset = 0;
+  for (var i = 0; i < lines.length; i++) {
+    final end = offset + lines[i].length;
+    if (cursor <= end || i == lines.length - 1) {
+      return (i, offset);
+    }
+    offset = end + 1;
+  }
+  return (0, 0);
+}
+
+int _lineStartOffset(List<String> lines, int lineIndex) {
+  var offset = 0;
+  for (var i = 0; i < lineIndex && i < lines.length; i++) {
+    offset += lines[i].length + 1;
+  }
+  return offset;
+}
+
+/// Whether the Markdown table has more than one data row that can be removed.
+bool canDeleteTableRow(String text) {
+  final lines = text.split('\n');
+  var bodyRows = 0;
+  for (var i = 2; i < lines.length; i++) {
+    if (lines[i].trim().isNotEmpty) bodyRows++;
+  }
+  return bodyRows > 1;
+}
+
+/// Remove the current data row (or the last data row if cursor is in header),
+/// keeping header, separator, and at least one data row intact.
+TextEditingValue deleteTableRow(TextEditingValue value) {
+  final text = value.text;
+  final lines = text.split('\n');
+  final bodyIndices = <int>[
+    for (var i = 2; i < lines.length; i++)
+      if (lines[i].trim().isNotEmpty) i,
+  ];
+  if (bodyIndices.length <= 1) return value;
+
+  final cursor = value.selection.isValid
+      ? value.selection.end.clamp(0, text.length)
+      : text.length;
+  final (currentLine, _) = _locateTableLine(lines, cursor);
+  final targetLine = bodyIndices.contains(currentLine)
+      ? currentLine
+      : bodyIndices.last;
+  lines.removeAt(targetLine);
+
+  final remainingBody = <int>[
+    for (var i = 2; i < lines.length; i++)
+      if (lines[i].trim().isNotEmpty) i,
+  ];
+  final focusLine = remainingBody.lastWhere(
+    (i) => i <= targetLine,
+    orElse: () => remainingBody.first,
+  );
+  final result = lines.join('\n');
+  final focusStart = _lineStartOffset(lines, focusLine);
+  final line = lines[focusLine];
+  final pipe = line.indexOf('|');
+  final inner = pipe >= 0
+      ? (pipe + 2 <= line.length ? pipe + 2 : pipe + 1)
+      : 0;
+  final caret = (focusStart + inner).clamp(0, result.length);
+  return TextEditingValue(
+    text: result,
+    selection: TextSelection.collapsed(offset: caret),
+  );
+}
+
+/// Whether the Markdown table has more than one column that can be removed.
+bool canDeleteTableColumn(String text) {
+  if (text.trim().isEmpty) return false;
+  final lines = text.split('\n');
+  final ref = lines.length > 1 ? lines[1] : lines.first;
+  return _splitTableCells(ref).length > 1;
+}
+
+/// Remove the column under the cursor (or the last column if outside cells),
+/// keeping at least one column intact.
+TextEditingValue deleteTableColumn(TextEditingValue value) {
+  final text = value.text;
+  if (!canDeleteTableColumn(text)) return value;
+  final lines = text.split('\n');
+  final ref = lines.length > 1 ? lines[1] : lines.first;
+  final columns = _splitTableCells(ref).length;
+
+  final cursor = value.selection.isValid
+      ? value.selection.end.clamp(0, text.length)
+      : text.length;
+  final (currentLine, lineStart) = _locateTableLine(lines, cursor);
+
+  var targetCol = columns - 1;
+  final activeLine = lines[currentLine];
+  if (activeLine.trim().isNotEmpty) {
+    final local = (cursor - lineStart).clamp(0, activeLine.length);
+    final leadingSpace = activeLine.length - activeLine.trimLeft().length;
+    final hasLead =
+        leadingSpace < activeLine.length &&
+        activeLine.codeUnitAt(leadingSpace) == 0x7C;
+    final contentStart = hasLead ? leadingSpace + 1 : leadingSpace;
+    final trimmedRight = activeLine.trimRight();
+    final hasTrail =
+        trimmedRight.isNotEmpty &&
+        trimmedRight.endsWith('|') &&
+        !_isEscapedPipe(trimmedRight, trimmedRight.length - 1);
+    final contentEnd = hasTrail ? trimmedRight.length - 1 : trimmedRight.length;
+    if (local >= contentStart && local <= contentEnd) {
+      var col = 0;
+      for (var i = contentStart; i < local; i++) {
+        if (activeLine.codeUnitAt(i) == 0x7C &&
+            !_isEscapedPipe(activeLine, i)) {
+          col++;
+        }
+      }
+      if (col < columns) targetCol = col;
+    }
+  }
+
+  final updated = <String>[];
+  for (final line in lines) {
+    if (line.trim().isEmpty) {
+      updated.add(line);
+      continue;
+    }
+    final cells = _splitTableCells(line);
+    if (cells.length > 1) {
+      final removeAt = targetCol < cells.length ? targetCol : cells.length - 1;
+      cells.removeAt(removeAt);
+      updated.add('|${cells.join('|')}|');
+    } else {
+      updated.add(line);
+    }
+  }
+
+  final result = updated.join('\n');
+  final focusLine = currentLine.clamp(0, updated.length - 1);
+  final focusStart = _lineStartOffset(updated, focusLine);
+  final newLine = updated[focusLine];
+  final keptCol = targetCol < columns - 1 ? targetCol : columns - 2;
+  var caretInLine = 0;
+  if (newLine.startsWith('|')) {
+    var col = 0;
+    caretInLine = newLine.length > 1 ? 2 : 1;
+    for (var i = 1; i < newLine.length; i++) {
+      if (col == keptCol) {
+        caretInLine = i + (i < newLine.length && newLine[i] == ' ' ? 1 : 0);
+        break;
+      }
+      if (newLine.codeUnitAt(i) == 0x7C && !_isEscapedPipe(newLine, i)) {
+        col++;
+      }
+    }
+  }
+  final caret = (focusStart + caretInLine).clamp(0, result.length);
+  return TextEditingValue(
+    text: result,
+    selection: TextSelection.collapsed(offset: caret),
+  );
+}
+
 String? structuredPaste(String text) {
   final lines = text.trimRight().split(RegExp(r'\r?\n'));
   if (lines.length < 2 || lines.first.trim().startsWith('```')) return null;

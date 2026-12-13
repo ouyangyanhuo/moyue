@@ -1145,7 +1145,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorAddRow => 'Add row';
 
   @override
+  String get editorDeleteRow => 'Delete row';
+
+  @override
   String get editorAddColumn => 'Add column';
+
+  @override
+  String get editorDeleteColumn => 'Delete column';
 
   @override
   String get editorTableHeader => 'Column';
