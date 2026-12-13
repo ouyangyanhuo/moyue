@@ -243,6 +243,59 @@ TextEditingValue insertTableRow(TextEditingValue value) {
   return editRange(text, offset, offset, row, caret: offset + 3);
 }
 
+/// Append a column to every row of the Markdown table and select the new header.
+TextEditingValue insertTableColumn(
+  TextEditingValue value, {
+  String headerLabel = '列',
+}) {
+  final text = value.text;
+  if (text.trim().isEmpty) {
+    final header = '$headerLabel 1';
+    final created = '| $header |\n| --- |\n|  |';
+    return TextEditingValue(
+      text: created,
+      selection: TextSelection(baseOffset: 2, extentOffset: 2 + header.length),
+    );
+  }
+  final lines = text.split('\n');
+  final separator = lines.length > 1 ? lines[1].trim() : lines.first.trim();
+  final columns = separator
+      .replaceFirst(RegExp(r'^\|'), '')
+      .replaceFirst(RegExp(r'\|$'), '')
+      .split('|')
+      .length;
+  final newHeader = '$headerLabel ${columns + 1}';
+
+  final updated = <String>[];
+  var headerStart = 0;
+  var headerEnd = 0;
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i];
+    if (line.trim().isEmpty) {
+      updated.add(line);
+      continue;
+    }
+    final trimmed = line.trimRight();
+    final hasTrailingPipe = trimmed.endsWith('|') && !trimmed.endsWith(r'\|');
+    final prefix = hasTrailingPipe ? trimmed : '$trimmed |';
+    if (i == 0) {
+      final nextLine = '$prefix $newHeader |';
+      headerStart = prefix.length + 1;
+      headerEnd = headerStart + newHeader.length;
+      updated.add(nextLine);
+    } else if (i == 1) {
+      updated.add('$prefix --- |');
+    } else {
+      updated.add('$prefix  |');
+    }
+  }
+  final result = updated.join('\n');
+  return TextEditingValue(
+    text: result,
+    selection: TextSelection(baseOffset: headerStart, extentOffset: headerEnd),
+  );
+}
+
 String? structuredPaste(String text) {
   final lines = text.trimRight().split(RegExp(r'\r?\n'));
   if (lines.length < 2 || lines.first.trim().startsWith('```')) return null;

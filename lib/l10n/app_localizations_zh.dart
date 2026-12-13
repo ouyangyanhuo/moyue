@@ -1072,6 +1072,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorAddRow => '新增一行';
 
   @override
+  String get editorAddColumn => '新增一列';
+
+  @override
   String get editorTableHeader => '列';
 
   @override

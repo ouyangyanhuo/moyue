@@ -368,6 +368,7 @@
   "editorOriginal": "编辑原文",
   "editorCellBreak": "单元格换行",
   "editorAddRow": "新增一行",
+  "editorAddColumn": "新增一列",
   "editorTableHeader": "列",
   "editorView": "查看原图",
   "editorReplaceImage": "替换图片",

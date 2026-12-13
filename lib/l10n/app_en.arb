@@ -369,6 +369,7 @@
   "editorOriginal": "Edit Markdown source",
   "editorCellBreak": "Cell break",
   "editorAddRow": "Add row",
+  "editorAddColumn": "Add column",
   "editorTableHeader": "Column",
   "editorView": "View image",
   "editorReplaceImage": "Replace image",

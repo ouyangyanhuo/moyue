@@ -1030,6 +1030,18 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
                             c.value = insertTableRow(c.value);
                           },
                         ),
+                        _buildHelperChip(
+                          context,
+                          icon: Icons.view_column_outlined,
+                          label: l.editorAddColumn,
+                          onTap: () {
+                            final c = _inputs.last;
+                            c.value = insertTableColumn(
+                              c.value,
+                              headerLabel: l.editorTableHeader,
+                            );
+                          },
+                        ),
                       ],
                     ),
                   ],

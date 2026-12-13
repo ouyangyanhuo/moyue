@@ -1600,6 +1600,7 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
 
   EditorKeyboardController? _keyboard;
   double _lastSettledInset = 0;
+  double _formatBarScrollOffset = 0;
   bool _hasInset = false;
   bool _dismissingWithKeyboard = false;
 
@@ -1776,6 +1777,9 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
                   onInsertImage: widget.onInsertImage,
                   onHideKeyboard: liveInset > 0 ? widget.onHideKeyboard : null,
                   importingImage: widget.importingImage,
+                  initialScrollOffset: _formatBarScrollOffset,
+                  onScrollOffsetChanged: (offset) =>
+                      _formatBarScrollOffset = offset,
                 ),
               ],
             ),
@@ -2124,12 +2128,16 @@ class _FormatBar extends StatefulWidget {
     required this.onInsertImage,
     required this.onHideKeyboard,
     required this.importingImage,
+    required this.initialScrollOffset,
+    required this.onScrollOffsetChanged,
   });
   final LiveMarkdownController editor;
   final ValueChanged<MdStyle> onFormat;
   final VoidCallback onInsertImage;
   final VoidCallback? onHideKeyboard;
   final bool importingImage;
+  final double initialScrollOffset;
+  final ValueChanged<double> onScrollOffsetChanged;
 
   @override
   State<_FormatBar> createState() => _FormatBarState();
@@ -2138,11 +2146,13 @@ class _FormatBar extends StatefulWidget {
 class _FormatBarState extends State<_FormatBar> {
   static bool _playedPeekHint = false;
 
-  late final ScrollController _scrollController = ScrollController()
-    ..addListener(_syncFadeEdges);
+  late final ScrollController _scrollController = ScrollController(
+    initialScrollOffset: widget.initialScrollOffset,
+  )..addListener(_handleScroll);
   bool _showLeftFade = false;
   bool _showRightFade = false;
   bool _userScrolled = false;
+  bool _runningPeekHint = false;
   Timer? _peekStartTimer;
 
   @override
@@ -2159,9 +2169,17 @@ class _FormatBarState extends State<_FormatBar> {
   void dispose() {
     _peekStartTimer?.cancel();
     _scrollController
-      ..removeListener(_syncFadeEdges)
+      ..removeListener(_handleScroll)
       ..dispose();
     super.dispose();
+  }
+
+  void _handleScroll() {
+    if (!mounted || !_scrollController.hasClients) return;
+    if (!_runningPeekHint) {
+      widget.onScrollOffsetChanged(_scrollController.offset);
+    }
+    _syncFadeEdges();
   }
 
   void _syncFadeEdges() {
@@ -2178,7 +2196,7 @@ class _FormatBarState extends State<_FormatBar> {
   }
 
   void _maybeSchedulePeekHint() {
-    if (_playedPeekHint || !mounted) return;
+    if (_playedPeekHint || widget.initialScrollOffset > 0 || !mounted) return;
     if (MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context)) {
       return;
     }
@@ -2190,6 +2208,7 @@ class _FormatBarState extends State<_FormatBar> {
     _peekStartTimer = Timer(const Duration(milliseconds: 220), () {
       if (!mounted || _userScrolled || !_scrollController.hasClients) return;
       final target = math.min(24.0, _scrollController.position.maxScrollExtent);
+      _runningPeekHint = true;
       unawaited(
         _scrollController
             .animateTo(
@@ -2206,6 +2225,9 @@ class _FormatBarState extends State<_FormatBar> {
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
               );
+            })
+            .whenComplete(() {
+              _runningPeekHint = false;
             }),
       );
     });
@@ -2300,6 +2322,8 @@ class _FormatBarState extends State<_FormatBar> {
             children: [
               Expanded(
                 child: SingleChildScrollView(
+                  key: const ValueKey('editor-format-bar-scroll'),
+                  controller: _scrollController,
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Row(mainAxisSize: MainAxisSize.min, children: actions),
