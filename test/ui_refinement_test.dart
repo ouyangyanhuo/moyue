@@ -1015,117 +1015,128 @@ void main() {
     expect(find.byType(GlassGlow), findsNothing);
   });
 
-  testWidgets('Markdown 编辑器 / 快捷栏使用液态玻璃，链接/表格/代码块/数学公式使用 Action Sheet', (
-    tester,
-  ) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
+  testWidgets(
+    'Markdown 编辑器列表缩进浮窗使用液态玻璃，链接/表格/代码块/数学公式通过常驻栏弹出 Action Sheet',
+    (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
 
-    Widget buildEditor({bool inkMode = false}) => DisplayPreferencesScope(
-      controller: display,
-      child: MaterialApp(
-        locale: const Locale('zh'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: buildMoyueTheme(
-          brightness: Brightness.light,
-          inkMode: inkMode,
-          seedColor: MoyuePalette.moss,
-          fontFamily: MoyueFontFamily.system,
+      Widget buildEditor({bool inkMode = false}) => DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: buildMoyueTheme(
+            brightness: Brightness.light,
+            inkMode: inkMode,
+            seedColor: MoyuePalette.moss,
+            fontFamily: MoyueFontFamily.system,
+          ),
+          home: MarkdownEditorPage(
+            key: ValueKey('editor-toolbar-test-$inkMode'),
+          ),
         ),
-        home: MarkdownEditorPage(key: ValueKey('editor-slash-test-$inkMode')),
-      ),
-    );
-
-    await tester.pumpWidget(buildEditor());
-    await tester.pumpAndSettle();
-
-    final bodyField = find.byKey(const ValueKey('editor-body-min-height'));
-    await tester.tap(bodyField);
-    await tester.pumpAndSettle();
-
-    // 1. 输入 / 打开快捷工具栏：普通模式为 premium Liquid Glass 胶囊 + 触点内发光
-    await tester.enterText(bodyField, '/');
-    await tester.pumpAndSettle();
-    final glassSlashFinder = find.byKey(
-      const ValueKey('editor-glass-slash-menu'),
-    );
-    expect(glassSlashFinder, findsOneWidget);
-    final slashGlass = tester.widget<GlassContainer>(glassSlashFinder);
-    expect(slashGlass.quality, GlassQuality.premium);
-    expect(
-      find.descendant(of: glassSlashFinder, matching: find.byType(GlassGlow)),
-      findsOneWidget,
-    );
-
-    // 2. 从 / 快捷栏点击「表格 / 代码块 / 数学公式」，以及常驻工具栏点击「链接」，均弹出 Action Sheet
-    Future<void> expectActionSheetForSlash(
-      String query,
-      String optionLabel,
-    ) async {
-      await tester.enterText(bodyField, query);
-      await tester.pumpAndSettle();
-      final slashFinder = find.byKey(const ValueKey('editor-glass-slash-menu'));
-      expect(slashFinder, findsOneWidget);
-      await tester.tap(
-        find.descendant(of: slashFinder, matching: find.text(optionLabel)),
       );
+
+      await tester.pumpWidget(buildEditor());
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
-      final sheet = find.byKey(const ValueKey('editor-fields-action-sheet'));
-      expect(sheet, findsOneWidget);
+
+      final bodyField = find.byKey(const ValueKey('editor-body-min-height'));
+      await tester.tap(bodyField);
+      await tester.pumpAndSettle();
+
+      // 1. 输入 / 不再弹出斜杠菜单，列表缩进浮窗在非列表行保持隐藏
+      await tester.enterText(bodyField, '/');
+      await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('editor-fields-sheet-handle')),
+        find.byKey(const ValueKey('editor-glass-list-indent-pill')),
+        findsNothing,
+      );
+
+      // 2. 光标进入列表后，在常驻工具栏上方弹出独立 Liquid Glass 列表缩进胶囊
+      await tester.enterText(bodyField, '- 列表项');
+      await tester.pumpAndSettle();
+      final glassIndentFinder = find.byKey(
+        const ValueKey('editor-glass-list-indent-pill'),
+      );
+      expect(glassIndentFinder, findsOneWidget);
+      final indentGlass = tester.widget<GlassContainer>(glassIndentFinder);
+      expect(indentGlass.quality, GlassQuality.premium);
+      expect(
+        find.descendant(
+          of: glassIndentFinder,
+          matching: find.byType(GlassGlow),
+        ),
         findsOneWidget,
       );
-      await tester.tap(find.descendant(of: sheet, matching: find.text('取消')));
+
+      // 3. 从常驻工具栏点击「代码块 / 表格 / 数学公式 / 链接」，均弹出 Action Sheet
+      await tester.enterText(bodyField, '');
       await tester.pumpAndSettle();
-    }
+      Future<void> expectActionSheetForToolbarIcon(IconData icon) async {
+        final target = find.byIcon(icon);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        final sheet = find.byKey(const ValueKey('editor-fields-action-sheet'));
+        expect(sheet, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('editor-fields-sheet-handle')),
+          findsOneWidget,
+        );
+        await tester.tap(find.descendant(of: sheet, matching: find.text('取消')));
+        await tester.pumpAndSettle();
+      }
 
-    await expectActionSheetForSlash('/table', '表格');
-    await expectActionSheetForSlash('/code', '代码块');
-    await expectActionSheetForSlash('/math', '数学公式');
+      await expectActionSheetForToolbarIcon(Icons.data_object);
+      await expectActionSheetForToolbarIcon(Icons.table_chart_outlined);
+      await expectActionSheetForToolbarIcon(Icons.functions);
 
-    // 3. 验证通过常驻工具栏「链接」打开 Action Sheet 并写入正文
-    await tester.enterText(bodyField, '');
-    await tester.pump();
-    await tester.tap(find.byIcon(Icons.link_rounded));
-    await tester.pumpAndSettle();
-    final linkSheet = find.byKey(const ValueKey('editor-fields-action-sheet'));
-    final linkFields = find.descendant(
-      of: linkSheet,
-      matching: find.byType(TextField),
-    );
-    expect(linkFields, findsNWidgets(2));
-    await tester.enterText(linkFields.first, '墨阅');
-    await tester.enterText(linkFields.last, 'https://moyue.app');
-    await tester.tap(find.descendant(of: linkSheet, matching: find.text('保存')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 320));
-    expect(
-      tester.widget<TextField>(bodyField).controller!.text,
-      contains('墨阅'),
-    );
+      // 验证「链接」通过 Action Sheet 写入正文
+      final linkIcon = find.byIcon(Icons.link_rounded);
+      await tester.ensureVisible(linkIcon);
+      await tester.pumpAndSettle();
+      await tester.tap(linkIcon);
+      await tester.pumpAndSettle();
+      final linkSheet = find.byKey(const ValueKey('editor-fields-action-sheet'));
+      final linkFields = find.descendant(
+        of: linkSheet,
+        matching: find.byType(TextField),
+      );
+      expect(linkFields, findsNWidgets(2));
+      await tester.enterText(linkFields.first, '墨阅');
+      await tester.enterText(linkFields.last, 'https://moyue.app');
+      await tester.tap(find.descendant(of: linkSheet, matching: find.text('保存')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(
+        tester.widget<TextField>(bodyField).controller!.text,
+        contains('墨阅'),
+      );
 
-    // 4. 墨水模式下 / 快捷栏回退为平面边框条，不使用 GlassContainer
-    display.setMode(ReadingDisplayMode.ink);
-    await tester.pumpWidget(buildEditor(inkMode: true));
-    await tester.pump(const Duration(milliseconds: 320));
-    await tester.tap(bodyField);
-    await tester.pump();
-    await tester.enterText(bodyField, '/');
-    await tester.pump();
-    expect(
-      find.byKey(const ValueKey('ink-editor-slash-menu')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('editor-glass-slash-menu')),
-      findsNothing,
-    );
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump();
-  });
+      // 4. 墨水模式下列表缩进浮窗回退为平面边框条，不使用 GlassContainer
+      display.setMode(ReadingDisplayMode.ink);
+      await tester.pumpWidget(buildEditor(inkMode: true));
+      await tester.pump(const Duration(milliseconds: 320));
+      await tester.tap(bodyField);
+      await tester.pump();
+      await tester.enterText(bodyField, '- 墨水列表');
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('ink-editor-list-indent-pill')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('editor-glass-list-indent-pill')),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
 }
 
 Offset _chromeSlide(WidgetTester tester, String key) => tester

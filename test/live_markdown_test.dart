@@ -411,13 +411,18 @@ void main() {
     expect(e.source.selection.start, offset + 2);
   });
 
-  testWidgets('斜杠标题命令不会将数字或指令留在正文', (tester) async {
+  testWidgets('常驻工具栏标题按钮循环切换 H1/H2/H3，不将标记留在正文', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
     final body = find.byType(TextField).last;
-    await tester.enterText(body, '/h3');
+    await tester.tap(body);
     await tester.pump();
-    await tester.tap(find.textContaining('H3'));
+    await tester.tap(find.text('H'));
     await tester.pump();
+    await tester.tap(find.text('H1'));
+    await tester.pump();
+    await tester.tap(find.text('H2'));
+    await tester.pump();
+    expect(find.text('H3'), findsOneWidget);
     final e =
         tester.widget<TextField>(body).controller! as LiveMarkdownController;
     input(e, '三级标题');
@@ -463,12 +468,14 @@ void main() {
     expect(e.source.text, contains('[ ]'));
     await tester.pumpWidget(const SizedBox());
   });
-  testWidgets('斜杠菜单过滤并插入，源码模式显示完整标记', (tester) async {
+  testWidgets('常驻工具栏插入待办，源码模式显示完整标记', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
     final body = find.byType(TextField).last;
-    await tester.enterText(body, '/task');
+    await tester.tap(body);
     await tester.pump();
-    await tester.tap(find.text('待办事项'));
+    final taskButton = find.byIcon(Icons.check_box_outlined);
+    await tester.ensureVisible(taskButton);
+    await tester.tap(taskButton);
     await tester.pump();
     final e =
         tester.widget<TextField>(body).controller! as LiveMarkdownController;

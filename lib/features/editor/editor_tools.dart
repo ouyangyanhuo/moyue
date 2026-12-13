@@ -1,48 +1,37 @@
 part of 'editor_page.dart';
 
-typedef _Action = (MdStyle?, IconData, String);
+typedef _Action = (MdStyle, IconData, String);
 
-List<_Action> _toolbarItems(BuildContext context, Set<MdStyle> active) {
+List<List<_Action>> _toolbarGroups(BuildContext context) {
   final l = context.l10n;
-  final list = active.any(
-    const {MdStyle.list, MdStyle.task, MdStyle.ordered}.contains,
-  );
   return [
-    (MdStyle.heading, Icons.title_rounded, l.heading),
-    (MdStyle.bold, Icons.format_bold_rounded, l.bold),
-    (MdStyle.italic, Icons.format_italic_rounded, l.italic),
-    if (list) ...[
-      (MdStyle.outdent, Icons.format_indent_decrease, l.editorOutdent),
-      (MdStyle.indent, Icons.format_indent_increase, l.editorIndent),
+    [
+      (MdStyle.heading, Icons.title_rounded, l.heading),
+      (MdStyle.bold, Icons.format_bold_rounded, l.bold),
+      (MdStyle.italic, Icons.format_italic_rounded, l.italic),
+      (MdStyle.strike, Icons.strikethrough_s, l.editorStrike),
+      (MdStyle.code, Icons.code_rounded, l.code),
     ],
-    (MdStyle.quote, Icons.format_quote_rounded, l.quote),
-    (MdStyle.list, Icons.format_list_bulleted_rounded, l.list),
-    (MdStyle.link, Icons.link_rounded, l.link),
-    (MdStyle.code, Icons.code_rounded, l.code),
-    (MdStyle.image, Icons.image_outlined, l.image),
-    (null, Icons.add_circle_outline, l.editorInsert),
-    (MdStyle.task, Icons.check_box_outlined, l.editorTask),
-    (MdStyle.ordered, Icons.format_list_numbered, l.editorOrdered),
-    (MdStyle.strike, Icons.strikethrough_s, l.editorStrike),
+    [
+      (MdStyle.list, Icons.format_list_bulleted_rounded, l.list),
+      (MdStyle.ordered, Icons.format_list_numbered, l.editorOrdered),
+      (MdStyle.task, Icons.check_box_outlined, l.editorTask),
+      (MdStyle.quote, Icons.format_quote_rounded, l.quote),
+    ],
+    [
+      (MdStyle.image, Icons.image_outlined, l.image),
+      (MdStyle.link, Icons.link_rounded, l.link),
+    ],
+    [
+      (MdStyle.fence, Icons.data_object, l.editorFence),
+      (MdStyle.table, Icons.table_chart_outlined, l.editorTable),
+      (MdStyle.math, Icons.functions, l.editorMath),
+      (MdStyle.rule, Icons.horizontal_rule, l.editorRule),
+    ],
   ];
 }
 
 extension _EditorTools on _MarkdownEditorPageState {
-  List<_Action> get _inserts {
-    final l = context.l10n;
-    return [
-      for (final level in [1, 2, 3])
-        (MdStyle.heading, Icons.title_rounded, 'H$level  ${l.heading}'),
-      (MdStyle.task, Icons.check_box_outlined, l.editorTask),
-      (MdStyle.table, Icons.table_chart_outlined, l.editorTable),
-      (MdStyle.fence, Icons.data_object, l.editorFence),
-      (MdStyle.math, Icons.functions, l.editorMath),
-      (MdStyle.rule, Icons.horizontal_rule, l.editorRule),
-      (MdStyle.quote, Icons.format_quote_rounded, l.quote),
-      (MdStyle.ordered, Icons.format_list_numbered, l.editorOrdered),
-    ];
-  }
-
   Future<int?> _choose(String title, List<(IconData, String)> options) =>
       showModalBottomSheet<int>(
         context: context,
@@ -89,195 +78,6 @@ extension _EditorTools on _MarkdownEditorPageState {
     final title = options[selected];
     _title.value.value = editRange('', 0, 0, title);
   }
-
-  Future<void> _insertMenu() async {
-    final items = _inserts;
-    final selected = await _choose(context.l10n.editorInsert, [
-      for (final item in items) (item.$2, item.$3),
-    ]);
-    if (!mounted || selected == null) return;
-    _runInsert(items[selected]);
-  }
-
-  void _runInsert(_Action action) {
-    if (action.$1 == MdStyle.heading) {
-      _bodyFocus.requestFocus();
-      _editor.toggle(MdStyle.heading, headingLevel: int.parse(action.$3[1]));
-    } else {
-      _applyFormat(action.$1!);
-    }
-  }
-
-  Widget _slashMenu() => ListenableBuilder(
-    listenable: Listenable.merge([_slash, _bodyFocus, _rawKeyboardInset]),
-    builder: (ctx, child) {
-      final v = _slash.value;
-      if (!_bodyFocus.hasFocus || v.isEmpty) return const SizedBox.shrink();
-      final q = v.substring(1).toLowerCase();
-      final actions = _inserts
-          .where(
-            (e) =>
-                e.$3.toLowerCase().contains(q) ||
-                e.$1!.name.startsWith(q) ||
-                e.$1 == MdStyle.fence && 'code'.startsWith(q),
-          )
-          .toList();
-      if (actions.isEmpty) return const SizedBox.shrink();
-
-      void selectSlashItem(_Action item) {
-        _slash.value = '';
-        final b = _normalizedBodySelection().end;
-        if (b < v.length ||
-            _body.value.text.substring(b - v.length, b) != v) {
-          return;
-        }
-        _body.value.value = editRange(_body.value.text, b - v.length, b, '');
-        _runInsert(item);
-      }
-
-      final inkMode = MoyueMotion.isInkModeOf(ctx);
-      final theme = Theme.of(ctx);
-      final colors = theme.colorScheme;
-      final safeBottom = MediaQuery.viewPaddingOf(ctx).bottom;
-      final dockBottom = math.max(safeBottom + 12, _rawKeyboardInset.value + 10);
-      final bottom = dockBottom + 56;
-
-      if (inkMode) {
-        return Positioned(
-          left: 12,
-          right: 12,
-          bottom: bottom,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Material(
-                key: const ValueKey('ink-editor-slash-menu'),
-                color: colors.surface,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(4),
-                  side: BorderSide(color: colors.onSurface, width: 1),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SizedBox(
-                  height: 46,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          children: [
-                            for (final item in actions)
-                              TextButton.icon(
-                                icon: Icon(item.$2, size: 17),
-                                label: Text(item.$3),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: colors.onSurface,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                  ),
-                                ),
-                                onPressed: () => selectSlashItem(item),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        width: 0.8,
-                        height: 22,
-                        color: colors.onSurface.withValues(alpha: 0.25),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        color: colors.onSurface,
-                        onPressed: () => _slash.value = '',
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-
-      final isDark = theme.brightness == Brightness.dark;
-      final glassSettings = moyueGlassSettings(
-        ctx,
-      ).copyWith(shadowElevation: 0, shadow: const []);
-      const slashBarShape = LiquidRoundedSuperellipse(borderRadius: 23);
-
-      return Positioned(
-        left: 12,
-        right: 12,
-        bottom: bottom,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: GlassContainer(
-              key: const ValueKey('editor-glass-slash-menu'),
-              height: 46,
-              useOwnLayer: true,
-              quality: GlassQuality.premium,
-              platformViewBackdrop: false,
-              settings: glassSettings,
-              shape: slashBarShape,
-              padding: EdgeInsets.zero,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(23),
-                child: GlassGlow(
-                  clipper: const ShapeBorderClipper(shape: slashBarShape),
-                  glowColor: isDark
-                      ? const Color(0x2AFFFFFF)
-                      : const Color(0x36FFFFFF),
-                  glowRadius: 1.4,
-                  glowBlurRadius: 14.0,
-                  glowOpacity: 0.85,
-                  glowOnTapOnly: true,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          key: const ValueKey('editor-slash-menu-scroll'),
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (final item in actions)
-                                _SlashGlassAction(
-                                  icon: item.$2,
-                                  label: item.$3,
-                                  color: colors.onSurface,
-                                  onTap: () => selectSlashItem(item),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Container(
-                        width: 0.7,
-                        height: 22,
-                        color: colors.onSurface.withValues(alpha: 0.14),
-                      ),
-                      _FormatBarGlassAction(
-                        icon: const Icon(Icons.close_rounded, size: 19),
-                        label: ctx.l10n.cancel,
-                        color: colors.onSurface,
-                        onTap: () => _slash.value = '',
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
 
   Future<List<String>?> _fields(
     String title,
@@ -477,7 +277,6 @@ extension _EditorTools on _MarkdownEditorPageState {
   }
 
   void _tapBody(Offset point) {
-    _slash.value = '';
     if (!_editor.live || !_editor.value.composing.isCollapsed) return;
     final render = _bodyFocus.context
         ?.findAncestorStateOfType<EditableTextState>()
@@ -1298,89 +1097,6 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SlashGlassAction extends StatefulWidget {
-  const _SlashGlassAction({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  State<_SlashGlassAction> createState() => _SlashGlassActionState();
-}
-
-class _SlashGlassActionState extends State<_SlashGlassAction> {
-  bool _pressed = false;
-
-  void _setPressed(bool value) {
-    if (_pressed == value || !mounted) return;
-    setState(() => _pressed = value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final reduced = moyueReduceMotionOf(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      onTapDown: (_) => _setPressed(true),
-      onTapUp: (_) => _setPressed(false),
-      onTapCancel: () => _setPressed(false),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-        child: AnimatedContainer(
-          duration: Duration(milliseconds: reduced ? 60 : 140),
-          curve: Curves.easeOutCubic,
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            color: _pressed
-                ? (isDark
-                      ? Colors.white.withValues(alpha: 0.18)
-                      : Colors.white.withValues(alpha: 0.48))
-                : Colors.transparent,
-            border: _pressed
-                ? Border.all(
-                    color: Colors.white.withValues(alpha: isDark ? 0.30 : 0.68),
-                    width: 0.8,
-                  )
-                : null,
-          ),
-          child: AnimatedScale(
-            scale: _pressed && !reduced ? 1.06 : 1.0,
-            duration: const Duration(milliseconds: 140),
-            curve: Curves.easeOutBack,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(widget.icon, size: 17, color: widget.color),
-                const SizedBox(width: 6),
-                Text(
-                  widget.label,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
-                    color: widget.color,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

@@ -457,6 +457,8 @@ class LiveMarkdownController extends TextEditingController {
   final cache = ParagraphCache();
   final history = UndoHistoryController();
   final active = ValueNotifier<Set<MdStyle>>({});
+  final activeHeadingLevel = ValueNotifier<int>(0);
+  final canOutdentList = ValueNotifier<bool>(false);
   final _past = <TextEditingValue>[], _future = <TextEditingValue>[];
   late TextEditingValue _last;
   late EditProjection projection;
@@ -640,9 +642,13 @@ class LiveMarkdownController extends TextEditingController {
       pos == 0 ? 0 : source.text.lastIndexOf('\n', pos - 1) + 1,
       pos,
     );
-    final marker = linePrefix.firstMatch(left)?[0]?.trimLeft() ?? '';
+    final fullPrefix = linePrefix.firstMatch(left)?[0] ?? '';
+    final marker = fullPrefix.trimLeft();
     final styles = <MdStyle>{..._pending};
-    if (marker.startsWith('#')) styles.add(MdStyle.heading);
+    final headingLevel = marker.startsWith('#')
+        ? marker.trim().length.clamp(1, 6)
+        : 0;
+    if (headingLevel > 0) styles.add(MdStyle.heading);
     if (marker.startsWith('>')) styles.add(MdStyle.quote);
     if (marker.contains('[')) {
       styles.add(MdStyle.task);
@@ -666,6 +672,16 @@ class LiveMarkdownController extends TextEditingController {
     if (!active.value.containsAll(styles) ||
         styles.length != active.value.length) {
       active.value = styles;
+    }
+    if (activeHeadingLevel.value != headingLevel) {
+      activeHeadingLevel.value = headingLevel;
+    }
+    final inList = styles.any(
+      const {MdStyle.list, MdStyle.ordered, MdStyle.task}.contains,
+    );
+    final hasIndent = inList && fullPrefix.length > marker.length;
+    if (canOutdentList.value != hasIndent) {
+      canOutdentList.value = hasIndent;
     }
   }
 
@@ -927,6 +943,21 @@ class LiveMarkdownController extends TextEditingController {
     _ => '',
   };
 
+  /// Cycles heading level on the active line: body -> H1 -> H2 -> H3 -> body.
+  void cycleHeading() {
+    final current = activeHeadingLevel.value;
+    if (current <= 0) {
+      toggle(MdStyle.heading, headingLevel: 1);
+    } else if (current == 1) {
+      toggle(MdStyle.heading, headingLevel: 2);
+    } else if (current == 2) {
+      toggle(MdStyle.heading, headingLevel: 3);
+    } else {
+      // Passing the active level removes the heading marker cleanly.
+      toggle(MdStyle.heading, headingLevel: current);
+    }
+  }
+
   void toggle(MdStyle kind, {int headingLevel = 2}) {
     commitComposition();
     final raw = source.text;
@@ -1152,6 +1183,8 @@ class LiveMarkdownController extends TextEditingController {
     source.removeListener(_sourceChanged);
     history.dispose();
     active.dispose();
+    activeHeadingLevel.dispose();
+    canOutdentList.dispose();
     window.dispose();
     super.dispose();
   }

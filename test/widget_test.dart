@@ -599,10 +599,16 @@ void main() {
       const TextSelection(baseOffset: 0, extentOffset: 2),
     );
 
-    await tester.tap(find.byIcon(Icons.title_rounded));
+    await tester.tap(find.text('H'));
+    await tester.pump();
+    expect(body.controller!.text, '# 正文');
+    await tester.tap(find.text('H1'));
     await tester.pump();
     expect(body.controller!.text, '## 正文');
-    await tester.tap(find.byIcon(Icons.title_rounded));
+    await tester.tap(find.text('H2'));
+    await tester.pump();
+    expect(body.controller!.text, '### 正文');
+    await tester.tap(find.text('H3'));
     await tester.pump();
     expect(body.controller!.text, '正文');
     expect(body.focusNode!.hasFocus, isTrue);

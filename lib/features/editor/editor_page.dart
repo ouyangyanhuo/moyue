@@ -141,7 +141,6 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
   late LiveMarkdownController _editor;
   final _caret = RestorableInt(-1);
   final _draftMeta = RestorableStringN(null);
-  final _slash = ValueNotifier<String>('');
   Timer? _titleTimer;
   List<String> _titles = const [];
   String? _sample;
@@ -267,7 +266,6 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         }
       });
     };
-    _editor.onSlash = (v) => _slash.value = v;
     _editor.onStructuredPaste = _offerConversion;
     _lastTitleText = _title.value.text;
     _lastBodyText = _body.value.text;
@@ -400,7 +398,6 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     _autosaveTimer?.cancel();
     _editorMessageTimer?.cancel();
     _titleTimer?.cancel();
-    _slash.dispose();
     _editor.dispose();
     _draftMeta.dispose();
     _caret.dispose();
@@ -789,7 +786,6 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                   ),
                   _EditorKeyboardDock(
                     editor: _editor,
-                    onInsert: _insertMenu,
                     enabled: _mode.value == 0,
                     titleFocus: _titleFocus,
                     bodyFocus: _bodyFocus,
@@ -801,7 +797,6 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                     onHideKeyboard: _hideKeyboard,
                     importingImage: _importingImage,
                   ),
-                  if (_mode.value == 0) _slashMenu(),
                   ValueListenableBuilder<double>(
                     valueListenable: _rawKeyboardInset,
                     builder: (context, keyboardInset, _) {
@@ -1166,7 +1161,9 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
 
   void _applyFormat(MdStyle format) {
     _bodyFocus.requestFocus();
-    if (const {
+    if (format == MdStyle.heading) {
+      _editor.cycleHeading();
+    } else if (const {
       MdStyle.image,
       MdStyle.link,
       MdStyle.math,
@@ -1576,7 +1573,6 @@ class _EditorKeyboardDock extends StatefulWidget {
     required this.rawKeyboardInset,
     required this.onKeyboardSettledOpen,
     required this.editor,
-    required this.onInsert,
     required this.onFormat,
     required this.onInsertImage,
     required this.onHideKeyboard,
@@ -1590,7 +1586,6 @@ class _EditorKeyboardDock extends StatefulWidget {
   final ValueNotifier<double> rawKeyboardInset;
   final ValueChanged<double> onKeyboardSettledOpen;
   final LiveMarkdownController editor;
-  final VoidCallback onInsert;
   final ValueChanged<MdStyle> onFormat;
   final VoidCallback onInsertImage;
   final VoidCallback onHideKeyboard;
@@ -1746,23 +1741,54 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
     }
 
     final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
-    final bar = ValueListenableBuilder<Set<MdStyle>>(
-      valueListenable: widget.editor.active,
-      builder: (_, styles, child) => _FormatBar(
-        editor: widget.editor,
-        onInsert: widget.onInsert,
-        onFormat: widget.onFormat,
-        onInsertImage: widget.onInsertImage,
-        onHideKeyboard: liveInset > 0 ? widget.onHideKeyboard : null,
-        importingImage: widget.importingImage,
-      ),
+    final dockContent = ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.editor.active,
+        widget.editor.activeHeadingLevel,
+        widget.editor.canOutdentList,
+      ]),
+      builder: (context, _) {
+        final styles = widget.editor.active.value;
+        final inList =
+            active &&
+            styles.any(
+              const {MdStyle.list, MdStyle.ordered, MdStyle.task}.contains,
+            );
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _ListIndentFloatingPill(
+                    visible: inList,
+                    canOutdent: widget.editor.canOutdentList.value,
+                    onOutdent: () => widget.onFormat(MdStyle.outdent),
+                    onIndent: () => widget.onFormat(MdStyle.indent),
+                  ),
+                ),
+                _FormatBar(
+                  editor: widget.editor,
+                  onFormat: widget.onFormat,
+                  onInsertImage: widget.onInsertImage,
+                  onHideKeyboard: liveInset > 0 ? widget.onHideKeyboard : null,
+                  importingImage: widget.importingImage,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
 
     return ValueListenableBuilder<double>(
       valueListenable: widget.rawKeyboardInset,
       child: KeyedSubtree(
         key: const ValueKey('keyboard-format-dock'),
-        child: bar,
+        child: dockContent,
       ),
       builder: (context, inset, child) {
         final bottom = math.max(safeBottom + 12, inset + 10);
@@ -1789,145 +1815,299 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
   }
 }
 
-class _FormatBar extends StatelessWidget {
-  const _FormatBar({
-    required this.editor,
-    required this.onInsert,
-    required this.onFormat,
-    required this.onInsertImage,
-    required this.onHideKeyboard,
-    required this.importingImage,
+class _ListIndentFloatingPill extends StatelessWidget {
+  const _ListIndentFloatingPill({
+    required this.visible,
+    required this.canOutdent,
+    required this.onOutdent,
+    required this.onIndent,
   });
-  final LiveMarkdownController editor;
-  final VoidCallback onInsert;
-  final ValueChanged<MdStyle> onFormat;
-  final VoidCallback onInsertImage;
-  final VoidCallback? onHideKeyboard;
-  final bool importingImage;
+
+  final bool visible;
+  final bool canOutdent;
+  final VoidCallback onOutdent;
+  final VoidCallback onIndent;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final l10n = context.l10n;
     final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final outdentLabel = isZh ? '左移' : l10n.editorOutdent;
+    final indentLabel = isZh ? '右移' : l10n.editorIndent;
+
+    if (!visible && (inkMode || reduced)) {
+      return const SizedBox.shrink();
+    }
+
+    Widget pill;
     if (inkMode) {
-      final colors = Theme.of(context).colorScheme;
-      final actions = <Widget>[
-        for (final (style, icon, label) in _toolbarItems(
-          context,
-          editor.active.value,
-        ))
-          _inkButton(
-            icon,
-            label,
-            style == null
-                ? onInsert
-                : style == MdStyle.image
-                ? onInsertImage
-                : () => onFormat(style),
+      pill = Material(
+        key: const ValueKey('ink-editor-list-indent-pill'),
+        color: colors.surface,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+          side: BorderSide(color: colors.onSurface, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          height: 40,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _ListIndentPillButton(
+                icon: Icons.format_indent_decrease_rounded,
+                label: outdentLabel,
+                semanticLabel: l10n.editorOutdent,
+                color: colors.onSurface,
+                enabled: canOutdent,
+                inkMode: true,
+                onTap: onOutdent,
+              ),
+              Container(
+                width: 0.8,
+                height: 16,
+                color: colors.onSurface.withValues(alpha: 0.28),
+              ),
+              _ListIndentPillButton(
+                icon: Icons.format_indent_increase_rounded,
+                label: indentLabel,
+                semanticLabel: l10n.editorIndent,
+                color: colors.onSurface,
+                enabled: true,
+                inkMode: true,
+                onTap: onIndent,
+              ),
+            ],
           ),
-        if (onHideKeyboard != null)
-          _inkButton(
-            Icons.keyboard_hide_rounded,
-            l10n.hideKeyboard,
-            onHideKeyboard!,
-          ),
-      ];
-      return Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Material(
-            key: const ValueKey('ink-editor-format-bar'),
-            color: colors.surface,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
-              side: BorderSide(color: colors.onSurface, width: 1),
-            ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+        ),
+      );
+    } else {
+      final isDark = theme.brightness == Brightness.dark;
+      final glassSettings = moyueGlassSettings(
+        context,
+      ).copyWith(shadowElevation: 0, shadow: const []);
+      const pillShape = LiquidRoundedSuperellipse(borderRadius: 20);
+      pill = GlassContainer(
+        key: const ValueKey('editor-glass-list-indent-pill'),
+        height: 40,
+        useOwnLayer: true,
+        quality: GlassQuality.premium,
+        platformViewBackdrop: false,
+        settings: glassSettings,
+        shape: pillShape,
+        padding: EdgeInsets.zero,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: GlassGlow(
+            clipper: const ShapeBorderClipper(shape: pillShape),
+            glowColor: isDark
+                ? const Color(0x2AFFFFFF)
+                : const Color(0x36FFFFFF),
+            glowRadius: 1.4,
+            glowBlurRadius: 14.0,
+            glowOpacity: 0.85,
+            glowOnTapOnly: true,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ListIndentPillButton(
+                    icon: Icons.format_indent_decrease_rounded,
+                    label: outdentLabel,
+                    semanticLabel: l10n.editorOutdent,
+                    color: colors.onSurface,
+                    enabled: canOutdent,
+                    inkMode: false,
+                    onTap: onOutdent,
+                  ),
+                  Container(
+                    width: 0.7,
+                    height: 16,
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    color: colors.onSurface.withValues(alpha: 0.14),
+                  ),
+                  _ListIndentPillButton(
+                    icon: Icons.format_indent_increase_rounded,
+                    label: indentLabel,
+                    semanticLabel: l10n.editorIndent,
+                    color: colors.onSurface,
+                    enabled: true,
+                    inkMode: false,
+                    onTap: onIndent,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       );
     }
 
-    final colors = Theme.of(context).colorScheme;
-    final glassSettings = moyueGlassSettings(context)
-        .copyWith(shadowElevation: 0, shadow: const []);
-    final glassItems = <Widget>[
-      for (final (style, icon, label) in _toolbarItems(
-        context,
-        editor.active.value,
-      ))
-        _FormatBarGlassAction(
-          icon: style == MdStyle.image && importingImage
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Icon(icon),
-          label: label,
-          color: colors.onSurface,
-          active: style != null && editor.active.value.contains(style),
-          enabled: style != MdStyle.image || !importingImage,
-          onTap: style == null
-              ? onInsert
-              : style == MdStyle.image
-              ? onInsertImage
-              : () => onFormat(style),
-        ),
-    ];
+    final content = visible
+        ? Padding(
+            key: const ValueKey('list-indent-pill-visible'),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: pill,
+          )
+        : const SizedBox.shrink(key: ValueKey('list-indent-pill-hidden'));
+    if (inkMode || reduced) return content;
 
-    // 将 premium 玻璃容器放在 SingleChildScrollView 外部固定渲染，
-    // 仅让内部图标行横向滚动，避免滚动视口裁剪破坏背景折射与模糊。
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    const formatBarShape = LiquidRoundedSuperellipse(borderRadius: 23);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: GlassContainer(
-          key: const ValueKey('editor-glass-format-bar'),
-          height: 46,
-          useOwnLayer: true,
-          quality: GlassQuality.premium,
-          platformViewBackdrop: false,
-          settings: glassSettings,
-          shape: formatBarShape,
-          padding: EdgeInsets.zero,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(23),
-            child: GlassGlow(
-              clipper: const ShapeBorderClipper(shape: formatBarShape),
-              glowColor: isDark
-                  ? const Color(0x2AFFFFFF)
-                  : const Color(0x36FFFFFF),
-              glowRadius: 1.4,
-              glowBlurRadius: 14.0,
-              glowOpacity: 0.85,
-              glowOnTapOnly: true,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      key: const ValueKey('editor-format-bar-scroll'),
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: glassItems,
+    return IgnorePointer(
+      ignoring: !visible,
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.bottomLeft,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.14),
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            ),
+          ),
+          child: content,
+        ),
+      ),
+    );
+  }
+}
+
+class _ListIndentPillButton extends StatefulWidget {
+  const _ListIndentPillButton({
+    required this.icon,
+    required this.label,
+    required this.semanticLabel,
+    required this.color,
+    required this.enabled,
+    required this.inkMode,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String semanticLabel;
+  final Color color;
+  final bool enabled;
+  final bool inkMode;
+  final VoidCallback onTap;
+
+  @override
+  State<_ListIndentPillButton> createState() => _ListIndentPillButtonState();
+}
+
+class _ListIndentPillButtonState extends State<_ListIndentPillButton> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value || !mounted) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final reduced = moyueReduceMotionOf(context);
+    final fg = widget.enabled
+        ? widget.color
+        : widget.color.withValues(alpha: 0.34);
+
+    if (widget.inkMode) {
+      return Semantics(
+        button: true,
+        enabled: widget.enabled,
+        label: widget.semanticLabel,
+        child: InkWell(
+          onTap: widget.enabled ? widget.onTap : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(widget.icon, size: 17, color: fg),
+                const SizedBox(width: 5),
+                Text(
+                  widget.label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: fg,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Semantics(
+      button: true,
+      enabled: widget.enabled,
+      label: widget.semanticLabel,
+      child: Tooltip(
+        message: widget.semanticLabel,
+        excludeFromSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.enabled ? widget.onTap : null,
+          onTapDown: widget.enabled ? (_) => _setPressed(true) : null,
+          onTapUp: widget.enabled ? (_) => _setPressed(false) : null,
+          onTapCancel: widget.enabled ? () => _setPressed(false) : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: AnimatedContainer(
+              duration: Duration(milliseconds: reduced ? 60 : 140),
+              curve: Curves.easeOutCubic,
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                color: _pressed
+                    ? (isDark
+                          ? Colors.white.withValues(alpha: 0.22)
+                          : Colors.white.withValues(alpha: 0.56))
+                    : Colors.transparent,
+                border: _pressed
+                    ? Border.all(
+                        color: Colors.white.withValues(
+                          alpha: isDark ? 0.34 : 0.74,
+                        ),
+                        width: 0.85,
+                      )
+                    : null,
+              ),
+              child: AnimatedScale(
+                scale: _pressed && !reduced ? 1.06 : 1.0,
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOutBack,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(widget.icon, size: 17, color: fg),
+                    const SizedBox(width: 5),
+                    Text(
+                      widget.label,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontSize: 12.5,
+                        color: fg,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                  ),
-                  if (onHideKeyboard != null)
-                    _glassItem(
-                      Icons.keyboard_hide_rounded,
-                      l10n.hideKeyboard,
-                      colors.onSurface,
-                      onHideKeyboard!,
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -1935,26 +2115,361 @@ class _FormatBar extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _inkButton(IconData icon, String tooltip, VoidCallback onPressed) =>
-      IconButton(
-        icon: Icon(icon, size: 20),
-        tooltip: tooltip,
-        onPressed: onPressed,
-        visualDensity: VisualDensity.compact,
+class _FormatBar extends StatefulWidget {
+  const _FormatBar({
+    required this.editor,
+    required this.onFormat,
+    required this.onInsertImage,
+    required this.onHideKeyboard,
+    required this.importingImage,
+  });
+  final LiveMarkdownController editor;
+  final ValueChanged<MdStyle> onFormat;
+  final VoidCallback onInsertImage;
+  final VoidCallback? onHideKeyboard;
+  final bool importingImage;
+
+  @override
+  State<_FormatBar> createState() => _FormatBarState();
+}
+
+class _FormatBarState extends State<_FormatBar> {
+  static bool _playedPeekHint = false;
+
+  late final ScrollController _scrollController = ScrollController()
+    ..addListener(_syncFadeEdges);
+  bool _showLeftFade = false;
+  bool _showRightFade = false;
+  bool _userScrolled = false;
+  Timer? _peekStartTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncFadeEdges();
+      _maybeSchedulePeekHint();
+    });
+  }
+
+  @override
+  void dispose() {
+    _peekStartTimer?.cancel();
+    _scrollController
+      ..removeListener(_syncFadeEdges)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _syncFadeEdges() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    final nextLeft = pos.pixels > 3.0;
+    final nextRight = (pos.maxScrollExtent - pos.pixels) > 3.0;
+    if (nextLeft != _showLeftFade || nextRight != _showRightFade) {
+      setState(() {
+        _showLeftFade = nextLeft;
+        _showRightFade = nextRight;
+      });
+    }
+  }
+
+  void _maybeSchedulePeekHint() {
+    if (_playedPeekHint || !mounted) return;
+    if (MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context)) {
+      return;
+    }
+    if (!_scrollController.hasClients ||
+        _scrollController.position.maxScrollExtent < 24) {
+      return;
+    }
+    _playedPeekHint = true;
+    _peekStartTimer = Timer(const Duration(milliseconds: 220), () {
+      if (!mounted || _userScrolled || !_scrollController.hasClients) return;
+      final target = math.min(24.0, _scrollController.position.maxScrollExtent);
+      unawaited(
+        _scrollController
+            .animateTo(
+              target,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+            )
+            .then<void>((_) async {
+              if (!mounted || _userScrolled || !_scrollController.hasClients) {
+                return;
+              }
+              await _scrollController.animateTo(
+                0,
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+              );
+            }),
       );
+    });
+  }
 
-  Widget _glassItem(
-    IconData icon,
-    String label,
-    Color color,
-    VoidCallback onTap,
-  ) => _FormatBarGlassAction(
-    icon: Icon(icon),
-    label: label,
-    color: color,
-    onTap: onTap,
-  );
+  Widget _buildHeadingVisual(
+    BuildContext context, {
+    required int level,
+    required Color color,
+  }) {
+    final label = level > 0 ? 'H$level' : 'H';
+    return Text(
+      label,
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+        fontSize: level > 0 ? 13 : 15,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.3,
+        height: 1.0,
+        color: color,
+      ),
+    );
+  }
+
+  Widget _wrapEdgeFade(Widget child) {
+    if (!_showLeftFade && !_showRightFade) return child;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) {
+        final w = math.max(1.0, bounds.width);
+        final edge = (24.0 / w).clamp(0.04, 0.22);
+        return LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            _showLeftFade ? Colors.transparent : Colors.black,
+            Colors.black,
+            Colors.black,
+            _showRightFade ? Colors.transparent : Colors.black,
+          ],
+          stops: [0.0, _showLeftFade ? edge : 0.0, _showRightFade ? 1.0 - edge : 1.0, 1.0],
+        ).createShader(bounds);
+      },
+      child: child,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final colors = Theme.of(context).colorScheme;
+    final groups = _toolbarGroups(context);
+    final activeStyles = widget.editor.active.value;
+    final headingLevel = widget.editor.activeHeadingLevel.value;
+
+    if (inkMode) {
+      final actions = <Widget>[
+        for (var g = 0; g < groups.length; g++) ...[
+          if (g > 0)
+            Container(
+              width: 0.8,
+              height: 18,
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              color: colors.onSurface.withValues(alpha: 0.25),
+            ),
+          for (final (style, icon, label) in groups[g])
+            _inkButton(
+              context,
+              style: style,
+              icon: icon,
+              label: label,
+              active: activeStyles.contains(style),
+              headingLevel: headingLevel,
+              onPressed: style == MdStyle.image
+                  ? widget.onInsertImage
+                  : () => widget.onFormat(style),
+            ),
+        ],
+      ];
+      return Material(
+        key: const ValueKey('ink-editor-format-bar'),
+        color: colors.surface,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+          side: BorderSide(color: colors.onSurface, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          height: 46,
+          child: Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                ),
+              ),
+              if (widget.onHideKeyboard != null) ...[
+                Container(
+                  width: 0.8,
+                  height: 22,
+                  color: colors.onSurface.withValues(alpha: 0.28),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.keyboard_hide_rounded, size: 20),
+                  tooltip: l10n.hideKeyboard,
+                  onPressed: widget.onHideKeyboard,
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    final glassSettings = moyueGlassSettings(
+      context,
+    ).copyWith(shadowElevation: 0, shadow: const []);
+    final glassItems = <Widget>[
+      for (var g = 0; g < groups.length; g++) ...[
+        if (g > 0)
+          Container(
+            width: 0.7,
+            height: 18,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            color: colors.onSurface.withValues(alpha: 0.14),
+          ),
+        for (final (style, icon, label) in groups[g])
+          _FormatBarGlassAction(
+            icon: style == MdStyle.image && widget.importingImage
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : style == MdStyle.heading
+                ? _buildHeadingVisual(
+                    context,
+                    level: headingLevel,
+                    color: colors.onSurface,
+                  )
+                : Icon(icon),
+            label: label,
+            color: colors.onSurface,
+            width: 42,
+            lensSize: 36,
+            active: activeStyles.contains(style),
+            enabled: style != MdStyle.image || !widget.importingImage,
+            onTap: style == MdStyle.image
+                ? widget.onInsertImage
+                : () => widget.onFormat(style),
+          ),
+      ],
+    ];
+
+    // 将 premium 玻璃容器放在 SingleChildScrollView 外部固定渲染，
+    // 仅让内部图标行横向滚动，避免滚动视口裁剪破坏背景折射与模糊。
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const formatBarShape = LiquidRoundedSuperellipse(borderRadius: 23);
+    return GlassContainer(
+      key: const ValueKey('editor-glass-format-bar'),
+      height: 46,
+      useOwnLayer: true,
+      quality: GlassQuality.premium,
+      platformViewBackdrop: false,
+      settings: glassSettings,
+      shape: formatBarShape,
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(23),
+        child: GlassGlow(
+          clipper: const ShapeBorderClipper(shape: formatBarShape),
+          glowColor: isDark
+              ? const Color(0x2AFFFFFF)
+              : const Color(0x36FFFFFF),
+          glowRadius: 1.4,
+          glowBlurRadius: 14.0,
+          glowOpacity: 0.85,
+          glowOnTapOnly: true,
+          child: Row(
+            children: [
+              Expanded(
+                child: NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (_) {
+                    _syncFadeEdges();
+                    return false;
+                  },
+                  child: NotificationListener<UserScrollNotification>(
+                    onNotification: (_) {
+                      _userScrolled = true;
+                      return false;
+                    },
+                    child: _wrapEdgeFade(
+                      SingleChildScrollView(
+                        key: const ValueKey('editor-format-bar-scroll'),
+                        controller: _scrollController,
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: glassItems,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.onHideKeyboard != null) ...[
+                Container(
+                  width: 0.7,
+                  height: 22,
+                  color: colors.onSurface.withValues(alpha: 0.14),
+                ),
+                _FormatBarGlassAction(
+                  icon: const Icon(Icons.keyboard_hide_rounded),
+                  label: l10n.hideKeyboard,
+                  color: colors.onSurface,
+                  width: 44,
+                  lensSize: 36,
+                  onTap: widget.onHideKeyboard!,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _inkButton(
+    BuildContext context, {
+    required MdStyle style,
+    required IconData icon,
+    required String label,
+    required bool active,
+    required int headingLevel,
+    required VoidCallback onPressed,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton(
+      icon: style == MdStyle.heading
+          ? _buildHeadingVisual(
+              context,
+              level: headingLevel,
+              color: colors.onSurface,
+            )
+          : Icon(icon, size: 20),
+      tooltip: label,
+      onPressed: onPressed,
+      style: active
+          ? IconButton.styleFrom(
+              backgroundColor: colors.onSurface.withValues(alpha: 0.12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4),
+                side: BorderSide(color: colors.onSurface, width: 0.9),
+              ),
+            )
+          : null,
+      visualDensity: VisualDensity.compact,
+    );
+  }
 }
 
 class _FormatBarGlassAction extends StatefulWidget {
@@ -1963,6 +2478,8 @@ class _FormatBarGlassAction extends StatefulWidget {
     required this.label,
     required this.color,
     required this.onTap,
+    this.width = 42,
+    this.lensSize = 36,
     this.active = false,
     this.enabled = true,
   });
@@ -1971,6 +2488,8 @@ class _FormatBarGlassAction extends StatefulWidget {
   final String label;
   final Color color;
   final VoidCallback onTap;
+  final double width;
+  final double lensSize;
   final bool active;
   final bool enabled;
 
@@ -1994,15 +2513,16 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
         ? widget.color.withValues(alpha: 0.38)
         : widget.color;
     final highlighted = widget.active || _pressed;
+    final lensRadius = widget.lensSize / 2;
     final BoxDecoration decoration;
     if (!highlighted) {
-      decoration = BoxDecoration(borderRadius: BorderRadius.circular(19));
+      decoration = BoxDecoration(borderRadius: BorderRadius.circular(lensRadius));
     } else if (isDark) {
       final topAlpha = _pressed ? 0.32 : 0.24;
       final bottomAlpha = _pressed ? 0.18 : 0.12;
       final borderAlpha = _pressed ? 0.44 : 0.34;
       decoration = BoxDecoration(
-        borderRadius: BorderRadius.circular(19),
+        borderRadius: BorderRadius.circular(lensRadius),
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -2028,7 +2548,7 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
       final bottomAlpha = _pressed ? 0.12 : 0.08;
       final borderAlpha = _pressed ? 0.88 : 0.78;
       decoration = BoxDecoration(
-        borderRadius: BorderRadius.circular(19),
+        borderRadius: BorderRadius.circular(lensRadius),
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -2065,14 +2585,14 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
           onTapUp: widget.enabled ? (_) => _setPressed(false) : null,
           onTapCancel: widget.enabled ? () => _setPressed(false) : null,
           child: SizedBox(
-            width: 46,
+            width: widget.width,
             height: 46,
             child: Center(
               child: AnimatedContainer(
                 duration: Duration(milliseconds: reduced ? 60 : 140),
                 curve: Curves.easeOutCubic,
-                width: 38,
-                height: 38,
+                width: widget.lensSize,
+                height: widget.lensSize,
                 decoration: decoration,
                 child: AnimatedScale(
                   scale: _pressed && !reduced ? 1.12 : 1.0,
@@ -2080,7 +2600,7 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
                   curve: Curves.easeOutBack,
                   child: Center(
                     child: IconTheme(
-                      data: IconThemeData(size: 22, color: effectiveColor),
+                      data: IconThemeData(size: 20, color: effectiveColor),
                       child: widget.icon,
                     ),
                   ),
