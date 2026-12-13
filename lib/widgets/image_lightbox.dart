@@ -58,7 +58,7 @@ class ImageLightbox extends StatefulWidget {
 }
 
 class _ImageLightboxState extends State<ImageLightbox>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const double _maxScale = 5;
 
   final TransformationController _transform = TransformationController();
@@ -66,6 +66,11 @@ class _ImageLightboxState extends State<ImageLightbox>
     vsync: this,
     duration: const Duration(milliseconds: 280),
   );
+  late final AnimationController _zoomAnimController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+  );
+  Animation<Matrix4>? _zoomAnimation;
   TapDownDetails? _doubleTapDetails;
   Future<ui.Image?>? _inkFuture;
   ui.Image? _inkImage;
@@ -95,6 +100,10 @@ class _ImageLightboxState extends State<ImageLightbox>
       setState(() {
         _dragOffset = Offset.lerp(_snapStartOffset, Offset.zero, t)!;
       });
+    });
+    _zoomAnimController.addListener(() {
+      final value = _zoomAnimation?.value;
+      if (value != null) _transform.value = value;
     });
   }
 
@@ -145,6 +154,7 @@ class _ImageLightboxState extends State<ImageLightbox>
 
   @override
   void dispose() {
+    _zoomAnimController.dispose();
     _snapBackController.dispose();
     _transform.dispose();
     _inkImage?.dispose();
@@ -157,29 +167,66 @@ class _ImageLightboxState extends State<ImageLightbox>
 
   double get _dragScale => 1.0 - 0.18 * _dragProgress;
 
-  void _handleDoubleTap() {
-    final targetScale = _maxScale * 0.6;
-    if (_transform.value != Matrix4.identity()) {
-      _transform.value = Matrix4.identity();
+  void _animateTransformTo(Matrix4 target) {
+    _zoomAnimController.stop();
+    if (MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context)) {
+      _transform.value = target;
       return;
     }
-    final position = _doubleTapDetails?.localPosition;
-    if (position == null) {
-      _transform.value = Matrix4.identity()
-        ..scaleByDouble(targetScale, targetScale, 1, 1);
-      return;
+    _zoomAnimation = Matrix4Tween(begin: _transform.value.clone(), end: target)
+        .animate(
+          CurvedAnimation(
+            parent: _zoomAnimController,
+            curve: MoyueMotion.continuityCurve,
+          ),
+        );
+    _zoomAnimController.duration = MoyueMotion.duration(
+      context,
+      const Duration(milliseconds: 240),
+    );
+    if (_zoomAnimController.duration == Duration.zero) {
+      _transform.value = target;
+    } else {
+      _zoomAnimController.forward(from: 0);
     }
-    _transform.value = Matrix4.identity()
-      ..translateByDouble(
-        -position.dx * (targetScale - 1),
-        -position.dy * (targetScale - 1),
-        0,
-        1,
-      )
-      ..scaleByDouble(targetScale, targetScale, 1, 1);
   }
 
-  void _handleVerticalDragStart(DragStartDetails details) {
+  void _handleDoubleTap() {
+    if (_dragging) return;
+    if (_isZoomed) {
+      _animateTransformTo(Matrix4.identity());
+      return;
+    }
+    const targetScale = _maxScale * 0.6;
+    final viewport = MediaQuery.sizeOf(context);
+    final position = _doubleTapDetails?.localPosition ??
+        Offset(viewport.width / 2, viewport.height / 2);
+    final tx = (-position.dx * (targetScale - 1)).clamp(
+      viewport.width * (1 - targetScale),
+      0.0,
+    );
+    final ty = (-position.dy * (targetScale - 1)).clamp(
+      viewport.height * (1 - targetScale),
+      0.0,
+    );
+    final target = Matrix4.identity()
+      ..translateByDouble(tx, ty, 0, 1)
+      ..scaleByDouble(targetScale, targetScale, 1, 1);
+    _animateTransformTo(target);
+  }
+
+  void _handleInteractionStart(ScaleStartDetails details) {
+    _zoomAnimController.stop();
+    if (details.pointerCount >= 2) {
+      if (_dragging || _dragOffset != Offset.zero) {
+        _snapBackController.stop();
+        setState(() {
+          _dragging = false;
+          _dragOffset = Offset.zero;
+        });
+      }
+      return;
+    }
     if (_isZoomed ||
         MoyueMotion.isInkModeOf(context) ||
         moyueReduceMotionOf(context)) {
@@ -189,40 +236,66 @@ class _ImageLightboxState extends State<ImageLightbox>
     setState(() => _dragging = true);
   }
 
-  void _handleVerticalDragUpdate(DragUpdateDetails details) {
-    if (!_dragging) return;
+  void _handleInteractionUpdate(ScaleUpdateDetails details) {
+    if (details.pointerCount >= 2 || details.scale != 1.0) {
+      if (_dragging || _dragOffset != Offset.zero) {
+        setState(() {
+          _dragging = false;
+          _dragOffset = Offset.zero;
+        });
+      }
+      return;
+    }
+    if (!_dragging || _isZoomed) return;
     setState(() {
-      _dragOffset += Offset(details.delta.dx * 0.35, details.delta.dy);
+      _dragOffset += Offset(
+        details.focalPointDelta.dx * 0.35,
+        details.focalPointDelta.dy,
+      );
     });
   }
 
-  void _handleVerticalDragEnd(DragEndDetails details) {
-    if (!_dragging) return;
-    final velocity = details.primaryVelocity ?? 0;
-    final shouldDismiss = _dragOffset.dy.abs() > 105 || velocity.abs() > 620;
-    if (shouldDismiss) {
-      final viewport = MediaQuery.sizeOf(context);
-      final dest = _fittedDestRect(viewport, widget.intrinsicSize);
-      final scale = _dragScale;
-      _dragDismissStartRect = Rect.fromCenter(
-        center: dest.center + _dragOffset,
-        width: dest.width * scale,
-        height: dest.height * scale,
-      );
+  void _handleInteractionEnd(ScaleEndDetails details) {
+    if (_dragging) {
+      // A second finger joining an active single-finger drag triggers onEnd
+      // with pointerCount > 0 right before the two-finger pinch starts.
+      if (details.pointerCount > 0) {
+        setState(() {
+          _dragging = false;
+          _dragOffset = Offset.zero;
+        });
+        return;
+      }
+      final velocity = details.velocity.pixelsPerSecond.dy;
+      final shouldDismiss = _dragOffset.dy.abs() > 105 || velocity.abs() > 620;
+      if (shouldDismiss) {
+        final viewport = MediaQuery.sizeOf(context);
+        final dest = _fittedDestRect(viewport, widget.intrinsicSize);
+        final scale = _dragScale;
+        _dragDismissStartRect = Rect.fromCenter(
+          center: dest.center + _dragOffset,
+          width: dest.width * scale,
+          height: dest.height * scale,
+        );
+        setState(() => _dragging = false);
+        moyuePopCurrentRoute(context);
+        return;
+      }
+      _snapStartOffset = _dragOffset;
       setState(() => _dragging = false);
-      moyuePopCurrentRoute(context);
+      _snapBackController.duration = MoyueMotion.duration(
+        context,
+        const Duration(milliseconds: 280),
+      );
+      if (_snapBackController.duration == Duration.zero) {
+        setState(() => _dragOffset = Offset.zero);
+      } else {
+        _snapBackController.forward(from: 0);
+      }
       return;
     }
-    _snapStartOffset = _dragOffset;
-    setState(() => _dragging = false);
-    _snapBackController.duration = MoyueMotion.duration(
-      context,
-      const Duration(milliseconds: 280),
-    );
-    if (_snapBackController.duration == Duration.zero) {
-      setState(() => _dragOffset = Offset.zero);
-    } else {
-      _snapBackController.forward(from: 0);
+    if (!_isZoomed && _transform.value != Matrix4.identity()) {
+      _transform.value = Matrix4.identity();
     }
   }
 
@@ -389,15 +462,21 @@ class _ImageLightboxState extends State<ImageLightbox>
             children: [
               Positioned.fill(
                 child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: _close,
                   onDoubleTapDown: (details) => _doubleTapDetails = details,
                   onDoubleTap: _handleDoubleTap,
-                  onVerticalDragStart: _handleVerticalDragStart,
-                  onVerticalDragUpdate: _handleVerticalDragUpdate,
-                  onVerticalDragEnd: _handleVerticalDragEnd,
                   child: InteractiveViewer(
                     transformationController: _transform,
+                    minScale: 1.0,
                     maxScale: _maxScale,
+                    panEnabled: true,
+                    scaleEnabled: true,
+                    trackpadScrollCausesScale: true,
+                    clipBehavior: Clip.none,
+                    onInteractionStart: _handleInteractionStart,
+                    onInteractionUpdate: _handleInteractionUpdate,
+                    onInteractionEnd: _handleInteractionEnd,
                     child: imageLayer,
                   ),
                 ),
