@@ -1296,7 +1296,7 @@ class _SegmentedPill extends StatelessWidget {
     final innerWidth =
         slotWidth * count + itemGap * math.max(0, count - 1);
 
-    if (!inkMode && progress == null && count >= 2 && count <= 6) {
+    if (!inkMode && count >= 2 && count <= 6) {
       final isDark = theme.brightness == Brightness.dark;
       final glassTotalWidth = slotWidth * count + outerPadding * 2;
       return SizedBox(

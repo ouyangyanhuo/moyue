@@ -1007,40 +1007,24 @@ void main() {
       // 打开目录与书签弹层，验证书签 Tab 与目录跳转
       await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
       await tester.pumpAndSettle();
-      final switcherRect = tester.getRect(
-        find.byKey(const ValueKey('book-toc-tab-switcher')),
+      final switcherFinder = find.byKey(
+        const ValueKey('book-toc-tab-switcher'),
       );
+      final switcherRect = tester.getRect(switcherFinder);
       final locateRect = tester.getRect(
         find.byKey(const ValueKey('book-toc-locate-current')),
       );
       expect(switcherRect.height, locateRect.height);
-      final tocTabBox = tester.getRect(
-        find.byKey(const ValueKey('book-toc-tab-0')),
+      expect(
+        find.descendant(
+          of: switcherFinder,
+          matching: find.byType(GlassSegmentedControl),
+        ),
+        findsOneWidget,
       );
-      final bookmarkTabBox = tester.getRect(
-        find.byKey(const ValueKey('book-toc-tab-1')),
-      );
-      final thumbBefore = tester.getRect(
-        find.byKey(const ValueKey('book-toc-tab-thumb')),
-      );
-      expect(tocTabBox.height, bookmarkTabBox.height);
-      expect(tocTabBox.width, bookmarkTabBox.width);
-      expect(bookmarkTabBox.left - tocTabBox.right, greaterThanOrEqualTo(6));
-      expect(thumbBefore.left, closeTo(tocTabBox.left, 0.5));
       expect(find.text('书签 1'), findsOneWidget);
       await tester.tap(find.text('书签 1'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 80));
-      final thumbMid = tester.getRect(
-        find.byKey(const ValueKey('book-toc-tab-thumb')),
-      );
-      expect(thumbMid.left, greaterThan(tocTabBox.left));
-      expect(thumbMid.left, lessThan(bookmarkTabBox.left));
       await tester.pumpAndSettle();
-      final thumbAfter = tester.getRect(
-        find.byKey(const ValueKey('book-toc-tab-thumb')),
-      );
-      expect(thumbAfter.left, closeTo(bookmarkTabBox.left, 0.5));
       expect(find.textContaining('清晨的微光'), findsWidgets);
 
       // 切回目录，测试倒序与跳转到第二章
