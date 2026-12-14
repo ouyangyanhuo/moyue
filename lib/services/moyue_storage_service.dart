@@ -6,6 +6,7 @@ import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
@@ -659,6 +660,12 @@ class MoyueStorageService extends ChangeNotifier {
   }
 
   Future<List<FeedSource>> loadFeedSources() => _packages.loadFeedSources();
+  Future<Map<String, IndexedFeed>> indexedFeeds(List<FeedSource> sources) async =>
+      (await _packages.index).indexedFeeds(sources);
+  Future<void> indexFeed(FeedSource source, List<FeedArticle> articles) async =>
+      (await _packages.index).indexFeed(source, articles);
+  Future<String?> indexedBody(FeedArticle article) async =>
+      (await _packages.index).indexedBody(article);
   Future<String?> readFeedXml(FeedSource source) => _packages.readFeed(source);
 
   Future<FeedSource> addFeed(FeedSource source) => _packages.saveFeed(source, '');

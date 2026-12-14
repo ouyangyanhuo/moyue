@@ -5,6 +5,7 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
 import 'package:moyue_application/features/reader/markdown_math.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -374,7 +375,13 @@ $$
     final areaFinder = find.byKey(
       const ValueKey('markdown-document-selection-area'),
     );
+    ChunkedMarkdownViewState chunks() =>
+        tester.state<ChunkedMarkdownViewState>(find.byType(ChunkedMarkdownView));
+    chunks().jumpToSection(2, sectionOffset: 125);
+    await tester.pumpAndSettle();
     final inactiveArea = tester.widget<SelectionArea>(areaFinder);
+    final beforeCopy = chunks().captureAnchor()!;
+    expect(beforeCopy.sectionIndex, 2);
     final inactiveRegion = tester.state<SelectionAreaState>(areaFinder);
     final inactiveMenu = inactiveArea.contextMenuBuilder!(
       tester.element(areaFinder),
@@ -413,11 +420,19 @@ $$
       ),
       same(selectionArea),
     );
-    selectionArea.selectableRegion.contextMenuButtonItems
+    final expandedMenu = tester.widget<SelectionArea>(areaFinder).contextMenuBuilder!(
+      tester.element(areaFinder),
+      selectionArea.selectableRegion,
+    ) as AdaptiveTextSelectionToolbar;
+    expandedMenu.buttonItems!
         .firstWhere((item) => item.type == ContextMenuButtonType.copy)
         .onPressed!();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(copiedText, contains('全文末尾标记。'));
+    expect(find.byKey(const ValueKey('markdown-whole-document-renderer')), findsNothing);
+    final restored = chunks().captureAnchor()!;
+    expect(restored.sectionIndex, beforeCopy.sectionIndex);
+    expect(restored.sectionOffset, closeTo(beforeCopy.sectionOffset, 1));
     expect(tester.takeException(), isNull);
   });
 

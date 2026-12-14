@@ -17,23 +17,16 @@ Future<void> main() async {
   ).then<void>((snapshot) {
     initialLibrary = snapshot;
   });
-  await display.load(includeSystemAppearance: false);
-
-  // Keep splash screen hold time minimal: Ink Mode needs no glass shaders at
-  // all, and Paper Mode pre-warms shaders in parallel with a short library
-  // preload budget (falling back to the already in-flight future if slower).
+  // One shared startup window. The library request continues after timeout.
   final libraryBudget = library.timeout(
     const Duration(milliseconds: 160),
     onTimeout: () {},
   );
-  if (display.isInkMode) {
-    await libraryBudget;
-  } else {
-    await Future.wait<void>([
-      LiquidGlassWidgets.initialize(),
-      libraryBudget,
-    ]);
-  }
+  await Future.wait<void>([
+    display.load(includeSystemAppearance: false),
+    LiquidGlassWidgets.initialize(),
+    libraryBudget,
+  ]);
 
   runApp(
     LiquidGlassWidgets.wrap(

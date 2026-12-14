@@ -8,11 +8,7 @@ import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
 
-/// 为 WebView 构造一个自包含 HTML 页面。
-///
-/// 导入包仍存放在应用数据目录；这里把包内 CSS、JS、图片和视频转换为
-/// data URI，使系统 WebView 在 SAF/应用私有目录规则下也能得到与源包一致
-/// 的相对资源，并保留原始 JavaScript 行为。
+/// Prefer page-scoped URLs. Inline resources when no local server exists.
 class WebViewDocumentBuilder {
   const WebViewDocumentBuilder._();
 
@@ -20,6 +16,7 @@ class WebViewDocumentBuilder {
     required String html,
     required Future<Uint8List?> Function(String source) resourceLoader,
     Future<String?> Function(String source)? mediaUrl,
+    Future<String?> Function(String source)? resourceUrl,
     required double topInset,
     required double bottomInset,
     String missingResourceLabel = '引用的资源不存在',
@@ -84,15 +81,21 @@ img, video { max-width: 100%; }
       if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) continue;
       final source = link.attributes['href']!;
       if (!_isLocal(source)) continue;
+      final url = await resourceUrl?.call(source);
+      if (url != null) {
+        link.attributes['href'] = url;
+        continue;
+      }
       final bytes = await loadResource(source);
       if (bytes == null) {
         link.remove();
         continue;
       }
-      final css = await _rewriteCssUrls(
+      final css = await rewriteCssUrls(
         decodeImportedText(bytes),
         basePath: source,
         resourceLoader: loadResource,
+        resourceUrl: resourceUrl,
         missingResourceLabel: missingResourceLabel,
       );
       link.attributes['href'] = _dataUri(
@@ -104,6 +107,11 @@ img, video { max-width: 100%; }
     for (final script in document.querySelectorAll('script[src]').toList()) {
       final source = script.attributes['src']!;
       if (!_isLocal(source)) continue;
+      final url = await resourceUrl?.call(source);
+      if (url != null) {
+        script.attributes['src'] = url;
+        continue;
+      }
       final bytes = await loadResource(source);
       if (bytes != null) {
         script.attributes['src'] = _dataUri(bytes, 'text/javascript');
@@ -113,18 +121,20 @@ img, video { max-width: 100%; }
     }
 
     for (final style in document.querySelectorAll('style')) {
-      style.text = await _rewriteCssUrls(
+      style.text = await rewriteCssUrls(
         style.text,
         basePath: '',
         resourceLoader: loadResource,
+        resourceUrl: resourceUrl,
         missingResourceLabel: missingResourceLabel,
       );
     }
     for (final element in document.querySelectorAll('[style]')) {
-      element.attributes['style'] = await _rewriteCssUrls(
+      element.attributes['style'] = await rewriteCssUrls(
         element.attributes['style']!,
         basePath: '',
         resourceLoader: loadResource,
+        resourceUrl: resourceUrl,
         missingResourceLabel: missingResourceLabel,
       );
     }
@@ -133,6 +143,16 @@ img, video { max-width: 100%; }
       for (final attribute in const ['src', 'poster']) {
         final source = element.attributes[attribute];
         if (source == null || !_isLocal(source)) continue;
+        if (resourceUrl != null && element.localName != 'script') {
+          final url = await resourceUrl(source);
+          if (url != null) {
+            element.attributes[attribute] = url;
+            if (element.localName == 'img') {
+              element.attributes.putIfAbsent('loading', () => 'lazy');
+            }
+            continue;
+          }
+        }
         if (attribute == 'src' &&
             mediaUrl != null &&
             documentMediaMimeType(Uri.tryParse(source)) != null) {
@@ -153,7 +173,7 @@ img, video { max-width: 100%; }
         if (bytes != null) {
           element.attributes[attribute] = _dataUri(
             bytes,
-            _mimeType(source, bytes: bytes),
+            mimeType(source, bytes: bytes),
           );
         } else if (element.localName == 'img' &&
             !element.attributes.containsKey('srcset') &&
@@ -208,9 +228,10 @@ img, video { max-width: 100%; }
     return document.outerHtml;
   }
 
-  static Future<String> _rewriteCssUrls(
+  static Future<String> rewriteCssUrls(
     String css, {
     required String basePath,
+    Future<String?> Function(String source)? resourceUrl,
     required Future<Uint8List?> Function(String source) resourceLoader,
     required String missingResourceLabel,
   }) async {
@@ -231,12 +252,18 @@ img, video { max-width: 100%; }
         final resolved = basePath.isEmpty
             ? raw
             : p.posix.normalize(p.posix.join(p.posix.dirname(basePath), raw));
+        final url = await resourceUrl?.call(resolved);
+        if (url != null) {
+          buffer.write('url("$url")');
+          offset = match.end;
+          continue;
+        }
         final bytes = await resourceLoader(resolved);
         if (bytes == null) {
           buffer.write('url("${_missingImageUri(missingResourceLabel)}")');
         } else {
           buffer.write(
-            'url("${_dataUri(bytes, _mimeType(resolved, bytes: bytes))}")',
+            'url("${_dataUri(bytes, mimeType(resolved, bytes: bytes))}")',
           );
         }
       }
@@ -273,7 +300,7 @@ img, video { max-width: 100%; }
     'image/svg+xml',
   );
 
-  static String _mimeType(String source, {Uint8List? bytes}) {
+  static String mimeType(String source, {Uint8List? bytes}) {
     if (bytes != null) {
       final sniffed = ImageCompressionService.sniffImageMimeType(bytes);
       if (sniffed != null) return sniffed;

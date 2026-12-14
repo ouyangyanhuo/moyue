@@ -826,6 +826,7 @@ class RssPageState extends State<RssPage>
             author: item.author,
           ),
       ];
+      unawaited(_indexFeed(refreshedSource, normalizedArticles));
       final sourceIndex = _sources.indexWhere((item) => item.id == source.id);
       if (sourceIndex >= 0) {
         _sources[sourceIndex] = refreshedSource;
@@ -910,6 +911,11 @@ class RssPageState extends State<RssPage>
     FeedArticle article, {
     Object? heroTag,
   }) async {
+    if (article.indexedBody != null) {
+      final html = await _readBody(article);
+      if (!mounted || !navContext.mounted) return;
+      if (html != null) article = article.withBody(html);
+    }
     final hasEmbeddedContent =
         (article.contentHtml?.trim().isNotEmpty ?? false) ||
         article.summary.trim().isNotEmpty;
@@ -1040,6 +1046,7 @@ class RssPageState extends State<RssPage>
                   link: article.link,
                   publishedAt: article.publishedAt,
                   contentHtml: article.contentHtml,
+                  indexedBody: article.indexedBody,
                   author: article.author,
                 )
               else
@@ -1089,6 +1096,40 @@ class RssPageState extends State<RssPage>
     }
   }
 
+  Future<void> _indexFeed(FeedSource source, List<FeedArticle> articles) async {
+    if (source.indexHash == null) return;
+    try {
+      await _storage.indexFeed(source, articles);
+    } on Object catch (error, stack) {
+      logMoyueFailure('Index feed', error, stack);
+    }
+  }
+
+  Future<String?> _readBody(FeedArticle article) async {
+    try {
+      final body = await _storage.indexedBody(article);
+      if (body != null) return body;
+    } on Object catch (error, stack) {
+      logMoyueFailure('Load indexed article', error, stack);
+    }
+    // An index can be evicted during a rename or a concurrent refresh.
+    final source = _findSourceById(article.sourceId);
+    if (source == null || source.indexHash != article.indexedBody?.hash) return null;
+    try {
+      final xml = await _storage.readFeedXml(source);
+      if (xml == null || xml.isEmpty) return null;
+      final feed = await _rssService.parseAsync(source, xml);
+      unawaited(_indexFeed(source, feed.articles));
+      final ordinal = article.indexedBody!.ordinal;
+      if (ordinal < feed.articles.length && feed.articles[ordinal].id == article.id) {
+        return feed.articles[ordinal].contentHtml;
+      }
+    } on Object catch (error, stack) {
+      logMoyueFailure('Load article from XML', error, stack);
+    }
+    return null;
+  }
+
   Future<void> _loadStoredFeeds() async {
     if (_readingStoredFeeds) return;
     _readingStoredFeeds = true;
@@ -1096,9 +1137,24 @@ class RssPageState extends State<RssPage>
     try {
       final sources = await _storage.loadFeedSources();
       if (!mounted || revision != _revision) return;
+      Map<String, IndexedFeed> cachedFeeds = const {};
+      if (sources.any((s) => s.indexHash != null)) {
+        try {
+          cachedFeeds = await _storage.indexedFeeds(sources);
+        } on Object catch (error, stack) {
+          logMoyueFailure('Load feed index', error, stack);
+        }
+        if (!mounted || revision != _revision) return;
+      }
       final hydratedSources = <FeedSource>[];
       final articles = <FeedArticle>[];
       for (final source in sources) {
+        final cached = cachedFeeds[source.id];
+        if (cached != null) {
+          hydratedSources.add(cached.source);
+          articles.addAll(cached.articles);
+          continue;
+        }
         try {
           final xml = await _storage.readFeedXml(source);
           if (!mounted || revision != _revision) return;
@@ -1108,9 +1164,9 @@ class RssPageState extends State<RssPage>
           }
           final parsed = await _rssService.parseAsync(source, xml);
           if (!mounted || revision != _revision) return;
-          hydratedSources.add(
-            source.copyWith(siteUrl: parsed.siteUrl, iconUrl: parsed.iconUrl),
-          );
+          final hydrated = source.copyWith(siteUrl: parsed.siteUrl, iconUrl: parsed.iconUrl);
+          hydratedSources.add(hydrated);
+          unawaited(_indexFeed(hydrated, parsed.articles));
           articles.addAll(parsed.articles);
         } on Object catch (error, stack) {
           logMoyueFailure('Read cached feed', error, stack);

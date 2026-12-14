@@ -80,6 +80,7 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
 
   bool get _supported =>
       !kIsWeb &&
+      WebViewPlatform.instance != null &&
       const {
         TargetPlatform.android,
         TargetPlatform.iOS,
@@ -87,9 +88,10 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
       }.contains(defaultTargetPlatform);
 
   @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The resource server needs the localized missing-image label.
+    if (_loadGeneration == 0) unawaited(_load());
   }
 
   @override
@@ -126,8 +128,6 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
   Future<void> _load() async {
     final generation = ++_loadGeneration;
     unawaited(_media?.close());
-    final loader = widget.mediaLoader;
-    final media = _media = loader == null ? null : WebViewMediaServer(loader);
     final initialProgress = widget.initialProgress;
     if (!_supported) {
       if (mounted) {
@@ -145,11 +145,17 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
         _controller = null;
       });
     }
+    final media = _media = WebViewMediaServer(
+      widget.mediaLoader ?? (_) async => null,
+      resourceLoader: widget.resourceLoader,
+      missingResourceLabel: context.l10n.referencedResourceMissing,
+    );
     try {
       final html = await WebViewDocumentBuilder.build(
         html: widget.data,
         resourceLoader: widget.resourceLoader,
-        mediaUrl: media?.register,
+        mediaUrl: widget.mediaLoader == null ? null : media.register,
+        resourceUrl: media.registerResource,
         topInset: widget.topInset,
         bottomInset: widget.bottomInset,
         missingResourceLabel: context.l10n.referencedResourceMissing,
@@ -212,7 +218,7 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
           },
           onNavigationRequest: (request) {
             final uri = Uri.tryParse(request.url);
-            final origin = media?.origin;
+            final origin = media.origin;
             if (origin != null && request.url.startsWith(origin)) {
               return uri?.path == '/'
                   ? NavigationDecision.navigate
@@ -233,9 +239,9 @@ class WebViewHtmlViewState extends State<WebViewHtmlView> {
       );
       if (!mounted || generation != _loadGeneration) return;
       _controller = controller;
-      await controller.loadHtmlString(html, baseUrl: media?.origin);
+      await controller.loadHtmlString(html, baseUrl: media.origin);
     } on Object catch (error, stack) {
-      unawaited(media?.close());
+      unawaited(media.close());
       logMoyueFailure('Initialize HTML WebView', error, stack);
       if (!mounted || generation != _loadGeneration) return;
       setState(() {

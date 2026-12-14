@@ -56,6 +56,13 @@ void main() {
     expect(player.state.position, const Duration(seconds: 30));
     expect(player.state.duration, const Duration(seconds: 90));
     expect(player.state.buffer, const Duration(seconds: 48));
+    await event('progress', id, {'position': 30250, 'buffer': 50000});
+    await event('progress', id - 1, {'position': 0, 'buffer': 0});
+    expect(player.state.position, const Duration(milliseconds: 30250));
+    expect(player.state.buffer, const Duration(seconds: 50));
+    expect(player.state.rate, 1.5);
+    expect(player.state.playing, isTrue);
+    expect(player.state.duration, const Duration(seconds: 90));
     await event('video', id, {'texture': 12, 'width': 1280, 'height': 720});
     await event('frame', id, {});
     await video.waitUntilFirstFrameRendered;

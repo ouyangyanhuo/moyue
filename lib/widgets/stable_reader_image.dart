@@ -37,7 +37,47 @@ int? readerImageDecodeWidth({
 /// Retain geometry for the session. Only visible/nearby widgets may pin
 /// encoded bytes over the LRU budget.
 class ReaderImageSessionCache {
-  ReaderImageSessionCache({this.maxEncodedBytes = 24 * 1024 * 1024});
+  ReaderImageSessionCache({
+    this.maxEncodedBytes = 24 * 1024 * 1024,
+    this.maxDecodedBytes = 40 * 1024 * 1024,
+  });
+
+  final int? maxDecodedBytes;
+  final _decoded = <_ReaderImageData, Object>{};
+  int _decodedBytes = 0;
+  int get estimatedDecodedBytes => _decodedBytes;
+
+  void _rememberDecode(Object key, _ReaderImageData data, int? width) {
+    if (maxDecodedBytes == null) {
+      data.decodedWidths.add(width);
+      return;
+    }
+    if (!identical(_entries[key]?.data, data)) return;
+    _decoded.remove(data);
+    _decoded[data] = key;
+    if (data.decodedWidths.add(width)) {
+      _decodedBytes += data.cost(width);
+    }
+    _trimDecoded();
+  }
+
+  void _forgetDecode(_ReaderImageData data) {
+    if (_decoded.remove(data) != null) {
+      for (final width in data.decodedWidths) {
+        _decodedBytes -= data.cost(width);
+      }
+    }
+    data.evictDecoded();
+  }
+
+  void _trimDecoded() {
+    final limit = maxDecodedBytes;
+    if (limit == null || _decodedBytes <= limit) return;
+    for (final data in _decoded.keys.toList(growable: false)) {
+      if (!_active.containsKey(_decoded[data])) _forgetDecode(data);
+      if (_decodedBytes <= limit) break;
+    }
+  }
 
   final int? maxEncodedBytes;
   final Map<Object, _ReaderImageCacheEntry> _entries = {};
@@ -55,7 +95,7 @@ class ReaderImageSessionCache {
   }
 
   void _retain(Object key) {
-    if (maxEncodedBytes != null) {
+    if (maxEncodedBytes != null || maxDecodedBytes != null) {
       _active.update(key, (count) => count + 1, ifAbsent: () => 1);
     }
   }
@@ -65,6 +105,7 @@ class ReaderImageSessionCache {
     if (count == null) return;
     if (count == 1) {
       _active.remove(key);
+      _trimDecoded();
       _trim();
     } else {
       _active[key] = count - 1;
@@ -81,7 +122,7 @@ class ReaderImageSessionCache {
       if (data == null) continue;
       _entries.remove(key);
       _encodedBytes -= data.bytes.length;
-      data.evictDecoded();
+      _forgetDecode(data);
       data.dispose();
       if (_encodedBytes <= limit) break;
     }
@@ -127,6 +168,8 @@ class ReaderImageSessionCache {
     }
     _entries.clear();
     _dimensions.clear();
+    _decoded.clear();
+    _decodedBytes = 0;
     _encodedBytes = 0;
   }
 }
@@ -190,6 +233,66 @@ class StableReaderImage extends StatefulWidget {
   State<StableReaderImage> createState() => _StableReaderImageState();
 }
 
+/// One scroll subscription and one post-layout pass per viewport. Faraway
+/// images skip ancestor walks and transforms until they can enter the margin.
+class _ImageViewport {
+  _ImageViewport(this.position);
+  static final _byPosition = Expando<_ImageViewport>();
+  static _ImageViewport of(ScrollPosition position) =>
+      _byPosition[position] ??= _ImageViewport(position);
+
+  final ScrollPosition position;
+  final _clients = <_StableReaderImageState>{};
+
+  // Mounts and dimension updates may arrive in bulk, before the nearest
+  // scroll position is even attached. Batch those checks as well.
+  static final _initial = <_StableReaderImageState>{};
+  static bool _initialPending = false;
+  static void enqueue(_StableReaderImageState state) {
+    _initial.add(state);
+    if (_initialPending) return;
+    _initialPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initialPending = false;
+      final batch = _initial.toList(growable: false);
+      _initial.clear();
+      for (final image in batch) {
+        if (image.mounted) image._checkVisibility();
+      }
+    });
+  }
+
+  bool _pending = false;
+  void add(_StableReaderImageState state) {
+    if (_clients.isEmpty) position.addListener(_schedule);
+    _clients.add(state);
+  }
+
+  void remove(_StableReaderImageState state) {
+    if (_clients.remove(state) && _clients.isEmpty) {
+      position.removeListener(_schedule);
+    }
+  }
+
+  void _schedule() {
+    if (_pending) return;
+    _pending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pending = false;
+      if (_clients.isEmpty || !position.hasContentDimensions) return;
+      for (final state in _clients.toList(growable: false)) {
+        if (!state.mounted || !_clients.contains(state)) continue;
+        if (state._hasEnteredViewport) {
+          state._checkDistance();
+        } else if (!_initial.contains(state) &&
+            (!position.hasPixels || !state._stillDistant(position))) {
+          state._checkVisibility();
+        }
+      }
+    });
+  }
+}
+
 class _StableReaderImageState extends State<StableReaderImage>
     with AutomaticKeepAliveClientMixin {
   final GlobalKey _imageBoxKey = GlobalKey();
@@ -198,8 +301,6 @@ class _StableReaderImageState extends State<StableReaderImage>
   final List<ScrollPosition> _scrollPositions = [];
   bool _hasEnteredViewport = false;
   bool _preparing = false;
-  _ReaderImageData? _measured;
-  bool _visibilityCheckScheduled = false;
   bool _reveal = false;
   bool _revealScheduled = false;
 
@@ -209,6 +310,13 @@ class _StableReaderImageState extends State<StableReaderImage>
 
   ScrollPosition? _watching;
   double _lastCheck = 0;
+  double _gap = 0, _lastPixels = 0, _extent = 0, _dimension = 0;
+  bool _stillDistant(ScrollPosition p) =>
+      _scrollPositions.length == 1 &&
+      _gap > 0 &&
+      p.maxScrollExtent == _extent &&
+      p.viewportDimension == _dimension &&
+      (p.pixels - _lastPixels).abs() < _gap;
   bool _pinned = false;
 
   List<ScrollPosition> _collectAncestorScrollPositions() {
@@ -227,12 +335,13 @@ class _StableReaderImageState extends State<StableReaderImage>
 
   void _clearScrollListeners() {
     for (final position in _scrollPositions) {
-      position.removeListener(_scheduleVisibilityCheck);
+      _ImageViewport.of(position).remove(this);
     }
     _scrollPositions.clear();
   }
 
   void _syncScrollListeners() {
+    _gap = 0;
     if (_hasEnteredViewport) {
       _clearScrollListeners();
       return;
@@ -240,12 +349,12 @@ class _StableReaderImageState extends State<StableReaderImage>
     final next = _collectAncestorScrollPositions();
     for (final position in _scrollPositions) {
       if (!next.contains(position)) {
-        position.removeListener(_scheduleVisibilityCheck);
+        _ImageViewport.of(position).remove(this);
       }
     }
     for (final position in next) {
       if (!_scrollPositions.contains(position)) {
-        position.addListener(_scheduleVisibilityCheck);
+        _ImageViewport.of(position).add(this);
       }
     }
     _scrollPositions
@@ -285,14 +394,16 @@ class _StableReaderImageState extends State<StableReaderImage>
   void _scheduleWatchLoaded() {
     if (!mounted ||
         !_hasEnteredViewport ||
-        widget.sessionCache?.maxEncodedBytes == null) {
+        (widget.sessionCache?.maxEncodedBytes == null &&
+            widget.sessionCache?.maxDecodedBytes == null)) {
       return;
     }
     final box = context.findRenderObject();
     if (box is RenderBox && box.attached) {
       final viewport = RenderAbstractViewport.maybeOf(box);
       _watchLoaded(
-        _viewportScrollPosition(viewport) ?? Scrollable.maybeOf(context)?.position,
+        _viewportScrollPosition(viewport) ??
+            Scrollable.maybeOf(context)?.position,
       );
       return;
     }
@@ -303,7 +414,8 @@ class _StableReaderImageState extends State<StableReaderImage>
           ? RenderAbstractViewport.maybeOf(currentBox)
           : null;
       _watchLoaded(
-        _viewportScrollPosition(viewport) ?? Scrollable.maybeOf(context)?.position,
+        _viewportScrollPosition(viewport) ??
+            Scrollable.maybeOf(context)?.position,
       );
     });
   }
@@ -317,20 +429,21 @@ class _StableReaderImageState extends State<StableReaderImage>
   void _unpin(StableReaderImage owner) {
     if (_pinned) owner.sessionCache?._release(owner.cacheKey);
     _pinned = false;
-    _watching?.removeListener(_checkDistance);
+    if (_watching != null) _ImageViewport.of(_watching!).remove(this);
     _watching = null;
   }
 
   void _watchLoaded(ScrollPosition? position) {
     if (position == null ||
-        widget.sessionCache?.maxEncodedBytes == null ||
+        (widget.sessionCache?.maxEncodedBytes == null &&
+            widget.sessionCache?.maxDecodedBytes == null) ||
         _watching == position) {
       return;
     }
-    _watching?.removeListener(_checkDistance);
+    if (_watching != null) _ImageViewport.of(_watching!).remove(this);
     _watching = position;
     _lastCheck = position.hasPixels ? position.pixels : 0;
-    position.addListener(_checkDistance);
+    _ImageViewport.of(position).add(this);
   }
 
   // Whole-document selection keeps offscreen elements mounted. Release their
@@ -344,29 +457,28 @@ class _StableReaderImageState extends State<StableReaderImage>
       return;
     }
     _lastCheck = position.pixels;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || position != _watching || !_hasEnteredViewport) return;
-      final box = context.findRenderObject();
-      if (box is! RenderBox || !box.attached || !box.hasSize) return;
-      final viewport = RenderAbstractViewport.maybeOf(box);
-      if (viewport == null) return;
-      final bounds = MatrixUtils.transformRect(
-        box.getTransformTo(viewport),
-        Offset.zero & box.size,
-      );
-      if (bounds.overlaps(
-        viewport.paintBounds.inflate(position.viewportDimension),
-      )) {
-        return;
-      }
-      _unpin(widget);
-      setState(() {
-        _hasEnteredViewport = _preparing = false;
-        _future = null;
-        _resolvedData = _measured = null;
-      });
-      _syncScrollListeners();
+
+    if (!mounted || position != _watching || !_hasEnteredViewport) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return;
+    final viewport = RenderAbstractViewport.maybeOf(box);
+    if (viewport == null) return;
+    final bounds = MatrixUtils.transformRect(
+      box.getTransformTo(viewport),
+      Offset.zero & box.size,
+    );
+    if (bounds.overlaps(
+      viewport.paintBounds.inflate(position.viewportDimension),
+    )) {
+      return;
+    }
+    _unpin(widget);
+    setState(() {
+      _hasEnteredViewport = _preparing = false;
+      _future = null;
+      _resolvedData = null;
     });
+    _syncScrollListeners();
   }
 
   @override
@@ -396,7 +508,6 @@ class _StableReaderImageState extends State<StableReaderImage>
       _resolvedData = null;
       _hasEnteredViewport = false;
       _preparing = false;
-      _measured = null;
       _reveal = false;
       _revealScheduled = false;
       _restoreCachedImage();
@@ -411,6 +522,7 @@ class _StableReaderImageState extends State<StableReaderImage>
 
   @override
   void dispose() {
+    _ImageViewport._initial.remove(this);
     _clearScrollListeners();
     _unpin(widget);
     if (widget.sessionCache == null) _resolvedData?.dispose();
@@ -421,12 +533,9 @@ class _StableReaderImageState extends State<StableReaderImage>
     final cache = widget.sessionCache;
     final cachedData = cache?._dataFor(widget.cacheKey);
     final cachedFuture = cache?._futureFor(widget.cacheKey);
+    if (widget.prepareDimensions && cachedData != null) return;
     if (cachedData != null || cachedFuture != null) _pin();
     if (cachedData != null) {
-      if (widget.prepareDimensions) {
-        _measured = cachedData;
-        return;
-      }
       _resolvedData = cachedData;
       _hasEnteredViewport = true;
       _reveal = true;
@@ -439,12 +548,7 @@ class _StableReaderImageState extends State<StableReaderImage>
   }
 
   void _scheduleVisibilityCheck() {
-    if (!mounted || _hasEnteredViewport || _visibilityCheckScheduled) return;
-    _visibilityCheckScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _visibilityCheckScheduled = false;
-      if (mounted) _checkVisibility();
-    });
+    if (mounted && !_hasEnteredViewport) _ImageViewport.enqueue(this);
   }
 
   void _checkVisibility() {
@@ -468,11 +572,22 @@ class _StableReaderImageState extends State<StableReaderImage>
       renderObject.getTransformTo(viewport),
       Offset.zero & renderObject.size,
     );
+    if (_scrollPositions.length == 1 && position == _scrollPositions.first) {
+      final axis = position.axis;
+      final rect = viewport.paintBounds;
+      _dimension = position.viewportDimension;
+      _extent = position.maxScrollExtent;
+      _lastPixels = position.pixels;
+      final distance = axis == Axis.vertical
+          ? math.max(bounds.top - rect.bottom, rect.top - bounds.bottom)
+          : math.max(bounds.left - rect.right, rect.left - bounds.right);
+      _gap = distance - (widget.prepareDimensions ? _dimension * .5 : 0);
+    }
     if (!bounds.isEmpty && bounds.overlaps(viewport.paintBounds)) {
       _beginLoad(position);
     } else if (widget.prepareDimensions &&
         !_preparing &&
-        _measured == null &&
+        widget.sessionCache?.dimensionsFor(widget.cacheKey) == null &&
         bounds.overlaps(
           viewport.paintBounds.inflate(viewport.paintBounds.height * 0.5),
         )) {
@@ -485,11 +600,13 @@ class _StableReaderImageState extends State<StableReaderImage>
         if (!mounted ||
             widget.cacheKey != key ||
             widget.sessionCache != cache ||
-            _hasEnteredViewport ||
-            data == null) {
+            _hasEnteredViewport) {
           return;
         }
-        setState(() => _measured = data);
+        // Geometry lives in the session even when encoded bytes are evicted.
+        _unpin(widget);
+        if (data == null) return;
+        setState(() => _preparing = false);
         _scheduleVisibilityCheck();
       });
     }
@@ -507,6 +624,7 @@ class _StableReaderImageState extends State<StableReaderImage>
     final cachedFuture = widget.sessionCache?._futureFor(widget.cacheKey);
     _hasEnteredViewport = true;
     _clearScrollListeners();
+    if (_watching != null) _ImageViewport.of(_watching!).add(this);
     if (cachedData != null) {
       _resolvedData = cachedData;
       _reveal = true;
@@ -556,15 +674,6 @@ class _StableReaderImageState extends State<StableReaderImage>
     final resolvedData = _resolvedData;
     if (resolvedData != null) return _buildResolved(context, resolvedData);
     if (!_hasEnteredViewport || _future == null) {
-      final measured = _measured;
-      if (measured != null) {
-        return LayoutBuilder(
-          builder: (_, constraints) => SizedBox.fromSize(
-            size: _displaySize(constraints, measured.size),
-            child: _placeholder(context),
-          ),
-        );
-      }
       return _initialPlaceholder(context);
     }
     return FutureBuilder<_ReaderImageData?>(
@@ -601,7 +710,13 @@ class _StableReaderImageState extends State<StableReaderImage>
         pixelRatio: MediaQuery.devicePixelRatioOf(context),
         fit: widget.fit,
       );
-      if (!inkMode) data.decodedWidths.add(decodeWidth);
+      if (!inkMode) {
+        widget.sessionCache?._rememberDecode(
+          widget.cacheKey,
+          data,
+          decodeWidth,
+        );
+      }
       final image = inkMode
           ? _buildInkImage(context, data, size)
           : Image.memory(
@@ -792,6 +907,10 @@ class _ReaderImageData {
   final int pixelHeight;
   Size get size => Size(pixelWidth.toDouble(), pixelHeight.toDouble());
   final decodedWidths = <int?>{};
+  int cost(int? width) {
+    final w = width ?? pixelWidth;
+    return w * (pixelHeight * w / pixelWidth).ceil() * 4;
+  }
 
   void evictDecoded() {
     for (final width in decodedWidths) {

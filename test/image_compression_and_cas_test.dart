@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/database/database_connection.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
@@ -259,6 +260,32 @@ void main() {
     tearDown(() async {
       await service.close();
       if (await temp.exists()) await temp.delete(recursive: true);
+    });
+
+    test('RSS index loads metadata before bodies and rejects stale writes', () async {
+      final source = await service.saveFeed(
+        FeedSource(id: 'feed-1', title: '源', url: Uri.parse('https://example.org/rss')),
+        'first',
+      );
+      final db = await service.index;
+      const article = FeedArticle(
+        id: 'a', sourceId: 'feed-1', sourceTitle: '源', title: '标题',
+        summary: '摘要', link: null, publishedAt: null, contentHtml: '<p>正文</p>',
+      );
+      await db.indexFeed(source, [article, article]);
+      final entries = await db.indexedFeeds(await service.loadFeedSources());
+      final items = entries[source.id]!.articles;
+      expect(items, hasLength(2));
+      expect(items.first.contentHtml, isNull);
+      expect(await db.indexedBody(items.last), article.contentHtml);
+      final updated = await service.saveFeed(source, 'second');
+      await db.indexFeed(source, [article]);
+      expect(await db.indexedFeeds([updated]), isEmpty);
+      expect(await db.indexedBody(items.first), isNull);
+      await db.indexFeed(updated, []);
+      expect((await db.indexedFeeds([updated]))[source.id]!.articles, isEmpty);
+      await service.deleteFeed(updated);
+      expect(await db.indexedFeeds([updated]), isEmpty);
     });
 
     test('跨文档插图与 RSS 附带图片共享唯一 blob，引用计数归零才物理删盘', () async {

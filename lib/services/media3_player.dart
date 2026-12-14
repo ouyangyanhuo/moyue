@@ -54,6 +54,16 @@ class Media3Player extends PlatformPlayer {
         heightController.add(height);
       case 'frame':
         _output?.firstFrame();
+      case 'progress':
+        final previous = state;
+        state = state.copyWith(
+          position: Duration(milliseconds: event['position'] as int),
+          buffer: Duration(milliseconds: event['buffer'] as int),
+        );
+        if (previous.position != state.position) {
+          positionController.add(state.position);
+        }
+        if (previous.buffer != state.buffer) bufferController.add(state.buffer);
       case 'state':
         final old = state;
         state = old.copyWith(

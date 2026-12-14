@@ -396,6 +396,34 @@ void main() {
     expect(cache.cachedBytesFor('current'), bytes);
   });
 
+  testWidgets('解码预算只释放离屏像素，仍保留原始字节', (tester) async {
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC'
+      'AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    final cache = ReaderImageSessionCache(maxDecodedBytes: 4);
+    addTearDown(cache.clear);
+    Widget image(String key) => StableReaderImage(
+      key: ValueKey(key),
+      cacheKey: key,
+      sessionCache: cache,
+      width: 40,
+      height: 40,
+      loader: () async => bytes,
+    );
+    Widget view(bool both) => MaterialApp(
+      home: Column(children: [if (both) image('old'), image('current')]),
+    );
+    await tester.pumpWidget(view(true));
+    await tester.pumpAndSettle();
+    expect(cache.estimatedDecodedBytes, 8);
+    await tester.pumpWidget(view(false));
+    await tester.pumpAndSettle();
+    expect(cache.estimatedDecodedBytes, 4);
+    expect(cache.cachedBytesFor('old'), bytes);
+    expect(cache.cachedBytesFor('current'), bytes);
+  });
+
   testWidgets('已阅图片即使 Widget 被回收也会从阅读会话缓存直接恢复', (tester) async {
     final bytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC'

@@ -1339,18 +1339,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     final ctx = _pageCaptureKey.currentContext;
     if (ctx == null) return null;
     final ro = ctx.findRenderObject();
-    if (ro is! RenderRepaintBoundary || ro.debugNeedsPaint) return null;
-    try {
-      final area = ro.size.width * ro.size.height;
-      if (area <= 0) return null;
-      final dpr = math.min(
-        MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.5),
-        math.sqrt(1500000 / area),
-      );
-      return ro.toImageSync(pixelRatio: dpr);
-    } on Object {
-      return null;
-    }
+    return ro is _PageCaptureLayer ? ro.take() : null;
   }
 
   void _finishOrClearTurnAnimation() {
@@ -1487,7 +1476,6 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
       setState(_finishOrClearTurnAnimation);
     }
-    final snapshot = _captureCurrentPageSnapshot();
     _dragSessionId++;
     _dragOrigin = (
       chapterIndex: _chapterIndex,
@@ -1503,7 +1491,6 @@ class _BookReaderPageState extends State<BookReaderPage>
       bookFraction: _bookFraction,
     );
     _pinnedContent = null;
-    _turnSnapshot = snapshot;
     _turnReduced = _reduceCoverTurnOf(context);
     _draggingPage = true;
     _dragDirection = 0;
@@ -1523,6 +1510,8 @@ class _BookReaderPageState extends State<BookReaderPage>
         _dragEdgeBounce = true;
         _disposeTurnSnapshot();
       } else {
+        // Capture before changing the page, but only after a valid turn.
+        _turnSnapshot = _captureCurrentPageSnapshot();
         _prepareTargetPageForDrag(dir, _dragSessionId);
       }
       setState(() {});
@@ -1531,7 +1520,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (_dragEdgeBounce) {
       final clampedBounce = (_dragDx * 0.16).clamp(-48.0, 48.0);
       _dragDx = clampedBounce / 0.16;
-      setState(() {});
+      _coverTurnAnim.value = clampedBounce.abs() / 48;
       return;
     }
     final raw = _dragDirection > 0 ? -_dragDx : _dragDx;
@@ -2591,8 +2580,13 @@ class _BookReaderPageState extends State<BookReaderPage>
         settings.readingMode == BookReadingMode.paged;
     final isDark = theme.brightness == Brightness.dark;
 
-    final pageSurface = RepaintBoundary(
+    final pageSurface = _PageCapture(
       key: _pageCaptureKey,
+      ratio: MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.5),
+      // EPUB images can repaint in separate child layers. Always capture
+      // their latest frame on demand, never reuse an old illustration.
+      prepare: canCoverDrag && _document.kind == DocumentKind.txt &&
+          _txtPositioned && !_draggingPage && _turnSnapshot == null,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -3912,6 +3906,81 @@ class _EpubInlineImage extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _PageCapture extends SingleChildRenderObjectWidget {
+  const _PageCapture({
+    required super.key,
+    required super.child,
+    required this.ratio,
+    required this.prepare,
+  });
+
+  final double ratio;
+  final bool prepare;
+
+  @override
+  _PageCaptureLayer createRenderObject(BuildContext context) =>
+      _PageCaptureLayer()..configure(ratio, prepare);
+
+  @override
+  void updateRenderObject(BuildContext context, _PageCaptureLayer renderObject) =>
+      renderObject.configure(ratio, prepare);
+}
+
+class _PageCaptureLayer extends RenderRepaintBoundary {
+  ui.Image? _ready;
+  double _ratio = 1;
+  bool _prepare = false;
+  Timer? _settled;
+
+  void configure(double ratio, bool prepare) {
+    if (ratio == _ratio && prepare == _prepare) return;
+    _ratio = ratio;
+    _prepare = prepare;
+    _invalidate();
+    if (prepare) markNeedsPaint();
+  }
+
+  void _invalidate() {
+    _settled?.cancel();
+    _ready?.dispose();
+    _ready = null;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    _invalidate();
+    super.paint(context, offset);
+    if (!_prepare) return;
+    // Let layout and asynchronous chapter updates settle before rasterizing.
+    _settled = Timer(const Duration(milliseconds: 90), () {
+      if (attached && _prepare) _ready = _capture();
+    });
+  }
+
+  ui.Image? take() {
+    _settled?.cancel();
+    final image = _ready;
+    _ready = null;
+    return image ?? _capture();
+  }
+
+  ui.Image? _capture() {
+    if (!attached || !hasSize || size.isEmpty || layer == null) return null;
+    try {
+      final scale = math.min(_ratio, math.sqrt(1500000 / size.width / size.height));
+      return toImageSync(pixelRatio: scale);
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
+  void detach() {
+    _invalidate();
+    super.detach();
   }
 }
 

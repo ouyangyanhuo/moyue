@@ -34,6 +34,27 @@ void input(LiveMarkdownController e, String s) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('编辑正文复用未改动的标题，字号改变时重新构建', (tester) async {
+    final e = editor('# 标题\n正文');
+    await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+    TextSpan heading(double size) {
+      final span = e.buildTextSpan(
+        context: tester.element(find.byType(ScaffoldMessenger)),
+        style: TextStyle(fontSize: size),
+        withComposing: false,
+      );
+      return span.children!.whereType<TextSpan>().firstWhere(
+        (child) => child.text == '标题',
+      );
+    }
+    final first = heading(16);
+    input(e, '新增内容');
+    expect(heading(16), same(first));
+    final larger = heading(20);
+    expect(larger.style!.fontSize, greaterThan(first.style!.fontSize!));
+    expect(e.source.text, '# 标题\n正文新增内容');
+  });
+
   test('编辑模式独立保存，重启后恢复', () async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();

@@ -1,8 +1,11 @@
 import 'dart:typed_data';
 
+import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/database/database_connection.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:sqflite/sqflite.dart';
+
+part 'feed_index.dart';
 
 class MoyueIndexDatabase {
   MoyueIndexDatabase(this.databasePath);
@@ -12,7 +15,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 12,
+      version: 13,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -69,6 +72,7 @@ class MoyueIndexDatabase {
       )
     ''');
     await _createBookTables(db);
+    await _createFeedIndex(db);
     await _createCoreIndexes(db);
   }
 
@@ -356,6 +360,7 @@ class MoyueIndexDatabase {
       await _createTxtChapterTable(db);
     }
     if (oldVersion < 12) await _createPageCache(db);
+    if (oldVersion < 13) await _createFeedIndex(db);
   }
 
   Future<String?> readPageCache(

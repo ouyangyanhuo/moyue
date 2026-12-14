@@ -830,11 +830,23 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
   );
   int? _previousIndex;
   int _direction = 1;
+  bool _outgoingFinished = false;
+
+  void _stopOutgoing() {
+    if (_previousIndex == null || _outgoingFinished ||
+        MoyueMotion.continuityCurve.transform(_controller.value) < .25) {
+      return;
+    }
+    _controller.removeListener(_stopOutgoing);
+    setState(() => _outgoingFinished = true);
+  }
 
   @override
   void didUpdateWidget(covariant _DirectionalTabStack oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.index == widget.index) return;
+    _controller.removeListener(_stopOutgoing);
+    _outgoingFinished = false;
     _previousIndex = oldWidget.index;
     _direction = widget.index > oldWidget.index ? 1 : -1;
 
@@ -848,6 +860,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     _controller.duration = reduced
         ? MoyueMotion.reducedFade
         : MoyueMotion.duration(context, const Duration(milliseconds: 260));
+    if (!reduced) _controller.addListener(_stopOutgoing);
     _controller.forward(from: 0).whenCompleteOrCancel(() {
       if (mounted && _controller.status == AnimationStatus.completed) {
         setState(() => _previousIndex = null);
@@ -902,7 +915,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     required bool reduced,
   }) {
     final isCurrent = index == widget.index;
-    final isPrevious = transitioning && index == _previousIndex;
+    final isPrevious = transitioning && !_outgoingFinished && index == _previousIndex;
     final visible = isCurrent || isPrevious;
 
     Animation<double> opacity = const AlwaysStoppedAnimation(1);

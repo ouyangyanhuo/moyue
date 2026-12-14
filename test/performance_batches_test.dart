@@ -11,6 +11,47 @@ import 'package:moyue_application/services/webview_document_builder.dart';
 import 'package:moyue_application/services/webview_media_server.dart';
 
 void main() {
+  test(
+    'WebView assets are read on request, including nested CSS paths',
+    () async {
+      final reads = <String>[];
+      final server = WebViewMediaServer(
+        (_) async => null,
+        resourceLoader: (link) async {
+          reads.add(link);
+          return switch (link) {
+            'css/main.css' => utf8.encode('p{background:url(../photo.jpg)}'),
+            'photo.jpg' => utf8.encode('image'),
+            _ => null,
+          };
+        },
+      );
+      addTearDown(server.close);
+      final html = await WebViewDocumentBuilder.build(
+        html: '<link rel="stylesheet" href="css/main.css"><img src="photo.jpg"><script src="x.js"></script>',
+        resourceLoader: (_) async => fail('unexpected eager resource read'),
+        resourceUrl: server.registerResource,
+        topInset: 0,
+        bottomInset: 0,
+      );
+      final url = (await server.registerResource('photo.jpg'))!;
+      expect(html, contains(url));
+      expect(html, contains('loading="lazy"'));
+      expect(await server.registerResource('file:///data/test.png'), isNull);
+      expect(await server.registerResource('other.md'), isNull);
+      expect(reads, isEmpty);
+      final client = HttpClient()..findProxy = (_) => 'DIRECT';
+      addTearDown(() => client.close(force: true));
+      Future<HttpClientResponse> get(String path) async => (await client.getUrl(
+        Uri.parse((await server.registerResource(path))!),
+      )).close();
+      expect(await utf8.decodeStream(await get('css/main.css')), contains(url));
+      expect(reads, ['css/main.css']);
+      expect(await utf8.decodeStream(await get('photo.jpg')), 'image');
+      expect((await get('missing.png')).statusCode, 404);
+    },
+  );
+
   if (const bool.fromEnvironment('MOYUE_BENCHMARK')) {
     test('compare one-line edits with full projection using a warm cache', () {
       final original = List.generate(

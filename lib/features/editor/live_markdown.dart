@@ -372,8 +372,9 @@ class EditProjection {
   TextSpan span(
     BuildContext context,
     TextStyle? style,
-    Widget Function(MdRun, String) embed,
-  ) {
+    Widget Function(MdRun, String) embed, {
+    Map<(String, int, MdStyle?, int), TextSpan>? cache,
+  }) {
     final colors = Theme.of(context).colorScheme;
     final children = <InlineSpan>[];
     for (final r in runs) {
@@ -403,36 +404,50 @@ class EditProjection {
         continue;
       }
       if (r.text.isEmpty) continue;
+      // Only plain runs are reusable. Embedded widgets capture source offsets.
+      var mask = 0;
+      for (final mark in r.marks) {
+        mask |= 1 << mark.index;
+      }
+      final key = (r.text, r.level, r.kind, mask);
+      final reused = cache?[key];
+      if (reused != null) {
+        children.add(reused);
+        continue;
+      }
       final code = r.has(MdStyle.code);
-      children.add(
-        TextSpan(
-          text: r.text,
-          style: TextStyle(
-            height: r.level > 0 ? 1.8 : null,
-            leadingDistribution: TextLeadingDistribution.even,
-            fontSize: r.level > 0
-                ? (style?.fontSize ?? 16) *
-                      [1, 1.65, 1.4, 1.22, 1.12, 1.06, 1.0][r.level]
-                : null,
-            fontWeight: r.level > 0 || r.has(MdStyle.bold)
-                ? FontWeight.w700
-                : null,
-            fontStyle: r.has(MdStyle.italic) ? FontStyle.italic : null,
-            decoration: r.kind == MdStyle.link
-                ? TextDecoration.underline
-                : r.has(MdStyle.strike)
-                ? TextDecoration.lineThrough
-                : null,
-            color: r.kind == MdStyle.link
-                ? colors.primary
-                : r.has(MdStyle.quote)
-                ? colors.onSurfaceVariant
-                : null,
-            fontFamily: code ? 'monospace' : null,
-            backgroundColor: code ? colors.surfaceContainerHighest : null,
-          ),
+      final span = TextSpan(
+        text: r.text,
+        style: TextStyle(
+          height: r.level > 0 ? 1.8 : null,
+          leadingDistribution: TextLeadingDistribution.even,
+          fontSize: r.level > 0
+              ? (style?.fontSize ?? 16) *
+                    [1, 1.65, 1.4, 1.22, 1.12, 1.06, 1.0][r.level]
+              : null,
+          fontWeight: r.level > 0 || r.has(MdStyle.bold)
+              ? FontWeight.w700
+              : null,
+          fontStyle: r.has(MdStyle.italic) ? FontStyle.italic : null,
+          decoration: r.kind == MdStyle.link
+              ? TextDecoration.underline
+              : r.has(MdStyle.strike)
+              ? TextDecoration.lineThrough
+              : null,
+          color: r.kind == MdStyle.link
+              ? colors.primary
+              : r.has(MdStyle.quote)
+              ? colors.onSurfaceVariant
+              : null,
+          fontFamily: code ? 'monospace' : null,
+          backgroundColor: code ? colors.surfaceContainerHighest : null,
         ),
       );
+      children.add(span);
+      if (cache != null && r.text.length <= 2048) {
+        if (cache.length >= 1024) cache.remove(cache.keys.first);
+        cache[key] = span;
+      }
     }
     return TextSpan(style: style, children: children);
   }
@@ -455,6 +470,8 @@ class LiveMarkdownController extends TextEditingController {
   final TextEditingController source;
   final EditorEmbed embed;
   final cache = ParagraphCache();
+  final _spans = <(String, int, MdStyle?, int), TextSpan>{};
+  (ColorScheme, double?)? _spanTheme;
   final history = UndoHistoryController();
   final active = ValueNotifier<Set<MdStyle>>({});
   final activeHeadingLevel = ValueNotifier<int>(0);
@@ -745,22 +762,42 @@ class LiveMarkdownController extends TextEditingController {
       return;
     }
     int a = 0, b = old.text.length, d = next.text.length;
-    final limit = old.selection.isValid ? old.selection.start : b;
-    while (a < limit &&
-        a < d &&
-        old.text.codeUnitAt(a) == next.text.codeUnitAt(a)) {
-      a++;
-    }
-    while (b > a &&
-        d > a &&
-        old.text.codeUnitAt(b - 1) == next.text.codeUnitAt(d - 1)) {
-      b--;
-      d--;
-    }
-    while (a < b &&
-        a < d &&
-        old.text.codeUnitAt(a) == next.text.codeUnitAt(a)) {
-      a++;
+    // Verify the IME's proposed splice with native string comparisons.
+    // Autocorrect, composition and nonlocal edits still use the general diff.
+    final lengthDelta = d - b;
+    final caret = old.selection.start;
+    final left = caret + math.min<int>(lengthDelta, 0);
+    final right = caret + math.max<int>(lengthDelta, 0);
+    if (!committing &&
+        old.selection.isCollapsed &&
+        left >= 0 &&
+        next.selection.isCollapsed &&
+        next.selection.start == right &&
+        right <= d &&
+        caret <= b &&
+        next.text.startsWith(old.text.substring(0, left)) &&
+        next.text.endsWith(old.text.substring(caret))) {
+      a = left;
+      b = caret;
+      d = right;
+    } else {
+      final limit = old.selection.isValid ? old.selection.start : b;
+      while (a < limit &&
+          a < d &&
+          old.text.codeUnitAt(a) == next.text.codeUnitAt(a)) {
+        a++;
+      }
+      while (b > a &&
+          d > a &&
+          old.text.codeUnitAt(b - 1) == next.text.codeUnitAt(d - 1)) {
+        b--;
+        d--;
+      }
+      while (a < b &&
+          a < d &&
+          old.text.codeUnitAt(a) == next.text.codeUnitAt(a)) {
+        a++;
+      }
     }
     final delta = next.text.substring(a, d);
     final insert = delta == '\r\n' || delta == '\r' ? '\n' : delta;
@@ -1101,10 +1138,16 @@ class LiveMarkdownController extends TextEditingController {
         withComposing: withComposing,
       );
     }
+    final theme = (Theme.of(context).colorScheme, style?.fontSize);
+    if (_spanTheme != theme) {
+      _spans.clear();
+      _spanTheme = theme;
+    }
     final base = projection.span(
       context,
       style,
       (r, s) => embed(context, r, s),
+      cache: _spans,
     );
     if (_composingStart == null) {
       // Without a glyph the first empty line can inherit the preceding

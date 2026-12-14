@@ -160,6 +160,29 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   Timer? _scrollRecordTimer;
   static const Duration _scrollRecordThrottle = Duration(milliseconds: 200);
   bool _expandedMarkdownSelection = false;
+  ReadingProgress? _beforeSelectAll;
+  int _selectionGeneration = 0;
+
+  void _markdownSelectionChanged(bool selected) {
+    if (!selected && !_hasActiveSelection) return;
+    _hasActiveSelection = selected;
+    final generation = ++_selectionGeneration;
+    if (selected || !_expandedMarkdownSelection) return;
+    // Let selection handles and the platform copy action finish first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _selectionGeneration ||
+          !_expandedMarkdownSelection || _hasActiveSelection) {
+        return;
+      }
+      setState(() {
+        _expandedMarkdownSelection = false;
+        _restoreProgress = _beforeSelectAll;
+        _beforeSelectAll = null;
+        _prepareMarkdownChunks();
+      });
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
   String _layout = '';
   late String _contentHash;
   int _reloadGeneration = 0;
@@ -424,6 +447,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   void _recordNativePosition({MarkdownReadingAnchor? anchor}) {
+    if (_expandedMarkdownSelection) return;
     if (widget.readOnly ||
         !_progressReady ||
         !_userNavigated ||
@@ -759,8 +783,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               chunkedMarkdownKey: _chunkedMarkdownKey,
               initialChunkIndex: _initialChunkIndex,
               onInteractiveTap: _suppressChromeToggle,
-              onSelectionChanged: (hasSelection) =>
-                  _hasActiveSelection = hasSelection,
+              onSelectionChanged: _markdownSelectionChanged,
+              clearAfterCopy: _expandedMarkdownSelection,
               renderingMode: renderingMode,
               onSelectAllFromSegmented: (region) {
                 if (_expandedMarkdownSelection) {
@@ -770,7 +794,19 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                 // The segmented ListView only mounts nearby paragraphs. A
                 // selection spanning missing children is invalid. Materialize
                 // the full document for this explicit Select All action.
+                final anchor = _chunkedMarkdownKey.currentState?.captureAnchor();
+                final position = _scrollController.position;
+                _beforeSelectAll = ReadingProgress(
+                  offset: math.max(0, position.pixels),
+                  extent: math.max(0, position.maxScrollExtent),
+                  layout: _layout,
+                  textScale: _textScale,
+                  sectionIndex: anchor?.sectionIndex,
+                  sectionOffset: anchor?.sectionOffset ?? 0,
+                  savedFraction: anchor?.fraction,
+                );
                 region.clearSelection();
+                _hasActiveSelection = false;
                 setState(() => _expandedMarkdownSelection = true);
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   // The replacement body needs a layout frame and a separate
@@ -2429,6 +2465,7 @@ class _MarkdownDocument extends StatelessWidget {
     required this.imageCache,
     required this.renderingMode,
     required this.onSelectAllFromSegmented,
+    required this.clearAfterCopy,
     this.chunkDocument,
     this.chunkedMarkdownKey,
     this.initialChunkIndex = 0,
@@ -2445,6 +2482,7 @@ class _MarkdownDocument extends StatelessWidget {
   final ReaderImageSessionCache imageCache;
   final MarkdownRenderingMode renderingMode;
   final ValueChanged<SelectableRegionState> onSelectAllFromSegmented;
+  final bool clearAfterCopy;
   final MarkdownChunkDocument? chunkDocument;
   final GlobalKey<ChunkedMarkdownViewState>? chunkedMarkdownKey;
   final int initialChunkIndex;
@@ -2593,6 +2631,16 @@ class _MarkdownDocument extends StatelessWidget {
                   ? ContextMenuButtonItem(
                       type: ContextMenuButtonType.selectAll,
                       onPressed: () => onSelectAllFromSegmented(region),
+                    )
+                  : clearAfterCopy && item.type == ContextMenuButtonType.copy
+                  ? ContextMenuButtonItem(
+                      type: item.type,
+                      label: item.label,
+                      onPressed: () {
+                        item.onPressed?.call();
+                        if (region.mounted) region.clearSelection();
+                        onSelectionChanged?.call(false);
+                      },
                     )
                   : item,
           ],

@@ -4125,6 +4125,7 @@ class DocumentPackageService {
             url: Uri.parse(row['source_url']! as String),
             rawFilePath: row['relative_path']! as String,
             hasCustomTitle: marker == _rssCustomTitleMarker,
+            indexHash: hasCachedXml ? contentHash : null,
             lastRefreshedAt: hasCachedXml && updatedAtMs != null
                 ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs)
                 : null,
@@ -4170,6 +4171,7 @@ class DocumentPackageService {
     );
     return source.copyWith(
       rawFilePath: relativePath,
+      indexHash: document.contentHash,
       lastRefreshedAt: xml.isEmpty ? null : now,
       clearLastRefreshedAt: xml.isEmpty,
     );

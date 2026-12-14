@@ -400,6 +400,7 @@ class _DocumentListProgress {
   final _values = <String, ReadingProgress>{};
   final _rows = <String, ValueNotifier<ReadingProgress?>>{};
   Set<String> _ids = const {};
+  final _loaded = <String>{};
   Set<String>? _updatedWhileLoading;
   int _generation = 0;
 
@@ -410,15 +411,18 @@ class _DocumentListProgress {
     final ids = documents.map((document) => document.id).toSet();
     if (ids.length == _ids.length && _ids.containsAll(ids)) return;
     _ids = ids;
+    _loaded.retainAll(ids);
     final generation = ++_generation;
     final updatedWhileLoading = _updatedWhileLoading = <String>{};
     _values.removeWhere((id, _) => !ids.contains(id));
     for (final id in _rows.keys.where((id) => !ids.contains(id)).toList()) {
       _rows.remove(id)?.dispose();
     }
-    final values = await _service.readMany(ids);
+    final requested = ids.difference(_loaded);
+    final values = await _service.readMany(requested);
     if (_generation != generation) return;
-    for (final id in ids) {
+    _loaded.addAll(requested);
+    for (final id in requested) {
       if (!updatedWhileLoading.contains(id)) _set(id, values[id]);
     }
     _updatedWhileLoading = null;
@@ -427,6 +431,7 @@ class _DocumentListProgress {
   void _onProgressSaved() {
     final change = _service.updates.value;
     if (change == null || !_ids.contains(change.id)) return;
+    _loaded.add(change.id);
     _updatedWhileLoading?.add(change.id);
     _set(change.id, change.progress);
   }

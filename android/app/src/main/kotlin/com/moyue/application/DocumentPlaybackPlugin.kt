@@ -96,7 +96,23 @@ class DocumentPlaybackPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         Player.Listener, SurfaceProducer.Callback {
         private val handler = Handler(Looper.getMainLooper())
         private var texture: SurfaceProducer? = null
-        private val tick = Runnable { publish() }
+        private var lastPosition = -1L
+        private var lastBuffer = -1L
+        private val tick = Runnable { publishProgress() }
+
+        private fun publishProgress() {
+            if (session !== this || !player.isPlaying) return
+            val position = player.currentPosition.coerceAtLeast(0)
+            val buffer = player.bufferedPosition.coerceAtLeast(0)
+            if (position != lastPosition || buffer != lastBuffer) {
+                lastPosition = position
+                lastBuffer = buffer
+                channel.invokeMethod("progress", mapOf(
+                    "id" to id, "position" to position, "buffer" to buffer,
+                ))
+            }
+            handler.postDelayed(tick, 250)
+        }
         val player = ExoPlayer.Builder(context)
             .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(8 * 1024 * 1024).build())
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
@@ -166,16 +182,18 @@ class DocumentPlaybackPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             handler.removeCallbacks(tick)
             val ended = player.playbackState == Player.STATE_ENDED
             val buffering = player.playbackState == Player.STATE_BUFFERING
+            lastPosition = player.currentPosition.coerceAtLeast(0)
+            lastBuffer = player.bufferedPosition.coerceAtLeast(0)
             channel.invokeMethod("state", mapOf(
                 "id" to id,
                 "playing" to (player.playWhenReady && !ended && player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE),
                 "completed" to ended, "buffering" to buffering,
-                "position" to player.currentPosition.coerceAtLeast(0),
+                "position" to lastPosition,
                 "duration" to player.duration.coerceAtLeast(0),
-                "buffer" to player.bufferedPosition.coerceAtLeast(0),
+                "buffer" to lastBuffer,
                 "rate" to player.playbackParameters.speed.toDouble(),
             ))
-            if (player.isPlaying || (player.playWhenReady && buffering)) handler.postDelayed(tick, 250)
+            if (player.isPlaying) handler.postDelayed(tick, 250)
         }
 
         override fun onPlayerError(error: PlaybackException) {

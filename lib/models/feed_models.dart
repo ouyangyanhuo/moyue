@@ -5,6 +5,7 @@ class FeedSource {
     required this.url,
     this.unreadCount = 0,
     this.rawFilePath,
+    this.indexHash,
     this.siteUrl,
     this.iconUrl,
     this.hasCustomTitle = false,
@@ -16,6 +17,7 @@ class FeedSource {
   final Uri url;
   final int unreadCount;
   final String? rawFilePath;
+  final String? indexHash;
   final Uri? siteUrl;
   final Uri? iconUrl;
   final bool hasCustomTitle;
@@ -26,6 +28,7 @@ class FeedSource {
     Uri? url,
     int? unreadCount,
     String? rawFilePath,
+    String? indexHash,
     Uri? siteUrl,
     Uri? iconUrl,
     bool? hasCustomTitle,
@@ -37,6 +40,7 @@ class FeedSource {
     url: url ?? this.url,
     unreadCount: unreadCount ?? this.unreadCount,
     rawFilePath: rawFilePath ?? this.rawFilePath,
+    indexHash: indexHash ?? this.indexHash,
     siteUrl: siteUrl ?? this.siteUrl,
     iconUrl: iconUrl ?? this.iconUrl,
     hasCustomTitle: hasCustomTitle ?? this.hasCustomTitle,
@@ -45,6 +49,8 @@ class FeedSource {
         : (lastRefreshedAt ?? this.lastRefreshedAt),
   );
 }
+
+typedef IndexedFeed = ({FeedSource source, List<FeedArticle> articles});
 
 class FeedArticle {
   const FeedArticle({
@@ -56,6 +62,7 @@ class FeedArticle {
     required this.link,
     required this.publishedAt,
     this.contentHtml,
+    this.indexedBody,
     this.author,
   });
 
@@ -67,5 +74,18 @@ class FeedArticle {
   final Uri? link;
   final DateTime? publishedAt;
   final String? contentHtml;
+  final ({String hash, int ordinal})? indexedBody;
+
+  FeedArticle withBody(String html) => FeedArticle(
+    id: id,
+    sourceId: sourceId,
+    sourceTitle: sourceTitle,
+    title: title,
+    summary: summary,
+    link: link,
+    publishedAt: publishedAt,
+    author: author,
+    contentHtml: html,
+  );
   final String? author;
 }
