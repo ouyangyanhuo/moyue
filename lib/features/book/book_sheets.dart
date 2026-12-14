@@ -759,6 +759,14 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
                     settings.copyWith(showHeaderFooter: v),
                   ),
                 ),
+                if (settings.readingMode == BookReadingMode.paged)
+                  _SwitchRow(
+                    label: zh ? '点击翻页' : 'Tap to turn page',
+                    value: settings.tapToTurnPage,
+                    onChanged: (v) => widget.onSettingsChanged(
+                      settings.copyWith(tapToTurnPage: v),
+                    ),
+                  ),
                 if (widget.isTxt) ...[
                   const SizedBox(height: 8),
                   Divider(

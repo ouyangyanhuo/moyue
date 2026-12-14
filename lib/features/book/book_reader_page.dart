@@ -259,6 +259,30 @@ class _BookReaderPageState extends State<BookReaderPage>
   double _dragDx = 0.0;
   bool _dragEdgeBounce = false;
   int _dragSessionId = 0;
+  final Set<int> _activePointers = <int>{};
+  int? _primaryPointerId;
+  bool _multiTouchInGesture = false;
+  bool _lastTapWasMultiTouch = false;
+  DateTime? _pointerDownAt;
+  Offset? _pointerDownPos;
+  double _pointerTotalDx = 0.0;
+  double _pointerTotalDy = 0.0;
+  double _pointerMaxDrift = 0.0;
+  Duration _lastTapDuration = Duration.zero;
+  double _lastTapMaxDrift = 0.0;
+  double _dragLastDeltaX = 0.0;
+  bool _dragIgnoredByEdge = false;
+  bool _dragRejectedAsVertical = false;
+  static const double _dragEdgeDeadZone = 20.0;
+  static const double _dragLockMinDx = 14.0;
+  static const double _dragHorizontalBias = 1.5;
+  static const double _dragCommitDistanceRatio = 0.28;
+  static const double _dragCommitMinVelocity = 520.0;
+  static const double _dragCommitMinVelocityDx = 36.0;
+  static const double _tapEdgeDeadZoneX = 14.0;
+  static const double _tapTurnZoneRatio = 0.22;
+  static const Duration _tapMaxDuration = Duration(milliseconds: 260);
+  static const double _tapMaxDrift = 10.0;
   final _epubTurns = Queue<int>();
   bool _epubTurnPending = false;
   int _epubTurnGeneration = 0;
@@ -1680,11 +1704,78 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
   }
 
+  void _onViewportPointerDown(PointerDownEvent event, double viewportWidth) {
+    _activePointers.add(event.pointer);
+    if (_activePointers.length == 1) {
+      _primaryPointerId = event.pointer;
+      _multiTouchInGesture = false;
+      _lastTapWasMultiTouch = false;
+      _pointerDownAt = DateTime.now();
+      _pointerDownPos = event.localPosition;
+      _pointerTotalDx = 0.0;
+      _pointerTotalDy = 0.0;
+      _pointerMaxDrift = 0.0;
+      _lastTapDuration = Duration.zero;
+      _lastTapMaxDrift = 0.0;
+      _dragLastDeltaX = 0.0;
+      _dragRejectedAsVertical = false;
+      _dragIgnoredByEdge =
+          event.localPosition.dx < _dragEdgeDeadZone ||
+          event.localPosition.dx > viewportWidth - _dragEdgeDeadZone;
+    } else {
+      _multiTouchInGesture = true;
+      _lastTapWasMultiTouch = true;
+      _onPageDragCancel();
+    }
+  }
+
+  void _onViewportPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _primaryPointerId) return;
+    _pointerTotalDx += event.delta.dx;
+    _pointerTotalDy += event.delta.dy;
+    final downPos = _pointerDownPos;
+    if (downPos != null) {
+      final drift = (event.localPosition - downPos).distance;
+      if (drift > _pointerMaxDrift) _pointerMaxDrift = drift;
+    }
+    if (event.delta.dx.abs() > 0.2) {
+      _dragLastDeltaX = event.delta.dx;
+    }
+  }
+
+  void _onViewportPointerUp(PointerUpEvent event) {
+    if (event.pointer == _primaryPointerId) {
+      final downAt = _pointerDownAt;
+      _lastTapDuration = downAt == null
+          ? Duration.zero
+          : DateTime.now().difference(downAt);
+      _lastTapMaxDrift = _pointerMaxDrift;
+      _lastTapWasMultiTouch = _multiTouchInGesture;
+      _primaryPointerId = null;
+    }
+    _activePointers.remove(event.pointer);
+  }
+
+  void _onViewportPointerCancel(PointerCancelEvent event) {
+    if (event.pointer == _primaryPointerId) {
+      _primaryPointerId = null;
+    }
+    _activePointers.remove(event.pointer);
+    _onPageDragCancel();
+  }
+
   void _onPageDragStart(DragStartDetails details) {
     final engine = _engine;
     if (engine == null ||
         _loading ||
+        _multiTouchInGesture ||
+        _dragIgnoredByEdge ||
         (_document.kind == DocumentKind.txt && !_txtPositioned)) {
+      return;
+    }
+    if (_pointerTotalDy.abs() > 10.0 &&
+        _pointerTotalDx.abs() < _pointerTotalDy.abs() * _dragHorizontalBias) {
+      _dragRejectedAsVertical = true;
       return;
     }
     if (_isEpubPagedMode && _epubTurnPending) {
@@ -1722,25 +1813,42 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onPageDragUpdate(DragUpdateDetails details, double viewportWidth) {
+    if (_multiTouchInGesture || _dragIgnoredByEdge || _dragRejectedAsVertical) {
+      return;
+    }
     if (_deferredDragDx case final dx?) {
       _deferredDragDx = dx + details.delta.dx;
       return;
     }
     if (!_draggingPage) return;
     _dragDx += details.delta.dx;
-    if (_dragDirection == 0 && _dragDx.abs() > 4.0) {
-      final dir = _dragDx < 0 ? 1 : -1;
-      _dragDirection = dir;
-      _turnDirection = dir;
-      if (!_canTurnInDirection(dir)) {
-        _dragEdgeBounce = true;
-        _disposeTurnSnapshot();
-      } else {
-        // Capture before changing the page, but only after a valid turn.
-        _turnSnapshot = _captureCurrentPageSnapshot();
-        _prepareTargetPageForDrag(dir);
+    if (details.delta.dx.abs() > 0.2) {
+      _dragLastDeltaX = details.delta.dx;
+    }
+    if (_dragDirection == 0) {
+      final absDx = math.max(_dragDx.abs(), _pointerTotalDx.abs());
+      final absDy = _pointerTotalDy.abs();
+      if (absDy > 10.0 && absDx < absDy * _dragHorizontalBias) {
+        _dragRejectedAsVertical = true;
+        _draggingPage = false;
+        _dragOrigin = null;
+        return;
       }
-      setState(() {});
+      if (absDx >= _dragLockMinDx && absDx >= absDy * _dragHorizontalBias) {
+        final effectiveDx = _dragDx.abs() >= 1.0 ? _dragDx : _pointerTotalDx;
+        final dir = effectiveDx < 0 ? 1 : -1;
+        _dragDirection = dir;
+        _turnDirection = dir;
+        if (!_canTurnInDirection(dir)) {
+          _dragEdgeBounce = true;
+          _disposeTurnSnapshot();
+        } else {
+          // Capture before changing the page, but only after a valid turn.
+          _turnSnapshot = _captureCurrentPageSnapshot();
+          _prepareTargetPageForDrag(dir);
+        }
+        setState(() {});
+      }
     }
     if (_dragDirection == 0) return;
     if (_dragEdgeBounce) {
@@ -1830,9 +1938,24 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (_deferredDragDx case final dx?) {
       _deferredDragDx = null;
       final velocity = details.primaryVelocity ?? 0.0;
-      final direction = (dx.abs() > 4 ? dx : velocity) < 0 ? 1 : -1;
+      final absDx = math.max(dx.abs(), _pointerTotalDx.abs());
+      final absDy = _pointerTotalDy.abs();
+      final horizontalEnough =
+          absDx >= _dragLockMinDx && absDx >= absDy * _dragHorizontalBias;
+      final direction = dx < 0 ? 1 : -1;
+      final sameFinalDir = direction > 0
+          ? _dragLastDeltaX <= 0.5
+          : _dragLastDeltaX >= -0.5;
+      final commitDistance = dx.abs() > viewportWidth * _dragCommitDistanceRatio;
+      final commitVelocity =
+          -direction * velocity > _dragCommitMinVelocity &&
+          absDx >= _dragCommitMinVelocityDx &&
+          sameFinalDir;
       if (!cancelled &&
-          (dx.abs() > viewportWidth * 0.22 || -direction * velocity > 260)) {
+          !_multiTouchInGesture &&
+          !_dragIgnoredByEdge &&
+          horizontalEnough &&
+          (commitDistance || commitVelocity)) {
         _requestPageTurn(direction);
       }
       return;
@@ -1854,11 +1977,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         _disposeTurnSnapshot();
       });
       _drainEpubTurns();
-      if (!cancelled && !edgeBounce && velocity.abs() > 240) {
-        _requestPageTurn(velocity < 0 ? 1 : -1);
-        return;
-      }
-      if (edgeBounce && velocity.abs() > 220) {
+      if (edgeBounce && velocity.abs() > 360) {
         showMoyueSnackBar(
           context,
           dir > 0
@@ -1869,9 +1988,19 @@ class _BookReaderPageState extends State<BookReaderPage>
       return;
     }
 
-    final commitByVelocity = dir > 0 ? velocity < -260 : velocity > 260;
-    final commitByDistance = _coverTurnAnim.value > 0.22;
-    final shouldCommit = !cancelled && (commitByVelocity || commitByDistance);
+    final netDx = math.max(_dragDx.abs(), _pointerTotalDx.abs());
+    final sameFinalDir = dir > 0
+        ? _dragLastDeltaX <= 0.5
+        : _dragLastDeltaX >= -0.5;
+    final commitByVelocity =
+        (dir > 0
+            ? velocity < -_dragCommitMinVelocity
+            : velocity > _dragCommitMinVelocity) &&
+        netDx >= _dragCommitMinVelocityDx &&
+        sameFinalDir;
+    final commitByDistance = _coverTurnAnim.value > _dragCommitDistanceRatio;
+    final shouldCommit =
+        !cancelled && !_multiTouchInGesture && (commitByVelocity || commitByDistance);
 
     if (_isEpubPagedMode) _epubTurnPending = true;
     if (shouldCommit) {
@@ -2540,17 +2669,44 @@ class _BookReaderPageState extends State<BookReaderPage>
     return chapterTitle;
   }
 
-  void _handleViewportTapUp(TapUpDetails details, double viewportWidth) {
-    final mode = _settings.value.readingMode;
-    // Allow left/right tap paging even when the floating toolbars are open.
-    if (mode == BookReadingMode.paged) {
-      final relX = details.localPosition.dx / math.max(1.0, viewportWidth);
-      if (relX < 0.30) {
-        _requestPageTurn(-1);
+  void _handleViewportTapUp(
+    TapUpDetails details,
+    double viewportWidth,
+    double viewportHeight,
+  ) {
+    if (_lastTapWasMultiTouch) return;
+    final settings = _settings.value;
+    // Allow left/right tap paging even when the floating toolbars are open,
+    // while enforcing edge dead zones and tap crispness to prevent accidental turns.
+    if (settings.readingMode == BookReadingMode.paged &&
+        settings.tapToTurnPage) {
+      final validTap =
+          _lastTapDuration <= _tapMaxDuration &&
+          _lastTapMaxDrift <= _tapMaxDrift;
+      final x = details.localPosition.dx;
+      final y = details.localPosition.dy;
+      final padding = MediaQuery.paddingOf(context);
+      final rawTopDead = padding.top + (_chromeVisible ? 68.0 : 28.0);
+      final rawBottomDead = padding.bottom + (_chromeVisible ? 140.0 : 28.0);
+      final maxEachDead = viewportHeight * 0.30;
+      final topDead = math.min(rawTopDead, maxEachDead);
+      final bottomDead = math.min(rawBottomDead, maxEachDead);
+      final insideVerticalBand = y >= topDead && y <= viewportHeight - bottomDead;
+      final insideHorizontalSafe =
+          x >= _tapEdgeDeadZoneX && x <= viewportWidth - _tapEdgeDeadZoneX;
+
+      if (!insideHorizontalSafe || !insideVerticalBand) {
+        // Ignore palm/edge touches in the outer dead zones without flipping.
         return;
       }
-      if (relX > 0.70) {
-        _requestPageTurn(1);
+
+      final relX = x / math.max(1.0, viewportWidth);
+      if (relX < _tapTurnZoneRatio) {
+        if (validTap) _requestPageTurn(-1);
+        return;
+      }
+      if (relX > 1.0 - _tapTurnZoneRatio) {
+        if (validTap) _requestPageTurn(1);
         return;
       }
     }
@@ -3059,12 +3215,16 @@ class _BookReaderPageState extends State<BookReaderPage>
               // Once the horizontal recognizer wins, PointerCancel can also
               // reach onHorizontalDragEnd. Roll back before it can commit.
               return Listener(
-                onPointerCancel: (_) => _onPageDragCancel(),
+                onPointerDown: (event) => _onViewportPointerDown(event, width),
+                onPointerMove: _onViewportPointerMove,
+                onPointerUp: _onViewportPointerUp,
+                onPointerCancel: _onViewportPointerCancel,
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   onTapUp: _loading || _error != null
                       ? null
-                      : (details) => _handleViewportTapUp(details, width),
+                      : (details) =>
+                            _handleViewportTapUp(details, width, height),
                   onHorizontalDragStart: canCoverDrag ? _onPageDragStart : null,
                   onHorizontalDragUpdate: canCoverDrag
                       ? (details) => _onPageDragUpdate(details, width)

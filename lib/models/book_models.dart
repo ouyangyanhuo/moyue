@@ -382,6 +382,7 @@ class BookReaderSettings {
     this.horizontalPadding = 22.0,
     this.firstLineIndent = true,
     this.showHeaderFooter = true,
+    this.tapToTurnPage = true,
   });
 
   final BookReadingMode readingMode;
@@ -390,6 +391,7 @@ class BookReaderSettings {
   final double horizontalPadding;
   final bool firstLineIndent;
   final bool showHeaderFooter;
+  final bool tapToTurnPage;
 
   BookReaderSettings copyWith({
     BookReadingMode? readingMode,
@@ -398,6 +400,7 @@ class BookReaderSettings {
     double? horizontalPadding,
     bool? firstLineIndent,
     bool? showHeaderFooter,
+    bool? tapToTurnPage,
   }) => BookReaderSettings(
     readingMode: readingMode ?? this.readingMode,
     fontSize: fontSize ?? this.fontSize,
@@ -405,6 +408,7 @@ class BookReaderSettings {
     horizontalPadding: horizontalPadding ?? this.horizontalPadding,
     firstLineIndent: firstLineIndent ?? this.firstLineIndent,
     showHeaderFooter: showHeaderFooter ?? this.showHeaderFooter,
+    tapToTurnPage: tapToTurnPage ?? this.tapToTurnPage,
   );
 
   @override
@@ -415,7 +419,8 @@ class BookReaderSettings {
       other.lineHeight == lineHeight &&
       other.horizontalPadding == horizontalPadding &&
       other.firstLineIndent == firstLineIndent &&
-      other.showHeaderFooter == showHeaderFooter;
+      other.showHeaderFooter == showHeaderFooter &&
+      other.tapToTurnPage == tapToTurnPage;
 
   @override
   int get hashCode => Object.hash(
@@ -425,6 +430,7 @@ class BookReaderSettings {
     horizontalPadding,
     firstLineIndent,
     showHeaderFooter,
+    tapToTurnPage,
   );
 }
 
@@ -469,6 +475,9 @@ class BookReaderPreferences {
           final showHeaderFooter = decoded['headerFooter'] is bool
               ? decoded['headerFooter'] as bool
               : true;
+          final tapToTurnPage = decoded['tapToTurnPage'] is bool
+              ? decoded['tapToTurnPage'] as bool
+              : true;
           notifier.value = BookReaderSettings(
             readingMode: mode,
             fontSize: fontSize,
@@ -476,6 +485,7 @@ class BookReaderPreferences {
             horizontalPadding: horizontalPadding,
             firstLineIndent: indent,
             showHeaderFooter: showHeaderFooter,
+            tapToTurnPage: tapToTurnPage,
           );
         }
       }
@@ -499,6 +509,7 @@ class BookReaderPreferences {
           'padding': next.horizontalPadding,
           'indent': next.firstLineIndent,
           'headerFooter': next.showHeaderFooter,
+          'tapToTurnPage': next.tapToTurnPage,
         }),
       );
     } on Object {
