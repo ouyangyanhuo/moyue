@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -207,8 +208,10 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   void _scheduleEpubTopSnap({required bool preferDown}) {
     final generation = _openChapterGeneration;
+    final revision = _epubScrollRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
+          revision != _epubScrollRevision ||
           generation != _openChapterGeneration ||
           !_isEpubPagedMode ||
           !_scrollController.hasClients) {
@@ -256,6 +259,12 @@ class _BookReaderPageState extends State<BookReaderPage>
   double _dragDx = 0.0;
   bool _dragEdgeBounce = false;
   int _dragSessionId = 0;
+  final _epubTurns = Queue<int>();
+  bool _epubTurnPending = false;
+  int _epubTurnGeneration = 0;
+  int _epubScrollRevision = 0;
+  double? _deferredDragDx;
+  Future<void>? _dragChapterChange;
   ({
     int chapterIndex,
     int txtPageIndex,
@@ -752,6 +761,7 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   void _onSettingsChanged() {
     if (!mounted) return;
+    _resetEpubTurns();
     final content = _visibleContentPosition();
     final newMode = _settings.value.readingMode;
     final chapter = _chapter;
@@ -791,6 +801,7 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   Future<void> _openChapter(
     int index, {
+    bool pageTurn = false,
     int initialCharOffset = 0,
     double initialFraction = 0.0,
     bool useFractionForTxt = false,
@@ -802,6 +813,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   }) async {
     final engine = _engine;
     if (engine == null || engine.chapterCount == 0) return;
+    if (!pageTurn) _resetEpubTurns();
     final generation = ++_openChapterGeneration;
     _chapterPrefetch?.cancel();
     _clearPendingScrollTarget();
@@ -1215,6 +1227,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onSliderChangeStart(double value, {bool fromTap = false}) {
+    _resetEpubTurns();
     _pinnedContent = null;
     _clearPendingScrollTarget();
     _finishOrClearTurnAnimation();
@@ -1613,6 +1626,60 @@ class _BookReaderPageState extends State<BookReaderPage>
     return MediaQuery.disableAnimationsOf(context);
   }
 
+  void _resetEpubTurns() {
+    if (_document.kind != DocumentKind.epub) return;
+    if (_epubTurnPending || _draggingPage) _openChapterGeneration++;
+    _epubTurnGeneration++;
+    _epubTurns.clear();
+    _epubTurnPending = false;
+    _deferredDragDx = null;
+    _dragChapterChange = null;
+    if (_draggingPage || _turnSnapshot != null || _coverTurnAnim.isAnimating) {
+      _dragSessionId++;
+      _finishOrClearTurnAnimation();
+    }
+  }
+
+  void _requestPageTurn(int direction) {
+    if (!_isEpubPagedMode) {
+      unawaited(direction > 0 ? _turnNextPage() : _turnPreviousPage());
+      return;
+    }
+    _epubTurns.addLast(direction);
+    _drainEpubTurns();
+  }
+
+  void _drainEpubTurns() {
+    if (_epubTurnPending || _draggingPage || _epubTurns.isEmpty) return;
+    final direction = _epubTurns.removeFirst();
+    _epubTurnPending = true;
+    _pendingEpubAnchor = null;
+    unawaited(_afterEpubLayout(
+      direction > 0 ? _turnNextPage() : _turnPreviousPage(),
+    ));
+  }
+
+  // jumpTo updates pixels synchronously, but the line and image boxes still
+  // belong to the previous page until layout. Chapter entry and top snapping
+  // can each move the viewport again in a post-frame callback. Wait for the
+  // actual geometry, independently of the duration of the cover animation.
+  Future<void> _afterEpubLayout(Future<void>? move) async {
+    final generation = _epubTurnGeneration;
+    try {
+      if (move != null) await move;
+      while (mounted && generation == _epubTurnGeneration) {
+        final revision = _epubScrollRevision;
+        await WidgetsBinding.instance.endOfFrame;
+        if (revision == _epubScrollRevision) break;
+      }
+    } finally {
+      if (mounted && generation == _epubTurnGeneration) {
+        _epubTurnPending = false;
+        _drainEpubTurns();
+      }
+    }
+  }
+
   void _onPageDragStart(DragStartDetails details) {
     final engine = _engine;
     if (engine == null ||
@@ -1620,6 +1687,12 @@ class _BookReaderPageState extends State<BookReaderPage>
         (_document.kind == DocumentKind.txt && !_txtPositioned)) {
       return;
     }
+    if (_isEpubPagedMode && _epubTurnPending) {
+      _deferredDragDx = 0;
+      return;
+    }
+    _dragChapterChange = null;
+    _pendingEpubAnchor = null;
     _clearPendingScrollTarget();
     _stopScrollChase();
     if (_turnSnapshot != null || _coverTurnAnim.isAnimating) {
@@ -1649,6 +1722,10 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onPageDragUpdate(DragUpdateDetails details, double viewportWidth) {
+    if (_deferredDragDx case final dx?) {
+      _deferredDragDx = dx + details.delta.dx;
+      return;
+    }
     if (!_draggingPage) return;
     _dragDx += details.delta.dx;
     if (_dragDirection == 0 && _dragDx.abs() > 4.0) {
@@ -1661,7 +1738,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       } else {
         // Capture before changing the page, but only after a valid turn.
         _turnSnapshot = _captureCurrentPageSnapshot();
-        _prepareTargetPageForDrag(dir, _dragSessionId);
+        _prepareTargetPageForDrag(dir);
       }
       setState(() {});
     }
@@ -1676,7 +1753,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     _coverTurnAnim.value = (raw / math.max(1.0, viewportWidth)).clamp(0.0, 1.0);
   }
 
-  void _prepareTargetPageForDrag(int direction, int sessionId) {
+  void _prepareTargetPageForDrag(int direction) {
     final engine = _engine;
     if (engine == null) return;
     if (_document.kind == DocumentKind.txt) {
@@ -1707,21 +1784,13 @@ class _BookReaderPageState extends State<BookReaderPage>
       _syncEpubMetrics();
       return;
     }
-    if (direction > 0 && _chapterIndex + 1 < engine.chapterCount) {
-      unawaited(
-        _openChapter(_chapterIndex + 1, recordProgress: false).then((_) {
-          if (mounted && sessionId == _dragSessionId) setState(() {});
-        }),
-      );
-    } else if (direction < 0 && _chapterIndex > 0) {
-      unawaited(
-        _openChapter(
-          _chapterIndex - 1,
-          jumpToLastPage: true,
-          recordProgress: false,
-        ).then((_) {
-          if (mounted && sessionId == _dragSessionId) setState(() {});
-        }),
+    final target = _chapterIndex + direction;
+    if (target >= 0 && target < engine.chapterCount) {
+      _dragChapterChange = _openChapter(
+        target,
+        pageTurn: true,
+        jumpToLastPage: direction < 0,
+        recordProgress: false,
       );
     }
   }
@@ -1732,6 +1801,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (origin.chapterIndex != _chapterIndex) {
       await _openChapter(
         origin.chapterIndex,
+        pageTurn: true,
         initialCharOffset: origin.txtCharOffset,
         initialFraction: origin.chapterFraction,
         contentPosition: origin.content,
@@ -1757,6 +1827,16 @@ class _BookReaderPageState extends State<BookReaderPage>
     double viewportWidth, {
     bool cancelled = false,
   }) {
+    if (_deferredDragDx case final dx?) {
+      _deferredDragDx = null;
+      final velocity = details.primaryVelocity ?? 0.0;
+      final direction = (dx.abs() > 4 ? dx : velocity) < 0 ? 1 : -1;
+      if (!cancelled &&
+          (dx.abs() > viewportWidth * 0.22 || -direction * velocity > 260)) {
+        _requestPageTurn(direction);
+      }
+      return;
+    }
     if (!_draggingPage) return;
     final dir = _dragDirection;
     final edgeBounce = _dragEdgeBounce;
@@ -1773,12 +1853,9 @@ class _BookReaderPageState extends State<BookReaderPage>
         _dragOrigin = null;
         _disposeTurnSnapshot();
       });
-      if (!edgeBounce && velocity.abs() > 240) {
-        if (velocity < 0) {
-          unawaited(_turnNextPage());
-        } else {
-          unawaited(_turnPreviousPage());
-        }
+      _drainEpubTurns();
+      if (!cancelled && !edgeBounce && velocity.abs() > 240) {
+        _requestPageTurn(velocity < 0 ? 1 : -1);
         return;
       }
       if (edgeBounce && velocity.abs() > 220) {
@@ -1796,11 +1873,13 @@ class _BookReaderPageState extends State<BookReaderPage>
     final commitByDistance = _coverTurnAnim.value > 0.22;
     final shouldCommit = !cancelled && (commitByVelocity || commitByDistance);
 
+    if (_isEpubPagedMode) _epubTurnPending = true;
     if (shouldCommit) {
       _noteManualTurn();
       final origin = _dragOrigin;
       if (_isEpubPagedMode &&
           origin != null &&
+          _dragChapterChange == null &&
           origin.chapterIndex == _chapterIndex &&
           _scrollController.hasClients) {
         final current = _scrollController.position.pixels;
@@ -1817,6 +1896,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         }
         _syncEpubMetrics();
       }
+      if (_isEpubPagedMode) unawaited(_afterEpubLayout(_dragChapterChange));
       final remaining = (1.0 - _coverTurnAnim.value).clamp(0.0, 1.0);
       final ms = (110 + remaining * 130).round();
       unawaited(
@@ -1854,6 +1934,7 @@ class _BookReaderPageState extends State<BookReaderPage>
               if (!mounted || sessionId != _dragSessionId) return;
               await _restoreDragOrigin();
               if (!mounted || sessionId != _dragSessionId) return;
+              if (_isEpubPagedMode) unawaited(_afterEpubLayout(null));
               setState(() {
                 _disposeTurnSnapshot();
                 _coverTurnAnim.value = 0.0;
@@ -1867,11 +1948,12 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onPageDragCancel() {
-    if (!_draggingPage) return;
+    if (!_draggingPage && _deferredDragDx == null) return;
     _onPageDragEnd(DragEndDetails(), 400.0, cancelled: true);
   }
 
   void _onScrollChanged() {
+    if (_isEpubPagedMode) _epubScrollRevision++;
     final engine = _engine;
     if (engine == null ||
         !_scrollController.hasClients ||
@@ -2078,8 +2160,10 @@ class _BookReaderPageState extends State<BookReaderPage>
       return;
     }
     if (_chapterIndex > 0) {
-      await _openChapter(_chapterIndex - 1, jumpToLastPage: true);
-      if (mounted) {
+      final generation = _epubTurnGeneration;
+      final target = _chapterIndex - 1;
+      await _openChapter(target, jumpToLastPage: true, pageTurn: true);
+      if (mounted && generation == _epubTurnGeneration && _chapterIndex == target) {
         _startCoverTurnAnimation(snapshot, direction: -1, reduced: reduced);
       } else {
         snapshot?.dispose();
@@ -2137,8 +2221,10 @@ class _BookReaderPageState extends State<BookReaderPage>
       return;
     }
     if (_chapterIndex + 1 < engine.chapterCount) {
-      await _openChapter(_chapterIndex + 1);
-      if (mounted) {
+      final generation = _epubTurnGeneration;
+      final target = _chapterIndex + 1;
+      await _openChapter(target, pageTurn: true);
+      if (mounted && generation == _epubTurnGeneration && _chapterIndex == target) {
         _startCoverTurnAnimation(snapshot, direction: 1, reduced: reduced);
       } else {
         snapshot?.dispose();
@@ -2460,11 +2546,11 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (mode == BookReadingMode.paged) {
       final relX = details.localPosition.dx / math.max(1.0, viewportWidth);
       if (relX < 0.30) {
-        unawaited(_turnPreviousPage());
+        _requestPageTurn(-1);
         return;
       }
       if (relX > 0.70) {
-        unawaited(_turnNextPage());
+        _requestPageTurn(1);
         return;
       }
     }

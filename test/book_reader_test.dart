@@ -101,6 +101,7 @@ Uint8List _buildSampleEpubBytes({
   Uint8List? cover,
   String caption = '',
   String? chapterOneBody,
+  String chapterTwoExtra = '',
 }) {
   final archive = Archive();
   void addText(String name, String content) {
@@ -182,6 +183,7 @@ Uint8List _buildSampleEpubBytes({
 <body>
   <h1>第二章 宇宙闪烁</h1>
   <p>整个宇宙将为你闪烁，汪淼抬头望向北京静谧的夜空。</p>
+  $chapterTwoExtra
 </body>
 </html>''',
   );
@@ -1197,6 +1199,84 @@ void main() {
       'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMCvATVvAAEnja1AAAAAAElFTkSu'
       'QmCC',
     );
+
+    for (final drag in [false, true]) {
+      testWidgets('EPUB 快速连翻跨章后继续前进并可原路返回 drag=$drag', (tester) async {
+        final display = MoyueDisplayPreferences();
+        addTearDown(display.dispose);
+        await BookReaderPreferences.instance.update(const BookReaderSettings());
+        await tester.pumpWidget(
+          DisplayPreferencesScope(
+            controller: display,
+            child: MaterialApp(
+              home: BookReaderPage(
+                document: ReadingDocument(
+                  id: 'epub-fast-$drag',
+                  title: '快速翻页',
+                  content: '',
+                  kind: DocumentKind.epub,
+                  updatedAt: DateTime(2026),
+                ),
+                initialBytes: _buildSampleEpubBytes(
+                  cover: shortPng,
+                  chapterOneBody: '<p>章末</p><img src="../images/cover.png"/>',
+                  chapterTwoExtra: List.generate(60, (i) => '<p>第 $i 段文字</p>').join(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final first = find.byKey(const ValueKey('epub-scroll-view-0'));
+        final second = find.byKey(const ValueKey('epub-scroll-view-1'));
+        double offset() => tester.state<ScrollableState>(
+          find.descendant(of: second, matching: find.byType(Scrollable)).first,
+        ).position.pixels;
+        Future<void> turn(bool forward) async {
+          final start = Offset(forward ? 720 : 70, 300);
+          if (drag) {
+            await tester.dragFrom(start, Offset(forward ? -440 : 440, 0));
+          } else {
+            await tester.tapAt(start);
+          }
+        }
+
+        // Send both gestures before the new chapter has had a layout frame.
+        await turn(true);
+        await turn(true);
+        await tester.pumpAndSettle();
+        expect(second, findsOneWidget);
+        expect(offset(), greaterThan(100));
+        final pageTwo = offset();
+        await turn(true);
+        await tester.pump(const Duration(milliseconds: 16));
+        await turn(false);
+        await tester.pumpAndSettle();
+        expect(offset(), closeTo(pageTwo, 1));
+
+        // A page shown only as a drag preview must never become the origin
+        // of the tap arriving while that preview is rolling back.
+        final gesture = await tester.startGesture(const Offset(500, 300));
+        await gesture.moveBy(const Offset(-30, 0));
+        await tester.pump();
+        await gesture.moveBy(const Offset(-45, 0));
+        await tester.pump();
+        final preview = offset();
+        expect(preview, greaterThan(pageTwo + 100));
+        await gesture.up();
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.tapAt(const Offset(720, 300));
+        await tester.pumpAndSettle();
+        expect(offset(), closeTo(preview, 1));
+        await turn(false);
+        await tester.pumpAndSettle();
+        expect(offset(), closeTo(pageTwo, 1));
+        await turn(false);
+        await turn(false);
+        await tester.pumpAndSettle();
+        expect(first, findsOneWidget);
+      });
+    }
 
     // Verify clean line/image page breaks across varying chapter lengths and
     // illustrations: non-fitting images move cleanly to the next page, pages
