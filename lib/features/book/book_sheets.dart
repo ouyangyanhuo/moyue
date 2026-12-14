@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
 import 'package:moyue_application/models/book_models.dart';
@@ -1190,16 +1192,45 @@ class _SwitchRow extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 40,
-    child: Row(
-      children: [
-        Text(label, style: Theme.of(context).textTheme.bodyMedium),
-        const Spacer(),
-        Switch.adaptive(value: value, onChanged: onChanged),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          Text(label, style: Theme.of(context).textTheme.bodyMedium),
+          const Spacer(),
+          Semantics(
+            toggled: value,
+            label: label,
+            child: SizedBox(
+              width: 56,
+              height: 44,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: ExcludeSemantics(
+                  child: GlassSwitch(
+                    value: value,
+                    onChanged: onChanged,
+                    width: 56,
+                    height: 25,
+                    activeColor: inkMode ? colors.onSurface : colors.primary,
+                    inactiveColor: inkMode
+                        ? colors.outlineVariant
+                        : colors.outlineVariant.withValues(alpha: 0.55),
+                    thumbColor: inkMode ? colors.surface : Colors.white,
+                    useOwnLayer: true,
+                    settings: moyueGlassSettings(context),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SegmentedPill extends StatelessWidget {
@@ -1264,6 +1295,41 @@ class _SegmentedPill extends StatelessWidget {
     final count = items.length;
     final innerWidth =
         slotWidth * count + itemGap * math.max(0, count - 1);
+
+    if (!inkMode && progress == null && count >= 2 && count <= 6) {
+      final isDark = theme.brightness == Brightness.dark;
+      final glassTotalWidth = slotWidth * count + outerPadding * 2;
+      return SizedBox(
+        width: glassTotalWidth,
+        child: GlassSegmentedControl(
+          segments: [for (final label in items) GlassSegment(label: label)],
+          selectedIndex: selectedIndex.clamp(0, count - 1),
+          onSegmentSelected: onSelected,
+          height: math.max(36.0, height),
+          borderRadius: 9999.0,
+          padding: EdgeInsets.all(outerPadding),
+          selectedTextStyle: baseStyle.copyWith(
+            fontWeight: FontWeight.w600,
+            color: colors.onSurface,
+          ),
+          unselectedTextStyle: baseStyle.copyWith(
+            fontWeight: FontWeight.w500,
+            color: colors.onSurfaceVariant,
+          ),
+          backgroundColor: colors.onSurface.withValues(
+            alpha: isDark ? 0.12 : 0.065,
+          ),
+          indicatorColor: isDark ? colors.surfaceContainerHigh : colors.surface,
+          useOwnLayer: true,
+          quality: GlassQuality.premium,
+          settings: moyueGlassSettings(context),
+          interactionBehavior: reduced
+              ? GlassInteractionBehavior.none
+              : GlassInteractionBehavior.full,
+        ),
+      );
+    }
+
     final maxIdx = math.max(0, count - 1).toDouble();
     final effectiveProgress =
         (progress ?? selectedIndex.toDouble()).clamp(0.0, maxIdx);
@@ -1398,22 +1464,48 @@ class _StepButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return OutlinedButton(
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(42, 30),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(inkMode ? 4 : 8),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    if (inkMode) {
+      return OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(42, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(4),
+          ),
+          side: BorderSide(color: colors.onSurface),
         ),
-        side: BorderSide(
-          color: inkMode
+        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+      );
+    }
+    final reduced = moyueReduceMotionOf(context);
+    final enabled = onPressed != null;
+    final glassSettings = moyueGlassSettings(
+      context,
+    ).copyWith(shadowElevation: 0, shadow: const []);
+    return GlassButton.custom(
+      onTap: onPressed ?? () {},
+      enabled: enabled,
+      label: label,
+      width: 48,
+      height: 34,
+      shape: const LiquidRoundedSuperellipse(borderRadius: 17),
+      useOwnLayer: true,
+      quality: GlassQuality.premium,
+      settings: glassSettings,
+      interactionScale: reduced ? 1.0 : 1.08,
+      stretch: reduced ? 0.0 : 0.42,
+      child: Text(
+        label,
+        style: theme.textTheme.labelLarge?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: enabled
               ? colors.onSurface
-              : colors.outlineVariant.withValues(alpha: 0.8),
+              : colors.onSurface.withValues(alpha: 0.34),
         ),
       ),
-      child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
     );
   }
 }
@@ -1435,31 +1527,55 @@ class _EncodingChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(inkMode ? 4 : 8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected
-              ? (inkMode
-                    ? colors.onSurface
-                    : colors.primary.withValues(alpha: 0.12))
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(inkMode ? 4 : 8),
-          border: Border.all(
-            color: selected
-                ? (inkMode ? colors.onSurface : Colors.transparent)
-                : colors.outlineVariant.withValues(alpha: 0.7),
+    if (inkMode) {
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? colors.onSurface : Colors.transparent,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: selected
+                  ? colors.onSurface
+                  : colors.outlineVariant.withValues(alpha: 0.7),
+            ),
+          ),
+          child: Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? colors.surface : colors.onSurfaceVariant,
+            ),
           ),
         ),
+      );
+    }
+    final reduced = moyueReduceMotionOf(context);
+    final glassSettings = moyueGlassSettings(
+      context,
+    ).copyWith(shadowElevation: 0, shadow: const []);
+    return GlassButton.custom(
+      onTap: onTap ?? () {},
+      enabled: onTap != null,
+      label: label,
+      height: 30,
+      isSelected: selected,
+      tintColor: selected ? colors.primary.withValues(alpha: 0.16) : null,
+      shape: const LiquidRoundedSuperellipse(borderRadius: 15),
+      useOwnLayer: true,
+      quality: GlassQuality.premium,
+      settings: glassSettings,
+      interactionScale: reduced ? 1.0 : 1.06,
+      stretch: reduced ? 0.0 : 0.36,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Text(
           label,
           style: theme.textTheme.labelSmall?.copyWith(
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected
-                ? (inkMode ? colors.surface : colors.primary)
-                : colors.onSurfaceVariant,
+            color: selected ? colors.primary : colors.onSurface,
           ),
         ),
       ),
