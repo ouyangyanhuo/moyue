@@ -40,6 +40,16 @@ _MarkdownSavePayload _prepareMarkdownSave((String, bool) request) {
   );
 }
 
+typedef _ImportEntry = ({
+  String sourceId,
+  String archivePath,
+  String logicalPath,
+  DateTime? createdAt,
+  DateTime? editedAt,
+  DocumentOrigin? origin,
+  String? sourceUrl,
+});
+
 class MoyueExport {
   const MoyueExport({required String fileName, required Uint8List bytes})
       : this._(fileName, bytes, null);
@@ -1071,9 +1081,7 @@ class DocumentPackageService {
     String logicalDirectory = '',
     DocumentOrigin origin = DocumentOrigin.imported,
   }) async {
-    final extension = _extension(fileName);
-    if (!DocumentImportPolicy.textExtensions.contains(extension) &&
-        !DocumentImportPolicy.bookExtensions.contains(extension)) {
+    if (!_isDocument(fileName)) {
       throw const DocumentFailure(
         DocumentFailureReason.unsupportedType,
         '文件夹内仅支持导入 .md、.html、.htm、.epub 或 .txt 文件',
@@ -1200,8 +1208,7 @@ class DocumentPackageService {
     Map<String, int?> attachedImageCompressionQualities = const {},
   }) async {
     final extension = _extension(fileName);
-    if (DocumentImportPolicy.textExtensions.contains(extension) ||
-        DocumentImportPolicy.bookExtensions.contains(extension)) {
+    if (_isDocument(fileName)) {
       final path = _safeArchivePath(fileName);
       final entries = <String, Uint8List>{path: bytes};
       for (final entry in attachedImages.entries) {
@@ -1266,9 +1273,7 @@ class DocumentPackageService {
     required Uint8List bytes,
     String logicalDirectory = '',
   }) async {
-    final extension = _extension(fileName);
-    if (DocumentImportPolicy.textExtensions.contains(extension) ||
-        DocumentImportPolicy.bookExtensions.contains(extension)) {
+    if (_isDocument(fileName)) {
       return [
         await importIntoFolder(
           folder: folder,
@@ -1278,13 +1283,6 @@ class DocumentPackageService {
         ),
       ];
     }
-    if (extension != 'zip' && extension != 'moyue') {
-      throw const DocumentFailure(
-        DocumentFailureReason.unsupportedType,
-        '仅支持 .zip、.moyue、.md、.html、.htm、.epub 或 .txt 文件',
-      );
-    }
-
     return moveImportedPackage(await importFile(fileName, bytes), folder, logicalDirectory);
   }
 
@@ -1351,6 +1349,162 @@ class DocumentPackageService {
     return moved;
   }
 
+  Future<
+    ({
+      List<DocumentRecord> documents,
+      List<BookRecord> books,
+      Map<String, DocumentRecord> bySource,
+    })
+  > _prepareDocuments({
+    required PackagePayload entries,
+    required List<_ImportEntry> documentEntries,
+    required _ImportEntry primaryEntry,
+    required String folderId,
+    required String folderPath,
+    required DateTime now,
+    required Map<String, String> contentHashes,
+    required Set<String> newlyWrittenBlobs,
+    required bool separateDirectories,
+  }) async {
+    final documents = <DocumentRecord>[];
+    final books = <BookRecord>[];
+    final bySource = <String, DocumentRecord>{};
+    for (final entry in documentEntries) {
+      final documentId = '$folderId-doc-${documents.length + 1}';
+      // In .moyue different documents may share a logical path.
+      final relativePath = separateDirectories
+          ? p.posix.join(
+              folderPath,
+              '.documents',
+              documentId,
+              p.posix.basename(entry.logicalPath),
+            )
+          : '$folderPath/${entry.logicalPath}';
+      final entryKind = _kindFor(entry.logicalPath);
+      final bytes = entryKind.isBook
+          ? await entries.read(entry.archivePath)
+          : null;
+      var entryName = p.posix.basenameWithoutExtension(entry.logicalPath);
+      if (bytes != null) {
+        final prepared = await _prepareBookRecord(
+          documentId: documentId,
+          kind: entryKind,
+          fallbackTitle: entryName,
+          bytes: bytes,
+          filesToWrite: entries.files,
+          pendingBlobWrites: newlyWrittenBlobs,
+        );
+        entryName = prepared.title;
+        books.add(prepared.book);
+      }
+      final record = DocumentRecord(
+        id: documentId,
+        folderId: folderId,
+        name: entryName,
+        kind: entryKind.name,
+        relativePath: relativePath,
+        logicalPath: entry.logicalPath,
+        isPrimary: entry == primaryEntry,
+        contentHash:
+            contentHashes[entry.archivePath] ??
+            await PackageArchiveCodec.hash(
+              bytes ?? await entries.read(entry.archivePath),
+            ),
+        createdAt: entry.createdAt ?? now,
+        updatedAt: now,
+        origin: entry.origin,
+        editedAt: entry.editedAt,
+        sourceUrl: entry.sourceUrl,
+      );
+      documents.add(record);
+      bySource[entry.sourceId] = record;
+      entries.attach(entry.archivePath, relativePath);
+      if (documents.length % 64 == 0) await Future<void>.delayed(Duration.zero);
+    }
+    return (documents: documents, books: books, bySource: bySource);
+  }
+
+  Future<ReadingDocument> _commitImport({
+    required FolderRecord folder,
+    required PackagePayload entries,
+    required List<DocumentRecord> documents,
+    required List<ResourceRecord> resources,
+    required List<BookRecord> books,
+    required Set<String> newlyWrittenBlobs,
+    required String primaryPath,
+    required String sourceLabel,
+    List<String> declaredFolders = const [],
+    String? decodedPrimaryContent,
+  }) async {
+    final db = await index;
+    await db.insertPackage(
+      folder: folder,
+      documents: documents,
+      resources: resources,
+      books: books,
+      writeFiles: () async {
+        try {
+          await entries.commit(_files);
+        } on Object {
+          await _files.deleteFolder(folder.relativePath);
+          for (final blobPath in newlyWrittenBlobs) {
+            try {
+              await _files.deleteFile(blobPath);
+            } on Object {
+              // 忽略单个回滚清理失败。
+            }
+          }
+          rethrow;
+        }
+      },
+    );
+
+    if (declaredFolders.isNotEmpty) {
+      final rootRow = await db.folder(folder.id);
+      if (rootRow != null) {
+        for (final subPath in declaredFolders) {
+          await _ensureNestedFolderPath(
+            db: db,
+            rootRow: rootRow,
+            logicalPath: subPath,
+          );
+        }
+      }
+    }
+
+    final primary = documents.firstWhere((item) => item.isPrimary);
+    final primaryBook = books
+        .where((book) => book.documentId == primary.id)
+        .firstOrNull;
+    final kind = _kindFor(primary.logicalPath);
+    return ReadingDocument(
+      id: primary.id,
+      title: primary.name,
+      content: kind.isBook
+          ? ''
+          : (decodedPrimaryContent ??
+                decodeImportedText(await entries.read(primaryPath))),
+      contentLoaded: !kind.isBook,
+      kind: kind,
+      updatedAt: primary.updatedAt,
+      createdAt: primary.createdAt,
+      origin: primary.origin,
+      editedAt: primary.editedAt,
+      sourceLabel: sourceLabel,
+      filePath: primary.relativePath,
+      folderId: folder.id,
+      relativePath: primary.relativePath,
+      logicalPath: primary.logicalPath,
+      bookAuthor: primaryBook?.author,
+      bookDescription: primaryBook?.description,
+      bookCoverBlobPath: primaryBook?.coverBlobPath,
+      bookChapterCount: primaryBook?.chapterCount,
+      bookTotalChars: primaryBook?.totalChars,
+      bookEncoding: primaryBook?.encoding,
+      bookFileSizeBytes: primaryBook?.fileSizeBytes,
+    );
+  }
+
   /// 导入 `.moyue` 格式 v2 文档包（不再兼容 v1）。
   ///
   /// v2 包内采用与本地同构的 `blobs/<sha256>.<ext>` 去重池：
@@ -1405,18 +1559,7 @@ class DocumentPackageService {
         '没有找到 Markdown 或 HTML 文件',
       );
     }
-    final documentEntries =
-        <
-          ({
-            String sourceId,
-            String archivePath,
-            String logicalPath,
-            DateTime? createdAt,
-            DateTime? editedAt,
-            DocumentOrigin? origin,
-            String? sourceUrl,
-          })
-        >[];
+    final documentEntries = <_ImportEntry>[];
     for (var i = 0; i < declaredDocuments.length; i++) {
       final value = declaredDocuments[i];
       if (value is! Map) {
@@ -1581,59 +1724,19 @@ class DocumentPackageService {
     final marker = (meta['marker'] as String?) ?? 'imported';
     final singleFlag = meta['single'] == true;
 
-    final documents = <DocumentRecord>[];
     final resources = <ResourceRecord>[];
-    final books = <BookRecord>[];
-    final booksByDocId = <String, BookRecord>{};
-    final files = entries.files;
     final newlyWrittenBlobs = <String>{};
-    final sourceDocumentIds = <String, DocumentRecord>{};
-
-    for (final entry in documentEntries) {
-      final documentId = '$folderId-doc-${documents.length + 1}';
-      final relativePath = p.posix.join(
-        folderPath,
-        '.documents',
-        documentId,
-        p.posix.basename(entry.logicalPath),
-      );
-      final entryKind = _kindFor(entry.logicalPath);
-      var entryName = p.posix.basenameWithoutExtension(entry.logicalPath);
-      if (entryKind.isBook) {
-        final prepared = await _prepareBookRecord(
-          documentId: documentId,
-          kind: entryKind,
-          fallbackTitle: entryName,
-          bytes: await entries.read(entry.archivePath),
-          filesToWrite: files,
-          pendingBlobWrites: newlyWrittenBlobs,
-        );
-        entryName = prepared.title;
-        books.add(prepared.book);
-        booksByDocId[documentId] = prepared.book;
-      }
-      final record = DocumentRecord(
-        id: documentId,
-        folderId: folderId,
-        name: entryName,
-        kind: entryKind.name,
-        relativePath: relativePath,
-        logicalPath: entry.logicalPath,
-        isPrimary: entry == primaryEntry,
-        contentHash:
-            contentHashes[entry.archivePath] ??
-            await PackageArchiveCodec.hash(await entries.read(entry.archivePath)),
-        createdAt: entry.createdAt ?? now,
-        updatedAt: now,
-        origin: entry.origin,
-        editedAt: entry.editedAt,
-        sourceUrl: entry.sourceUrl,
-      );
-      documents.add(record);
-      sourceDocumentIds[entry.sourceId] = record;
-      entries.attach(entry.archivePath, relativePath);
-      if (documents.length % 64 == 0) await Future<void>.delayed(Duration.zero);
-    }
+    final (:documents, :books, :bySource) = await _prepareDocuments(
+      entries: entries,
+      documentEntries: documentEntries,
+      primaryEntry: primaryEntry,
+      folderId: folderId,
+      folderPath: folderPath,
+      now: now,
+      contentHashes: contentHashes,
+      newlyWrittenBlobs: newlyWrittenBlobs,
+      separateDirectories: true,
+    );
 
     // 同一包内多个资源引用同一 blob 时，复用同一份解析/压缩结果，零重复计算。
     final resolvedBlobs =
@@ -1655,7 +1758,7 @@ class DocumentPackageService {
 
       final attachedDocument = entry.documentId == null
           ? null
-          : sourceDocumentIds[entry.documentId];
+          : bySource[entry.documentId];
       final relativePath = attachedDocument == null
           ? p.posix.join(folderPath, entry.logicalPath)
           : p.posix.normalize(
@@ -1762,68 +1865,16 @@ class DocumentPackageService {
       createdAt: now,
       updatedAt: now,
     );
-    final db = await index;
-    await db.insertPackage(
+    return _commitImport(
       folder: folder,
+      entries: entries,
       documents: documents,
       resources: resources,
       books: books,
-      writeFiles: () async {
-        try {
-          await entries.commit(_files);
-        } on Object {
-          await _files.deleteFolder(folderPath);
-          for (final blobPath in newlyWrittenBlobs) {
-            try {
-              await _files.deleteFile(blobPath);
-            } on Object {
-              // 忽略单个回滚清理失败。
-            }
-          }
-          rethrow;
-        }
-      },
-    );
-
-    if (declaredFolders.isNotEmpty) {
-      final rootRow = await db.folder(folderId);
-      if (rootRow != null) {
-        for (final subPath in declaredFolders) {
-          await _ensureNestedFolderPath(
-            db: db,
-            rootRow: rootRow,
-            logicalPath: subPath,
-          );
-        }
-      }
-    }
-
-    final primary = documents.firstWhere((item) => item.isPrimary);
-    final primaryBook = booksByDocId[primary.id];
-    return ReadingDocument(
-      id: primary.id,
-      title: primary.name,
-      content: kind.isBook
-          ? ''
-          : decodeImportedText(await entries.read(primaryEntry.archivePath)),
-      contentLoaded: !kind.isBook,
-      kind: kind,
-      updatedAt: now,
-      createdAt: primary.createdAt,
-      origin: primary.origin,
-      editedAt: primary.editedAt,
+      newlyWrittenBlobs: newlyWrittenBlobs,
+      primaryPath: primaryEntry.archivePath,
       sourceLabel: folder.single ? '文档包' : '文件夹',
-      filePath: primary.relativePath,
-      folderId: folderId,
-      relativePath: primary.relativePath,
-      logicalPath: primary.logicalPath,
-      bookAuthor: primaryBook?.author,
-      bookDescription: primaryBook?.description,
-      bookCoverBlobPath: primaryBook?.coverBlobPath,
-      bookChapterCount: primaryBook?.chapterCount,
-      bookTotalChars: primaryBook?.totalChars,
-      bookEncoding: primaryBook?.encoding,
-      bookFileSizeBytes: primaryBook?.fileSizeBytes,
+      declaredFolders: declaredFolders,
     );
   }
 
@@ -1841,12 +1892,16 @@ class DocumentPackageService {
     DateTime? editedAt,
   }) async {
     final paths = entries.keys.where(_isDocument).toList()..sort();
-    final documentEntries = <({String archivePath, String logicalPath, String sourceId})>[
+    final documentEntries = <_ImportEntry>[
       for (var i = 0; i < paths.length; i++)
         (
           archivePath: paths[i],
           logicalPath: paths[i],
           sourceId: 'document-${i + 1}',
+          createdAt: null,
+          editedAt: editedAt,
+          origin: origin,
+          sourceUrl: null,
         ),
     ];
     if (documentEntries.isEmpty) {
@@ -1864,53 +1919,19 @@ class DocumentPackageService {
     final category = _categoryFor(kind);
     final folderPath = '$category/$folderId';
     final folderName = p.posix.basenameWithoutExtension(sourceName);
-    final documents = <DocumentRecord>[];
     final resources = <ResourceRecord>[];
-    final books = <BookRecord>[];
-    final booksByDocId = <String, BookRecord>{};
-    final files = entries.files;
     final newlyWrittenBlobs = <String>{};
-
-    final sourceDocumentIds = <String, DocumentRecord>{};
-    for (final entry in documentEntries) {
-      final documentId = '$folderId-doc-${documents.length + 1}';
-      final relativePath = '$folderPath/${entry.logicalPath}';
-      final entryKind = _kindFor(entry.logicalPath);
-      var entryName = p.posix.basenameWithoutExtension(entry.logicalPath);
-      if (entryKind.isBook) {
-        final prepared = await _prepareBookRecord(
-          documentId: documentId,
-          kind: entryKind,
-          fallbackTitle: entryName,
-          bytes: await entries.read(entry.archivePath),
-          filesToWrite: files,
-          pendingBlobWrites: newlyWrittenBlobs,
-        );
-        entryName = prepared.title;
-        books.add(prepared.book);
-        booksByDocId[documentId] = prepared.book;
-      }
-      final record = DocumentRecord(
-        id: documentId,
-        folderId: folderId,
-        name: entryName,
-        kind: entryKind.name,
-        relativePath: relativePath,
-        logicalPath: entry.logicalPath,
-        isPrimary: entry == primaryEntry,
-        contentHash:
-            contentHashes[entry.archivePath] ??
-            await PackageArchiveCodec.hash(await entries.read(entry.archivePath)),
-        createdAt: now,
-        updatedAt: now,
-        origin: origin,
-        editedAt: editedAt,
-      );
-      documents.add(record);
-      sourceDocumentIds[entry.sourceId] = record;
-      entries.attach(entry.archivePath, relativePath);
-      if (documents.length % 64 == 0) await Future<void>.delayed(Duration.zero);
-    }
+    final (:documents, :books, :bySource) = await _prepareDocuments(
+      entries: entries,
+      documentEntries: documentEntries,
+      primaryEntry: primaryEntry,
+      folderId: folderId,
+      folderPath: folderPath,
+      now: now,
+      contentHashes: contentHashes,
+      newlyWrittenBlobs: newlyWrittenBlobs,
+      separateDirectories: false,
+    );
 
     final documentArchivePaths = documentEntries
         .map((entry) => entry.archivePath)
@@ -1931,7 +1952,7 @@ class DocumentPackageService {
     for (final entry in resourceEntries) {
       final attachedDocument = entry.documentId == null
           ? null
-          : sourceDocumentIds[entry.documentId];
+          : bySource[entry.documentId];
       final relativePath = attachedDocument == null
           ? p.posix.join(folderPath, entry.logicalPath)
           : p.posix.normalize(
@@ -1998,55 +2019,16 @@ class DocumentPackageService {
       createdAt: now,
       updatedAt: now,
     );
-    final db = await index;
-    await db.insertPackage(
+    return _commitImport(
       folder: folder,
+      entries: entries,
       documents: documents,
       resources: resources,
       books: books,
-      writeFiles: () async {
-        try {
-          await entries.commit(_files);
-        } on Object {
-          await _files.deleteFolder(folderPath);
-          for (final blobPath in newlyWrittenBlobs) {
-            try {
-              await _files.deleteFile(blobPath);
-            } on Object {
-              // 忽略单个回滚清理失败。
-            }
-          }
-          rethrow;
-        }
-      },
-    );
-    final primary = documents.firstWhere((item) => item.isPrimary);
-    final primaryBook = booksByDocId[primary.id];
-    return ReadingDocument(
-      id: primary.id,
-      title: primary.name,
-      content: kind.isBook
-          ? ''
-          : (decodedPrimaryContent ??
-                decodeImportedText(await entries.read(primaryEntry.archivePath))),
-      contentLoaded: !kind.isBook,
-      kind: kind,
-      updatedAt: now,
-      createdAt: primary.createdAt,
-      origin: primary.origin,
-      editedAt: primary.editedAt,
+      newlyWrittenBlobs: newlyWrittenBlobs,
+      primaryPath: primaryEntry.archivePath,
       sourceLabel: single ? '本地文件' : '文档包',
-      filePath: primary.relativePath,
-      folderId: folderId,
-      relativePath: primary.relativePath,
-      logicalPath: primary.logicalPath,
-      bookAuthor: primaryBook?.author,
-      bookDescription: primaryBook?.description,
-      bookCoverBlobPath: primaryBook?.coverBlobPath,
-      bookChapterCount: primaryBook?.chapterCount,
-      bookTotalChars: primaryBook?.totalChars,
-      bookEncoding: primaryBook?.encoding,
-      bookFileSizeBytes: primaryBook?.fileSizeBytes,
+      decodedPrimaryContent: decodedPrimaryContent,
     );
   }
 
@@ -4337,19 +4319,12 @@ class DocumentPackageService {
         DocumentImportPolicy.bookExtensions.contains(ext);
   }
 
-  DocumentKind _kindFor(String value) {
-    final ext = _extension(value);
-    if (DocumentImportPolicy.htmlExtensions.contains(ext)) {
-      return DocumentKind.html;
-    }
-    if (DocumentImportPolicy.epubExtensions.contains(ext)) {
-      return DocumentKind.epub;
-    }
-    if (DocumentImportPolicy.txtExtensions.contains(ext)) {
-      return DocumentKind.txt;
-    }
-    return DocumentKind.markdown;
-  }
+  DocumentKind _kindFor(String value) => switch (_extension(value)) {
+    'html' || 'htm' => DocumentKind.html,
+    'epub' => DocumentKind.epub,
+    'txt' => DocumentKind.txt,
+    _ => DocumentKind.markdown,
+  };
 
   String _categoryFor(DocumentKind kind) => switch (kind) {
     DocumentKind.html => 'html',

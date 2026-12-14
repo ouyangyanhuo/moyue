@@ -189,7 +189,7 @@
   "importFileOrPackage": "导入文件或文档包",
   "supportedFileFormats": "支持的文件格式",
   "supportedFiles": "支持的文件",
-  "supportedFilesDescription": "支持 md、html、htm、zip、moyue。\n文档包至少含 2 个文件（须含文档），可附样式、脚本、图片和视频；超过 2 篇文档自动建文件夹。",
+  "supportedFilesDescription": "支持 md、html、htm、zip、moyue、epub 和 txt。\n文档包至少含 2 个文件（须含文档），可附样式、脚本、图片和视频；超过 2 篇文档自动建文件夹。",
   "gotIt": "知道了",
   "selectedItems": "已选择 {count} 项",
   "@selectedItems": {"placeholders": {"count": {"type": "int"}}},

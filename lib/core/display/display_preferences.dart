@@ -498,11 +498,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
     if (_appFontScale == next) return;
     _appFontScale = next;
     notifyListeners();
-    try {
-      await SharedPreferencesAsync().setDouble(_appFontScaleKey, next);
-    } on Object {
-      // 当前进程仍可预览新字号；用户下次可再次应用。
-    }
+    await _saveDouble(_appFontScaleKey, next);
   }
 
   @override
@@ -517,13 +513,9 @@ class MoyueDisplayPreferences extends ChangeNotifier
   @override
   Future<void> saveGlassOpacity() {
     final value = glassOpacity;
-    return _glassOpacityWrite = _glassOpacityWrite.then((_) async {
-      try {
-        await SharedPreferencesAsync().setDouble(_glassOpacityKey, value);
-      } on Object {
-        // Keep the live value if platform storage is temporarily unavailable.
-      }
-    });
+    return _glassOpacityWrite = _glassOpacityWrite.then(
+      (_) => _saveDouble(_glassOpacityKey, value),
+    );
   }
 
   @override
@@ -546,16 +538,9 @@ class MoyueDisplayPreferences extends ChangeNotifier
   @override
   Future<void> savePaperTextureStrength() {
     final value = paperTextureStrength;
-    return _paperAppearanceWrite = _paperAppearanceWrite.then((_) async {
-      try {
-        await SharedPreferencesAsync().setDouble(
-          _paperTextureStrengthKey,
-          value,
-        );
-      } on Object {
-        // Keep the live value if platform storage is temporarily unavailable.
-      }
-    });
+    return _paperAppearanceWrite = _paperAppearanceWrite.then(
+      (_) => _saveDouble(_paperTextureStrengthKey, value),
+    );
   }
 
   @override
@@ -640,6 +625,14 @@ class MoyueDisplayPreferences extends ChangeNotifier
     notifyListeners();
     unawaited(_saveInt(_customSeedArgbKey, next));
     unawaited(_saveBool(_useDynamicColorKey, false));
+  }
+
+  Future<void> _saveDouble(String key, double value) async {
+    try {
+      await SharedPreferencesAsync().setDouble(key, value);
+    } on Object {
+      // 当前进程状态仍保持有效。
+    }
   }
 
   Future<void> _saveString(String key, String value) async {

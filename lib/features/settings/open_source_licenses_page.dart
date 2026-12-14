@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
@@ -12,8 +11,6 @@ import 'package:moyue_application/features/settings/open_source_projects.dart';
 import 'package:moyue_application/services/app_version_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_author_avatar.dart';
-import 'package:moyue_application/widgets/moyue_backdrop.dart';
-import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
 /// Editorial paper-and-glass Open Source Licenses page matching Moyue's
@@ -32,10 +29,12 @@ class OpenSourceLicensesPage extends StatelessWidget {
         (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
         (theme.extension<MoyueInkTheme>()?.enabled ?? false);
     final mediaQuery = MediaQuery.of(context);
-    final horizontalPadding = math.max(16.0, (mediaQuery.size.width - 680.0) / 2);
+    final horizontalPadding = math.max(
+      16.0,
+      (mediaQuery.size.width - 680.0) / 2,
+    );
     final topInset = mediaQuery.padding.top + (inkMode ? 68.0 : 76.0);
     final bottomInset = mediaQuery.padding.bottom + 28.0;
-    final backTooltip = MaterialLocalizations.of(context).backButtonTooltip;
     final dividerColor = colors.outlineVariant.withValues(
       alpha: inkMode ? 0.75 : 0.45,
     );
@@ -269,128 +268,12 @@ class OpenSourceLicensesPage extends StatelessWidget {
       ],
     );
 
-    if (inkMode) {
-      return Scaffold(
-        backgroundColor: colors.surface,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            const Positioned.fill(child: MoyueBackdrop()),
-            Positioned.fill(child: scrollBody),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: _InkLicensesHeader(
-                key: const ValueKey('ink-licenses-header'),
-                title: l10n.openSourceLicenses,
-                backTooltip: backTooltip,
-                onBack: () => Navigator.of(context).maybePop(),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: colors.surface,
-      body: GlassBackdropGroup.hoisted(
-        key: const ValueKey('licenses-chrome-backdrop-group'),
-        backdrop: Positioned.fill(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              const Positioned.fill(child: MoyueBackdrop()),
-              Positioned.fill(child: scrollBody),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: ReaderTopEdgeScrim(
-                  surfaceColor: colors.surface,
-                  topPadding: mediaQuery.padding.top,
-                ),
-              ),
-            ],
-          ),
-        ),
-        overlay: Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: FloatingDocumentHeader(
-                title: l10n.openSourceLicenses,
-                onBack: () => Navigator.of(context).maybePop(),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _InkLicensesHeader extends StatelessWidget {
-  const _InkLicensesHeader({
-    required this.title,
-    required this.backTooltip,
-    required this.onBack,
-    super.key,
-  });
-
-  final String title;
-  final String backTooltip;
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Material(
-      color: colors.surface,
-      elevation: 0,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: colors.onSurface, width: 1)),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: SizedBox(
-            height: 52,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.chevron_left_rounded, size: 24),
-                    tooltip: backTooltip,
-                    color: colors.onSurface,
-                    onPressed: onBack,
-                  ),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 48),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    return buildDocumentInfoPage(
+      context,
+      title: l10n.openSourceLicenses,
+      pageId: 'licenses',
+      inkMode: inkMode,
+      scrollBody: scrollBody,
     );
   }
 }

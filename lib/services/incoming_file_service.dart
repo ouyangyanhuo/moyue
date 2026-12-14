@@ -103,14 +103,16 @@ class IncomingFileService extends ChangeNotifier {
   }
 
   Future<void> _import(({String name, String path}) file) async {
-    final extension = DocumentImportPolicy.extensionOf(file.name);
-    final isPackage = DocumentImportPolicy.packageExtensions.contains(extension);
+    final extension = DocumentImportPolicy.supportedExtensionOf(file.name);
+    final isPackage = DocumentImportPolicy.packageExtensions.contains(
+      extension,
+    );
     if (isPackage) {
       _importingPackageFileName = file.name;
       notifyListeners();
     }
     try {
-      if (!DocumentImportPolicy.supportedExtensions.contains(extension)) {
+      if (extension == null) {
         throw const DocumentFailure(
           DocumentFailureReason.unsupportedType,
           'Unsupported file extension',

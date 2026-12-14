@@ -179,14 +179,22 @@ class SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<T?> _showPicker<T>({
+    required WidgetBuilder builder,
+    bool isScrollControlled = false,
+  }) => showModalBottomSheet<T>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: isScrollControlled,
+    sheetAnimationStyle: _sheetAnimationStyle,
+    builder: builder,
+  );
+
   Future<void> _chooseFontSize(DisplayModeController display) async {
     final l10n = context.l10n;
     final initialIndex = _nearestFontScaleIndex(display.appFontScale);
-    final selected = await showModalBottomSheet<double>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      sheetAnimationStyle: _sheetAnimationStyle,
+    final selected = await _showPicker<double>(
       builder: (sheetContext) => _WheelPickerSheet<double>(
         title: l10n.softwareFontSize,
         wheelKey: const ValueKey('app-font-size-wheel'),
@@ -231,11 +239,7 @@ class SettingsPageState extends State<SettingsPage> {
 
   Future<void> _chooseThemePreference(DisplayModeController display) async {
     final l10n = context.l10n;
-    final selected = await showModalBottomSheet<MoyueThemePreference>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      sheetAnimationStyle: _sheetAnimationStyle,
+    final selected = await _showPicker<MoyueThemePreference>(
       builder: (sheetContext) => _OptionPickerSheet<MoyueThemePreference>(
         title: l10n.nightMode,
         selected: display.themePreference,
@@ -266,11 +270,7 @@ class SettingsPageState extends State<SettingsPage> {
 
   Future<void> _chooseLocalePreference(DisplayModeController display) async {
     final l10n = context.l10n;
-    final selected = await showModalBottomSheet<MoyueLocalePreference>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      sheetAnimationStyle: _sheetAnimationStyle,
+    final selected = await _showPicker<MoyueLocalePreference>(
       builder: (sheetContext) => _OptionPickerSheet<MoyueLocalePreference>(
         title: l10n.language,
         selected: display.localePreference,
@@ -301,12 +301,8 @@ class SettingsPageState extends State<SettingsPage> {
 
   Future<void> _chooseImageCompression(DisplayModeController display) async {
     final l10n = context.l10n;
-    final selected = await showModalBottomSheet<MoyueImageCompressionPreset>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
+    final selected = await _showPicker<MoyueImageCompressionPreset>(
       isScrollControlled: true,
-      sheetAnimationStyle: _sheetAnimationStyle,
       builder: (sheetContext) => _OptionPickerSheet<MoyueImageCompressionPreset>(
         title: l10n.imageCompression,
         selected: display.imageCompressionPreset,
@@ -343,11 +339,7 @@ class SettingsPageState extends State<SettingsPage> {
 
   Future<void> _chooseFontFamily(DisplayModeController display) async {
     final l10n = context.l10n;
-    final selected = await showModalBottomSheet<MoyueFontFamily>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      sheetAnimationStyle: _sheetAnimationStyle,
+    final selected = await _showPicker<MoyueFontFamily>(
       builder: (sheetContext) => _OptionPickerSheet<MoyueFontFamily>(
         title: l10n.sansSerifFont,
         selected: display.appFontFamily,
@@ -378,11 +370,7 @@ class SettingsPageState extends State<SettingsPage> {
 
   Future<void> _chooseEditorMode(DisplayModeController display) async {
     final l = context.l10n;
-    final selected = await showModalBottomSheet<MarkdownEditorMode>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      sheetAnimationStyle: _sheetAnimationStyle,
+    final selected = await _showPicker<MarkdownEditorMode>(
       builder: (_) => _OptionPickerSheet<MarkdownEditorMode>(
         title: l.editorMode,
         selected: display.markdownEditorMode,
@@ -409,11 +397,7 @@ class SettingsPageState extends State<SettingsPage> {
     DisplayModeController display,
   ) async {
     final l10n = context.l10n;
-    final selected = await showModalBottomSheet<MarkdownRenderingMode>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      sheetAnimationStyle: _sheetAnimationStyle,
+    final selected = await _showPicker<MarkdownRenderingMode>(
       builder: (sheetContext) => _OptionPickerSheet<MarkdownRenderingMode>(
         title: l10n.markdownRenderingMode,
         selected: display.markdownRenderingMode,
@@ -439,11 +423,7 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _chooseMarkdownStyle(DisplayModeController display) async {
     final l10n = context.l10n;
     final themes = MoyueMarkdownThemeRegistry.themes;
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      sheetAnimationStyle: _sheetAnimationStyle,
+    final selected = await _showPicker<String>(
       builder: (sheetContext) => _WheelPickerSheet<String>(
         title: l10n.markdownRenderingStyle,
         wheelKey: const ValueKey('markdown-theme-wheel'),
@@ -467,11 +447,7 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _chooseCodeBlockStyle(DisplayModeController display) async {
     final l10n = context.l10n;
     final themes = MoyueCodeThemeRegistry.themes;
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      sheetAnimationStyle: _sheetAnimationStyle,
+    final selected = await _showPicker<String>(
       builder: (sheetContext) => _WheelPickerSheet<String>(
         title: l10n.codeBlockAppearance,
         wheelKey: const ValueKey('code-highlight-theme-wheel'),

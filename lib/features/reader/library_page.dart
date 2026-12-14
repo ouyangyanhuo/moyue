@@ -51,8 +51,8 @@ Future<void> _pickAndImport(
     // Android SAF can hide Markdown files when a MIME filter is applied.
     final file = await FilePicker.pickFile(type: FileType.any);
     if (file == null || !context.mounted) return;
-    final extension = DocumentImportPolicy.extensionOf(file.name);
-    if (!DocumentImportPolicy.supportedExtensions.contains(extension)) {
+    final extension = DocumentImportPolicy.supportedExtensionOf(file.name);
+    if (extension == null) {
       await _showUnsupportedImportDialog(context, file.name);
       return;
     }
@@ -108,7 +108,10 @@ Future<void> _pickAndImport(
   } on Object catch (error, stack) {
     logMoyueFailure('Import document', error, stack);
     if (context.mounted) {
-      showMoyueSnackBar(context, l10n.importFailed(documentFailureMessage(context, error)));
+      showMoyueSnackBar(
+        context,
+        l10n.importFailed(documentFailureMessage(context, error)),
+      );
     }
   }
 }
@@ -250,7 +253,8 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     _edgeAutoScroller.update(
       globalY: details.globalPosition.dy,
       topThreshold: media.padding.top + 88,
-      bottomThreshold: media.size.height - media.padding.bottom - _dragBottomInset,
+      bottomThreshold:
+          media.size.height - media.padding.bottom - _dragBottomInset,
     );
   }
 
@@ -656,8 +660,10 @@ class LibraryPageState extends State<LibraryPage>
   final Set<String> _activeDragDocumentIds = {};
   final Set<String> _activeDragFolderIds = {};
   final _progress = _DocumentListProgress();
+
   @override
   double get _dragBottomInset => 148;
+
   bool _creatingSample = false;
   bool _deleting = false;
   bool _dragging = false;
@@ -1933,8 +1939,10 @@ class _FolderPageState extends State<_FolderPage>
   late LibraryFolder _folder;
   late String _subPath = widget.subPath;
   final _progress = _DocumentListProgress();
+
   @override
   double get _dragBottomInset => 96;
+
   int _reloadGeneration = 0;
   bool _indexReloading = false;
   bool _deleting = false;

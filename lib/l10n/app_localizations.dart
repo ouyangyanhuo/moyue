@@ -1169,7 +1169,7 @@ abstract class AppLocalizations {
   /// No description provided for @supportedFilesDescription.
   ///
   /// In en, this message translates to:
-  /// **'Supports md, html, htm, zip, and moyue.\nPackages need 2+ files, including a document; styles, scripts, images, and videos are allowed. More than 2 documents creates a folder.'**
+  /// **'Supports md, html, htm, zip, moyue, epub, and txt.\nPackages need 2+ files, including a document; styles, scripts, images, and videos are allowed. More than 2 documents creates a folder.'**
   String get supportedFilesDescription;
 
   /// No description provided for @gotIt.

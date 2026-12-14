@@ -679,7 +679,7 @@ void main() {
 
     await tester.tap(find.byTooltip('支持的文件格式'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('md、html、htm、zip、moyue'), findsOneWidget);
+    expect(find.textContaining('md、html、htm、zip、moyue、epub 和 txt'), findsOneWidget);
     expect(find.textContaining('至少含 2 个文件（须含文档）'), findsOneWidget);
     expect(find.textContaining('超过 2 篇文档自动建文件夹'), findsOneWidget);
   });
@@ -710,6 +710,34 @@ void main() {
     expect(find.textContaining('财务报表.pdf'), findsOneWidget);
     expect(find.textContaining('.htm'), findsOneWidget);
   });
+
+  for (final (ext, limit) in [('md', 8), ('epub', 80), ('txt', 40)]) {
+    testWidgets('$ext 超限时读取正文前显示正确的大小限制', (tester) async {
+      final original = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = _SelectedFilePicker(
+        _DeferredPlatformFile(
+          name: 'large.$ext',
+          size: limit * 1024 * 1024 + 1,
+          futureBytes: Completer<Uint8List>().future,
+        ),
+      );
+      addTearDown(() => FilePickerPlatform.instance = original);
+      final key = GlobalKey<LibraryPageState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LibraryPage(key: key, documents: const [], loading: false),
+          ),
+        ),
+      );
+      key.currentState!.showAddMenu();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('导入文件或文档包'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('不能超过 $limit MB'), findsOneWidget);
+      expect(find.text('正在导入电子书…'), findsNothing);
+    });
+  }
 
   testWidgets('导入 .zip 或 .moyue 时展示统一浮动导入提示并在结束后关闭', (tester) async {
     final originalPicker = FilePickerPlatform.instance;
@@ -3261,7 +3289,13 @@ base class _MemoryPlatformFile extends PlatformFile {
 }
 
 base class _DeferredPlatformFile extends PlatformFile {
-  _DeferredPlatformFile({required this.name, required this.futureBytes});
+  _DeferredPlatformFile({
+    required this.name,
+    required this.futureBytes,
+    this.size = 0,
+  });
+
+  final int size;
 
   @override
   final String name;
@@ -3274,10 +3308,10 @@ base class _DeferredPlatformFile extends PlatformFile {
   Never get xFile => throw UnsupportedError('Not needed by this test');
 
   @override
-  Future<int?> length() async => 0;
+  Future<int?> length() async => size;
 
   @override
-  int? lengthSync() => 0;
+  int? lengthSync() => size;
 
   @override
   Future<Uint8List> readAsBytes() => futureBytes;

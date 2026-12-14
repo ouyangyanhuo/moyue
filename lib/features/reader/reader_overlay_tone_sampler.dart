@@ -107,7 +107,7 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
 
   final GlobalKey _boundaryKey = GlobalKey();
   Timer? _timer;
-  Timer? _captureWatchdog;
+  VoidCallback? _cancelCapture;
   bool _sampling = false;
   bool _sampleAgain = false;
   bool _scrolling = false;
@@ -149,65 +149,55 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     final route = ModalRoute.of(context);
     if (_routeAnimation != route?.animation ||
         _secondaryAnimation != route?.secondaryAnimation) {
-      _routeAnimation?.removeStatusListener(_routeStatusChanged);
-      _secondaryAnimation?.removeStatusListener(_routeStatusChanged);
+      _routeAnimation?.removeStatusListener(_onEnabledChanged);
+      _secondaryAnimation?.removeStatusListener(_onEnabledChanged);
       _routeAnimation = route?.animation;
       _secondaryAnimation = route?.secondaryAnimation;
-      _routeAnimation?.addStatusListener(_routeStatusChanged);
-      _secondaryAnimation?.addStatusListener(_routeStatusChanged);
+      _routeAnimation?.addStatusListener(_onEnabledChanged);
+      _secondaryAnimation?.addStatusListener(_onEnabledChanged);
     }
     _tickersEnabled = TickerMode.valuesOf(context).enabled;
     _opaqueGlass = DisplayPreferencesScope.glassOpacityOf(context) >= 0.65;
-    _routeStatusChanged(AnimationStatus.dismissed);
+    _onEnabledChanged();
   }
 
-  void _onEnabledChanged() {
+  void _onEnabledChanged([AnimationStatus? _]) {
     if (!mounted) return;
     if (_canSample) {
       _scheduleSample();
     } else {
       _cancelPending();
     }
+  }
+
+  // A readback can finish after a scroll, route change or timeout.
+  // Cancel the wait immediately and release any image delivered later.
+  Future<T?> _awaitCapture<T>(Future<T?> operation) {
+    final result = Completer<T?>();
+    late final Timer timer;
+    void finish(T? value) {
+      if (result.isCompleted) {
+        if (value is ui.Image) value.dispose();
+        return;
+      }
+      timer.cancel();
+      _cancelCapture = null;
+      result.complete(value);
+    }
+
+    void cancel() => finish(null);
+    _cancelCapture = cancel;
+    timer = Timer(_captureTimeout, cancel);
+    operation.then(finish, onError: (Object _) => cancel());
+    return result.future;
   }
 
   void _cancelPending() {
     _timer?.cancel();
     _timer = null;
-    _captureWatchdog?.cancel();
-    _captureWatchdog = null;
+    _cancelCapture?.call();
     _sampleAgain = false;
     _paintRetryCount = 0;
-  }
-
-  Future<T?> _awaitWithWatchdog<T>(Future<T?> future) {
-    final completer = Completer<T?>();
-    _captureWatchdog?.cancel();
-    _captureWatchdog = Timer(_captureTimeout, () {
-      _captureWatchdog = null;
-      if (!completer.isCompleted) completer.complete(null);
-    });
-    future.then(
-      (value) {
-        _captureWatchdog?.cancel();
-        _captureWatchdog = null;
-        if (!completer.isCompleted) completer.complete(value);
-      },
-      onError: (Object _) {
-        _captureWatchdog?.cancel();
-        _captureWatchdog = null;
-        if (!completer.isCompleted) completer.complete(null);
-      },
-    );
-    return completer.future;
-  }
-
-  void _routeStatusChanged(AnimationStatus _) {
-    if (!mounted) return;
-    if (_canSample) {
-      _scheduleSample();
-    } else {
-      _cancelPending();
-    }
   }
 
   @override
@@ -236,8 +226,8 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
   void dispose() {
     _cancelPending();
     widget.enabledListenable?.removeListener(_onEnabledChanged);
-    _routeAnimation?.removeStatusListener(_routeStatusChanged);
-    _secondaryAnimation?.removeStatusListener(_routeStatusChanged);
+    _routeAnimation?.removeStatusListener(_onEnabledChanged);
+    _secondaryAnimation?.removeStatusListener(_onEnabledChanged);
     super.dispose();
   }
 
@@ -434,7 +424,7 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     final sampleRows = rows.map((row) => row - first).toList(growable: false);
     final bandHeight = (rows.last - first + 1) / pixelRatio;
     if (bandHeight <= 0 || !bandHeight.isFinite) return null;
-    final image = await _awaitWithWatchdog(
+    final image = await _awaitCapture(
       boundary.captureBand(
         Rect.fromLTWH(0, first / pixelRatio, size.width, bandHeight),
         pixelRatio: pixelRatio,
@@ -442,7 +432,7 @@ class _ReaderOverlayToneSamplerState extends State<ReaderOverlayToneSampler> {
     );
     if (image == null) return null;
     try {
-      final data = await _awaitWithWatchdog(
+      final data = await _awaitCapture(
         image.toByteData(format: ui.ImageByteFormat.rawRgba),
       );
       if (data == null || !mounted) return null;

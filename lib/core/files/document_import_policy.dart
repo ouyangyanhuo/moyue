@@ -20,8 +20,10 @@ abstract final class DocumentImportPolicy {
     return basename.substring(dot + 1).toLowerCase();
   }
 
-  static bool supportsFileName(String fileName) =>
-      supportedExtensions.contains(extensionOf(fileName));
+  static String? supportedExtensionOf(String fileName) {
+    final extension = extensionOf(fileName);
+    return supportedExtensions.contains(extension) ? extension : null;
+  }
 
   static bool isPackageFileName(String fileName) =>
       packageExtensions.contains(extensionOf(fileName));

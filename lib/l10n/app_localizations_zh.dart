@@ -567,7 +567,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get supportedFilesDescription =>
-      '支持 md、html、htm、zip、moyue。\n文档包至少含 2 个文件（须含文档），可附样式、脚本、图片和视频；超过 2 篇文档自动建文件夹。';
+      '支持 md、html、htm、zip、moyue、epub 和 txt。\n文档包至少含 2 个文件（须含文档），可附样式、脚本、图片和视频；超过 2 篇文档自动建文件夹。';
 
   @override
   String get gotIt => '知道了';

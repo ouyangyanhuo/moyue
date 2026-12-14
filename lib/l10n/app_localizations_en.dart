@@ -615,7 +615,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get supportedFilesDescription =>
-      'Supports md, html, htm, zip, and moyue.\nPackages need 2+ files, including a document; styles, scripts, images, and videos are allowed. More than 2 documents creates a folder.';
+      'Supports md, html, htm, zip, moyue, epub, and txt.\nPackages need 2+ files, including a document; styles, scripts, images, and videos are allowed. More than 2 documents creates a folder.';
 
   @override
   String get gotIt => 'Got it';

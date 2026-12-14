@@ -7,7 +7,6 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 OverlayEntry? _activeFloatingToastEntry;
 Object? _activeFloatingToastOwner;
-VoidCallback? _activeFloatingToastRemover;
 
 /// Shows a non-blocking floating overlay toast safely in both Material
 /// [Scaffold] routes and non-Scaffold shells (such as `GlassScaffold` in
@@ -63,20 +62,6 @@ void showMoyueOverlayMessage(
   if (!overlay.mounted) return;
   dismissMoyueOverlayMessage();
   late final OverlayEntry entry;
-  var removed = false;
-  void removeOnce() {
-    if (removed) return;
-    removed = true;
-    if (identical(_activeFloatingToastEntry, entry)) {
-      _activeFloatingToastEntry = null;
-      _activeFloatingToastOwner = null;
-      _activeFloatingToastRemover = null;
-    }
-    if (entry.mounted) {
-      entry.remove();
-    }
-  }
-
   entry = OverlayEntry(
     builder: (context) => _FloatingToastPill(
       title: title,
@@ -84,12 +69,15 @@ void showMoyueOverlayMessage(
       messageListenable: messageListenable,
       duration: duration,
       autoDismiss: autoDismiss,
-      onFinished: removeOnce,
+      onFinished: () {
+        if (identical(_activeFloatingToastEntry, entry)) {
+          dismissMoyueOverlayMessage();
+        }
+      },
     ),
   );
   _activeFloatingToastEntry = entry;
   _activeFloatingToastOwner = owner;
-  _activeFloatingToastRemover = removeOnce;
   overlay.insert(entry);
 }
 
@@ -99,11 +87,13 @@ void dismissMoyueOverlayMessage({Object? owner}) {
   if (owner != null && !identical(_activeFloatingToastOwner, owner)) {
     return;
   }
-  final remover = _activeFloatingToastRemover;
+  final entry = _activeFloatingToastEntry;
+  if (entry == null) return;
   _activeFloatingToastEntry = null;
   _activeFloatingToastOwner = null;
-  _activeFloatingToastRemover = null;
-  remover?.call();
+  // An inserted toast may be dismissed before its first frame is mounted.
+  entry.remove();
+  entry.dispose();
 }
 
 /// Shared floating status pill used by both transient overlay messages and the

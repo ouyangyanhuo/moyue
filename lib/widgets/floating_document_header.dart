@@ -10,6 +10,85 @@ import 'package:moyue_application/widgets/expandable_glass_search.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
+import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
+
+/// Plain secondary pages share a fixed ink header or a floating glass title.
+Widget buildDocumentInfoPage(
+  BuildContext context, {
+  required String title,
+  required String pageId,
+  required bool inkMode,
+  required Widget scrollBody,
+}) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  void back() => Navigator.of(context).maybePop();
+  final content = Stack(
+    fit: StackFit.expand,
+    children: [
+      const Positioned.fill(child: MoyueBackdrop()),
+      Positioned.fill(child: scrollBody),
+      if (!inkMode)
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: ReaderTopEdgeScrim(
+            surfaceColor: colors.surface,
+            topPadding: MediaQuery.paddingOf(context).top,
+          ),
+        ),
+    ],
+  );
+  if (inkMode) {
+    return Scaffold(
+      backgroundColor: colors.surface,
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        key: ValueKey('ink-$pageId-header'),
+        backgroundColor: colors.surface,
+        foregroundColor: colors.onSurface,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        toolbarHeight: 52,
+        centerTitle: true,
+        shape: Border(bottom: BorderSide(color: colors.onSurface)),
+        leadingWidth: 64,
+        leading: IconButton(
+          icon: const Icon(Icons.chevron_left_rounded, size: 24),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: back,
+        ),
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        titleTextStyle: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: colors.onSurface,
+        ),
+      ),
+      body: content,
+    );
+  }
+  return Scaffold(
+    backgroundColor: colors.surface,
+    body: GlassBackdropGroup.hoisted(
+      key: ValueKey('$pageId-chrome-backdrop-group'),
+      backdrop: Positioned.fill(child: content),
+      overlay: Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: FloatingDocumentHeader(title: title, onBack: back),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 /// 二级页面统一浮动顶栏，采用紧凑自适应居中胶囊设计，严格限定为两种状态：
 /// - **状态 A（无右侧操作 / 只读内容）**：左侧返回按钮 + 自适应宽度的居中标题胶囊
@@ -106,9 +185,11 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
 
   @override
   Widget build(BuildContext context) {
-    final leadingColor = widget.leadingForegroundColor ?? widget.foregroundColor;
+    final leadingColor =
+        widget.leadingForegroundColor ?? widget.foregroundColor;
     final titleColor = widget.titleForegroundColor ?? widget.foregroundColor;
-    final trailingColor = widget.actionForegroundColor ?? widget.foregroundColor;
+    final trailingColor =
+        widget.actionForegroundColor ?? widget.foregroundColor;
     final showSearch = widget.hasSearch;
     final showAction = widget.hasAction;
     final hasTrailing = showSearch || showAction;
