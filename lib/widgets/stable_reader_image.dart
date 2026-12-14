@@ -201,6 +201,8 @@ class StableReaderImage extends StatefulWidget {
     this.sessionCache,
     this.width,
     this.height,
+    this.maxHeight,
+    this.maxHeightAspectLimit = 3.0,
     this.fit = BoxFit.contain,
     this.alignment = Alignment.center,
     this.placeholderAspectRatio = 16 / 9,
@@ -217,6 +219,13 @@ class StableReaderImage extends StatefulWidget {
   final ReaderImageSessionCache? sessionCache;
   final double? width;
   final double? height;
+
+  /// Optional vertical cap (e.g. one EPUB page height) applied proportionally
+  /// when the image aspect ratio is within [maxHeightAspectLimit], so tall
+  /// illustrations fit cleanly on a standalone page without squashing extreme
+  /// long-scroll strips.
+  final double? maxHeight;
+  final double maxHeightAspectLimit;
   final BoxFit fit;
   final AlignmentGeometry alignment;
   final double placeholderAspectRatio;
@@ -854,6 +863,16 @@ class _StableReaderImageState extends State<StableReaderImage>
       width = width.clamp(math.min(1.0, maxWidth), maxWidth);
       height = width / ratio;
     }
+    final capHeight = widget.maxHeight;
+    if (capHeight != null &&
+        capHeight.isFinite &&
+        capHeight > 0 &&
+        height > capHeight &&
+        ratio > 0 &&
+        (1.0 / ratio) <= widget.maxHeightAspectLimit) {
+      height = capHeight;
+      width = math.min(maxWidth, height * ratio);
+    }
     return constraints.constrain(Size(width, height));
   }
 
@@ -874,10 +893,22 @@ class _StableReaderImageState extends State<StableReaderImage>
         child: _placeholder(context, error: error),
       );
     }
-    return AspectRatio(
+    final aspect = AspectRatio(
       aspectRatio: widget.placeholderAspectRatio,
       child: _placeholder(context, error: error),
     );
+    final capHeight = widget.maxHeight;
+    if (capHeight != null &&
+        capHeight.isFinite &&
+        capHeight > 0 &&
+        widget.placeholderAspectRatio > 0 &&
+        (1.0 / widget.placeholderAspectRatio) <= widget.maxHeightAspectLimit) {
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: capHeight),
+        child: aspect,
+      );
+    }
+    return aspect;
   }
 
   Widget _placeholder(BuildContext context, {bool error = false}) => ColoredBox(

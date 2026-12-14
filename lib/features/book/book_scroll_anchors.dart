@@ -1,7 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:moyue_application/models/book_models.dart';
+
+/// Measured clean bottom boundary for a single EPUB paged screen.
+typedef EpubPageBreak = ({
+  double clipHeight,
+  bool clippedAtBoundary,
+  bool hasContentBelow,
+});
+
+/// Describes a text line or image straddling the top edge (`y = 0`) of the page.
+typedef EpubEdgeCrossing = ({double top, double bottom, bool isImage});
 
 /// Tracks only the text and image blocks that are currently mounted in the viewport.
 class BookScrollAnchors {
@@ -289,6 +301,272 @@ class BookEpubPositionFactory extends WidgetFactory {
         onRenderBlock: (_, placeholder) =>
             placeholder.wrapWith((_, child) => marker(child)),
       ),
+    );
+  }
+}
+
+/// Clips an EPUB paged viewport right above any text line or image that would
+/// otherwise be sliced across the bottom edge, and exposes the exact pixel
+/// break coordinate so turning to the next page starts cleanly at that boundary.
+class EpubPageClipBox extends SingleChildRenderObjectWidget {
+  const EpubPageClipBox({
+    required this.enabled,
+    required super.child,
+    super.key,
+  });
+
+  final bool enabled;
+
+  @override
+  RenderEpubPageClipBox createRenderObject(BuildContext context) =>
+      RenderEpubPageClipBox(enabled);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderEpubPageClipBox renderObject,
+  ) {
+    renderObject.enabled = enabled;
+  }
+}
+
+class RenderEpubPageClipBox extends RenderProxyBox {
+  RenderEpubPageClipBox(this._enabled);
+
+  bool _enabled;
+  bool get enabled => _enabled;
+  set enabled(bool value) {
+    if (_enabled == value) return;
+    _enabled = value;
+    markNeedsPaint();
+  }
+
+  final LayerHandle<ClipRectLayer> _clipRectLayer =
+      LayerHandle<ClipRectLayer>();
+
+  @override
+  void dispose() {
+    _clipRectLayer.layer = null;
+    super.dispose();
+  }
+
+  ({
+    List<({double top, double bottom})> lines,
+    List<({double top, double bottom})> images,
+    bool hasBelowViewport,
+  })
+  _collectVisibleBands(double viewportHeight) {
+    final lines = <({double top, double bottom})>[];
+    final images = <({double top, double bottom})>[];
+    var hasBelowViewport = false;
+    final root = child;
+    if (root == null || !attached || !hasSize) {
+      return (lines: lines, images: images, hasBelowViewport: false);
+    }
+
+    void addParagraphLines(RenderParagraph paragraph, double originY) {
+      final plain = paragraph.text.toPlainText(includeSemanticsLabels: false);
+      if (plain.isEmpty) return;
+      final rawBoxes = <TextBox>[];
+      var segStart = -1;
+      for (var i = 0; i <= plain.length; i++) {
+        final isPlaceholder =
+            i == plain.length || plain.codeUnitAt(i) == 0xFFFC;
+        if (!isPlaceholder) {
+          if (segStart < 0) segStart = i;
+        } else if (segStart >= 0) {
+          rawBoxes.addAll(
+            paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: segStart, extentOffset: i),
+            ),
+          );
+          segStart = -1;
+        }
+      }
+      if (rawBoxes.isEmpty) return;
+      rawBoxes.sort((a, b) => a.top.compareTo(b.top));
+      var curTop = originY + rawBoxes.first.top;
+      var curBottom = originY + rawBoxes.first.bottom;
+      for (var i = 1; i < rawBoxes.length; i++) {
+        final t = originY + rawBoxes[i].top;
+        final b = originY + rawBoxes[i].bottom;
+        if (t < curBottom - 1.5) {
+          if (t < curTop) curTop = t;
+          if (b > curBottom) curBottom = b;
+        } else {
+          if (curBottom > 0.5 && curTop < viewportHeight + 4.0) {
+            lines.add((top: curTop, bottom: curBottom));
+          } else if (curTop >= viewportHeight - 0.5) {
+            hasBelowViewport = true;
+          }
+          curTop = t;
+          curBottom = b;
+        }
+      }
+      if (curBottom > 0.5 && curTop < viewportHeight + 4.0) {
+        lines.add((top: curTop, bottom: curBottom));
+      } else if (curTop >= viewportHeight - 0.5) {
+        hasBelowViewport = true;
+      }
+    }
+
+    void visit(RenderObject node) {
+      if (node is RenderBox) {
+        if (!node.hasSize || !node.attached) return;
+        final rect = MatrixUtils.transformRect(
+          node.getTransformTo(this),
+          Offset.zero & node.size,
+        );
+        if (rect.bottom <= -4.0) return;
+        if (rect.top >= viewportHeight + 4.0) {
+          if (rect.height > 1.0 &&
+              (node is _AnchorBox ||
+                  node is RenderParagraph ||
+                  node is RenderImage)) {
+            hasBelowViewport = true;
+          }
+          return;
+        }
+        if (node is _AnchorBox && node.isImage) {
+          if (rect.height > 1.0) {
+            images.add((top: rect.top, bottom: rect.bottom));
+          }
+          return;
+        }
+        if (node is RenderParagraph) {
+          addParagraphLines(node, rect.top);
+          // Inline WidgetSpans (e.g. <p>caption<img/></p>) are children of
+          // RenderParagraph; visit them so embedded images are recorded too.
+          if (node.childCount > 0) {
+            node.visitChildren(visit);
+          }
+          return;
+        }
+        if (node is RenderImage) {
+          if (rect.height > 1.0) {
+            images.add((top: rect.top, bottom: rect.bottom));
+          }
+          return;
+        }
+      }
+      node.visitChildren(visit);
+    }
+
+    visit(root);
+    return (lines: lines, images: images, hasBelowViewport: hasBelowViewport);
+  }
+
+  /// Measures the clean bottom clip height for the current scroll offset.
+  EpubPageBreak measurePageBreak() {
+    if (!attached || !hasSize || size.isEmpty) {
+      return (
+        clipHeight: hasSize ? size.height : 0.0,
+        clippedAtBoundary: false,
+        hasContentBelow: false,
+      );
+    }
+    final viewportHeight = size.height;
+    final collected = _collectVisibleBands(viewportHeight);
+    var cutY = viewportHeight;
+    var clipped = false;
+
+    for (var pass = 0; pass < 4; pass++) {
+      var nextCut = cutY;
+      for (final img in collected.images) {
+        // An image crossing the bottom edge that does not start at the very
+        // top of the page moves intact onto the next page.
+        if (img.top < nextCut - 0.5 && img.bottom > nextCut + 0.5) {
+          if (img.top > 8.0) {
+            nextCut = math.min(nextCut, img.top);
+            clipped = true;
+          }
+        }
+      }
+      for (final line in collected.lines) {
+        // A text line partially sliced by the bottom edge moves intact onto
+        // the next page.
+        if (line.top < nextCut - 0.5 && line.bottom > nextCut + 0.5) {
+          if (line.top > 4.0) {
+            nextCut = math.min(nextCut, line.top);
+            clipped = true;
+          }
+        }
+      }
+      if ((cutY - nextCut).abs() < 0.5) break;
+      cutY = nextCut;
+    }
+
+    // If a standalone large illustration starts near the top of this page and
+    // fills most of the viewport (>= 78%), keep it cleanly on its own page
+    // rather than squeezing an orphan line underneath.
+    for (final img in collected.images) {
+      final imgHeight = img.bottom - img.top;
+      if (img.top >= -1.0 &&
+          img.top <= 24.0 &&
+          img.bottom <= cutY + 0.5 &&
+          imgHeight >= viewportHeight * 0.78) {
+        final hasLineBelowImage = collected.lines.any(
+          (line) => line.top >= img.bottom - 1.0 && line.top < cutY - 0.5,
+        );
+        if (hasLineBelowImage) {
+          cutY = math.min(cutY, img.bottom);
+          clipped = true;
+        }
+      }
+    }
+
+    if (cutY < 24.0) {
+      cutY = viewportHeight;
+      clipped = false;
+    }
+
+    final hasBelow =
+        collected.hasBelowViewport ||
+        collected.images.any((img) => img.bottom > cutY + 1.0) ||
+        collected.lines.any((line) => line.bottom > cutY + 1.0);
+    return (
+      clipHeight: cutY.clamp(0.0, viewportHeight),
+      clippedAtBoundary: clipped,
+      hasContentBelow: hasBelow,
+    );
+  }
+
+  /// Returns a text line or image straddling the top edge (`y = 0`), if any.
+  EpubEdgeCrossing? measureTopCrossing() {
+    if (!attached || !hasSize || size.isEmpty) return null;
+    final collected = _collectVisibleBands(size.height);
+    for (final img in collected.images) {
+      if (img.top < -0.5 && img.bottom > 0.5) {
+        return (top: img.top, bottom: img.bottom, isImage: true);
+      }
+    }
+    for (final line in collected.lines) {
+      if (line.top < -0.5 && line.bottom > 0.5) {
+        return (top: line.top, bottom: line.bottom, isImage: false);
+      }
+    }
+    return null;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_enabled || !hasSize || size.isEmpty) {
+      _clipRectLayer.layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    final pageBreak = measurePageBreak();
+    if (pageBreak.clipHeight >= size.height - 0.5) {
+      _clipRectLayer.layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    _clipRectLayer.layer = context.pushClipRect(
+      needsCompositing,
+      offset,
+      Rect.fromLTWH(0, 0, size.width, pageBreak.clipHeight),
+      super.paint,
+      oldLayer: _clipRectLayer.layer,
     );
   }
 }

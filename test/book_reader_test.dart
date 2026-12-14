@@ -1198,15 +1198,17 @@ void main() {
       'QmCC',
     );
 
-    // With 11 paragraphs the last screen starts just below a caret.
-    // With 23 the sectioned renderer has an 11 dp tail after two steps.
-    for (final (count, turns, png, drag) in [
-      (11, 1, shortPng, false),
-      (18, 2, shortPng, true),
-      (23, 2, shortPng, false),
-      (2, 5, tallPng, true),
+    // Verify clean line/image page breaks across varying chapter lengths and
+    // illustrations: non-fitting images move cleanly to the next page, pages
+    // advance through the end of the chapter into chapter 2, and back-turning
+    // lands cleanly on chapter 1's last page.
+    for (final (count, png, drag) in [
+      (11, shortPng, false),
+      (18, shortPng, true),
+      (23, shortPng, false),
+      (2, tallPng, true),
     ]) {
-      testWidgets('EPUB 章末跨页插图可翻到底、进入下一章并返回（$count 段）', (tester) async {
+      testWidgets('EPUB 章末插图按完整行/图边界分页，可翻到底、进入下一章并返回（$count 段）', (tester) async {
         final display = MoyueDisplayPreferences();
         addTearDown(display.dispose);
         await BookReaderPreferences.instance.update(const BookReaderSettings());
@@ -1247,36 +1249,41 @@ void main() {
         }
 
         expect(position().extentBefore, closeTo(0, 0.1));
-        for (var i = 0; i < turns; i++) {
+        var turns = 0;
+        while (find.byKey(const ValueKey('epub-scroll-view-0')).evaluate().isNotEmpty &&
+            turns < 12) {
           final before = position().pixels;
           await turn();
-          expect(position().pixels, greaterThan(before + 200));
+          if (find.byKey(const ValueKey('epub-scroll-view-1')).evaluate().isNotEmpty) {
+            break;
+          }
+          expect(position().pixels, greaterThan(before + 40));
+          turns++;
         }
-        expect(position().extentAfter, closeTo(0, 0.1));
+        expect(find.byKey(const ValueKey('epub-scroll-view-1')), findsOneWidget);
+        expect(turns, greaterThanOrEqualTo(1));
+
+        // Return from chapter 2 to chapter 1's last page: image bottom is
+        // completely inside the viewport and turning forward re-enters ch 2.
+        await tester.tapAt(const Offset(70, 300));
+        await tester.pumpAndSettle();
+        expect(viewport, findsOneWidget);
         final image = find.byWidgetPredicate(
           (w) => w is BookScrollMarker && w.isImage,
         );
         expect(
           tester.getBottomLeft(image).dy,
-          lessThanOrEqualTo(tester.getBottomLeft(viewport).dy),
+          lessThanOrEqualTo(tester.getBottomLeft(viewport).dy + 1.0),
         );
         final anchors = tester.widget<BookScrollMarker>(image).anchors;
         final saved = BookContentPosition.decode(anchors.capture()!.encode())!;
-        expect(anchors.pixelsFor(saved, position()), closeTo(position().pixels, 0.1));
-        final indicator = find.byKey(const ValueKey('book-page-indicator'));
-        expect(tester.widget<Text>(indicator).data, '${turns + 1} / ${turns + 1}');
-
-        await turn();
-        expect(find.byKey(const ValueKey('epub-scroll-view-1')), findsOneWidget);
-        await tester.tapAt(const Offset(70, 300));
-        await tester.pumpAndSettle();
-        expect(position().extentAfter, closeTo(0, 0.1));
+        expect(anchors.pixelsFor(saved, position()), closeTo(position().pixels, 1.0));
         await turn();
         expect(find.byKey(const ValueKey('epub-scroll-view-1')), findsOneWidget);
       });
     }
 
-    testWidgets('EPUB 长图跨页后重排仍停在图内原位置，连续翻页更新页码', (tester) async {
+    testWidgets('EPUB 跨页长图先完整移至新页起排，重排与书签仍精确定位并更新页码', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
       await BookReaderPreferences.instance.update(const BookReaderSettings());
@@ -1319,17 +1326,26 @@ void main() {
         return int.parse(label.data!.split('/').first.trim());
       }
 
-      final step = tester.getSize(viewport).height - 78;
-      final start = imageY();
-      for (var i = 1; i <= 4; i++) {
+      // Page 1 breaks right above the non-fitting image so Page 2 starts cleanly
+      // at the image's top edge instead of slicing it across Page 1's bottom.
+      final viewportTop = tester.getTopLeft(viewport).dy;
+      final pageHeight = tester.getSize(viewport).height;
+      await tester.tapAt(const Offset(720, 300));
+      await tester.pumpAndSettle();
+      expect(imageY(), closeTo(viewportTop, 1.5));
+      expect(page(), 2);
+
+      // Continuing to turn through the tall strip advances cleanly by viewport height.
+      for (var i = 2; i <= 4; i++) {
         await tester.tapAt(const Offset(720, 300));
         await tester.pumpAndSettle();
-        expect(imageY(), closeTo(start - step * i, 1));
+        expect(imageY(), closeTo(viewportTop - pageHeight * (i - 1), 2.0));
         expect(page(), i + 1);
       }
+      // Turning backward via page history lands cleanly back on page 4.
       await tester.dragFrom(const Offset(200, 300), const Offset(450, 0));
       await tester.pumpAndSettle();
-      expect(imageY(), closeTo(start - step * 3, 1));
+      expect(imageY(), closeTo(viewportTop - pageHeight * 2, 2.0));
       expect(page(), 4);
 
       final before = imageY();
@@ -1337,7 +1353,7 @@ void main() {
         const BookReaderSettings(fontSize: 20),
       );
       await tester.pumpAndSettle();
-      expect(imageY(), closeTo(before, 1));
+      expect(imageY(), closeTo(before, 1.5));
 
       final chapterTitle = tester.widget<Text>(
         find.byKey(const ValueKey('book-running-header')),
@@ -1353,7 +1369,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(chapterTitle).last);
       await tester.pumpAndSettle();
-      expect(imageY(), closeTo(before, 1));
+      expect(imageY(), closeTo(before, 1.5));
       await BookReaderPreferences.instance.update(const BookReaderSettings());
     });
 

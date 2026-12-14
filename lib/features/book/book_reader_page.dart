@@ -168,8 +168,77 @@ class _BookReaderPageState extends State<BookReaderPage>
   int _txtChapterChars = 0;
   int _epubPageIndex = 0;
   int _epubTotalPages = 1;
+  final GlobalKey _epubPageClipKey = GlobalKey();
+  final List<double> _epubPageHistory = <double>[];
+  double _epubTailSpacerHeight = 0.0;
   double _chapterFraction = 0.0;
   double _bookFraction = 0.0;
+
+  bool get _isEpubPagedMode =>
+      _document.kind == DocumentKind.epub &&
+      _settings.value.readingMode == BookReadingMode.paged;
+
+  RenderEpubPageClipBox? get _epubClipBox =>
+      _epubPageClipKey.currentContext?.findRenderObject()
+          as RenderEpubPageClipBox?;
+
+  double _effectiveMaxScrollExtent(ScrollMetrics metrics) {
+    if (!_isEpubPagedMode) return metrics.maxScrollExtent;
+    return math.max(
+      metrics.minScrollExtent,
+      metrics.maxScrollExtent - _epubTailSpacerHeight,
+    );
+  }
+
+  void _recordEpubPageForward(double previousPixels) {
+    if (!_isEpubPagedMode) return;
+    if (_epubPageHistory.isEmpty ||
+        (previousPixels - _epubPageHistory.last).abs() > 1.0) {
+      _epubPageHistory.add(previousPixels);
+    }
+  }
+
+  void _trimEpubPageHistoryTo(double targetPixels) {
+    while (_epubPageHistory.isNotEmpty &&
+        _epubPageHistory.last >= targetPixels - 1.0) {
+      _epubPageHistory.removeLast();
+    }
+  }
+
+  void _scheduleEpubTopSnap({required bool preferDown}) {
+    final generation = _openChapterGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          generation != _openChapterGeneration ||
+          !_isEpubPagedMode ||
+          !_scrollController.hasClients) {
+        return;
+      }
+      final crossing = _epubClipBox?.measureTopCrossing();
+      if (crossing == null) return;
+      final pos = _scrollController.position;
+      // Avoid skipping a full-viewport tall strip that legitimately spans
+      // multiple screens.
+      if (crossing.isImage &&
+          (crossing.bottom - crossing.top) > pos.viewportDimension * 0.95) {
+        return;
+      }
+      final delta = preferDown ? crossing.bottom : crossing.top;
+      if (delta.abs() < 0.5) return;
+      final next = (pos.pixels + delta)
+          .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+          .toDouble();
+      if (preferDown && pos.maxScrollExtent - next < 16.0) return;
+      if ((next - pos.pixels).abs() < 0.5) return;
+      _applyingPendingScroll = true;
+      try {
+        _scrollController.jumpTo(next);
+      } finally {
+        _applyingPendingScroll = false;
+      }
+      _syncEpubMetrics();
+    });
+  }
 
   // Unified paper-sheet cover page-turn animation + interactive drag state
   // (used for both EPUB and TXT in paged mode; Ink Mode stays Duration.zero).
@@ -336,8 +405,8 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
     final pos = _scrollController.position;
     final min = pos.minScrollExtent;
-    final max = pos.maxScrollExtent;
-    if (max <= min) return;
+    final effMax = _effectiveMaxScrollExtent(pos);
+    if (effMax <= min) return;
     final targetPixels = _pixelsAtFraction(pos, targetFraction);
     if ((pos.pixels - targetPixels).abs() > 0.5) {
       _applyingPendingScroll = true;
@@ -345,6 +414,9 @@ class _BookReaderPageState extends State<BookReaderPage>
         _scrollController.jumpTo(targetPixels);
       } finally {
         _applyingPendingScroll = false;
+      }
+      if (_isEpubPagedMode && targetFraction > 0.0) {
+        _scheduleEpubTopSnap(preferDown: targetFraction >= 0.999);
       }
     }
     final engine = _engine;
@@ -376,16 +448,18 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   double _scrollFraction(ScrollMetrics metrics) {
-    final extent = metrics.maxScrollExtent - metrics.minScrollExtent;
+    final effMax = _effectiveMaxScrollExtent(metrics);
+    final extent = effMax - metrics.minScrollExtent;
     return extent > 0
         ? ((metrics.pixels - metrics.minScrollExtent) / extent).clamp(0.0, 1.0)
         : 0.0;
   }
 
-  double _pixelsAtFraction(ScrollMetrics metrics, double fraction) =>
-      metrics.minScrollExtent +
-      (metrics.maxScrollExtent - metrics.minScrollExtent) *
-          fraction.clamp(0.0, 1.0);
+  double _pixelsAtFraction(ScrollMetrics metrics, double fraction) {
+    final effMax = _effectiveMaxScrollExtent(metrics);
+    return metrics.minScrollExtent +
+        (effMax - metrics.minScrollExtent) * fraction.clamp(0.0, 1.0);
+  }
 
   int? _txtParagraphIndex(
     BookContentPosition position,
@@ -693,11 +767,14 @@ class _BookReaderPageState extends State<BookReaderPage>
         _centerTxtScroll(content, chapter);
       }
     } else if (chapter != null && content != null) {
+      _epubPageHistory.clear();
       _pinnedContent = content;
       _pendingEpubAnchor = content.blockId;
       if (chapter.epubSections.isNotEmpty) {
         _centerEpub(chapter, content.blockId);
       }
+    } else if (_document.kind == DocumentKind.epub) {
+      _epubPageHistory.clear();
     }
     _readingMode = newMode;
     setState(() {});
@@ -807,13 +884,18 @@ class _BookReaderPageState extends State<BookReaderPage>
       _notifyReadingPosition();
       if (_scrollController.hasClients) {
         final scroll = _scrollController.position;
-        if (scroll.maxScrollExtent > scroll.minScrollExtent) {
+        final effMax = _effectiveMaxScrollExtent(scroll);
+        if (effMax > scroll.minScrollExtent) {
+          _epubPageHistory.clear();
           final target = _pixelsAtFraction(scroll, resolvedFraction);
           _applyingPendingScroll = true;
           try {
             _scrollController.jumpTo(target);
           } finally {
             _applyingPendingScroll = false;
+          }
+          if (_isEpubPagedMode && resolvedFraction > 0.0) {
+            _scheduleEpubTopSnap(preferDown: jumpToLastPage);
           }
           _syncEpubMetrics();
         } else if (jumpToLastPage || resolvedFraction > 0) {
@@ -841,6 +923,7 @@ class _BookReaderPageState extends State<BookReaderPage>
 
     final resolvedFraction = resolveScrollFraction(chapter);
     _pageTurnGuide.clear();
+    _epubPageHistory.clear();
     _cancelTxtPagination();
     _pendingJumpToLastPage = jumpToLastPage;
     _pendingJumpFraction = useFractionForTxt ? resolvedFraction : null;
@@ -1054,7 +1137,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       return;
     }
     final scroll = _scrollController.position;
-    if (scroll.maxScrollExtent <= scroll.minScrollExtent) {
+    if (_effectiveMaxScrollExtent(scroll) <= scroll.minScrollExtent) {
       _stopScrollChase();
       return;
     }
@@ -1170,7 +1253,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
     if (!isTxt && isPaged && _scrollController.hasClients) {
       final scroll = _scrollController.position;
-      if (scroll.maxScrollExtent > scroll.minScrollExtent &&
+      if (_effectiveMaxScrollExtent(scroll) > scroll.minScrollExtent &&
           _epubTotalPages > 1) {
         final targetPage = (chapterFraction * (_epubTotalPages - 1))
             .round()
@@ -1399,10 +1482,39 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   (int, int) _scrollPageMetrics(ScrollMetrics pos) {
+    final viewport = pos.viewportDimension;
+    if (_isEpubPagedMode) {
+      if (viewport <= 0) return (0, 1);
+      final contentHeight = pos.maxScrollExtent - pos.minScrollExtent;
+      if (contentHeight <= viewport + 18.0) return (0, 1);
+      final pageBreak = _epubClipBox?.measurePageBreak();
+      final measuredClip = pageBreak?.clipHeight ?? viewport;
+      final avgStep = (measuredClip >= viewport * 0.68 && measuredClip <= viewport)
+          ? measuredClip
+          : math.max(96.0, viewport * 0.94);
+      final remainingFromTop = pos.maxScrollExtent - pos.pixels;
+      final atEnd =
+          remainingFromTop <= measuredClip + 18.0 &&
+          !(pageBreak?.hasContentBelow ?? false);
+      final totalPages = math.max(2, (contentHeight / avgStep).ceil());
+      if (atEnd) {
+        final finalTotal = math.max(totalPages, _epubPageHistory.length + 1);
+        return (finalTotal - 1, finalTotal);
+      }
+      final offset = (pos.pixels - pos.minScrollExtent).clamp(
+        0.0,
+        contentHeight,
+      );
+      final estimatedIndex = _epubPageHistory.isNotEmpty
+          ? _epubPageHistory.length
+          : (offset / avgStep).round();
+      final finalTotal = math.max(totalPages, estimatedIndex + 2);
+      return (estimatedIndex.clamp(0, finalTotal - 2), finalTotal);
+    }
     final extent = pos.maxScrollExtent - pos.minScrollExtent;
-    if (pos.viewportDimension <= 0 || extent < 1) return (0, 1);
-    final step = inkPageTurnStep(pos.viewportDimension, _epubTextScale);
-    final allowance = _epubBoundaryAllowance(pos.viewportDimension);
+    if (viewport <= 0 || extent < 1) return (0, 1);
+    final step = inkPageTurnStep(viewport, _epubTextScale);
+    final allowance = _epubBoundaryAllowance(viewport);
     final last = math.max(1, ((extent - allowance) / step).ceil());
     final offset = pos.pixels - pos.minScrollExtent;
     final index = extent - offset < 1
@@ -1412,8 +1524,45 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   InkPageTurnPlan? _computeEpubPagePlan(int direction) {
-    if (!_scrollController.hasClients) return null;
+    if (!_scrollController.hasClients || direction == 0) return null;
     final pos = _scrollController.position;
+    if (_isEpubPagedMode) {
+      final viewport = pos.viewportDimension;
+      if (viewport <= 0) return null;
+      final dir = direction > 0 ? 1 : -1;
+      if (dir > 0) {
+        final pageBreak = _epubClipBox?.measurePageBreak();
+        final step = (pageBreak != null && pageBreak.clipHeight >= 24.0)
+            ? pageBreak.clipHeight
+            : viewport;
+        final remainingFromTop = pos.maxScrollExtent - pos.pixels;
+        final hasBelow =
+            pageBreak?.hasContentBelow ?? (remainingFromTop > step + 1.0);
+        if ((!hasBelow && remainingFromTop <= step + 18.0) ||
+            remainingFromTop <= 1.0) {
+          return null;
+        }
+        final target = (pos.pixels + step)
+            .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+            .toDouble();
+        if (target - pos.pixels < 1.0) return null;
+        return (targetPixels: target, guideY: 4.0, direction: 1);
+      } else {
+        if (pos.pixels <= pos.minScrollExtent + 1.0) return null;
+        double? historyTarget;
+        for (var i = _epubPageHistory.length - 1; i >= 0; i--) {
+          if (_epubPageHistory[i] < pos.pixels - 1.0) {
+            historyTarget = _epubPageHistory[i];
+            break;
+          }
+        }
+        final target = (historyTarget ?? (pos.pixels - math.max(96.0, viewport - 28.0)))
+            .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+            .toDouble();
+        if (pos.pixels - target < 1.0) return null;
+        return (targetPixels: target, guideY: viewport - 4.0, direction: -1);
+      }
+    }
     return computeInkPageTurnPlan(
       currentPixels: pos.pixels,
       minScrollExtent: pos.minScrollExtent,
@@ -1649,6 +1798,25 @@ class _BookReaderPageState extends State<BookReaderPage>
 
     if (shouldCommit) {
       _noteManualTurn();
+      final origin = _dragOrigin;
+      if (_isEpubPagedMode &&
+          origin != null &&
+          origin.chapterIndex == _chapterIndex &&
+          _scrollController.hasClients) {
+        final current = _scrollController.position.pixels;
+        if (dir > 0) {
+          _recordEpubPageForward(origin.scrollPixels);
+        } else {
+          final hadHistory = _epubPageHistory.any(
+            (p) => (p - current).abs() <= 1.5,
+          );
+          _trimEpubPageHistoryTo(current);
+          if (!hadHistory && current > _scrollController.position.minScrollExtent + 1.0) {
+            _scheduleEpubTopSnap(preferDown: false);
+          }
+        }
+        _syncEpubMetrics();
+      }
       final remaining = (1.0 - _coverTurnAnim.value).clamp(0.0, 1.0);
       final ms = (110 + remaining * 130).round();
       unawaited(
@@ -1890,8 +2058,18 @@ class _BookReaderPageState extends State<BookReaderPage>
 
     final plan = _computeEpubPagePlan(-1);
     if (plan != null && _scrollController.hasClients) {
+      final hadHistory = _epubPageHistory.any(
+        (p) => (p - plan.targetPixels).abs() <= 1.5,
+      );
+      _trimEpubPageHistoryTo(plan.targetPixels);
       _scrollController.jumpTo(plan.targetPixels);
-      if (inkMode) _pageTurnGuide.show(plan);
+      if (_isEpubPagedMode &&
+          !hadHistory &&
+          plan.targetPixels > _scrollController.position.minScrollExtent + 1.0) {
+        _scheduleEpubTopSnap(preferDown: false);
+      }
+      _syncEpubMetrics();
+      if (inkMode && !_isEpubPagedMode) _pageTurnGuide.show(plan);
       if (mounted) {
         _startCoverTurnAnimation(snapshot, direction: -1, reduced: reduced);
       } else {
@@ -1946,8 +2124,11 @@ class _BookReaderPageState extends State<BookReaderPage>
 
     final plan = _computeEpubPagePlan(1);
     if (plan != null && _scrollController.hasClients) {
+      final beforePixels = _scrollController.position.pixels;
+      _recordEpubPageForward(beforePixels);
       _scrollController.jumpTo(plan.targetPixels);
-      if (inkMode) _pageTurnGuide.show(plan);
+      _syncEpubMetrics();
+      if (inkMode && !_isEpubPagedMode) _pageTurnGuide.show(plan);
       if (mounted) {
         _startCoverTurnAnimation(snapshot, direction: 1, reduced: reduced);
       } else {
@@ -3627,131 +3808,160 @@ class _BookReaderPageState extends State<BookReaderPage>
     final sections = chapter.epubSections;
     final pivot = _epubPivot;
     const center = ValueKey('epub-center');
-    Widget html(String htmlContent, {int? section}) => HtmlWidget(
-      htmlContent,
-      key: section == null || section == pivot
-          ? _epubHtmlKey
-          : ValueKey(section),
-      renderMode: section == null ? RenderMode.sliverList : RenderMode.column,
-      factoryBuilder: () => BookEpubPositionFactory(
-        _scrollAnchors,
-        (id) => _chapter?.epubPositionIds.contains(id) ?? false,
-      ),
-      textStyle: bodyStyle,
-      customStylesBuilder: (element) {
-        if (element.localName == 'p') {
-          return {
-            'margin':
-                '0 0 ${(settings.fontSize * 0.65).toStringAsFixed(1)}px 0',
-            'text-align': 'justify',
-            if (settings.firstLineIndent) 'text-indent': '2em',
-          };
-        }
-        if (element.localName == 'h1' ||
-            element.localName == 'h2' ||
-            element.localName == 'h3') {
-          return {'font-weight': '600', 'margin': '14px 0 12px 0'};
-        }
-        if (element.localName == 'blockquote') {
-          return {'margin': '10px 0 14px 12px', 'padding': '4px 0 4px 12px'};
-        }
-        return null;
-      },
-      customWidgetBuilder: (element) {
-        if (element.localName != 'img') return null;
-        final src = element.attributes['src'];
-        if (src == null || src.isEmpty) return null;
-        final sourceType = src.toLowerCase();
-        if (sourceType.startsWith('http://') ||
-            sourceType.startsWith('https://') ||
-            sourceType.startsWith('data:')) {
-          return null;
-        }
-        final width = double.tryParse(element.attributes['width'] ?? '');
-        final height = double.tryParse(element.attributes['height'] ?? '');
-        final ratio = (width ?? 0) / (height ?? 0);
-        // Custom widgets bypass the HTML factory's buildImage hook.
-        return BookScrollMarker(
-          anchors: _scrollAnchors,
-          blockId: element.id,
-          isImage: true,
-          child: _EpubInlineImage(
-            placeholderRatio: ratio.isFinite && ratio > 0 ? ratio : null,
-            archivePath: src,
-            engine: _engine!,
-            cache: _imageCache,
+    return LayoutBuilder(
+      builder: (context, viewportConstraints) {
+        final viewportHeight = viewportConstraints.maxHeight.isFinite
+            ? viewportConstraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+        final tailSpacer = isPaged ? math.max(0.0, viewportHeight) : 0.0;
+        _epubTailSpacerHeight = tailSpacer;
+        final maxImageHeight = isPaged
+            ? math.max(180.0, viewportHeight - 24.0)
+            : null;
+
+        Widget html(String htmlContent, {int? section}) => HtmlWidget(
+          htmlContent,
+          key: section == null || section == pivot
+              ? _epubHtmlKey
+              : ValueKey(section),
+          renderMode: section == null
+              ? RenderMode.sliverList
+              : RenderMode.column,
+          factoryBuilder: () => BookEpubPositionFactory(
+            _scrollAnchors,
+            (id) => _chapter?.epubPositionIds.contains(id) ?? false,
+          ),
+          textStyle: bodyStyle,
+          customStylesBuilder: (element) {
+            if (element.localName == 'p') {
+              return {
+                'margin':
+                    '0 0 ${(settings.fontSize * 0.65).toStringAsFixed(1)}px 0',
+                'text-align': 'justify',
+                if (settings.firstLineIndent) 'text-indent': '2em',
+              };
+            }
+            if (element.localName == 'h1' ||
+                element.localName == 'h2' ||
+                element.localName == 'h3') {
+              return {'font-weight': '600', 'margin': '14px 0 12px 0'};
+            }
+            if (element.localName == 'blockquote') {
+              return {
+                'margin': '10px 0 14px 12px',
+                'padding': '4px 0 4px 12px',
+              };
+            }
+            return null;
+          },
+          customWidgetBuilder: (element) {
+            if (element.localName != 'img') return null;
+            final src = element.attributes['src'];
+            if (src == null || src.isEmpty) return null;
+            final sourceType = src.toLowerCase();
+            if (sourceType.startsWith('http://') ||
+                sourceType.startsWith('https://') ||
+                sourceType.startsWith('data:')) {
+              return null;
+            }
+            final width = double.tryParse(element.attributes['width'] ?? '');
+            final height = double.tryParse(element.attributes['height'] ?? '');
+            final ratio = (width ?? 0) / (height ?? 0);
+            // Custom widgets bypass the HTML factory's buildImage hook.
+            return BookScrollMarker(
+              anchors: _scrollAnchors,
+              blockId: element.id,
+              isImage: true,
+              child: _EpubInlineImage(
+                placeholderRatio: ratio.isFinite && ratio > 0 ? ratio : null,
+                maxHeight: maxImageHeight,
+                archivePath: src,
+                engine: _engine!,
+                cache: _imageCache,
+              ),
+            );
+          },
+          onTapUrl: (url) => _handleEpubLink(url, chapter),
+        );
+        Widget block(int index) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            settings.horizontalPadding,
+            index == 0 ? 8 : 0,
+            settings.horizontalPadding,
+            index == sections.length - 1 && isPaged ? 16 : 0,
+          ),
+          child: html(sections[index], section: index),
+        );
+        return KeyedSubtree(
+          key: ValueKey('epub-scroll-view-$_chapterIndex'),
+          child: EpubPageClipBox(
+            key: _epubPageClipKey,
+            enabled: isPaged,
+            child: _wrapScrollAnchorListeners(
+              CustomScrollView(
+                key: ValueKey((_chapterIndex, _epubViewportGeneration)),
+                controller: _scrollController,
+                center: sections.isEmpty ? null : center,
+                physics: isPaged
+                    ? const NeverScrollableScrollPhysics()
+                    : const BouncingScrollPhysics(),
+                slivers: [
+                  if (sections.isNotEmpty) ...[
+                    if (pivot > 0)
+                      SliverList.builder(
+                        itemCount: pivot,
+                        itemBuilder: (_, i) => block(pivot - 1 - i),
+                      ),
+                    SliverList.builder(
+                      key: center,
+                      itemCount: sections.length - pivot,
+                      itemBuilder: (_, i) => block(pivot + i),
+                    ),
+                  ] else
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        settings.horizontalPadding,
+                        8,
+                        settings.horizontalPadding,
+                        isPaged ? 16 : 0,
+                      ),
+                      sliver: (chapter.html ?? '').trim().isEmpty
+                          ? SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 40,
+                                ),
+                                child: Text(
+                                  chapter.title,
+                                  style: titleStyle,
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            )
+                          : html(chapter.html!),
+                    ),
+                  if (isPaged)
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: tailSpacer),
+                    )
+                  else
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          settings.horizontalPadding,
+                          0,
+                          settings.horizontalPadding,
+                          48,
+                        ),
+                        child: _buildChapterFooterNav(),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         );
       },
-      onTapUrl: (url) => _handleEpubLink(url, chapter),
-    );
-    Widget block(int index) => Padding(
-      padding: EdgeInsets.fromLTRB(
-        settings.horizontalPadding,
-        index == 0 ? 8 : 0,
-        settings.horizontalPadding,
-        index == sections.length - 1 && isPaged ? 16 : 0,
-      ),
-      child: html(sections[index], section: index),
-    );
-    return KeyedSubtree(
-      key: ValueKey('epub-scroll-view-$_chapterIndex'),
-      child: _wrapScrollAnchorListeners(
-        CustomScrollView(
-          key: ValueKey((_chapterIndex, _epubViewportGeneration)),
-          controller: _scrollController,
-          center: sections.isEmpty ? null : center,
-          physics: isPaged
-              ? const NeverScrollableScrollPhysics()
-              : const BouncingScrollPhysics(),
-          slivers: [
-            if (sections.isNotEmpty) ...[
-              if (pivot > 0)
-                SliverList.builder(
-                  itemCount: pivot,
-                  itemBuilder: (_, i) => block(pivot - 1 - i),
-                ),
-              SliverList.builder(
-                key: center,
-                itemCount: sections.length - pivot,
-                itemBuilder: (_, i) => block(pivot + i),
-              ),
-            ] else
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  settings.horizontalPadding,
-                  8,
-                  settings.horizontalPadding,
-                  isPaged ? 16 : 0,
-                ),
-                sliver: (chapter.html ?? '').trim().isEmpty
-                    ? SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 40),
-                          child: Text(
-                            chapter.title,
-                            style: titleStyle,
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      )
-                    : html(chapter.html!),
-              ),
-            if (!isPaged)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    settings.horizontalPadding,
-                    0,
-                    settings.horizontalPadding,
-                    48,
-                  ),
-                  child: _buildChapterFooterNav(),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -3872,12 +4082,14 @@ class _EpubInlineImage extends StatelessWidget {
   const _EpubInlineImage({
     required this.archivePath,
     this.placeholderRatio,
+    this.maxHeight,
     required this.engine,
     required this.cache,
   });
 
   final String archivePath;
   final double? placeholderRatio;
+  final double? maxHeight;
   final BookReaderEngine engine;
   final ReaderImageSessionCache cache;
 
@@ -3889,6 +4101,7 @@ class _EpubInlineImage extends StatelessWidget {
         child: StableReaderImage(
           loader: () => engine.loadResource(archivePath),
           placeholderAspectRatio: placeholderRatio ?? 16 / 9,
+          maxHeight: maxHeight,
           prepareDimensions: placeholderRatio == null,
           cacheKey: 'epub:$archivePath',
           sessionCache: cache,
