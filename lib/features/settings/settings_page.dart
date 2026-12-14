@@ -1237,17 +1237,19 @@ class _WheelPickerSheet<T> extends StatefulWidget {
 
 class _WheelPickerSheetState<T> extends State<_WheelPickerSheet<T>> {
   late final FixedExtentScrollController _controller;
-  late int _selectedIndex;
+  late final ValueNotifier<int> _selectedIndex;
 
   @override
   void initState() {
     super.initState();
-    _selectedIndex = widget.initialIndex.clamp(0, widget.options.length - 1);
-    _controller = FixedExtentScrollController(initialItem: _selectedIndex);
+    final initial = widget.initialIndex.clamp(0, widget.options.length - 1);
+    _controller = FixedExtentScrollController(initialItem: initial);
+    _selectedIndex = ValueNotifier(initial);
   }
 
   @override
   void dispose() {
+    _selectedIndex.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -1256,7 +1258,6 @@ class _WheelPickerSheetState<T> extends State<_WheelPickerSheet<T>> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final selected = widget.options[_selectedIndex];
     return SizedBox(
       height: 400,
       child: Column(
@@ -1265,14 +1266,10 @@ class _WheelPickerSheetState<T> extends State<_WheelPickerSheet<T>> {
           const SizedBox(height: 6),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: AnimatedSwitcher(
-              duration: moyueMotionDuration(
-                context,
-                const Duration(milliseconds: 160),
-              ),
-              child: Text(
-                selected.description,
-                key: ValueKey(selected.value),
+            child: ValueListenableBuilder<int>(
+              valueListenable: _selectedIndex,
+              builder: (_, index, _) => Text(
+                widget.options[index].description,
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -1291,86 +1288,48 @@ class _WheelPickerSheetState<T> extends State<_WheelPickerSheet<T>> {
               itemExtent: 56,
               physics: const FixedExtentScrollPhysics(),
               diameterRatio: 1.55,
-              overAndUnderCenterOpacity: 0.44,
-              onSelectedItemChanged: (value) {
-                if (_selectedIndex != value) {
-                  setState(() => _selectedIndex = value);
-                }
-              },
+              // Keep the scroll view and its delegate stable during a fling.
+              onSelectedItemChanged: (index) => _selectedIndex.value = index,
               childDelegate: ListWheelChildBuilderDelegate(
                 childCount: widget.options.length,
-                builder: (context, index) {
-                  final option = widget.options[index];
-                  final isSelected = index == _selectedIndex;
-                  final reduced =
-                      moyueReduceMotionOf(context) ||
-                      MoyueMotion.isInkModeOf(context);
-                  return Center(
-                    child: Semantics(
-                      selected: isSelected,
-                      label: option.title,
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween<double>(end: isSelected ? 1.0 : 0.0),
-                        duration: reduced
-                            ? Duration.zero
-                            : MoyueMotion.duration(
-                                context,
-                                const Duration(milliseconds: 200),
-                              ),
-                        curve: MoyueMotion.inPlaceCurve,
-                        builder: (context, t, child) {
-                          final scaleX = reduced ? 1.0 : 0.78 + 0.22 * t;
-                          final scaleY = reduced ? 1.0 : 0.94 + 0.06 * t;
-                          return Transform(
-                            alignment: Alignment.center,
-                            transform: Matrix4.diagonal3Values(
-                              scaleX,
-                              scaleY,
-                              1,
-                            ),
-                            child: Material(
-                              key: isSelected
-                                  ? ValueKey('${widget.wheelKey}-selected')
-                                  : ValueKey(
-                                      '${widget.wheelKey}-option-$index',
-                                    ),
-                              color: Color.lerp(
-                                Colors.transparent,
-                                colors.secondaryContainer,
-                                t,
-                              ),
-                              surfaceTintColor: Colors.transparent,
-                              borderRadius: BorderRadius.circular(18),
-                              child: SizedBox(
-                                width: 216,
-                                height: 46,
-                                child: child,
-                              ),
-                            ),
-                          );
-                        },
+                builder: (context, index) => ValueListenableBuilder<int>(
+                  valueListenable: _selectedIndex,
+                  builder: (_, current, _) {
+                    final selected = current == index;
+                    return Center(
+                      child: Semantics(
+                        selected: selected,
                         child: Container(
-                          alignment: Alignment.center,
+                          width: 216,
+                          height: 46,
                           padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: selected
+                              ? BoxDecoration(
+                                  color: colors.secondaryContainer,
+                                  borderRadius: BorderRadius.circular(18),
+                                )
+                              : null,
                           child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Flexible(
                                 child: Text(
-                                  option.title,
+                                  widget.options[index].title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.titleMedium?.copyWith(
-                                    color: isSelected
+                                    // Dim the text directly instead of painting
+                                    // the wheel twice through an opacity layer.
+                                    color: selected
                                         ? colors.onSecondaryContainer
-                                        : colors.onSurfaceVariant,
-                                    fontWeight: isSelected
+                                        : colors.onSurfaceVariant.withValues(alpha: 0.44),
+                                    fontWeight: selected
                                         ? FontWeight.w700
                                         : FontWeight.w500,
                                   ),
                                 ),
                               ),
-                              if (isSelected) ...[
+                              if (selected) ...[
                                 const SizedBox(width: 8),
                                 Icon(
                                   Icons.check_rounded,
@@ -1382,9 +1341,9 @@ class _WheelPickerSheetState<T> extends State<_WheelPickerSheet<T>> {
                           ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -1393,7 +1352,10 @@ class _WheelPickerSheetState<T> extends State<_WheelPickerSheet<T>> {
             child: SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: () => Navigator.pop(context, selected.value),
+                onPressed: () => Navigator.pop(
+                  context,
+                  widget.options[_controller.selectedItem].value,
+                ),
                 child: Text(context.l10n.apply),
               ),
             ),

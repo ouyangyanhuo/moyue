@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/features/settings/settings_page.dart';
 import 'package:moyue_application/services/app_restart_service.dart';
@@ -115,6 +116,47 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(display.appFontFamily, MoyueFontFamily.claude);
+  });
+
+  testWidgets('字号滚轮快速反向滑动时保持滚轮稳定，取消后不更改字号', (tester) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final display = MoyueDisplayPreferences()
+      ..setLocalePreference(MoyueLocalePreference.chinese);
+    addTearDown(display.dispose);
+    await tester.pumpWidget(
+      MoyueApp(display: display, initialLibrary: const MoyueLibrarySnapshot()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await _scrollSettingsUntilVisible(tester, find.text('字体大小'));
+    await tester.tap(find.text('字体大小'));
+    await tester.pumpAndSettle();
+
+    final wheel = find.byKey(const ValueKey('app-font-size-wheel'));
+    final initialWheel = tester.widget<ListWheelScrollView>(wheel);
+    for (var i = 0; i < 12; i++) {
+      await tester.fling(wheel, Offset(0, i.isEven ? -260 : 260), 3200);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpAndSettle();
+    final controller = initialWheel.controller as FixedExtentScrollController;
+    expect(controller.selectedItem, 0);
+    expect(find.textContaining('当前选择 85%'), findsOneWidget);
+    await tester.fling(wheel, const Offset(0, -260), 3200);
+    await tester.pumpAndSettle();
+    expect(controller.selectedItem, 6);
+    expect(find.textContaining('当前选择 140%'), findsOneWidget);
+    expect(tester.widget<ListWheelScrollView>(wheel), same(initialWheel));
+    expect(display.appFontScale, 1);
+    await tester.tap(find.widgetWithText(FilledButton, '应用'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(display.appFontScale, 1);
+    expect(find.byType(BottomSheet), findsNothing);
   });
 
   testWidgets('原生重启通道不可用时会安全返回 false', (tester) async {
