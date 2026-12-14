@@ -11,7 +11,7 @@ class AppVersionService {
 
   /// 内部版本号/代号由构建参数提供，例如：
   /// `--dart-define=MOYUE_INTERNAL_VERSION=Banana`。
-  /// 未提供时，[displayVersion] 会使用逻辑构建号。
+  /// 未提供时，[readBuildVersion] 会使用逻辑构建号。
   static const internalVersion = String.fromEnvironment(
     'MOYUE_INTERNAL_VERSION',
     defaultValue: '',
@@ -50,14 +50,6 @@ class AppVersionService {
           ? fallbackInternal
           : internalVersion.trim(),
       buildNumber: resolvedBuildNumber,
-    );
-  }
-
-  static Future<String> displayVersion() async {
-    final build = await readBuildVersion();
-    return formatVersion(
-      version: build.version,
-      internalVersion: build.internalVersion,
     );
   }
 

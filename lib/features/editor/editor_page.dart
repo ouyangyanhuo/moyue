@@ -2295,7 +2295,7 @@ class _FormatBarState extends State<_FormatBar> {
 
   void _maybeSchedulePeekHint() {
     if (_playedPeekHint || widget.initialScrollOffset > 0 || !mounted) return;
-    if (MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context)) {
+    if (moyueReduceMotionOf(context)) {
       return;
     }
     if (!_scrollController.hasClients ||

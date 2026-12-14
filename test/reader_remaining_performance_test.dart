@@ -10,7 +10,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:moyue_application/features/reader/native_html_view.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
-import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
 import 'package:moyue_application/services/package_archive_codec.dart';
@@ -150,21 +149,6 @@ void main() {
       viewportWidth: 400,
     );
     expect(result.sections, hasLength(1));
-  });
-
-  test('滚动取色按距离与速度限频，停止后可重置', () {
-    final policy = ReaderToneSamplingPolicy();
-    bool scroll(double offset, int ms) =>
-        policy.onScroll(offset, Duration(milliseconds: ms));
-    expect(scroll(0, 0), isFalse);
-    expect(scroll(5, 200), isFalse);
-    expect(scroll(25, 250), isTrue);
-    expect(scroll(45, 500), isFalse);
-    expect(scroll(60, 600), isTrue);
-    expect(scroll(400, 780), isFalse); // Fast fling: wait 360 ms.
-    expect(scroll(800, 960), isTrue);
-    policy.reset();
-    expect(scroll(810, 1200), isFalse);
   });
 
   testWidgets('HTML 按需展开目录目标、已阅章节常驻，且全选可复制末尾', (tester) async {

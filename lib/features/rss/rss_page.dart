@@ -736,8 +736,6 @@ class RssPageState extends State<RssPage>
 
   Future<bool> refreshSource(FeedSource source) => _refreshSource(source);
 
-  Future<bool> refreshAll() => _refreshAll();
-
   Future<bool> _refreshSource(
     FeedSource source, {
     bool silent = false,

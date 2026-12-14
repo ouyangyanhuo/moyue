@@ -260,12 +260,6 @@ abstract class AppLocalizations {
   /// **'Could not import {fileName}: {error}'**
   String fileImportFailed(String fileName, String error);
 
-  /// No description provided for @unknownError.
-  ///
-  /// In en, this message translates to:
-  /// **'Unknown error'**
-  String get unknownError;
-
   /// No description provided for @retryOperation.
   ///
   /// In en, this message translates to:
@@ -386,12 +380,6 @@ abstract class AppLocalizations {
   /// **'Could not load saved subscriptions.'**
   String get rssStoredFeedsFailed;
 
-  /// No description provided for @rssRefreshRetry.
-  ///
-  /// In en, this message translates to:
-  /// **'Refresh failed. Tap to retry.'**
-  String get rssRefreshRetry;
-
   /// No description provided for @rssFeedNotFound.
   ///
   /// In en, this message translates to:
@@ -476,18 +464,6 @@ abstract class AppLocalizations {
   /// **'Settings'**
   String get settingsTitle;
 
-  /// No description provided for @settingsSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Paper, type, and reading—your way'**
-  String get settingsSubtitle;
-
-  /// No description provided for @searchSettings.
-  ///
-  /// In en, this message translates to:
-  /// **'Search settings'**
-  String get searchSettings;
-
   /// No description provided for @displaySection.
   ///
   /// In en, this message translates to:
@@ -517,12 +493,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Developer & diagnostics'**
   String get debugSection;
-
-  /// No description provided for @noMatchingSettings.
-  ///
-  /// In en, this message translates to:
-  /// **'No matching settings'**
-  String get noMatchingSettings;
 
   /// No description provided for @appColors.
   ///
@@ -626,18 +596,6 @@ abstract class AppLocalizations {
   /// **'Custom app color'**
   String get customAppColor;
 
-  /// No description provided for @hexColor.
-  ///
-  /// In en, this message translates to:
-  /// **'Hex color'**
-  String get hexColor;
-
-  /// No description provided for @invalidHexColor.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a 6-digit hex color, such as #C3C6B8'**
-  String get invalidHexColor;
-
   /// No description provided for @nightMode.
   ///
   /// In en, this message translates to:
@@ -734,12 +692,6 @@ abstract class AppLocalizations {
   /// **'Rounded sans-serif'**
   String get roundedSans;
 
-  /// No description provided for @chooseSansSerif.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose Moyue\'s global font style'**
-  String get chooseSansSerif;
-
   /// No description provided for @systemFontDescription.
   ///
   /// In en, this message translates to:
@@ -830,12 +782,6 @@ abstract class AppLocalizations {
   /// **'Adjust the interface text size across Moyue. The current choice is {percent}%, and applying it requires a restart.'**
   String fontSizeDescription(int percent);
 
-  /// No description provided for @fontSizeOptionDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'{percent}% global interface text; applying it requires a restart'**
-  String fontSizeOptionDescription(int percent);
-
   /// No description provided for @restartRequired.
   ///
   /// In en, this message translates to:
@@ -884,47 +830,11 @@ abstract class AppLocalizations {
   /// **'HTML web engine'**
   String get webReader;
 
-  /// No description provided for @nativeFlutter.
-  ///
-  /// In en, this message translates to:
-  /// **'Native Flutter'**
-  String get nativeFlutter;
-
   /// No description provided for @webReaderDescription.
   ///
   /// In en, this message translates to:
   /// **'By default, the native layout engine renders both Markdown and HTML for lighter performance and Ink Mode support. Turn on to use the system WebView for HTML with complex styling or scripts; Markdown always uses the native renderer.'**
   String get webReaderDescription;
-
-  /// No description provided for @nativeLayoutEngine.
-  ///
-  /// In en, this message translates to:
-  /// **'Native layout engine'**
-  String get nativeLayoutEngine;
-
-  /// No description provided for @nativeEngineWebViewDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Markdown always uses Flutter\'s high-performance native engine without WebView. HTML is currently configured to use the web engine.'**
-  String get nativeEngineWebViewDescription;
-
-  /// No description provided for @nativeEngineAllDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Markdown and HTML currently use native Flutter widgets. Markdown never depends on WebView.'**
-  String get nativeEngineAllDescription;
-
-  /// No description provided for @markdownOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'Markdown'**
-  String get markdownOnly;
-
-  /// No description provided for @markdownAndHtml.
-  ///
-  /// In en, this message translates to:
-  /// **'Markdown and HTML'**
-  String get markdownAndHtml;
 
   /// No description provided for @markdownRenderingMode.
   ///
@@ -1040,12 +950,6 @@ abstract class AppLocalizations {
   /// **'Classic dark VS Code syntax highlighting'**
   String get vscodeDarkThemeDescription;
 
-  /// No description provided for @vscodeModernThemeDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Modern token colors from the VS Code Modern family'**
-  String get vscodeModernThemeDescription;
-
   /// No description provided for @monokaiThemeDescription.
   ///
   /// In en, this message translates to:
@@ -1100,18 +1004,6 @@ abstract class AppLocalizations {
   /// **'Copied'**
   String get codeCopied;
 
-  /// No description provided for @plainTextCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Plain text'**
-  String get plainTextCode;
-
-  /// No description provided for @codeLineCount.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 line} other{{count} lines}}'**
-  String codeLineCount(int count);
-
   /// No description provided for @fpsDisplay.
   ///
   /// In en, this message translates to:
@@ -1129,24 +1021,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hidden'**
   String get hidden;
-
-  /// No description provided for @fpsDisplayDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Show live rendering FPS in the upper-right corner for performance debugging. Turning it off removes the badge.'**
-  String get fpsDisplayDescription;
-
-  /// No description provided for @currentStatus.
-  ///
-  /// In en, this message translates to:
-  /// **'Current status'**
-  String get currentStatus;
-
-  /// No description provided for @viewSettingDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'View {title} details'**
-  String viewSettingDescription(String title);
 
   /// No description provided for @apply.
   ///
@@ -1334,18 +1208,6 @@ abstract class AppLocalizations {
   /// **'Reading'**
   String get libraryTitle;
 
-  /// No description provided for @librarySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Local documents, quiet reading'**
-  String get librarySubtitle;
-
-  /// No description provided for @documentsSection.
-  ///
-  /// In en, this message translates to:
-  /// **'Documents'**
-  String get documentsSection;
-
   /// No description provided for @moveFailed.
   ///
   /// In en, this message translates to:
@@ -1409,8 +1271,14 @@ abstract class AppLocalizations {
   /// No description provided for @documentTextLimit.
   ///
   /// In en, this message translates to:
-  /// **'Text documents cannot exceed 8 MB'**
-  String get documentTextLimit;
+  /// **'This file cannot exceed {limit} MB'**
+  String documentTextLimit(int limit);
+
+  /// No description provided for @importingBook.
+  ///
+  /// In en, this message translates to:
+  /// **'Importing book…'**
+  String get importingBook;
 
   /// No description provided for @chooseSupportedDocument.
   ///
@@ -1466,35 +1334,11 @@ abstract class AppLocalizations {
   /// **'Move to…'**
   String get moveTo;
 
-  /// No description provided for @shareSelectedDocuments.
-  ///
-  /// In en, this message translates to:
-  /// **'Share selected documents'**
-  String get shareSelectedDocuments;
-
   /// No description provided for @shareEntireFolder.
   ///
   /// In en, this message translates to:
   /// **'Share entire folder (.moyue)'**
   String get shareEntireFolder;
-
-  /// No description provided for @noAvailableLocation.
-  ///
-  /// In en, this message translates to:
-  /// **'No available location'**
-  String get noAvailableLocation;
-
-  /// No description provided for @noAvailableLocationDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Create another folder first, or choose a location outside the current folder.'**
-  String get noAvailableLocationDescription;
-
-  /// No description provided for @moveToTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Move to'**
-  String get moveToTitle;
 
   /// No description provided for @deleteProjectsQuestion.
   ///
@@ -1531,30 +1375,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not create Markdown: {error}'**
   String createMarkdownFailed(String error);
-
-  /// No description provided for @fileLimit.
-  ///
-  /// In en, this message translates to:
-  /// **'Files cannot exceed 8 MB'**
-  String get fileLimit;
-
-  /// No description provided for @moreFolders.
-  ///
-  /// In en, this message translates to:
-  /// **'More folders'**
-  String get moreFolders;
-
-  /// No description provided for @dragToDestination.
-  ///
-  /// In en, this message translates to:
-  /// **'Drag to a destination folder'**
-  String get dragToDestination;
-
-  /// No description provided for @dragToScroll.
-  ///
-  /// In en, this message translates to:
-  /// **'Drag to the bottom to scroll automatically'**
-  String get dragToScroll;
 
   /// No description provided for @readingHome.
   ///
@@ -1616,12 +1436,6 @@ abstract class AppLocalizations {
   /// **'Try another keyword'**
   String get tryAnotherKeyword;
 
-  /// No description provided for @createOrImportHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Create Markdown or import a file from your device'**
-  String get createOrImportHint;
-
   /// No description provided for @importFile.
   ///
   /// In en, this message translates to:
@@ -1657,12 +1471,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sources'**
   String get sourcesSection;
-
-  /// No description provided for @tapToRefresh.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap to refresh one source'**
-  String get tapToRefresh;
 
   /// No description provided for @latestArticles.
   ///
@@ -1747,18 +1555,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Try another keyword'**
   String get subscriptionsTryAnotherKeyword;
-
-  /// No description provided for @subscriptionsEmptyHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Original RSS files are saved locally after you subscribe'**
-  String get subscriptionsEmptyHint;
-
-  /// No description provided for @readOriginal.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap to read the original'**
-  String get readOriginal;
 
   /// No description provided for @untitledArticle.
   ///
@@ -1940,30 +1736,6 @@ abstract class AppLocalizations {
   /// **'Continue editing'**
   String get continueEditing;
 
-  /// No description provided for @insertImageNeedsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter and save a title before inserting an image'**
-  String get insertImageNeedsTitle;
-
-  /// No description provided for @imageLimit.
-  ///
-  /// In en, this message translates to:
-  /// **'Images cannot exceed 8 MB'**
-  String get imageLimit;
-
-  /// No description provided for @supportedImageTypes.
-  ///
-  /// In en, this message translates to:
-  /// **'Only png, jpg, jpeg, gif, webp, and bmp images are supported'**
-  String get supportedImageTypes;
-
-  /// No description provided for @imageSaved.
-  ///
-  /// In en, this message translates to:
-  /// **'Image saved to {path}'**
-  String imageSaved(String path);
-
   /// No description provided for @imageImportSucceeded.
   ///
   /// In en, this message translates to:
@@ -1975,24 +1747,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not import image'**
   String get imageImportFailed;
-
-  /// No description provided for @insertImageFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not insert image: {error}'**
-  String insertImageFailed(String error);
-
-  /// No description provided for @enterDraftTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a title first'**
-  String get enterDraftTitle;
-
-  /// No description provided for @saveFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Save failed: {error}'**
-  String saveFailed(String error);
 
   /// No description provided for @editorReplace.
   ///
@@ -2077,12 +1831,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy Markdown'**
   String get editorCopySource;
-
-  /// No description provided for @editorOriginal.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit Markdown source'**
-  String get editorOriginal;
 
   /// No description provided for @editorCellBreak.
   ///
@@ -2246,12 +1994,6 @@ abstract class AppLocalizations {
   /// **'Smart paste'**
   String get editorPaste;
 
-  /// No description provided for @editorInsert.
-  ///
-  /// In en, this message translates to:
-  /// **'Insert'**
-  String get editorInsert;
-
   /// No description provided for @editorTask.
   ///
   /// In en, this message translates to:
@@ -2306,12 +2048,6 @@ abstract class AppLocalizations {
   /// **'Outdent'**
   String get editorOutdent;
 
-  /// No description provided for @draftTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Draft title'**
-  String get draftTitle;
-
   /// No description provided for @startWriting.
   ///
   /// In en, this message translates to:
@@ -2365,30 +2101,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Image'**
   String get image;
-
-  /// No description provided for @boldPlaceholder.
-  ///
-  /// In en, this message translates to:
-  /// **'important text'**
-  String get boldPlaceholder;
-
-  /// No description provided for @italicPlaceholder.
-  ///
-  /// In en, this message translates to:
-  /// **'emphasized text'**
-  String get italicPlaceholder;
-
-  /// No description provided for @linkPlaceholder.
-  ///
-  /// In en, this message translates to:
-  /// **'link text'**
-  String get linkPlaceholder;
-
-  /// No description provided for @codePlaceholder.
-  ///
-  /// In en, this message translates to:
-  /// **'code'**
-  String get codePlaceholder;
 
   /// No description provided for @unsupportedWebViewPlatform.
   ///
@@ -2485,12 +2197,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open sample document'**
   String get createSampleDocument;
-
-  /// No description provided for @sampleDocumentTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Welcome to Moyue'**
-  String get sampleDocumentTitle;
 
   /// No description provided for @emptyLibraryNote.
   ///
@@ -2707,12 +2413,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Failed to save to library'**
   String get rssSaveToLibraryFailed;
-
-  /// No description provided for @rssOpenSavedDocument.
-  ///
-  /// In en, this message translates to:
-  /// **'Open'**
-  String get rssOpenSavedDocument;
 
   /// No description provided for @rssSummaryFallbackNotice.
   ///
@@ -3110,12 +2810,6 @@ abstract class AppLocalizations {
   /// **'All updates'**
   String get allUpdates;
 
-  /// No description provided for @allUpdatesSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Latest articles across all feeds'**
-  String get allUpdatesSubtitle;
-
   /// No description provided for @editRssSubscription.
   ///
   /// In en, this message translates to:
@@ -3181,12 +2875,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pull down to refresh this feed'**
   String get rssPullToRefreshFeed;
-
-  /// No description provided for @rssArticleCount.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =0{No articles} =1{1 article} other{{count} articles}}'**
-  String rssArticleCount(int count);
 
   /// No description provided for @viewMoreUpdates.
   ///

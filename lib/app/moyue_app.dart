@@ -36,13 +36,11 @@ class MoyueLibrarySnapshot {
 
   static Future<MoyueLibrarySnapshot> load(MoyueStorageService storage) async {
     try {
-      final documentsFuture = storage.loadDocuments();
-      final foldersFuture = storage.loadFolders();
-      await Future.wait<Object?>([documentsFuture, foldersFuture]);
-      return MoyueLibrarySnapshot(
-        documents: await documentsFuture,
-        folders: await foldersFuture,
-      );
+      final (documents, folders) = await (
+        storage.loadDocuments(),
+        storage.loadFolders(),
+      ).wait;
+      return MoyueLibrarySnapshot(documents: documents, folders: folders);
     } on Object catch (error, stack) {
       logMoyueFailure('Load library', error, stack);
       return const MoyueLibrarySnapshot(loadFailed: true);
@@ -158,11 +156,13 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
       // resumes. Re-read once after that window so a newly applied wallpaper
       // cannot leave the previous seed color cached in the running app.
       _appearanceRefreshTimer?.cancel();
-      _appearanceRefreshTimer = Timer(const Duration(milliseconds: 900), () {
-        if (!mounted) return;
-        unawaited(_display.load());
-        unawaited(_dynamicColorKey.currentState?.initPlatformState());
-      });
+      if (_display.useDynamicColor) {
+        _appearanceRefreshTimer = Timer(const Duration(milliseconds: 900), () {
+          if (!mounted || !_display.useDynamicColor) return;
+          unawaited(_display.refreshSystemAppearance());
+          unawaited(_dynamicColorKey.currentState?.initPlatformState());
+        });
+      }
     }
   }
 

@@ -40,25 +40,13 @@ abstract final class MoyueMotion {
     Duration mobileDuration, {
     bool keyboard = false,
   }) {
-    if (moyueReduceMotionOf(context) || isInkModeOf(context)) {
+    if (moyueReduceMotionOf(context)) {
       return Duration.zero;
     }
     var ms = mobileDuration.inMilliseconds.toDouble();
     if (isDesktopPlatform) ms *= 2 / 3;
     if (keyboard) ms *= 0.75;
     return Duration(milliseconds: ms.round().clamp(1, 2000));
-  }
-
-  /// Under reduced motion (non-ink), removes translation/scale and retains a
-  /// brief 150ms cross-fade. Ink Mode stays zero-duration for e-ink panels.
-  static Duration fadeDuration(
-    BuildContext context, {
-    Duration normal = const Duration(milliseconds: 220),
-    bool keyboard = false,
-  }) {
-    if (isInkModeOf(context)) return Duration.zero;
-    if (moyueReduceMotionOf(context)) return reducedFade;
-    return duration(context, normal, keyboard: keyboard);
   }
 }
 

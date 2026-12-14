@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/files/document_failure.dart';
+import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/services/incoming_file_service.dart';
 
 void main() {
@@ -30,16 +31,29 @@ void main() {
       DocumentFailureReason.unreadableFile,
     ]);
   });
-  test('外部导入只接受 zip、moyue、md、html 和 htm', () {
-    expect(IncomingFileService.supportsFileName('笔记.MD'), isTrue);
-    expect(IncomingFileService.supportsFileName('page.html'), isTrue);
-    expect(IncomingFileService.supportsFileName('legacy.HTM'), isTrue);
-    expect(IncomingFileService.supportsFileName('archive.zip'), isTrue);
-    expect(IncomingFileService.supportsFileName('book.moyue'), isTrue);
-    expect(IncomingFileService.supportsFileName('script.js'), isFalse);
-    expect(IncomingFileService.supportsFileName('image.png'), isFalse);
-    expect(IncomingFileService.supportsFileName('document.pdf'), isFalse);
-    expect(IncomingFileService.supportsFileName('README'), isFalse);
+  test('外部导入和书库支持相同的文档、电子书与归档', () {
+    expect(DocumentImportPolicy.supportsFileName('book.EPUB'), isTrue);
+    expect(DocumentImportPolicy.supportsFileName('book.txt'), isTrue);
+    expect(DocumentImportPolicy.supportsFileName('笔记.MD'), isTrue);
+    expect(DocumentImportPolicy.supportsFileName('page.html'), isTrue);
+    expect(DocumentImportPolicy.supportsFileName('legacy.HTM'), isTrue);
+    expect(DocumentImportPolicy.supportsFileName('archive.zip'), isTrue);
+    expect(DocumentImportPolicy.supportsFileName('book.moyue'), isTrue);
+    expect(DocumentImportPolicy.supportsFileName('script.js'), isFalse);
+    expect(DocumentImportPolicy.supportsFileName('image.png'), isFalse);
+    expect(DocumentImportPolicy.supportsFileName('document.pdf'), isFalse);
+    expect(DocumentImportPolicy.supportsFileName('README'), isFalse);
+  });
+
+  test('单文件导入允许恰好达到上限，超限错误带有对应大小', () {
+    for (final (ext, mb) in [('md', 8), ('html', 8), ('htm', 8), ('epub', 80), ('txt', 40)]) {
+      final bytes = mb * 1024 * 1024;
+      DocumentImportPolicy.checkSize(ext, bytes);
+      expect(
+        () => DocumentImportPolicy.checkSize(ext, bytes + 1),
+        throwsA(isA<DocumentFailure>().having((e) => e.limitMb, 'MB', mb)),
+      );
+    }
   });
 
   test('Android 声明并桥接系统打开与分享文件', () {
@@ -53,6 +67,8 @@ void main() {
     expect(manifest, contains('android.intent.action.SEND'));
     expect(manifest, contains('android.intent.action.SEND_MULTIPLE'));
     for (final mime in const [
+      'application/epub+zip',
+      'text/plain',
       'text/markdown',
       'text/html',
       'application/zip',
@@ -62,7 +78,8 @@ void main() {
     }
     expect(activity, contains('com.moyue.application/incoming_files'));
     expect(activity, contains('captureIncomingIntent(intent)'));
-    expect(activity, contains('extensionForMimeType'));
+    expect(activity, contains('"application/epub+zip" -> "epub"'));
+    expect(activity, contains('"text/plain" -> "txt"'));
     expect(activity, contains('takePendingFiles'));
   });
 }

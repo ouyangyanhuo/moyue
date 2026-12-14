@@ -64,45 +64,6 @@ Brightness readerSurfaceBrightness(double luminance, {Brightness? previous}) {
   return luminance >= threshold ? Brightness.light : Brightness.dark;
 }
 
-/// Distance gating avoids readbacks for tiny movements. Fast flings sample less
-/// often, while ScrollEnd always requests a final accurate sample separately.
-class ReaderToneSamplingPolicy {
-  double? _previousOffset;
-  Duration? _previousTime;
-  double? _sampleOffset;
-  Duration? _sampleTime;
-
-  bool onScroll(double offset, Duration time) {
-    final previous = _previousOffset;
-    final elapsed = _previousTime == null
-        ? 0
-        : (time - _previousTime!).inMicroseconds;
-    final velocity = previous == null || elapsed <= 0
-        ? 0.0
-        : (offset - previous).abs() * Duration.microsecondsPerSecond / elapsed;
-    _previousOffset = offset;
-    _previousTime = time;
-    if (_sampleTime == null) {
-      _sampleTime = time;
-      _sampleOffset = offset;
-      return false;
-    }
-    final interval = Duration(milliseconds: velocity >= 1200 ? 360 : 180);
-    if (time - _sampleTime! < interval ||
-        (offset - _sampleOffset!).abs() < 24) {
-      return false;
-    }
-    _sampleTime = time;
-    _sampleOffset = offset;
-    return true;
-  }
-
-  void reset() {
-    _previousOffset = _sampleOffset = null;
-    _previousTime = _sampleTime = null;
-  }
-}
-
 /// Samples the already-painted native Flutter reader viewport independently
 /// behind each floating header control (back button, title pill, action button)
 /// and each bottom toolbar button so every icon and label renders with its own

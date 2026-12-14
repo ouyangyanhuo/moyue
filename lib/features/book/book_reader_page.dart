@@ -1242,7 +1242,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     required bool vertical,
   }) {
     if (!mounted || direction == 0) return;
-    if (MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context)) {
+    if (moyueReduceMotionOf(context)) {
       return;
     }
     _scrubMotionDirection = direction > 0 ? 1 : -1;

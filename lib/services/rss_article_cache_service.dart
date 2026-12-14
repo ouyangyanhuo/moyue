@@ -106,22 +106,6 @@ class RssArticleCacheService {
     }
   }
 
-  Future<void> removeArticle(String articleId) async {
-    _memory.remove(articleId);
-    try {
-      final key = _storageKey(articleId);
-      await _store.remove(key).timeout(_ioTimeout);
-      final index = List<String>.from(
-        (await _store.getStringList(_indexKey).timeout(_ioTimeout)) ?? const [],
-      );
-      if (index.remove(key)) {
-        await _store.setStringList(_indexKey, index).timeout(_ioTimeout);
-      }
-    } on Object {
-      // Ignore cache cleanup errors.
-    }
-  }
-
   Future<Map<String, String>> _loadSavedLinks() async {
     final cached = _savedLinks;
     if (cached != null) return cached;

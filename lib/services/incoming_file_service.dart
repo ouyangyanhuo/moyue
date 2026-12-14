@@ -28,10 +28,6 @@ class IncomingFileService extends ChangeNotifier {
 
   static final instance = IncomingFileService._();
   static const _channel = MethodChannel('com.moyue.application/incoming_files');
-  static const _documentLimit = 8 * 1024 * 1024;
-  static const _packageLimit = 128 * 1024 * 1024;
-  static const supportedExtensions = DocumentImportPolicy.supportedExtensions;
-
   bool _initialized = false;
   bool _draining = false;
   bool _drainAgain = false;
@@ -41,10 +37,6 @@ class IncomingFileService extends ChangeNotifier {
 
   IncomingFileEvent? get latestEvent => _latestEvent;
   String? get importingPackageFileName => _importingPackageFileName;
-
-  @visibleForTesting
-  static bool supportsFileName(String fileName) =>
-      DocumentImportPolicy.supportsFileName(fileName);
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -111,13 +103,14 @@ class IncomingFileService extends ChangeNotifier {
   }
 
   Future<void> _import(({String name, String path}) file) async {
-    final isPackage = DocumentImportPolicy.isPackageFileName(file.name);
+    final extension = DocumentImportPolicy.extensionOf(file.name);
+    final isPackage = DocumentImportPolicy.packageExtensions.contains(extension);
     if (isPackage) {
       _importingPackageFileName = file.name;
       notifyListeners();
     }
     try {
-      if (!supportsFileName(file.name)) {
+      if (!DocumentImportPolicy.supportedExtensions.contains(extension)) {
         throw const DocumentFailure(
           DocumentFailureReason.unsupportedType,
           'Unsupported file extension',
@@ -129,34 +122,21 @@ class IncomingFileService extends ChangeNotifier {
           path: file.path,
         );
       } else {
-        final bytes = await readIncomingFile(file.path);
-        final extension = _extension(file.name);
-        final limit = DocumentImportPolicy.textExtensions.contains(extension)
-            ? _documentLimit
-            : _packageLimit;
-        if (bytes.length > limit) {
-          final reason = limit == _documentLimit
-              ? DocumentFailureReason.textTooLarge
-              : DocumentFailureReason.packageTooLarge;
-          throw DocumentFailure(reason, 'Incoming file exceeds its size limit');
-        }
+        final bytes = await readIncomingFile(file.path, extension);
         await MoyueStorageService.instance.importDocumentPackage(
           fileName: file.name,
           bytes: bytes,
         );
       }
-      _importingPackageFileName = null;
       _emit(fileName: file.name, succeeded: true);
     } on Object catch (error, stack) {
       logMoyueFailure('Import incoming file', error, stack);
-      _importingPackageFileName = null;
       _emit(
         fileName: file.name,
         succeeded: false,
         error: error is DocumentFailure ? error : null,
       );
     } finally {
-      _importingPackageFileName = null;
       await deleteIncomingFile(file.path);
     }
   }
@@ -166,6 +146,7 @@ class IncomingFileService extends ChangeNotifier {
     required bool succeeded,
     DocumentFailure? error,
   }) {
+    _importingPackageFileName = null;
     _latestEvent = IncomingFileEvent(
       revision: ++_revision,
       fileName: fileName,
@@ -174,7 +155,4 @@ class IncomingFileService extends ChangeNotifier {
     );
     notifyListeners();
   }
-
-  static String _extension(String fileName) =>
-      DocumentImportPolicy.extensionOf(fileName);
 }

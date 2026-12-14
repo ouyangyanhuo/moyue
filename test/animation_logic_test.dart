@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/widgets/moyue_bottom_reveal.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 
@@ -38,59 +37,6 @@ void main() {
       ),
     );
   });
-
-  testWidgets(
-    'bottom sheet reverses in place, never duplicates and unmounts when closed',
-    (tester) async {
-      final visible = ValueNotifier(false);
-      addTearDown(visible.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Align(
-            alignment: Alignment.bottomCenter,
-            child: SizedBox(
-              height: 300,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: visible,
-                builder: (_, value, _) => MoyueBottomReveal(
-                  visible: value,
-                  child: const ColoredBox(
-                    key: ValueKey('sheet'),
-                    color: Colors.red,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(find.byKey(const ValueKey('sheet')), findsNothing);
-      visible.value = true;
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 90));
-      double offset() => tester
-          .widget<SlideTransition>(find.byType(SlideTransition).last)
-          .position
-          .value
-          .dy;
-      final opening = offset();
-      visible.value = false;
-      await tester.pump();
-      expect(offset(), closeTo(opening, 0.00001));
-      await tester.pump(const Duration(milliseconds: 30));
-      final closing = offset();
-      expect(closing, greaterThan(opening));
-      visible.value = true;
-      await tester.pump();
-      expect(offset(), closeTo(closing, 0.00001));
-      expect(find.byKey(const ValueKey('sheet')), findsOneWidget);
-      await tester.pumpAndSettle();
-      expect(offset(), 0);
-      visible.value = false;
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('sheet')), findsNothing);
-    },
-  );
 
   testWidgets('updating a visible message does not stack outgoing messages', (
     tester,

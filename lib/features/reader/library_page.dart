@@ -12,7 +12,6 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
-import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
@@ -41,10 +40,77 @@ import 'package:moyue_application/widgets/scrolling_title.dart';
 
 enum _FolderDropZone { before, inside, after }
 
-// Avoid staging tiny archives on disk. Unknown sizes take the bounded path.
-Future<bool> _streamArchive(PlatformFile file) async {
-  final length = await file.length();
-  return length == null || length >= 64 * 1024;
+Future<void> _pickAndImport(
+  BuildContext context,
+  Object toastOwner, {
+  LibraryFolder? folder,
+  String logicalDirectory = '',
+}) async {
+  final l10n = context.l10n;
+  try {
+    // Android SAF can hide Markdown files when a MIME filter is applied.
+    final file = await FilePicker.pickFile(type: FileType.any);
+    if (file == null || !context.mounted) return;
+    final extension = DocumentImportPolicy.extensionOf(file.name);
+    if (!DocumentImportPolicy.supportedExtensions.contains(extension)) {
+      await _showUnsupportedImportDialog(context, file.name);
+      return;
+    }
+    final isPackage = DocumentImportPolicy.packageExtensions.contains(extension);
+    final showProgress = isPackage || extension == 'epub';
+    if (showProgress) {
+      showMoyueSnackBar(
+        context,
+        isPackage ? l10n.importingPackage : l10n.importingBook,
+        autoDismiss: false,
+        owner: toastOwner,
+      );
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    final storage = MoyueStorageService.instance;
+    final ReadingDocument document;
+    try {
+      final length = await file.length();
+      // Unknown or large archives use the bounded streaming path.
+      if (isPackage && (length == null || length >= 64 * 1024)) {
+        final path = kIsWeb ? null : file.path;
+        document = await storage.importArchive(
+          fileName: file.name,
+          path: path,
+          input: path == null ? file.readAsByteStream() : const Stream.empty(),
+          folder: folder,
+          logicalDirectory: logicalDirectory,
+        );
+      } else {
+        if (length != null) DocumentImportPolicy.checkSize(extension, length);
+        final bytes = await file.readAsBytes();
+        if (length != bytes.length) {
+          DocumentImportPolicy.checkSize(extension, bytes.length);
+        }
+        document = await storage.importDocumentPackage(
+          fileName: file.name,
+          bytes: bytes,
+          folder: folder,
+          logicalDirectory: logicalDirectory,
+        );
+      }
+    } finally {
+      if (showProgress) dismissMoyueOverlayMessage(owner: toastOwner);
+    }
+    // Folder pages already reload from the storage notification.
+    if (folder != null || !context.mounted) return;
+    await Navigator.of(context).push(
+      document.kind.usesBookReader
+          ? bookReaderRoute(context, document)
+          : readerDetailRoute(context, document),
+    );
+  } on Object catch (error, stack) {
+    logMoyueFailure('Import document', error, stack);
+    if (context.mounted) {
+      showMoyueSnackBar(context, l10n.importFailed(documentFailureMessage(context, error)));
+    }
+  }
 }
 
 /// Reorders a single partition (folders-only or documents-only) by moving all
@@ -158,14 +224,123 @@ class _DragHoverState {
   );
 }
 
-class _HapticThrottler {
+// Both lists use the same drag coordinates, hover state and edge scrolling.
+mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
+  double get _dragBottomInset;
+  double _dragStartOffsetY = 0;
+  final ScrollController _scrollController = ScrollController();
+  late final _DragEdgeAutoScroller _edgeAutoScroller = _DragEdgeAutoScroller(
+    _scrollController,
+    this,
+  );
+  final ValueNotifier<_DragHoverState> _hoverState = ValueNotifier(
+    _DragHoverState.empty,
+  );
   int _lastTriggerMs = 0;
 
-  void selectionClick() {
+  void _selectionClick() {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - _lastTriggerMs < 35) return;
     _lastTriggerMs = now;
     unawaited(HapticFeedback.selectionClick());
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details) {
+    final media = MediaQuery.of(context);
+    _edgeAutoScroller.update(
+      globalY: details.globalPosition.dy,
+      topThreshold: media.padding.top + 88,
+      bottomThreshold: media.size.height - media.padding.bottom - _dragBottomInset,
+    );
+  }
+
+  double _rowPointerFraction(BuildContext rowContext, double feedbackTopGlobalY) {
+    final renderObject = rowContext.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return 0.5;
+    final height = renderObject.size.height;
+    if (height <= 0) return 0.5;
+    final pointerY = feedbackTopGlobalY + _dragStartOffsetY;
+    final localY = renderObject.globalToLocal(Offset(0, pointerY)).dy;
+    return (localY / height).clamp(0.0, 1.0);
+  }
+
+  _FolderDropZone _resolveFolderDropZone(
+    BuildContext rowContext,
+    DragTargetDetails<Object> details, {
+    required bool canReorder,
+    bool canMoveInside = true,
+  }) {
+    if (!canReorder) return _FolderDropZone.inside;
+    final fraction = _rowPointerFraction(rowContext, details.offset.dy);
+    if (!canMoveInside) {
+      return fraction < 0.5 ? _FolderDropZone.before : _FolderDropZone.after;
+    }
+    if (fraction < 0.28) return _FolderDropZone.before;
+    if (fraction > 0.72) return _FolderDropZone.after;
+    return _FolderDropZone.inside;
+  }
+
+  bool _resolveInsertAfter(BuildContext rowContext, double fallbackGlobalY) =>
+      _rowPointerFraction(rowContext, fallbackGlobalY) >= 0.5;
+
+  void _setHoverFolder(String folderId, _FolderDropZone zone, int folderIndex) {
+    final next = _DragHoverState(
+      folderKey: folderId,
+      folderZone: zone,
+      partition: zone == _FolderDropZone.inside ? null : 'folder',
+      insertGapIndex: zone == _FolderDropZone.inside
+          ? null
+          : zone == _FolderDropZone.after
+          ? folderIndex + 1
+          : folderIndex,
+    );
+    if (_hoverState.value == next) return;
+    if (zone != _FolderDropZone.inside) {
+      _selectionClick();
+    }
+    _hoverState.value = next;
+  }
+
+  void _clearHoverFolder(String folderId) {
+    if (_hoverState.value.folderKey != folderId) return;
+    _hoverState.value = _DragHoverState.empty;
+  }
+
+  void _setHoverDoc(String docId, bool insertAfter, int docIndex) {
+    final next = _DragHoverState(
+      docId: docId,
+      docAfter: insertAfter,
+      partition: 'doc',
+      insertGapIndex: insertAfter ? docIndex + 1 : docIndex,
+    );
+    if (_hoverState.value == next) return;
+    _selectionClick();
+    _hoverState.value = next;
+  }
+
+  void _clearHoverDoc(String docId) {
+    if (_hoverState.value.docId != docId) return;
+    _hoverState.value = _DragHoverState.empty;
+  }
+
+  void _clearHoverState() {
+    if (_hoverState.value.isEmpty) return;
+    _hoverState.value = _DragHoverState.empty;
+  }
+
+
+  void _endDrag() {
+    _edgeAutoScroller.stop();
+    _dragStartOffsetY = 0;
+    _hoverState.value = _DragHoverState.empty;
+  }
+
+  @override
+  void dispose() {
+    _edgeAutoScroller.dispose();
+    _hoverState.dispose();
+    _scrollController.dispose();
+    super.dispose();
   }
 }
 
@@ -474,26 +649,18 @@ class LibraryPage extends StatefulWidget {
 }
 
 class LibraryPageState extends State<LibraryPage>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, _LibraryDrag<LibraryPage> {
   String _query = '';
   final Set<String> _selectedIds = {};
   final Set<String> _selectedFolderIds = {};
   final Set<String> _activeDragDocumentIds = {};
   final Set<String> _activeDragFolderIds = {};
   final _progress = _DocumentListProgress();
-  final ScrollController _scrollController = ScrollController();
-  late final _DragEdgeAutoScroller _edgeAutoScroller = _DragEdgeAutoScroller(
-    _scrollController,
-    this,
-  );
-  final ValueNotifier<_DragHoverState> _hoverState = ValueNotifier(
-    _DragHoverState.empty,
-  );
-  final _HapticThrottler _haptics = _HapticThrottler();
+  @override
+  double get _dragBottomInset => 148;
   bool _creatingSample = false;
   bool _deleting = false;
   bool _dragging = false;
-  double _dragStartOffsetY = 0;
   List<LibraryFolder>? _optimisticFolders;
   List<ReadingDocument>? _optimisticDocuments;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
@@ -579,9 +746,6 @@ class LibraryPageState extends State<LibraryPage>
   @override
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
-    _edgeAutoScroller.dispose();
-    _hoverState.dispose();
-    _scrollController.dispose();
     _progress.dispose();
     _initialReveal.removeStatusListener(_onInitialRevealStatus);
     _initialReveal.dispose();
@@ -1140,89 +1304,8 @@ class LibraryPageState extends State<LibraryPage>
     });
   }
 
-  void _handleDragUpdate(DragUpdateDetails details) {
-    final media = MediaQuery.of(context);
-    _edgeAutoScroller.update(
-      globalY: details.globalPosition.dy,
-      topThreshold: media.padding.top + 88,
-      bottomThreshold: media.size.height - media.padding.bottom - 148,
-    );
-  }
-
-  double _rowPointerFraction(BuildContext rowContext, double feedbackTopGlobalY) {
-    final renderObject = rowContext.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) return 0.5;
-    final height = renderObject.size.height;
-    if (height <= 0) return 0.5;
-    final pointerY = feedbackTopGlobalY + _dragStartOffsetY;
-    final localY = renderObject.globalToLocal(Offset(0, pointerY)).dy;
-    return (localY / height).clamp(0.0, 1.0);
-  }
-
-  _FolderDropZone _resolveFolderDropZone(
-    BuildContext rowContext,
-    DragTargetDetails<_LibraryMovePayload> details, {
-    required bool canReorder,
-  }) {
-    if (!canReorder) return _FolderDropZone.inside;
-    final fraction = _rowPointerFraction(rowContext, details.offset.dy);
-    if (fraction < 0.28) return _FolderDropZone.before;
-    if (fraction > 0.72) return _FolderDropZone.after;
-    return _FolderDropZone.inside;
-  }
-
-  bool _resolveInsertAfter(BuildContext rowContext, double fallbackGlobalY) =>
-      _rowPointerFraction(rowContext, fallbackGlobalY) >= 0.5;
-
-  void _setHoverFolder(String folderId, _FolderDropZone zone, int folderIndex) {
-    final next = _DragHoverState(
-      folderKey: folderId,
-      folderZone: zone,
-      partition: zone == _FolderDropZone.inside ? null : 'folder',
-      insertGapIndex: zone == _FolderDropZone.inside
-          ? null
-          : zone == _FolderDropZone.after
-          ? folderIndex + 1
-          : folderIndex,
-    );
-    if (_hoverState.value == next) return;
-    if (zone != _FolderDropZone.inside) {
-      _haptics.selectionClick();
-    }
-    _hoverState.value = next;
-  }
-
-  void _clearHoverFolder(String folderId) {
-    if (_hoverState.value.folderKey != folderId) return;
-    _hoverState.value = _DragHoverState.empty;
-  }
-
-  void _setHoverDoc(String docId, bool insertAfter, int docIndex) {
-    final next = _DragHoverState(
-      docId: docId,
-      docAfter: insertAfter,
-      partition: 'doc',
-      insertGapIndex: insertAfter ? docIndex + 1 : docIndex,
-    );
-    if (_hoverState.value == next) return;
-    _haptics.selectionClick();
-    _hoverState.value = next;
-  }
-
-  void _clearHoverDoc(String docId) {
-    if (_hoverState.value.docId != docId) return;
-    _hoverState.value = _DragHoverState.empty;
-  }
-
-  void _clearHoverState() {
-    if (_hoverState.value.isEmpty) return;
-    _hoverState.value = _DragHoverState.empty;
-  }
-
   void _finishDrag() {
-    _edgeAutoScroller.stop();
-    _dragStartOffsetY = 0;
-    _hoverState.value = _DragHoverState.empty;
+    _endDrag();
     if (!mounted) return;
     final shouldSettleEntrance =
         !_entranceSettled &&
@@ -1588,93 +1671,7 @@ class LibraryPageState extends State<LibraryPage>
     }
   }
 
-  Future<void> _importDocument() async {
-    final l10n = context.l10n;
-    try {
-      final file = await FilePicker.pickFile(
-        // Android SAF may mark .md files as unselectable when a custom MIME
-        // filter is used. Select first, then validate the extension locally.
-        type: FileType.any,
-      );
-      if (!mounted || file == null) return;
-      if (!DocumentImportPolicy.supportsFileName(file.name)) {
-        await _showUnsupportedImportDialog(context, file.name);
-        return;
-      }
-      final extension = DocumentImportPolicy.extensionOf(file.name);
-      final isPackage = DocumentImportPolicy.packageExtensions.contains(
-        extension,
-      );
-      final isBook = DocumentImportPolicy.epubExtensions.contains(extension);
-      final showImportToast = isPackage || isBook;
-      if (showImportToast) {
-        final zh = Localizations.localeOf(context).languageCode == 'zh';
-        showMoyueSnackBar(
-          context,
-          isBook ? (zh ? '正在导入电子书…' : 'Importing book…') : l10n.importingPackage,
-          autoDismiss: false,
-          owner: _importToastOwner,
-        );
-        await Future<void>.delayed(Duration.zero);
-      }
-      late final ReadingDocument document;
-      try {
-        if (isPackage && await _streamArchive(file)) {
-          final path = kIsWeb ? null : file.path;
-          document = await MoyueStorageService.instance.importArchive(
-            fileName: file.name,
-            path: path,
-            input: path == null ? file.readAsByteStream() : const Stream.empty(),
-          );
-        } else {
-          final bytes = await file.readAsBytes();
-          if (DocumentImportPolicy.textExtensions.contains(extension) &&
-              bytes.length > 8 * 1024 * 1024) {
-            throw DocumentFailure(
-              DocumentFailureReason.textTooLarge,
-              l10n.documentTextLimit,
-            );
-          }
-          if (DocumentImportPolicy.epubExtensions.contains(extension) &&
-              bytes.length > 80 * 1024 * 1024) {
-            throw const DocumentFailure(
-              DocumentFailureReason.textTooLarge,
-              'EPUB 电子书不能超过 80 MB',
-            );
-          }
-          if (DocumentImportPolicy.txtExtensions.contains(extension) &&
-              bytes.length > 40 * 1024 * 1024) {
-            throw const DocumentFailure(
-              DocumentFailureReason.textTooLarge,
-              'TXT 电子书不能超过 40 MB',
-            );
-          }
-          document = await MoyueStorageService.instance.importDocumentPackage(
-            fileName: file.name,
-            bytes: bytes,
-          );
-        }
-      } finally {
-        if (showImportToast) {
-          dismissMoyueOverlayMessage(owner: _importToastOwner);
-        }
-      }
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        document.kind.usesBookReader
-            ? bookReaderRoute(context, document)
-            : readerDetailRoute(context, document),
-      );
-    } on Object catch (error, stack) {
-      logMoyueFailure('Library operation', error, stack);
-      if (mounted) {
-        showMoyueSnackBar(
-          context,
-          context.l10n.importFailed(documentFailureMessage(context, error)),
-        );
-      }
-    }
-  }
+  Future<void> _importDocument() => _pickAndImport(context, _importToastOwner);
 }
 
 DateTime? _latestDocumentTime(Iterable<ReadingDocument> documents) {
@@ -1932,19 +1929,12 @@ typedef _FolderChildren = ({
 });
 
 class _FolderPageState extends State<_FolderPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, _LibraryDrag<_FolderPage> {
   late LibraryFolder _folder;
   late String _subPath = widget.subPath;
   final _progress = _DocumentListProgress();
-  final ScrollController _scrollController = ScrollController();
-  late final _DragEdgeAutoScroller _edgeAutoScroller = _DragEdgeAutoScroller(
-    _scrollController,
-    this,
-  );
-  final ValueNotifier<_DragHoverState> _hoverState = ValueNotifier(
-    _DragHoverState.empty,
-  );
-  final _HapticThrottler _haptics = _HapticThrottler();
+  @override
+  double get _dragBottomInset => 96;
   int _reloadGeneration = 0;
   bool _indexReloading = false;
   bool _deleting = false;
@@ -1953,7 +1943,6 @@ class _FolderPageState extends State<_FolderPage>
   final Set<String> _activeDragDocumentIds = {};
   final Set<String> _activeDragDirectories = {};
   bool _dragging = false;
-  double _dragStartOffsetY = 0;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
 
   bool get _selecting =>
@@ -1993,9 +1982,6 @@ class _FolderPageState extends State<_FolderPage>
   @override
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
-    _edgeAutoScroller.dispose();
-    _hoverState.dispose();
-    _scrollController.dispose();
     _progress.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
     super.dispose();
@@ -2092,7 +2078,7 @@ class _FolderPageState extends State<_FolderPage>
                         final canReorder =
                             details.data.documents.isEmpty &&
                             details.data.directories.isNotEmpty;
-                        final zone = _resolveDirDropZone(
+                        final zone = _resolveFolderDropZone(
                           rowContext,
                           details,
                           canReorder: canReorder,
@@ -2100,9 +2086,9 @@ class _FolderPageState extends State<_FolderPage>
                             subDirDestination,
                           ),
                         );
-                        _setHoverDir(childPath, zone, index);
+                        _setHoverFolder(childPath, zone, index);
                       },
-                      onLeave: (_) => _clearHoverDir(childPath),
+                      onLeave: (_) => _clearHoverFolder(childPath),
                       onAcceptWithDetails: (details) {
                         final canReorder =
                             details.data.documents.isEmpty &&
@@ -2112,7 +2098,7 @@ class _FolderPageState extends State<_FolderPage>
                             (currentHover.folderKey == childPath
                                 ? currentHover.folderZone
                                 : null) ??
-                            _resolveDirDropZone(
+                            _resolveFolderDropZone(
                               rowContext,
                               details,
                               canReorder: canReorder,
@@ -2568,93 +2554,8 @@ class _FolderPageState extends State<_FolderPage>
     });
   }
 
-  void _handleDragUpdate(DragUpdateDetails details) {
-    final media = MediaQuery.of(context);
-    _edgeAutoScroller.update(
-      globalY: details.globalPosition.dy,
-      topThreshold: media.padding.top + 88,
-      bottomThreshold: media.size.height - media.padding.bottom - 96,
-    );
-  }
-
-  double _rowPointerFraction(BuildContext rowContext, double feedbackTopGlobalY) {
-    final renderObject = rowContext.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) return 0.5;
-    final height = renderObject.size.height;
-    if (height <= 0) return 0.5;
-    final pointerY = feedbackTopGlobalY + _dragStartOffsetY;
-    final localY = renderObject.globalToLocal(Offset(0, pointerY)).dy;
-    return (localY / height).clamp(0.0, 1.0);
-  }
-
-  _FolderDropZone _resolveDirDropZone(
-    BuildContext rowContext,
-    DragTargetDetails<_FolderMovePayload> details, {
-    required bool canReorder,
-    required bool canMoveInside,
-  }) {
-    if (!canReorder) return _FolderDropZone.inside;
-    final fraction = _rowPointerFraction(rowContext, details.offset.dy);
-    if (!canMoveInside) {
-      return fraction < 0.5 ? _FolderDropZone.before : _FolderDropZone.after;
-    }
-    if (fraction < 0.28) return _FolderDropZone.before;
-    if (fraction > 0.72) return _FolderDropZone.after;
-    return _FolderDropZone.inside;
-  }
-
-  bool _resolveInsertAfter(BuildContext rowContext, double fallbackGlobalY) =>
-      _rowPointerFraction(rowContext, fallbackGlobalY) >= 0.5;
-
-  void _setHoverDir(String dirPath, _FolderDropZone zone, int dirIndex) {
-    final next = _DragHoverState(
-      folderKey: dirPath,
-      folderZone: zone,
-      partition: zone == _FolderDropZone.inside ? null : 'folder',
-      insertGapIndex: zone == _FolderDropZone.inside
-          ? null
-          : zone == _FolderDropZone.after
-          ? dirIndex + 1
-          : dirIndex,
-    );
-    if (_hoverState.value == next) return;
-    if (zone != _FolderDropZone.inside) {
-      _haptics.selectionClick();
-    }
-    _hoverState.value = next;
-  }
-
-  void _clearHoverDir(String dirPath) {
-    if (_hoverState.value.folderKey != dirPath) return;
-    _hoverState.value = _DragHoverState.empty;
-  }
-
-  void _setHoverDoc(String docId, bool insertAfter, int docIndex) {
-    final next = _DragHoverState(
-      docId: docId,
-      docAfter: insertAfter,
-      partition: 'doc',
-      insertGapIndex: insertAfter ? docIndex + 1 : docIndex,
-    );
-    if (_hoverState.value == next) return;
-    _haptics.selectionClick();
-    _hoverState.value = next;
-  }
-
-  void _clearHoverDoc(String docId) {
-    if (_hoverState.value.docId != docId) return;
-    _hoverState.value = _DragHoverState.empty;
-  }
-
-  void _clearHoverState() {
-    if (_hoverState.value.isEmpty) return;
-    _hoverState.value = _DragHoverState.empty;
-  }
-
   void _finishDrag() {
-    _edgeAutoScroller.stop();
-    _dragStartOffsetY = 0;
-    _hoverState.value = _DragHoverState.empty;
+    _endDrag();
     if (!mounted) return;
     if (!_dragging &&
         _activeDragDocumentIds.isEmpty &&
@@ -3208,87 +3109,12 @@ class _FolderPageState extends State<_FolderPage>
     );
   }
 
-  Future<void> _importDocument() async {
-    final l10n = context.l10n;
-    try {
-      final file = await FilePicker.pickFile(type: FileType.any);
-      if (file == null || !mounted) return;
-      if (!DocumentImportPolicy.supportsFileName(file.name)) {
-        await _showUnsupportedImportDialog(context, file.name);
-        return;
-      }
-      final extension = DocumentImportPolicy.extensionOf(file.name);
-      final isPackage = DocumentImportPolicy.packageExtensions.contains(
-        extension,
-      );
-      final isBook = DocumentImportPolicy.epubExtensions.contains(extension);
-      final showImportToast = isPackage || isBook;
-      if (showImportToast) {
-        final zh = Localizations.localeOf(context).languageCode == 'zh';
-        showMoyueSnackBar(
-          context,
-          isBook ? (zh ? '正在导入电子书…' : 'Importing book…') : l10n.importingPackage,
-          autoDismiss: false,
-          owner: _importToastOwner,
-        );
-        await Future<void>.delayed(Duration.zero);
-      }
-      try {
-        if (isPackage && await _streamArchive(file)) {
-          final path = kIsWeb ? null : file.path;
-          await MoyueStorageService.instance.importArchive(
-            fileName: file.name,
-            path: path,
-            input: path == null ? file.readAsByteStream() : const Stream.empty(),
-            folder: _folder,
-            logicalDirectory: _subPath,
-          );
-        } else {
-          final bytes = await file.readAsBytes();
-          if (DocumentImportPolicy.textExtensions.contains(extension) &&
-              bytes.length > 8 * 1024 * 1024) {
-            throw DocumentFailure(
-              DocumentFailureReason.textTooLarge,
-              l10n.documentTextLimit,
-            );
-          }
-          if (DocumentImportPolicy.epubExtensions.contains(extension) &&
-              bytes.length > 80 * 1024 * 1024) {
-            throw const DocumentFailure(
-              DocumentFailureReason.textTooLarge,
-              'EPUB 电子书不能超过 80 MB',
-            );
-          }
-          if (DocumentImportPolicy.txtExtensions.contains(extension) &&
-              bytes.length > 40 * 1024 * 1024) {
-            throw const DocumentFailure(
-              DocumentFailureReason.textTooLarge,
-              'TXT 电子书不能超过 40 MB',
-            );
-          }
-          await MoyueStorageService.instance.importDocumentPackageIntoFolder(
-            folder: _folder,
-            fileName: file.name,
-            bytes: bytes,
-            logicalDirectory: _subPath,
-          );
-        }
-        await _reloadFolder();
-      } finally {
-        if (showImportToast) {
-          dismissMoyueOverlayMessage(owner: _importToastOwner);
-        }
-      }
-    } on Object catch (error, stack) {
-      logMoyueFailure('Library operation', error, stack);
-      if (mounted) {
-        showMoyueSnackBar(
-          context,
-          context.l10n.importFailed(documentFailureMessage(context, error)),
-        );
-      }
-    }
-  }
+  Future<void> _importDocument() => _pickAndImport(
+    context,
+    _importToastOwner,
+    folder: _folder,
+    logicalDirectory: _subPath,
+  );
 }
 
 /// 包内子目录横条：进入后展示该物理目录下的递归内容。
@@ -3880,9 +3706,7 @@ class _DragFeedbackScale extends StatelessWidget {
       key: const ValueKey('drag-feedback-repaint-boundary'),
       child: child,
     );
-    final disabled =
-        moyueReduceMotionOf(context) || MoyueMotion.isInkModeOf(context);
-    if (disabled) return cached;
+    if (moyueReduceMotionOf(context)) return cached;
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 1.0, end: 0.96),
       duration: MoyueMotion.duration(

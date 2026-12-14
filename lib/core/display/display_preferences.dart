@@ -456,13 +456,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
   }
 
   @override
-  Future<void> saveModePreference(ReadingDisplayMode mode) async {
-    try {
-      await SharedPreferencesAsync().setString(_displayModeKey, mode.name);
-    } on Object {
-      // 平台存储暂不可用时保持原状，用户可再次尝试切换。
-    }
-  }
+  Future<void> saveModePreference(ReadingDisplayMode mode) =>
+      _saveString(_displayModeKey, mode.name);
 
   @override
   void setReduceMotion(bool value) {
@@ -477,7 +472,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
     if (_htmlWebViewEnabled == value) return;
     _htmlWebViewEnabled = value;
     notifyListeners();
-    unawaited(_saveHtmlWebViewEnabled(value));
+    unawaited(_saveBool(_htmlWebViewKey, value));
   }
 
   @override
@@ -647,14 +642,6 @@ class MoyueDisplayPreferences extends ChangeNotifier
     unawaited(_saveBool(_useDynamicColorKey, false));
   }
 
-  Future<void> _saveHtmlWebViewEnabled(bool value) async {
-    try {
-      await SharedPreferencesAsync().setBool(_htmlWebViewKey, value);
-    } on Object {
-      // 运行时状态仍然有效；平台持久化失败不应打断设置交互。
-    }
-  }
-
   Future<void> _saveString(String key, String value) async {
     try {
       await SharedPreferencesAsync().setString(key, value);
@@ -699,14 +686,7 @@ bool moyueReduceMotionOf(BuildContext context) =>
     (DisplayPreferencesScope.maybeOf(context)?.effectiveReduceMotion ?? false);
 
 Duration moyueMotionDuration(BuildContext context, Duration normal) =>
-    moyueReduceMotionOf(context)
-    ? Duration.zero
-    : switch (DisplayPreferencesScope.maybeOf(context)) {
-        final display? when display.reduceMotion => Duration.zero,
-        final display? when display.isInkMode =>
-          normal + const Duration(milliseconds: 75),
-        _ => normal,
-      };
+    moyueReduceMotionOf(context) ? Duration.zero : normal;
 
 AnimationStyle moyueSheetAnimationStyle(BuildContext context) {
   final isDesktop = switch (defaultTargetPlatform) {

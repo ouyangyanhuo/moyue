@@ -302,6 +302,7 @@ class MainActivity : FlutterActivity() {
                 val mimeExtension = extensionForMimeType(
                     contentResolver.getType(uri) ?: fallbackMimeType
                 ) ?: return failure("unsupportedType")
+                if (mimeExtension == "txt" && safeName.contains('.')) return failure("unsupportedType")
                 safeName = if (safeName.contains('.')) {
                     "${safeName.substringBeforeLast('.')}.$mimeExtension"
                 } else {
@@ -345,6 +346,8 @@ class MainActivity : FlutterActivity() {
         mimeType?.substringBefore(';')?.trim()?.lowercase()
     ) {
         "text/markdown", "text/x-markdown" -> "md"
+        "application/epub+zip" -> "epub"
+        "text/plain" -> "txt"
         "text/html", "application/xhtml+xml" -> "html"
         "application/zip", "application/x-zip-compressed" -> "zip"
         "application/x-moyue" -> "moyue"
@@ -469,6 +472,6 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
-        private val SUPPORTED_EXTENSIONS = setOf("md", "html", "htm", "zip", "moyue")
+        private val SUPPORTED_EXTENSIONS = setOf("md", "html", "htm", "zip", "moyue", "epub", "txt")
     }
 }

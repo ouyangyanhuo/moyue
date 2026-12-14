@@ -169,7 +169,7 @@ class _ImageLightboxState extends State<ImageLightbox>
 
   void _animateTransformTo(Matrix4 target) {
     _zoomAnimController.stop();
-    if (MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context)) {
+    if (moyueReduceMotionOf(context)) {
       _transform.value = target;
       return;
     }

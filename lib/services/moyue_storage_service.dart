@@ -365,26 +365,19 @@ class MoyueStorageService extends ChangeNotifier {
   Future<ReadingDocument> importDocumentPackage({
     required String fileName,
     required Uint8List bytes,
-  }) async {
-    final document = await _packages.importFile(fileName, bytes);
-    notifyListeners();
-    return document;
-  }
-
-  Future<List<ReadingDocument>> importDocumentPackageIntoFolder({
-    required LibraryFolder folder,
-    required String fileName,
-    required Uint8List bytes,
+    LibraryFolder? folder,
     String logicalDirectory = '',
   }) async {
-    final documents = await _packages.importPackageIntoFolder(
-      folder: folder,
-      fileName: fileName,
-      bytes: bytes,
-      logicalDirectory: logicalDirectory,
-    );
+    final document = folder == null
+        ? await _packages.importFile(fileName, bytes)
+        : (await _packages.importPackageIntoFolder(
+            folder: folder,
+            fileName: fileName,
+            bytes: bytes,
+            logicalDirectory: logicalDirectory,
+          )).first;
     notifyListeners();
-    return documents;
+    return document;
   }
 
   Future<MoyueExport> exportMoyue(ReadingDocument document) =>
@@ -407,35 +400,6 @@ class MoyueStorageService extends ChangeNotifier {
       target: target,
     );
     notifyListeners();
-    return moved;
-  }
-
-  /// 批量移动期间只在全部文件完成后刷新一次页面，避免每个文件都触发一次
-  /// 文件夹重载并与拖拽结束动画争用 widget 生命周期。
-  Future<List<ReadingDocument>> moveDocuments({
-    required List<ReadingDocument> documents,
-    required LibraryFolder target,
-    String? targetDirectory,
-  }) async {
-    final moved = <ReadingDocument>[];
-    for (final document in documents) {
-      final visibleName = document.logicalPath == null
-          ? '${document.title}.${document.kind.extension}'
-          : document.logicalPath!.split('/').last;
-      final targetLogicalPath = targetDirectory == null
-          ? null
-          : targetDirectory.isEmpty
-          ? visibleName
-          : '$targetDirectory/$visibleName';
-      moved.add(
-        await _packages.moveDocument(
-          document: document,
-          target: target,
-          targetLogicalPath: targetLogicalPath,
-        ),
-      );
-    }
-    if (moved.isNotEmpty) notifyListeners();
     return moved;
   }
 
@@ -591,18 +555,6 @@ class MoyueStorageService extends ChangeNotifier {
     if (topLevelPaths.isNotEmpty || standaloneDocuments.isNotEmpty) {
       notifyListeners();
     }
-  }
-
-  /// 把文件夹内文档拆成首页上的独立文档。
-  Future<List<ReadingDocument>> moveDocumentsToLibrary(
-    List<ReadingDocument> documents,
-  ) async {
-    final moved = <ReadingDocument>[];
-    for (final document in documents) {
-      moved.add(await _packages.moveDocumentToLibrary(document));
-    }
-    if (moved.isNotEmpty) notifyListeners();
-    return moved;
   }
 
   Future<Uint8List?> readLinkedResource(

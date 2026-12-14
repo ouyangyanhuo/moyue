@@ -1,20 +1,16 @@
+import 'package:moyue_application/core/files/document_failure.dart';
+
 abstract final class DocumentImportPolicy {
-  static const supportedExtensions = <String>{
-    'zip',
-    'moyue',
-    'md',
-    'html',
-    'htm',
-    'epub',
-    'txt',
+  static const supportedExtensions = {
+    ...packageExtensions,
+    ...textExtensions,
+    ...bookExtensions,
   };
 
   static const packageExtensions = <String>{'zip', 'moyue'};
-  static const textExtensions = <String>{'md', 'html', 'htm'};
-  static const htmlExtensions = <String>{'html', 'htm'};
-  static const bookExtensions = <String>{'epub', 'txt'};
-  static const epubExtensions = <String>{'epub'};
-  static const txtExtensions = <String>{'txt'};
+  static const textExtensions = {'md', ...htmlExtensions};
+  static const htmlExtensions = {'html', 'htm'};
+  static const bookExtensions = {'epub', 'txt'};
 
   static String extensionOf(String fileName) {
     final normalized = fileName.replaceAll('\\', '/');
@@ -30,18 +26,19 @@ abstract final class DocumentImportPolicy {
   static bool isPackageFileName(String fileName) =>
       packageExtensions.contains(extensionOf(fileName));
 
-  static bool isTextFileName(String fileName) =>
-      textExtensions.contains(extensionOf(fileName));
-
-  static bool isHtmlFileName(String fileName) =>
-      htmlExtensions.contains(extensionOf(fileName));
-
   static bool isBookFileName(String fileName) =>
       bookExtensions.contains(extensionOf(fileName));
 
-  static bool isEpubFileName(String fileName) =>
-      epubExtensions.contains(extensionOf(fileName));
-
-  static bool isTxtFileName(String fileName) =>
-      txtExtensions.contains(extensionOf(fileName));
+  // Standalone files only. Archives enforce their own streaming limits.
+  static void checkSize(String extension, int bytes) {
+    final limit = switch (extension) {
+      'epub' => 80,
+      'txt' => 40,
+      _ when textExtensions.contains(extension) => 8,
+      _ => null,
+    };
+    if (limit != null && bytes > limit * 1024 * 1024) {
+      throw DocumentFailure.tooLarge(limit);
+    }
+  }
 }

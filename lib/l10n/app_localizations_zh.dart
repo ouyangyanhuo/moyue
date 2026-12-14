@@ -99,9 +99,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get unknownError => '未知错误';
-
-  @override
   String get retryOperation => '重试';
 
   @override
@@ -164,9 +161,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rssStoredFeedsFailed => '无法读取本地订阅。';
 
   @override
-  String get rssRefreshRetry => '刷新失败，点按重试。';
-
-  @override
   String get rssFeedNotFound => '订阅源不存在，请检查地址。';
 
   @override
@@ -209,12 +203,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsTitle => '设置';
 
   @override
-  String get settingsSubtitle => '让纸面、文字与阅读习惯相合';
-
-  @override
-  String get searchSettings => '搜索设置';
-
-  @override
   String get displaySection => '外观与纸面';
 
   @override
@@ -228,9 +216,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get debugSection => '开发与诊断';
-
-  @override
-  String get noMatchingSettings => '没有匹配的设置';
 
   @override
   String get appColors => '主题颜色';
@@ -285,12 +270,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get customAppColor => '自定义软件颜色';
 
   @override
-  String get hexColor => '十六进制颜色';
-
-  @override
-  String get invalidHexColor => '请输入 6 位十六进制颜色，例如 #C3C6B8';
-
-  @override
   String get nightMode => '夜间模式';
 
   @override
@@ -337,9 +316,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get roundedSans => '无衬线';
-
-  @override
-  String get chooseSansSerif => '选择墨阅的全局字体风格';
 
   @override
   String get systemFontDescription => '跟随系统默认字体，兼容性最佳';
@@ -392,11 +368,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String fontSizeOptionDescription(int percent) {
-    return '$percent% 全局界面字号，应用后需要重启';
-  }
-
-  @override
   String get restartRequired => '需要重启墨阅';
 
   @override
@@ -421,28 +392,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get webReader => 'HTML 网页引擎';
 
   @override
-  String get nativeFlutter => '原生 Flutter';
-
-  @override
   String get webReaderDescription =>
       '默认由原生排版引擎渲染 Markdown 与 HTML，更轻量且支持墨模式。开启后将使用系统 WebView 渲染包含复杂样式或脚本的 HTML，Markdown 仍始终原生渲染。';
-
-  @override
-  String get nativeLayoutEngine => '原生排版引擎';
-
-  @override
-  String get nativeEngineWebViewDescription =>
-      'Markdown 始终使用 Flutter 原生高性能引擎渲染，不依赖 WebView。当前 HTML 已设置为使用网页引擎。';
-
-  @override
-  String get nativeEngineAllDescription =>
-      'Markdown 与 HTML 当前都使用 Flutter 原生组件排版。Markdown 始终不会依赖 WebView。';
-
-  @override
-  String get markdownOnly => 'Markdown';
-
-  @override
-  String get markdownAndHtml => 'Markdown 与 HTML';
 
   @override
   String get markdownRenderingMode => '长文加载与选择';
@@ -505,9 +456,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vscodeDarkThemeDescription => 'VS Code 经典深色语法高亮';
 
   @override
-  String get vscodeModernThemeDescription => 'VS Code Modern 系列的现代化 Token 配色';
-
-  @override
   String get monokaiThemeDescription => '高辨识度的 Monokai 深色语法配色';
 
   @override
@@ -537,14 +485,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get codeCopied => '已复制';
 
   @override
-  String get plainTextCode => '纯文本';
-
-  @override
-  String codeLineCount(int count) {
-    return '$count 行';
-  }
-
-  @override
   String get fpsDisplay => '帧率显示';
 
   @override
@@ -552,17 +492,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get hidden => '已隐藏';
-
-  @override
-  String get fpsDisplayDescription => '在屏幕右上角显示实时渲染帧率，仅用于调试性能；关闭后不会显示帧率徽标。';
-
-  @override
-  String get currentStatus => '当前状态';
-
-  @override
-  String viewSettingDescription(String title) {
-    return '查看$title说明';
-  }
 
   @override
   String get apply => '应用';
@@ -661,12 +590,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryTitle => '阅读';
 
   @override
-  String get librarySubtitle => '本地文档，安静阅读';
-
-  @override
-  String get documentsSection => '文档';
-
-  @override
   String get moveFailed => '移动失败';
 
   @override
@@ -701,7 +624,12 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get documentTextLimit => '文本文档不能超过 8 MB';
+  String documentTextLimit(int limit) {
+    return '该文件不能超过 $limit MB';
+  }
+
+  @override
+  String get importingBook => '正在导入电子书…';
 
   @override
   String get chooseSupportedDocument =>
@@ -738,19 +666,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moveTo => '移动到…';
 
   @override
-  String get shareSelectedDocuments => '分享所选文档';
-
-  @override
   String get shareEntireFolder => '分享整个文件夹 (.moyue)';
-
-  @override
-  String get noAvailableLocation => '没有可用位置';
-
-  @override
-  String get noAvailableLocationDescription => '请先创建另一个文件夹，或选择当前目录之外的位置。';
-
-  @override
-  String get moveToTitle => '移动到';
 
   @override
   String deleteProjectsQuestion(int count) {
@@ -773,18 +689,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String createMarkdownFailed(String error) {
     return '创建 Markdown 失败：$error';
   }
-
-  @override
-  String get fileLimit => '文件不能超过 8 MB';
-
-  @override
-  String get moreFolders => '更多文件夹';
-
-  @override
-  String get dragToDestination => '拖到目标文件夹';
-
-  @override
-  String get dragToScroll => '拖到面板底部可自动向下滚动';
 
   @override
   String get readingHome => '阅读首页';
@@ -817,9 +721,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tryAnotherKeyword => '换一个关键词试试';
 
   @override
-  String get createOrImportHint => '新建 Markdown，或从设备导入文件';
-
-  @override
   String get importFile => '导入文件';
 
   @override
@@ -838,9 +739,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sourcesSection => '订阅源';
-
-  @override
-  String get tapToRefresh => '点按单独刷新';
 
   @override
   String get latestArticles => '最新文章';
@@ -889,12 +787,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get subscriptionsTryAnotherKeyword => '换一个关键词试试';
-
-  @override
-  String get subscriptionsEmptyHint => '添加订阅后，原始 RSS 会保存在本地';
-
-  @override
-  String get readOriginal => '点按阅读原文';
 
   @override
   String get untitledArticle => '无标题文章';
@@ -997,37 +889,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get continueEditing => '继续编辑';
 
   @override
-  String get insertImageNeedsTitle => '请先填写标题，保存后再插入图片';
-
-  @override
-  String get imageLimit => '图片不能超过 8 MB';
-
-  @override
-  String get supportedImageTypes => '仅支持 png/jpg/jpeg/gif/webp/bmp 图片';
-
-  @override
-  String imageSaved(String path) {
-    return '图片已保存到 $path';
-  }
-
-  @override
   String get imageImportSucceeded => '图片导入成功';
 
   @override
   String get imageImportFailed => '图片导入失败';
-
-  @override
-  String insertImageFailed(String error) {
-    return '插入图片失败：$error';
-  }
-
-  @override
-  String get enterDraftTitle => '请先填写文稿标题';
-
-  @override
-  String saveFailed(String error) {
-    return '保存失败：$error';
-  }
 
   @override
   String get editorReplace => '替换';
@@ -1070,9 +935,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorCopySource => '复制 Markdown';
-
-  @override
-  String get editorOriginal => '编辑原文';
 
   @override
   String get editorCellBreak => '单元格换行';
@@ -1160,9 +1022,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorPaste => '智能粘贴';
 
   @override
-  String get editorInsert => '插入';
-
-  @override
   String get editorTask => '待办事项';
 
   @override
@@ -1190,9 +1049,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorOutdent => '减少缩进';
 
   @override
-  String get draftTitle => '文稿标题';
-
-  @override
   String get startWriting => '从这里开始写作…';
 
   @override
@@ -1218,18 +1074,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get image => '图片';
-
-  @override
-  String get boldPlaceholder => '重点文字';
-
-  @override
-  String get italicPlaceholder => '强调文字';
-
-  @override
-  String get linkPlaceholder => '链接文字';
-
-  @override
-  String get codePlaceholder => '代码';
 
   @override
   String get unsupportedWebViewPlatform => '当前平台不支持系统 WebView，请关闭设置中的 Web 阅读器。';
@@ -1281,9 +1125,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get createSampleDocument => '打开示例文档';
-
-  @override
-  String get sampleDocumentTitle => '欢迎使用墨阅';
 
   @override
   String get emptyLibraryNote => '新建一篇 Markdown、导入本地文档，或先翻开示例文档看看排版效果。';
@@ -1411,9 +1252,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get rssSaveToLibraryFailed => '保存到书库失败';
-
-  @override
-  String get rssOpenSavedDocument => '立即查看';
 
   @override
   String get rssSummaryFallbackNotice => '未能自动提取网页全文，当前显示订阅源摘要。';
@@ -1628,9 +1466,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get allUpdates => '全部更新';
 
   @override
-  String get allUpdatesSubtitle => '汇总全部订阅源最新文章';
-
-  @override
   String get editRssSubscription => '编辑订阅源';
 
   @override
@@ -1662,11 +1497,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get rssPullToRefreshFeed => '下拉刷新此订阅源';
-
-  @override
-  String rssArticleCount(int count) {
-    return '$count 篇文章';
-  }
 
   @override
   String get viewMoreUpdates => '查看更多更新';

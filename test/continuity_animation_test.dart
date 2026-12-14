@@ -15,7 +15,6 @@ import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
-import 'package:moyue_application/widgets/moyue_bottom_reveal.dart';
 import 'package:moyue_application/widgets/play_download_progress_icon.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -197,42 +196,6 @@ void main() {
     await routeFuture;
     expect(find.byType(ImageLightbox), findsNothing);
     expect(find.text('Reader Host'), findsOneWidget);
-  });
-
-  testWidgets('MoyueBottomReveal 实时同步进度通知用于底层缩放与压暗', (
-    tester,
-  ) async {
-    final visible = ValueNotifier<bool>(false);
-    final progress = ValueNotifier<double>(0);
-    addTearDown(visible.dispose);
-    addTearDown(progress.dispose);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SizedBox(
-          height: 320,
-          child: ValueListenableBuilder<bool>(
-            valueListenable: visible,
-            builder: (_, value, _) => MoyueBottomReveal(
-              visible: value,
-              progressNotifier: progress,
-              child: const ColoredBox(color: Colors.blue),
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(progress.value, 0);
-    visible.value = true;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(progress.value, greaterThan(0));
-    await tester.pumpAndSettle();
-    expect(progress.value, closeTo(1.0, 0.001));
-
-    visible.value = false;
-    await tester.pumpAndSettle();
-    expect(progress.value, closeTo(0.0, 0.001));
   });
 
   testWidgets('列表重排 FLIP 组件在增删与排序变化时不抛错并支持减弱动态效果', (

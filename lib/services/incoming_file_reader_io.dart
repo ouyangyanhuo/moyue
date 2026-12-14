@@ -1,7 +1,13 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-Future<Uint8List> readIncomingFile(String path) => File(path).readAsBytes();
+import 'package:moyue_application/core/files/document_import_policy.dart';
+
+Future<Uint8List> readIncomingFile(String path, String extension) async {
+  final file = File(path);
+  DocumentImportPolicy.checkSize(extension, await file.length());
+  return file.readAsBytes();
+}
 
 Future<void> deleteIncomingFile(String path) async {
   try {

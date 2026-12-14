@@ -9,10 +9,11 @@ export 'package:moyue_application/core/moyue_error_log.dart';
 
 String documentFailureMessage(BuildContext context, Object? error) {
   final l10n = context.l10n;
-  return switch (error is DocumentFailure ? error.reason : null) {
+  if (error is! DocumentFailure) return l10n.operationRetryHint;
+  return switch (error.reason) {
     DocumentFailureReason.unsupportedType => l10n.chooseSupportedDocument,
     DocumentFailureReason.unreadableFile => l10n.importFileUnreadable,
-    DocumentFailureReason.textTooLarge => l10n.documentTextLimit,
+    DocumentFailureReason.textTooLarge => l10n.documentTextLimit(error.limitMb!),
     DocumentFailureReason.packageTooLarge => l10n.packageTooLarge,
     DocumentFailureReason.invalidArchive => l10n.invalidDocumentPackage,
     DocumentFailureReason.encryptedArchive => l10n.encryptedDocumentPackage,
@@ -25,7 +26,6 @@ String documentFailureMessage(BuildContext context, Object? error) {
     DocumentFailureReason.invalidMove => l10n.invalidFolderMove,
     DocumentFailureReason.emptyExport => l10n.emptyFolderExport,
     DocumentFailureReason.exportTooLarge => l10n.exportPackageTooLarge,
-    null => l10n.operationRetryHint,
   };
 }
 

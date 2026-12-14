@@ -102,9 +102,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get unknownError => 'Unknown error';
-
-  @override
   String get retryOperation => 'Retry';
 
   @override
@@ -181,9 +178,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rssStoredFeedsFailed => 'Could not load saved subscriptions.';
 
   @override
-  String get rssRefreshRetry => 'Refresh failed. Tap to retry.';
-
-  @override
   String get rssFeedNotFound => 'The feed was not found. Check its address.';
 
   @override
@@ -232,12 +226,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsTitle => 'Settings';
 
   @override
-  String get settingsSubtitle => 'Paper, type, and reading—your way';
-
-  @override
-  String get searchSettings => 'Search settings';
-
-  @override
   String get displaySection => 'Appearance & paper';
 
   @override
@@ -251,9 +239,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get debugSection => 'Developer & diagnostics';
-
-  @override
-  String get noMatchingSettings => 'No matching settings';
 
   @override
   String get appColors => 'Accent color';
@@ -309,12 +294,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get customAppColor => 'Custom app color';
 
   @override
-  String get hexColor => 'Hex color';
-
-  @override
-  String get invalidHexColor => 'Enter a 6-digit hex color, such as #C3C6B8';
-
-  @override
   String get nightMode => 'Night mode';
 
   @override
@@ -362,9 +341,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get roundedSans => 'Rounded sans-serif';
-
-  @override
-  String get chooseSansSerif => 'Choose Moyue\'s global font style';
 
   @override
   String get systemFontDescription =>
@@ -421,11 +397,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String fontSizeOptionDescription(int percent) {
-    return '$percent% global interface text; applying it requires a restart';
-  }
-
-  @override
   String get restartRequired => 'Restart Moyue';
 
   @override
@@ -453,28 +424,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get webReader => 'HTML web engine';
 
   @override
-  String get nativeFlutter => 'Native Flutter';
-
-  @override
   String get webReaderDescription =>
       'By default, the native layout engine renders both Markdown and HTML for lighter performance and Ink Mode support. Turn on to use the system WebView for HTML with complex styling or scripts; Markdown always uses the native renderer.';
-
-  @override
-  String get nativeLayoutEngine => 'Native layout engine';
-
-  @override
-  String get nativeEngineWebViewDescription =>
-      'Markdown always uses Flutter\'s high-performance native engine without WebView. HTML is currently configured to use the web engine.';
-
-  @override
-  String get nativeEngineAllDescription =>
-      'Markdown and HTML currently use native Flutter widgets. Markdown never depends on WebView.';
-
-  @override
-  String get markdownOnly => 'Markdown';
-
-  @override
-  String get markdownAndHtml => 'Markdown and HTML';
 
   @override
   String get markdownRenderingMode => 'Loading & selection';
@@ -545,10 +496,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Classic dark VS Code syntax highlighting';
 
   @override
-  String get vscodeModernThemeDescription =>
-      'Modern token colors from the VS Code Modern family';
-
-  @override
   String get monokaiThemeDescription =>
       'The highly recognizable dark Monokai token palette';
 
@@ -584,20 +531,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get codeCopied => 'Copied';
 
   @override
-  String get plainTextCode => 'Plain text';
-
-  @override
-  String codeLineCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count lines',
-      one: '1 line',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get fpsDisplay => 'FPS display';
 
   @override
@@ -605,18 +538,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hidden => 'Hidden';
-
-  @override
-  String get fpsDisplayDescription =>
-      'Show live rendering FPS in the upper-right corner for performance debugging. Turning it off removes the badge.';
-
-  @override
-  String get currentStatus => 'Current status';
-
-  @override
-  String viewSettingDescription(String title) {
-    return 'View $title details';
-  }
 
   @override
   String get apply => 'Apply';
@@ -717,12 +638,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryTitle => 'Reading';
 
   @override
-  String get librarySubtitle => 'Local documents, quiet reading';
-
-  @override
-  String get documentsSection => 'Documents';
-
-  @override
   String get moveFailed => 'Move failed';
 
   @override
@@ -758,7 +673,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get documentTextLimit => 'Text documents cannot exceed 8 MB';
+  String documentTextLimit(int limit) {
+    return 'This file cannot exceed $limit MB';
+  }
+
+  @override
+  String get importingBook => 'Importing book…';
 
   @override
   String get chooseSupportedDocument =>
@@ -802,20 +722,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moveTo => 'Move to…';
 
   @override
-  String get shareSelectedDocuments => 'Share selected documents';
-
-  @override
   String get shareEntireFolder => 'Share entire folder (.moyue)';
-
-  @override
-  String get noAvailableLocation => 'No available location';
-
-  @override
-  String get noAvailableLocationDescription =>
-      'Create another folder first, or choose a location outside the current folder.';
-
-  @override
-  String get moveToTitle => 'Move to';
 
   @override
   String deleteProjectsQuestion(int count) {
@@ -840,18 +747,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String createMarkdownFailed(String error) {
     return 'Could not create Markdown: $error';
   }
-
-  @override
-  String get fileLimit => 'Files cannot exceed 8 MB';
-
-  @override
-  String get moreFolders => 'More folders';
-
-  @override
-  String get dragToDestination => 'Drag to a destination folder';
-
-  @override
-  String get dragToScroll => 'Drag to the bottom to scroll automatically';
 
   @override
   String get readingHome => 'Reading home';
@@ -884,10 +779,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tryAnotherKeyword => 'Try another keyword';
 
   @override
-  String get createOrImportHint =>
-      'Create Markdown or import a file from your device';
-
-  @override
   String get importFile => 'Import file';
 
   @override
@@ -906,9 +797,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sourcesSection => 'Sources';
-
-  @override
-  String get tapToRefresh => 'Tap to refresh one source';
 
   @override
   String get latestArticles => 'Latest articles';
@@ -958,13 +846,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get subscriptionsTryAnotherKeyword => 'Try another keyword';
-
-  @override
-  String get subscriptionsEmptyHint =>
-      'Original RSS files are saved locally after you subscribe';
-
-  @override
-  String get readOriginal => 'Tap to read the original';
 
   @override
   String get untitledArticle => 'Untitled article';
@@ -1068,39 +949,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get continueEditing => 'Continue editing';
 
   @override
-  String get insertImageNeedsTitle =>
-      'Enter and save a title before inserting an image';
-
-  @override
-  String get imageLimit => 'Images cannot exceed 8 MB';
-
-  @override
-  String get supportedImageTypes =>
-      'Only png, jpg, jpeg, gif, webp, and bmp images are supported';
-
-  @override
-  String imageSaved(String path) {
-    return 'Image saved to $path';
-  }
-
-  @override
   String get imageImportSucceeded => 'Image imported';
 
   @override
   String get imageImportFailed => 'Could not import image';
-
-  @override
-  String insertImageFailed(String error) {
-    return 'Could not insert image: $error';
-  }
-
-  @override
-  String get enterDraftTitle => 'Enter a title first';
-
-  @override
-  String saveFailed(String error) {
-    return 'Save failed: $error';
-  }
 
   @override
   String get editorReplace => 'Replace';
@@ -1143,9 +995,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorCopySource => 'Copy Markdown';
-
-  @override
-  String get editorOriginal => 'Edit Markdown source';
 
   @override
   String get editorCellBreak => 'Cell break';
@@ -1237,9 +1086,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorPaste => 'Smart paste';
 
   @override
-  String get editorInsert => 'Insert';
-
-  @override
   String get editorTask => 'Checklist';
 
   @override
@@ -1267,9 +1113,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorOutdent => 'Outdent';
 
   @override
-  String get draftTitle => 'Draft title';
-
-  @override
   String get startWriting => 'Start writing here…';
 
   @override
@@ -1295,18 +1138,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get image => 'Image';
-
-  @override
-  String get boldPlaceholder => 'important text';
-
-  @override
-  String get italicPlaceholder => 'emphasized text';
-
-  @override
-  String get linkPlaceholder => 'link text';
-
-  @override
-  String get codePlaceholder => 'code';
 
   @override
   String get unsupportedWebViewPlatform =>
@@ -1362,9 +1193,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get createSampleDocument => 'Open sample document';
-
-  @override
-  String get sampleDocumentTitle => 'Welcome to Moyue';
 
   @override
   String get emptyLibraryNote =>
@@ -1496,9 +1324,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rssSaveToLibraryFailed => 'Failed to save to library';
-
-  @override
-  String get rssOpenSavedDocument => 'Open';
 
   @override
   String get rssSummaryFallbackNotice =>
@@ -1726,9 +1551,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get allUpdates => 'All updates';
 
   @override
-  String get allUpdatesSubtitle => 'Latest articles across all feeds';
-
-  @override
   String get editRssSubscription => 'Edit subscription';
 
   @override
@@ -1760,18 +1582,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rssPullToRefreshFeed => 'Pull down to refresh this feed';
-
-  @override
-  String rssArticleCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count articles',
-      one: '1 article',
-      zero: 'No articles',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get viewMoreUpdates => 'View more updates';
