@@ -10,68 +10,11 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
-import 'package:moyue_application/services/storage/package_file_store_base.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-class _IndexedMemoryStore implements PackageFileStore {
-  _IndexedMemoryStore(this.root);
-
-  final Directory root;
-  final Map<String, Uint8List> files = {};
-  final List<String> reads = [];
-
-  @override
-  Future<String> databasePath() async => p.join(root.path, 'index.db');
-
-  @override
-  Future<void> createFolder(String relativePath) async {
-    files['$relativePath/'] = Uint8List(0);
-  }
-
-  @override
-  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
-    files.addAll(newFiles);
-  }
-
-  @override
-  Future<Uint8List> readBytes(String relativePath) async {
-    reads.add(relativePath);
-    final bytes = files[relativePath];
-    if (bytes == null) throw StateError('missing $relativePath');
-    return bytes;
-  }
-
-  @override
-  Future<String> readText(String relativePath) async =>
-      utf8.decode(await readBytes(relativePath));
-
-  @override
-  Future<bool> exists(String relativePath) async =>
-      files.containsKey(relativePath);
-
-  @override
-  Future<void> deleteFile(String relativePath) async {
-    files.remove(relativePath);
-  }
-
-  @override
-  Future<void> deleteFolder(String relativePath) async {
-    files.removeWhere(
-      (path, _) => path == relativePath || path.startsWith('$relativePath/'),
-    );
-  }
-
-  @override
-  Future<List<String>> listFiles(String relativeDir) async {
-    final prefix = '$relativeDir/';
-    return files.keys
-        .where((path) => path.startsWith(prefix))
-        .where((path) => !path.substring(prefix.length).contains('/'))
-        .toList(growable: false);
-  }
-}
+import 'support/package_stores.dart';
 
 void main() {
   setUpAll(() {
@@ -79,13 +22,18 @@ void main() {
     sqflite.databaseFactory = databaseFactoryFfi;
   });
 
+  late MemoryPackageStore store;
+  late DocumentPackageService service;
+
+  setUp(() async {
+    final root = await Directory.systemTemp.createTemp('moyue-storage-');
+    addTearDown(() => root.delete(recursive: true));
+    store = MemoryPackageStore(root);
+    service = DocumentPackageService(store: store);
+    addTearDown(() => service.close());
+  });
+
   test('记录创建、导入和实际正文编辑，移动和原样保存保留历史', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-activity-');
-    final service = DocumentPackageService(store: _IndexedMemoryStore(root));
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
     final created = await service.saveMarkdown(title: '新建', content: '初稿');
     final imported = await service.importFile('旧文.md', utf8.encode('外部正文'));
     expect(created.origin, DocumentOrigin.created);
@@ -113,13 +61,6 @@ void main() {
   });
 
   test('v5 文档升级后保留加入时间，首次实际编辑才记录修改时间', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-activity-v5-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
     final original = await service.saveMarkdown(title: '旧文档', content: '正文');
     await service.close();
     final v5 = await databaseFactoryFfi.openDatabase(await store.databasePath());
@@ -146,13 +87,6 @@ void main() {
   });
 
   test('大篇幅 Markdown 新建和更新保存相同的字节和索引哈希', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-large-save-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
     final initial = '正文 😀\n' * 12000;
     final created = await service.saveMarkdown(title: '长文', content: initial);
     final revised = '$initial\n# 更新';
@@ -172,13 +106,6 @@ void main() {
   });
 
   test('列表只读取索引，正文按需加载；元数据移动仍携带引用图片', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-lazy-index-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
     final standalone = await service.importFile(
       '一.md',
       Uint8List.fromList(utf8.encode('正文一')),
@@ -216,13 +143,6 @@ void main() {
   });
 
   test('清理图片只读取同目录文档，不读取其它文件夹正文', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-cleanup-index-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
     final first = await service.importFile(
       'first.md',
       Uint8List.fromList(utf8.encode('![keep](images/keep.png)')),
@@ -241,14 +161,6 @@ void main() {
   });
 
   test('缺失附件的 moyue、zip 和单文档仍可导入，资源返回空值', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'moyue-missing-resource-',
-    );
-    final service = DocumentPackageService(store: _IndexedMemoryStore(root));
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
     final meta = <String, Object?>{
       'format': 'moyue',
       'format_version': 2,
@@ -320,14 +232,6 @@ void main() {
   });
 
   test('同一文件夹允许同名文档，物理文件互不覆盖且 moyue 可逆', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-storage-v4-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('来源');
     await service.createFolder('目标');
     var folders = await service.loadFolders();
@@ -425,16 +329,6 @@ void main() {
   });
 
   test('选中的逻辑子文件夹会单独导出完整 moyue 文档包', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'moyue-export-subfolder-',
-    );
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('整本书');
     var folder = (await service.loadFolders()).single;
     var first = await service.importIntoFolder(
@@ -497,8 +391,7 @@ void main() {
   });
 
   test('v3 索引升级时为旧文档补齐逻辑路径', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-storage-v3-');
-    final databasePath = p.join(root.path, 'index.db');
+    final databasePath = await store.databasePath();
     final legacy = await sqflite.openDatabase(
       databasePath,
       version: 3,
@@ -571,23 +464,12 @@ void main() {
     await legacy.close();
 
     final index = MoyueIndexDatabase(databasePath);
-    addTearDown(() async {
-      await index.close();
-      await root.delete(recursive: true);
-    });
+    addTearDown(index.close);
     final rows = await index.packageDocuments('legacy-folder');
     expect(rows.single['logical_path'], '旧文档.md');
   });
 
   test('空的嵌套文件夹会持久化，内部文档保留逻辑目录', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-storage-v5-');
-    final store = _IndexedMemoryStore(root);
-    var service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('书库');
     var folder = (await service.loadFolders()).single;
     await service.createSubfolder(
@@ -624,14 +506,6 @@ void main() {
   });
 
   test('删除子文件夹会递归删除文档和显式后代并保留同级目录', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-delete-subdir-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('书库');
     var folder = (await service.loadFolders()).single;
     await service.createSubfolder(
@@ -682,14 +556,6 @@ void main() {
   });
 
   test('同一根文件夹内移动整棵子目录会更新逻辑路径并拒绝移入后代', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-move-subdir-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('书库');
     var folder = (await service.loadFolders()).single;
     await service.createSubfolder(
@@ -756,16 +622,6 @@ void main() {
   });
 
   test('跨根移动子目录会保留空目录和图片资源并为同名目标自动改名', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'moyue-move-subdir-cross-root-',
-    );
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('来源');
     await service.createFolder('目标');
     var folders = await service.loadFolders();
@@ -845,16 +701,6 @@ void main() {
   });
 
   test('首页根文件夹可整体拖入另一文件夹并保留目录、文档和资源', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'moyue-move-root-folder-',
-    );
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('来源');
     await service.createFolder('目标');
     var folders = await service.loadFolders();
@@ -920,14 +766,6 @@ void main() {
   });
 
   test('ZIP 文档包可导入现有文件夹并保留包内目录与资源', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-folder-zip-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('目标');
     final target = (await service.loadFolders()).single;
     final archive = Archive()
@@ -973,14 +811,6 @@ void main() {
   });
 
   test('子文件夹可提升回阅读首页成为独立根文件夹并保留嵌套结构与资源', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-promote-folder-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('资料库');
     await service.createFolder('项目A');
     var folders = await service.loadFolders();
@@ -1063,14 +893,6 @@ void main() {
   });
 
   test('子目录文档移回阅读首页后清空旧子目录路径', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-detach-clean-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('文件夹一');
     await service.createFolder('文件夹二');
     final folders = await service.loadFolders();
@@ -1098,14 +920,6 @@ void main() {
   });
 
   test('首页根文件夹可直接移入目标文件夹的深层子目录', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-root-to-sub-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('归档');
     await service.createFolder('待归档');
     var folders = await service.loadFolders();
@@ -1143,14 +957,6 @@ void main() {
   });
 
   test('saveMarkdown 支持原子附带离线图片，彻底离线可读、移动保留且更新自动清理旧图', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-rss-img-save-');
-    final store = _IndexedMemoryStore(root);
-    final service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     final img1 = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4]);
     final img2 = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 5, 6, 7, 8]);
 
@@ -1202,14 +1008,6 @@ void main() {
   });
 
   test('renameSubfolder 可重命名二级及更深子文件夹并同步文档路径与拒绝同级重名', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-rename-sub-');
-    final store = _IndexedMemoryStore(root);
-    var service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     await service.createFolder('书库');
     var folder = (await service.loadFolders()).single;
     await service.createSubfolder(
@@ -1290,14 +1088,6 @@ void main() {
   });
 
   test('saveFeed 与 loadFeedSources 持久化自定义名称标记与最近刷新时间', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-rss-meta-');
-    final store = _IndexedMemoryStore(root);
-    var service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     final feed = FeedSource(
       id: 'feed-1',
       title: '默认源',
@@ -1332,14 +1122,6 @@ void main() {
   });
 
   test('分区拖动排序持久保存首页文件夹、文档与嵌套子目录顺序，新增项默认置顶', () async {
-    final root = await Directory.systemTemp.createTemp('moyue-sort-order-');
-    final store = _IndexedMemoryStore(root);
-    var service = DocumentPackageService(store: store);
-    addTearDown(() async {
-      await service.close();
-      await root.delete(recursive: true);
-    });
-
     // 1. 首页根文件夹排序 + 新增文件夹默认置顶
     await service.createFolder('甲');
     await service.createFolder('乙');

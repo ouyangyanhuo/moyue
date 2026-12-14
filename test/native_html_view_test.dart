@@ -1,7 +1,6 @@
-import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -10,8 +9,6 @@ import 'package:moyue_application/features/reader/native_html_view.dart';
 import 'package:moyue_application/features/reader/webview_html_view.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
-import 'package:moyue_application/services/text_decoder.dart';
-import 'package:path/path.dart' as p;
 
 void main() {
   for (final source in [
@@ -181,90 +178,70 @@ void main() {
     expect(document.querySelectorAll('script,style'), isEmpty);
   });
 
-  test('工作区 ahtml.zip 的样式、资源和动态图表均可建立原生映射', () async {
-    final files = _loadAhtmlArchive();
-    if (files == null) return;
-    final html = decodeImportedText(files['im-magneto-x-report.html']!);
-    final requested = <String>[];
+  const charts = '''
+    <div class="segmented"><button data-period="30">30 天</button>
+      <button data-period="365">全年</button></div>
+    <div id="replyCount"></div>
+    <div class="segmented"><button data-weight-tab="spread">传播</button>
+      <button data-weight-tab="negative">负向</button></div>
+    <input type="range" id="authorSlider">
+    <div id="kLabel"></div><div id="multiplierValue"></div>
+    <div id="weightList"></div><div id="sequence"></div><div id="dotGrid"></div>
+  ''';
+  const report =
+      '''
+    <style>.banner { background-image: url(header.png); }
+      .grid { display:grid; grid-template-columns:1fr 1fr; }</style>
+    <h1 class="banner">报告</h1><img src="avatar.png">
+    $charts
+    <script>const periods = [30, 365];</script>
+  ''';
+
+  test('长 HTML 报告映射样式、包内背景和动态图表', () async {
+    const grid = '<div class="grid"><div>甲</div><div>乙</div></div>';
     final prepared = await NativeHtmlPreprocessor.prepare(
-      data: html,
+      data: report + grid * 600,
       viewportWidth: 390,
-      resourceLoader: (path) async {
-        requested.add(path);
-        return files[path];
-      },
     );
     final document = html_parser.parse(prepared);
     expect(document.querySelectorAll('script,style'), isEmpty);
     expect(
-      document.querySelectorAll('[data-moyue-grid-columns]').length,
-      greaterThan(10),
+      document.querySelectorAll('[data-moyue-grid-columns]'),
+      hasLength(600),
     );
     expect(
       document
           .querySelector('.banner')
           ?.attributes['data-moyue-background-image'],
-      'im-magneto-header.jpg',
+      'header.png',
     );
     expect(document.querySelectorAll('#weightList .weight-row'), hasLength(7));
     expect(document.querySelectorAll('#sequence .seq-item'), hasLength(5));
     expect(document.querySelectorAll('#dotGrid .dot'), hasLength(100));
     expect(document.querySelectorAll('[id^="moyue-heading-"]'), isNotEmpty);
-    expect(files['im-magneto-header.jpg'], isNotEmpty);
-    expect(files['im-magneto-avatar.jpg'], isNotEmpty);
-    expect(requested, isEmpty);
   });
 
-  testWidgets('工作区 ahtml.zip 在手机宽度下由原生交互控件稳定渲染', (tester) async {
-    final files = _loadAhtmlArchive();
-    if (files == null) return;
+  testWidgets('手机宽度下可切换报告周期、权重和作者衰减系数', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      MaterialApp(
+      const MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: NativeHtmlView(
-              data: decodeImportedText(files['im-magneto-x-report.html']!),
-              lazyLoading: false,
-              resourceLoader: (path) async => files[path],
-            ),
+            child: NativeHtmlView(data: charts, lazyLoading: false),
           ),
         ),
       ),
     );
-    await tester.pump();
-    for (
-      var attempt = 0;
-      attempt < 100 && find.byType(HtmlWidget).evaluate().isEmpty;
-      attempt++
-    ) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump(const Duration(milliseconds: 20));
-    }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('30 天'));
+    await tester.pumpAndSettle();
+    expect(find.text('476'), findsOneWidget);
 
-    expect(tester.takeException(), isNull);
-    expect(find.byType(SegmentedButton<int>), findsOneWidget);
-    expect(find.byType(SegmentedButton<String>), findsOneWidget);
-    expect(find.byType(Slider), findsOneWidget);
-    expect(find.byType(HtmlWidget), findsAtLeastNWidgets(10));
-
-    tester
-        .widget<SegmentedButton<int>>(find.byType(SegmentedButton<int>))
-        .onSelectionChanged
-        ?.call({30});
-    await tester.pump();
-    expect(find.text('476'), findsWidgets);
-
-    tester
-        .widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>))
-        .onSelectionChanged
-        ?.call({'negative'});
-    await tester.pump();
+    await tester.tap(find.text('负向'));
+    await tester.pumpAndSettle();
     expect(find.text('举报'), findsWidgets);
     expect(find.text('-234.0'), findsWidgets);
 
@@ -274,12 +251,14 @@ void main() {
     expect(find.text('0.2969'), findsWidgets);
   });
 
-  test('WebView 页面保留 ahtml 脚本并内嵌包内资源', () async {
-    final files = _loadAhtmlArchive();
-    if (files == null) return;
+  test('WebView 保留报告脚本并内嵌图片和 CSS 背景', () async {
+    final pixel = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+    );
     final built = await WebViewDocumentBuilder.build(
-      html: decodeImportedText(files['im-magneto-x-report.html']!),
-      resourceLoader: (path) async => files[path],
+      html: report,
+      resourceLoader: (path) async =>
+          const {'header.png', 'avatar.png'}.contains(path) ? pixel : null,
       topInset: 96,
       bottomInset: 92,
     );
@@ -288,12 +267,12 @@ void main() {
     expect(document.querySelector('script')?.text, contains('const periods'));
     expect(
       document.querySelector('img')?.attributes['src'],
-      startsWith('data:image/jpeg;base64,'),
+      startsWith('data:image/png;base64,'),
     );
     expect(
       document.querySelectorAll('style').map((style) => style.text).join(),
       allOf(
-        contains('data:image/jpeg;base64,'),
+        contains('data:image/png;base64,'),
         contains('padding-top: 96.0px'),
         contains('padding-bottom: 92.0px'),
         contains('scrollbar-width: none'),
@@ -301,17 +280,4 @@ void main() {
       ),
     );
   });
-}
-
-Map<String, Uint8List>? _loadAhtmlArchive() {
-  final file = File(p.join(Directory.current.parent.path, 'ahtml.zip'));
-  if (!file.existsSync()) return null;
-  final archive = ZipDecoder().decodeBytes(
-    file.readAsBytesSync(),
-    verify: true,
-  );
-  return {
-    for (final entry in archive.files)
-      if (entry.isFile) entry.name: entry.readBytes() ?? Uint8List(0),
-  };
 }

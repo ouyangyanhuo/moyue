@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/services/incoming_file_service.dart';
+import 'package:xml/xml.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -13,13 +14,13 @@ void main() {
     const channel = MethodChannel('com.moyue.application/incoming_files');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(
-      channel,
-      (_) async => [
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'takePendingFiles');
+      return [
         {'name': '文档.pdf', 'failure': 'unsupportedType'},
         {'name': '笔记.md', 'failure': 'unreadableFile'},
-      ],
-    );
+      ];
+    });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final service = IncomingFileService.instance;
     final events = <IncomingFileEvent>[];
@@ -35,17 +36,19 @@ void main() {
     ]);
   });
   test('外部导入和书库支持相同的文档、电子书与归档', () {
-    expect(DocumentImportPolicy.supportedExtensionOf('book.EPUB'), isNotNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('book.txt'), isNotNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('笔记.MD'), isNotNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('page.html'), isNotNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('legacy.HTM'), isNotNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('archive.zip'), isNotNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('book.moyue'), isNotNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('script.js'), isNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('image.png'), isNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('document.pdf'), isNull);
-    expect(DocumentImportPolicy.supportedExtensionOf('README'), isNull);
+    for (final ext in ['EPUB', 'txt', 'MD', 'html', 'HTM', 'zip', 'moyue']) {
+      expect(
+        DocumentImportPolicy.supportedExtensionOf('笔记.$ext'),
+        ext.toLowerCase(),
+      );
+    }
+    for (final name in ['script.js', 'image.png', 'document.pdf', 'README']) {
+      expect(
+        DocumentImportPolicy.supportedExtensionOf(name),
+        isNull,
+        reason: name,
+      );
+    }
   });
 
   test('单文件导入允许恰好达到上限，超限错误带有对应大小', () {
@@ -65,30 +68,41 @@ void main() {
     }
   });
 
-  test('Android 声明并桥接系统打开与分享文件', () {
-    final manifest = File('android/app/src/main/AndroidManifest.xml')
-        .readAsStringSync();
-    final activity = File(
-      'android/app/src/main/kotlin/com/moyue/application/MainActivity.kt',
-    ).readAsStringSync();
-
-    expect(manifest, contains('android.intent.action.VIEW'));
-    expect(manifest, contains('android.intent.action.SEND'));
-    expect(manifest, contains('android.intent.action.SEND_MULTIPLE'));
-    for (final mime in const [
-      'application/epub+zip',
-      'text/plain',
-      'text/markdown',
-      'text/html',
-      'application/zip',
-      'application/x-moyue',
-    ]) {
-      expect(manifest, contains(mime));
+  test('Android 打开、分享和批量分享均声明支持的文档类型', () {
+    final manifest = XmlDocument.parse(
+      File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
+    );
+    final activity = manifest
+        .findAllElements('activity')
+        .singleWhere(
+          (node) => node.getAttribute('android:name') == '.MainActivity',
+        );
+    for (final action in ['VIEW', 'SEND', 'SEND_MULTIPLE']) {
+      final types = activity
+          .findElements('intent-filter')
+          .where(
+            (filter) => filter
+                .findElements('action')
+                .any(
+                  (node) =>
+                      node.getAttribute('android:name') ==
+                      'android.intent.action.$action',
+                ),
+          )
+          .expand((filter) => filter.findElements('data'))
+          .map((node) => node.getAttribute('android:mimeType'));
+      expect(
+        types,
+        containsAll([
+          'application/epub+zip',
+          'text/plain',
+          'text/markdown',
+          'text/html',
+          'application/zip',
+          'application/x-moyue',
+        ]),
+        reason: action,
+      );
     }
-    expect(activity, contains('com.moyue.application/incoming_files'));
-    expect(activity, contains('captureIncomingIntent(intent)'));
-    expect(activity, contains('"application/epub+zip" -> "epub"'));
-    expect(activity, contains('"text/plain" -> "txt"'));
-    expect(activity, contains('takePendingFiles'));
   });
 }

@@ -10,105 +10,19 @@ import 'package:moyue_application/services/database/database_connection.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
-import 'package:moyue_application/services/storage/package_file_store_base.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
-import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-class _TestFileStore implements PackageFileStore {
-  _TestFileStore(this.root);
+import 'support/package_stores.dart';
 
-  final Directory root;
-  final Map<String, Uint8List> files = {};
-  int writeCount = 0;
-
-  @override
-  Future<String> databasePath() async => p.join(root.path, 'index.db');
-
-  @override
-  Future<void> createFolder(String relativePath) async {
-    files['$relativePath/'] = Uint8List(0);
-  }
-
-  @override
-  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
-    writeCount += newFiles.length;
-    files.addAll(newFiles);
-  }
-
-  @override
-  Future<Uint8List> readBytes(String relativePath) async {
-    final bytes = files[relativePath];
-    if (bytes == null) throw StateError('missing $relativePath');
-    return bytes;
-  }
-
-  @override
-  Future<String> readText(String relativePath) async =>
-      utf8.decode(await readBytes(relativePath));
-
-  @override
-  Future<bool> exists(String relativePath) async =>
-      files.containsKey(relativePath);
-
-  @override
-  Future<void> deleteFile(String relativePath) async {
-    files.remove(relativePath);
-  }
-
-  @override
-  Future<void> deleteFolder(String relativePath) async {
-    files.removeWhere(
-      (path, _) => path == relativePath || path.startsWith('$relativePath/'),
-    );
-  }
-
-  @override
-  Future<List<String>> listFiles(String relativeDir) async {
-    final prefix = '$relativeDir/';
-    return files.keys
-        .where((path) => path.startsWith(prefix))
-        .where((path) => !path.substring(prefix.length).contains('/'))
-        .toList()
-      ..sort();
-  }
-}
-
-class _LocalMediaStore extends _TestFileStore implements LocalPackageFileStore {
+class _LocalMediaStore extends DiskPackageStore {
   _LocalMediaStore(super.root);
-
-  @override
-  Future<String> resolveLocalFile(String relativePath) async =>
-      p.join(root.path, relativePath);
 
   @override
   Future<Uint8List> readBytes(String relativePath) {
     if (relativePath.endsWith('.mp4')) throw StateError('Unexpected full read');
     return super.readBytes(relativePath);
   }
-}
-
-class _DiskPackageStore extends _LocalMediaStore {
-  _DiskPackageStore(super.root);
-
-  @override
-  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
-    for (final entry in newFiles.entries) {
-      final file = File(await resolveLocalFile(entry.key));
-      await file.parent.create(recursive: true);
-      await file.writeAsBytes(entry.value);
-    }
-  }
-
-  @override
-  Future<Uint8List> readBytes(String relativePath) async {
-    if (relativePath.endsWith('.mp4')) throw StateError('Unexpected full read');
-    return File(await resolveLocalFile(relativePath)).readAsBytes();
-  }
-
-  @override
-  Future<bool> exists(String relativePath) async =>
-      File(await resolveLocalFile(relativePath)).exists();
 }
 
 Uint8List _fakeLargePng(int seed, {int size = 120 * 1024}) {
@@ -237,13 +151,13 @@ void main() {
 
   group('Global CAS deduplication & compression pipeline', () {
     late Directory temp;
-    late _TestFileStore store;
+    late MemoryPackageStore store;
     late ImageCompressionService compressor;
     late DocumentPackageService service;
 
     setUp(() async {
       temp = await Directory.systemTemp.createTemp('moyue_cas_test_');
-      store = _TestFileStore(temp);
+      store = MemoryPackageStore(temp);
       compressor = ImageCompressionService(
         compressor: ({
           required Uint8List bytes,
@@ -359,7 +273,7 @@ void main() {
     });
 
     test('本地文档包按条目落盘和导出，重新导入无需整份读取视频', () async {
-      final disk = DocumentPackageService(store: _DiskPackageStore(temp));
+      final disk = DocumentPackageService(store: _LocalMediaStore(temp));
       try {
         final clip = Uint8List.fromList(List.generate(300001, (i) => i % 251));
         final archive = _zipBytes({
@@ -756,7 +670,7 @@ void main() {
       //    - optimized: true 跳过二次压缩（压缩器调用次数 == 0）
       //    - 嵌套空目录、文档创建/编辑时间均完整保留
       final freshTemp = await Directory.systemTemp.createTemp('moyue_v2_fresh_');
-      final freshStore = _TestFileStore(freshTemp);
+      final freshStore = MemoryPackageStore(freshTemp);
       var recompressCalls = 0;
       final freshService = DocumentPackageService(
         store: freshStore,
@@ -805,7 +719,7 @@ void main() {
     test('原图档导出标记 optimized=false，导入压缩端只压缩一次，再导再导不再二次压缩', () async {
       // 设备 A：不压缩（原图）
       final tempA = await Directory.systemTemp.createTemp('moyue_orig_a_');
-      final storeA = _TestFileStore(tempA);
+      final storeA = MemoryPackageStore(tempA);
       final compressorA = ImageCompressionService(
         compressor: ({
           required Uint8List bytes,
@@ -849,7 +763,7 @@ void main() {
 
       // 设备 B：开启均衡（75%）导入设备 A 的原图包 -> 正常压缩 1 次并打上标记
       final tempB = await Directory.systemTemp.createTemp('moyue_bal_b_');
-      final storeB = _TestFileStore(tempB);
+      final storeB = MemoryPackageStore(tempB);
       var compressCallsB = 0;
       final serviceB = DocumentPackageService(
         store: storeB,
@@ -898,7 +812,7 @@ void main() {
 
       // 设备 C（省空间 60%）导入设备 B 的已压缩包 -> 跳过二次压缩，调用次数为 0
       final tempC = await Directory.systemTemp.createTemp('moyue_cmp_c_');
-      final storeC = _TestFileStore(tempC);
+      final storeC = MemoryPackageStore(tempC);
       var compressCallsC = 0;
       final compressorC = ImageCompressionService(
         compressor: ({

@@ -25,7 +25,6 @@ import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
-import 'package:moyue_application/services/storage/package_file_store_base.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -33,94 +32,12 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/package_stores.dart';
+
 // 1x1 opaque PNG bytes
 final Uint8List _tinyPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
 );
-
-class _MemoryBookStore implements PackageFileStore {
-  _MemoryBookStore(this.root);
-
-  final Directory root;
-  final Map<String, Uint8List> files = {};
-  final reads = <String>[];
-
-  @override
-  Future<String> databasePath() async => p.join(root.path, 'books_index.db');
-
-  @override
-  Future<void> createFolder(String relativePath) async {
-    files['$relativePath/'] = Uint8List(0);
-  }
-
-  @override
-  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
-    files.addAll(newFiles);
-  }
-
-  @override
-  Future<Uint8List> readBytes(String relativePath) async {
-    reads.add(relativePath);
-    final bytes = files[relativePath];
-    if (bytes == null) throw StateError('missing $relativePath');
-    return bytes;
-  }
-
-  @override
-  Future<String> readText(String relativePath) async =>
-      utf8.decode(await readBytes(relativePath));
-
-  @override
-  Future<bool> exists(String relativePath) async =>
-      files.containsKey(relativePath);
-
-  @override
-  Future<void> deleteFile(String relativePath) async {
-    files.remove(relativePath);
-  }
-
-  @override
-  Future<void> deleteFolder(String relativePath) async {
-    final prefix = '$relativePath/';
-    files.removeWhere((key, _) => key == relativePath || key.startsWith(prefix));
-  }
-
-  @override
-  Future<List<String>> listFiles(String relativeDir) async {
-    final prefix = relativeDir.endsWith('/') ? relativeDir : '$relativeDir/';
-    return [
-      for (final key in files.keys)
-        if (key.startsWith(prefix) && !key.endsWith('/')) key,
-    ];
-  }
-}
-
-class _LocalBookStore extends _MemoryBookStore implements LocalPackageFileStore {
-  _LocalBookStore(super.root);
-
-  @override
-  Future<String> resolveLocalFile(String relativePath) async =>
-      p.join(root.path, relativePath);
-
-  @override
-  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
-    for (final entry in newFiles.entries) {
-      final file = File(await resolveLocalFile(entry.key));
-      await file.parent.create(recursive: true);
-      await file.writeAsBytes(entry.value);
-    }
-  }
-
-  @override
-  Future<bool> exists(String relativePath) async =>
-      File(await resolveLocalFile(relativePath)).exists();
-
-  @override
-  Future<Uint8List> readBytes(String relativePath) async {
-    reads.add(relativePath);
-    return File(await resolveLocalFile(relativePath)).readAsBytes();
-  }
-}
 
 Uint8List _buildSampleEpubBytes({
   String chapterOneExtra = '',
@@ -554,7 +471,7 @@ void main() {
     test('v11 升级保留正文，分页断点按排版分别保存并可清理', () async {
       final root = await Directory.systemTemp.createTemp('moyue_book_v11_');
       addTearDown(() => root.delete(recursive: true));
-      final store = _MemoryBookStore(root);
+      final store = MemoryPackageStore(root);
       final service = DocumentPackageService(store: store);
       addTearDown(service.close);
       final book = await service.importFile(
@@ -590,7 +507,7 @@ void main() {
     test('v10 旧书签继续可读，TXT 在首次打开后补齐章节表', () async {
       final root = await Directory.systemTemp.createTemp('moyue_book_v10_');
       addTearDown(() => root.delete(recursive: true));
-      final store = _MemoryBookStore(root);
+      final store = MemoryPackageStore(root);
       final service = DocumentPackageService(store: store);
       addTearDown(service.close);
       final book = await service.importFile(
@@ -627,7 +544,7 @@ void main() {
     test('TXT 索引只加载选定章节，旧记录最多读一次原文补索引', () async {
       final root = await Directory.systemTemp.createTemp('moyue_txt_index_');
       addTearDown(() => root.delete(recursive: true));
-      final store = _MemoryBookStore(root);
+      final store = MemoryPackageStore(root);
       final service = DocumentPackageService(store: store);
       addTearDown(service.close);
       final document = await service.importFile(
@@ -661,7 +578,7 @@ void main() {
       test('分享含 EPUB 的文件夹与子文件夹可重新导入 local=$local', () async {
         final root = await Directory.systemTemp.createTemp('moyue_share_book_');
         addTearDown(() => root.delete(recursive: true));
-        final store = local ? _LocalBookStore(root) : _MemoryBookStore(root);
+        final store = local ? DiskPackageStore(root) : MemoryPackageStore(root);
         final service = DocumentPackageService(store: store);
         addTearDown(service.close);
         await service.createFolder('藏书');
@@ -729,7 +646,7 @@ void main() {
     test('导入 EPUB 提取封面至 CAS 池，移动保留书籍索引与书签，删除回收孤儿封面', () async {
       final tempDir = await Directory.systemTemp.createTemp('moyue_book_test_');
       addTearDown(() => tempDir.delete(recursive: true));
-      final store = _MemoryBookStore(tempDir);
+      final store = MemoryPackageStore(tempDir);
       final service = DocumentPackageService(store: store);
       addTearDown(service.close);
 
@@ -797,7 +714,7 @@ void main() {
     test('EPUB、TXT、Markdown 与 HTML 属于同一文件分区，可跨格式混排且重载保留顺序', () async {
       final tempDir = await Directory.systemTemp.createTemp('moyue_mix_sort_');
       addTearDown(() => tempDir.delete(recursive: true));
-      final store = _MemoryBookStore(tempDir);
+      final store = MemoryPackageStore(tempDir);
       final service = DocumentPackageService(store: store);
       addTearDown(service.close);
 
@@ -2112,67 +2029,14 @@ void main() {
       await BookReaderPreferences.instance.update(const BookReaderSettings());
 
       // 1. 构造第一章多页的 EPUB，翻至第 3 页加书签 -> 切去第二章 -> 点书签精准回第 3 页
-      final archive = Archive();
-      void addText(String name, String content) {
-        final data = utf8.encode(content);
-        archive.addFile(ArchiveFile(name, data.length, data));
-      }
-
-      addText('mimetype', 'application/epub+zip');
-      addText(
-        'META-INF/container.xml',
-        '''<?xml version="1.0" encoding="UTF-8"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-  <rootfiles>
-    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
-  </rootfiles>
-</container>''',
-      );
-      addText(
-        'OEBPS/content.opf',
-        '''<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/opf" version="3.0">
-  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:title>跨章书签测试</dc:title>
-  </metadata>
-  <manifest>
-    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
-    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
-    <item id="ch2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>
-  </manifest>
-  <spine>
-    <itemref idref="ch1"/>
-    <itemref idref="ch2"/>
-  </spine>
-</package>''',
-      );
-      addText(
-        'OEBPS/nav.xhtml',
-        '''<?xml version="1.0" encoding="UTF-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
-<body><nav epub:type="toc"><ol>
-  <li><a href="text/ch1.xhtml">第一章 漫长序章</a></li>
-  <li><a href="text/ch2.xhtml">第二章 新的起点</a></li>
-</ol></nav></body></html>''',
-      );
       final ch1Paragraphs = List.generate(
         42,
         (i) =>
             '<p>第一章第 ${i + 1} 段：这是一段用于验证 EPUB 多页章节书签在跨章返回后仍能精准落回书签页而非跳回章节开头的测试正文。</p>',
       ).join('\n');
-      addText(
-        'OEBPS/text/ch1.xhtml',
-        '<?xml version="1.0" encoding="UTF-8"?>'
-            '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
-            '<h1>第一章 漫长序章</h1>$ch1Paragraphs</body></html>',
+      final epubBytes = _buildSampleEpubBytes(
+        chapterOneBody: '<h1>第一章 农场主假说</h1>$ch1Paragraphs',
       );
-      addText(
-        'OEBPS/text/ch2.xhtml',
-        '<?xml version="1.0" encoding="UTF-8"?>'
-            '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
-            '<h1>第二章 新的起点</h1><p>这里是第二章正文。</p></body></html>',
-      );
-      final epubBytes = Uint8List.fromList(ZipEncoder().encode(archive));
       final epubDoc = ReadingDocument(
         id: 'widget-epub-cross-bookmark',
         title: '跨章书签测试',
@@ -2226,14 +2090,14 @@ void main() {
       // 跳到第二章
       await tester.tap(find.byKey(const ValueKey('book-next-chapter-button')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('这里是第二章正文', findRichText: true), findsOneWidget);
+      expect(find.textContaining('整个宇宙将为你闪烁', findRichText: true), findsOneWidget);
 
       // 打开目录与书签弹层 -> 切书签 -> 点击第一章书签 -> 应精准回到 bookmarkedPage 而非第 1 页
       await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('书签 1'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('第一章 漫长序章').last);
+      await tester.tap(find.text('第一部 科学边界').last);
       await tester.pumpAndSettle();
       expect(_readingBlock(tester, 'epub-scroll-view-0'), epubBlock);
 

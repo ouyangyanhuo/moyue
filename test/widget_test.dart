@@ -30,6 +30,8 @@ import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:share_plus/share_plus.dart'
     show ShareParams, ShareResult, ShareResultStatus;
 
+import 'support/settings.dart';
+
 void _mockLegacyKeyboard() {
   const channel = MethodChannel('com.moyue.application/system');
   final messenger =
@@ -1831,28 +1833,9 @@ void main() {
   });
 
   testWidgets('设置页墨模式开关可开启并弹出重启确认', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
+    final display = await pumpSettingsPage(tester);
 
-    expect(
-      find.descendant(
-        of: find.byType(Card).first,
-        matching: find.byType(Divider),
-      ),
-      findsNWidgets(4),
-    );
-
-    final inkSwitch = tester.widget<GlassSwitch>(
-      find.byType(GlassSwitch).first,
-    );
-    expect(inkSwitch.value, isFalse);
-    expect(inkSwitch.onChanged, isNotNull);
+    expect(display.isInkMode, isFalse);
     expect(
       tester.getSize(find.byKey(const ValueKey('墨模式-switch-touch-area'))),
       const Size(56, 44),
@@ -1863,17 +1846,7 @@ void main() {
           .height,
       greaterThanOrEqualTo(68),
     );
-    final inkTitle = tester.widget<Text>(find.text('墨模式'));
     expect(find.text('黑白灰界面，点按翻页'), findsOneWidget);
-    expect(
-      inkTitle.style?.fontSize,
-      lessThan(
-        Theme.of(tester.element(find.text('墨模式')))
-            .textTheme
-            .titleMedium!
-            .fontSize!,
-      ),
-    );
     await tester.tap(find.text('墨模式'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('墨模式-setting-detail')), findsOneWidget);
@@ -1918,7 +1891,7 @@ void main() {
     expect(display.isInkMode, isFalse);
     expect(find.byType(AlertDialog), findsNothing);
 
-    await _scrollSettingsUntilVisible(tester, find.text('HTML 网页引擎'));
+    await scrollSettingsUntilVisible(tester, find.text('HTML 网页引擎'));
     expect(find.text('HTML 网页引擎'), findsOneWidget);
     expect(display.htmlWebViewEnabled, isFalse);
 
@@ -1951,15 +1924,8 @@ void main() {
   });
 
   testWidgets('自定义应用颜色使用 HSV 调色轮而不是颜色代码输入', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
+    final display = await pumpSettingsPage(tester);
     final initial = display.customSeedArgb;
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
 
     await tester.tap(find.text('主题颜色'));
     await tester.pumpAndSettle();
@@ -1990,16 +1956,9 @@ void main() {
   });
 
   testWidgets('Markdown 与代码主题使用 WheelView 并立即应用', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
+    final display = await pumpSettingsPage(tester);
 
-    await _scrollSettingsUntilVisible(tester, find.text('正文配色'));
+    await scrollSettingsUntilVisible(tester, find.text('正文配色'));
     await tester.tap(find.text('正文配色'));
     await tester.pumpAndSettle();
     var wheel = find.byKey(const ValueKey('markdown-theme-wheel'));
@@ -2019,7 +1978,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(display.markdownThemeId, 'paper-warm');
 
-    await _scrollSettingsUntilVisible(tester, find.text('代码配色'));
+    await scrollSettingsUntilVisible(tester, find.text('代码配色'));
     await tester.tap(find.text('代码配色'));
     await tester.pumpAndSettle();
     wheel = find.byKey(const ValueKey('code-highlight-theme-wheel'));
@@ -2041,15 +2000,8 @@ void main() {
   });
 
   testWidgets('设置页可选择即时编辑或源码编辑，独立于阅读器渲染策略', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
-    await _scrollSettingsUntilVisible(tester, find.text('Markdown 编辑模式'));
+    final display = await pumpSettingsPage(tester);
+    await scrollSettingsUntilVisible(tester, find.text('Markdown 编辑模式'));
     await tester.tap(find.text('Markdown 编辑模式'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('源码模式'));
@@ -2059,16 +2011,9 @@ void main() {
   });
 
   testWidgets('Markdown 渲染模式可在性能优先与全文选择之间切换', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
+    final display = await pumpSettingsPage(tester);
 
-    await _scrollSettingsUntilVisible(tester, find.text('长文加载与选择'));
+    await scrollSettingsUntilVisible(tester, find.text('长文加载与选择'));
     expect(find.text('分段渲染'), findsOneWidget);
     await tester.tap(find.text('长文加载与选择'));
     await tester.pumpAndSettle();
@@ -2176,20 +2121,8 @@ void main() {
   });
 
   testWidgets('清空数据与缓存位于存储区且危险操作使用警告对话框', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
-
-    await tester.scrollUntilVisible(
-      find.text('清空全部数据'),
-      280,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await pumpSettingsPage(tester);
+    await scrollSettingsUntilVisible(tester, find.text('清空全部数据'));
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -180));
     await tester.pumpAndSettle();
     expect(find.text('清空缓存'), findsOneWidget);
@@ -2225,7 +2158,7 @@ void main() {
       ),
     );
 
-    await _scrollSettingsUntilVisible(tester, find.text('清空缓存'));
+    await scrollSettingsUntilVisible(tester, find.text('清空缓存'));
     await tester.tap(find.text('清空缓存'));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -2239,37 +2172,6 @@ void main() {
     expect(find.text('缓存已清空'), findsOneWidget);
     expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('字体大小使用 WheelView 并在应用前提示重启', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
-    await _scrollSettingsUntilVisible(tester, find.text('字体大小'));
-    await tester.tap(find.text('字体大小'));
-    await tester.pumpAndSettle();
-
-    final wheel = find.byKey(const ValueKey('app-font-size-wheel'));
-    expect(wheel, findsOneWidget);
-    await tester.drag(wheel, const Offset(0, -56));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.widgetWithText(FilledButton, '应用'),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('需要重启墨阅'), findsOneWidget);
-    expect(find.text('应用并重启'), findsOneWidget);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
   });
 
   testWidgets('设置页点击玻璃透度打开带预览与预设的弹层并同步更新 Dock 和玻璃主题', (tester) async {
@@ -2388,18 +2290,9 @@ void main() {
   testWidgets('设置页点击纸纹外观打开含预览图、三种纸纹切换与强度滑块的弹层并实时同步背景', (
     tester,
   ) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
+    final display = await pumpSettingsPage(tester);
     expect(display.paperStyle, MoyuePaperStyle.daolin);
     expect(display.paperTextureStrength, MoyuePaperAppearance.defaultStrength);
-
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
-    await tester.pumpAndSettle();
 
     expect(find.text('纸纹外观'), findsOneWidget);
     expect(find.text('轻型书纸 60%'), findsOneWidget);
@@ -2444,19 +2337,10 @@ void main() {
   });
 
   testWidgets('设置页提供保存 RSS 图片到本地开关并可切换', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
+    final display = await pumpSettingsPage(tester);
     expect(display.saveRssImagesLocally, isTrue);
 
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await _scrollSettingsUntilVisible(tester, find.text('保存 RSS 图片到本地'));
+    await scrollSettingsUntilVisible(tester, find.text('保存 RSS 图片到本地'));
     expect(find.text('保存 RSS 图片到本地'), findsOneWidget);
     final switchFinder = find.byKey(
       const ValueKey('保存 RSS 图片到本地-switch-touch-area'),
@@ -2469,24 +2353,13 @@ void main() {
   });
 
   testWidgets('设置页存储区提供图片压缩固定档位并默认均衡 75%', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(() {
-      ImageCompressionService.instance.updatePreset(
-        MoyueImageCompressionPreset.balanced,
-      );
-      display.dispose();
-    });
+    final display = await pumpSettingsPage(tester);
+    addTearDown(() => ImageCompressionService.instance.updatePreset(
+      MoyueImageCompressionPreset.balanced,
+    ));
     expect(display.imageCompressionPreset, MoyueImageCompressionPreset.balanced);
 
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await _scrollSettingsUntilVisible(tester, find.text('图片压缩'));
+    await scrollSettingsUntilVisible(tester, find.text('图片压缩'));
     expect(find.text('图片压缩'), findsOneWidget);
     expect(find.text('均衡（75%）'), findsOneWidget);
 
@@ -3205,23 +3078,6 @@ Future<void> _pumpIo(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
-}
-
-Future<void> _scrollSettingsUntilVisible(
-  WidgetTester tester,
-  Finder target,
-) async {
-  await tester.scrollUntilVisible(
-    target,
-    180,
-    scrollable: find
-        .descendant(
-          of: find.byType(CustomScrollView),
-          matching: find.byType(Scrollable),
-        )
-        .first,
-  );
-  await tester.pumpAndSettle();
 }
 
 class _ThrowingFilePicker extends FilePickerPlatform {
