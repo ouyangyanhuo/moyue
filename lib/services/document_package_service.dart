@@ -1176,7 +1176,11 @@ class DocumentPackageService {
         DocumentFailureReason.unsupportedType, '仅支持 .zip、.moyue 文档包',
       );
     }
-    final entries = await openPackageStream(input, path: path);
+    final entries = await openPackageStream(
+      input,
+      path: path,
+      isMoyue: _extension(fileName) == 'moyue',
+    );
     try {
       return await _importPayload(fileName, entries);
     } finally {
@@ -1227,7 +1231,10 @@ class DocumentPackageService {
     if (bytes.length >= 2 * 1024 * 1024 && _files is LocalPackageFileStore) {
       return importArchive(fileName, Stream.value(bytes));
     }
-    final decoded = await PackageArchiveCodec.decode(bytes);
+    final decoded = await PackageArchiveCodec.decode(
+      bytes,
+      isMoyue: extension == 'moyue',
+    );
     return _importPayload(fileName, PackagePayload.memory(decoded.files, decoded.hashes));
   }
 
@@ -3777,21 +3784,24 @@ class DocumentPackageService {
       final exportedLogicalPath = logicalRoot.isEmpty
           ? logicalPath
           : p.posix.relative(logicalPath, from: logicalRoot);
-      final rawExt = p.posix
-          .extension(logicalPath)
-          .toLowerCase()
-          .replaceFirst('.', '');
-      final docExt = DocumentImportPolicy.textExtensions.contains(rawExt)
-          ? rawExt
-          : (row['kind'] == 'html' ? 'html' : 'md');
+      final kind = DocumentKind.fromStorage(row['kind']);
+      final docExt = kind == DocumentKind.html && _extension(logicalPath) == 'htm'
+          ? 'htm'
+          : kind.extension;
       final archivePath = 'docs/$exportId.$docExt';
-      final bytes = await _files.readBytes(row['relative_path']! as String);
-      if (local == null) {
-        addExportFile(archivePath, bytes);
-      } else {
-        diskFiles[archivePath] = await local.resolveLocalFile(row['relative_path']! as String);
+      final relativePath = row['relative_path']! as String;
+      if (local != null) {
+        diskFiles[archivePath] = await local.resolveLocalFile(relativePath);
       }
-      documentLinks[id] = _localAssetReferences(decodeImportedText(bytes));
+      // EPUB contains its own assets. Stream books unchanged, including TXT
+      // with a non-UTF-8 encoding. Only Markdown/HTML need link discovery.
+      if (local == null || !kind.isBook) {
+        final bytes = await _files.readBytes(relativePath);
+        if (local == null) addExportFile(archivePath, bytes);
+        if (!kind.isBook) {
+          documentLinks[id] = _localAssetReferences(decodeImportedText(bytes));
+        }
+      }
       documentMeta.add({
         'id': exportId,
         'archive_path': archivePath,
@@ -3894,7 +3904,7 @@ class DocumentPackageService {
       final documentId = document['id']! as String;
       final exportDocId = exportDocIdByDbId[documentId]!;
       final documentPath = document['relative_path']! as String;
-      for (final link in documentLinks[documentId]!) {
+      for (final link in documentLinks[documentId] ?? const <String>{}) {
         final relative = p.posix.normalize(
           p.posix.join(p.posix.dirname(documentPath), link),
         );

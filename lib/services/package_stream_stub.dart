@@ -10,6 +10,7 @@ Future<void> copyPackageFile(String source, String destination) =>
 Future<PackagePayload> openPackageStream(
   Stream<List<int>> stream, {
   String? path,
+  bool isMoyue = false,
 }) async {
   final bytes = BytesBuilder(copy: false);
   await for (final chunk in stream) {
@@ -22,7 +23,10 @@ Future<PackagePayload> openPackageStream(
     }
     bytes.add(chunk);
   }
-  final archive = await PackageArchiveCodec.decode(bytes.takeBytes());
+  final archive = await PackageArchiveCodec.decode(
+    bytes.takeBytes(),
+    isMoyue: isMoyue,
+  );
   return PackagePayload.memory(archive.files, archive.hashes);
 }
 

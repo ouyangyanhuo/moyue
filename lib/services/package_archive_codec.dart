@@ -2,6 +2,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:moyue_application/core/files/document_failure.dart';
+import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
@@ -31,6 +32,7 @@ class PackageArchiveCodec {
   static Future<DecodedPackageArchive> decode(
     Uint8List bytes, {
     PackageArchiveLimits limits = const PackageArchiveLimits(),
+    bool isMoyue = false,
   }) async {
     if (bytes.length > limits.compressedBytes) {
       throw const DocumentFailure(
@@ -42,6 +44,7 @@ class PackageArchiveCodec {
       return await compute(_decode, (
         bytes,
         limits,
+        isMoyue,
       ), debugLabel: 'moyue-package-decode');
     } on DocumentFailure {
       rethrow;
@@ -80,6 +83,7 @@ class PackageArchiveCodec {
   }
 
   static const Set<String> _precompressedExtensions = {
+    'epub',
     'webp',
     'jpg',
     'jpeg',
@@ -98,8 +102,11 @@ class PackageArchiveCodec {
   static String _extension(String path) =>
       p.posix.extension(path).replaceFirst('.', '').toLowerCase();
 
-  static bool allowedPath(String path) =>
+  static bool allowedPath(String path, {bool isMoyue = false}) =>
       path == 'meta.json' ||
+      (isMoyue &&
+          p.posix.dirname(path) == 'docs' &&
+          DocumentImportPolicy.isBookFileName(path)) ||
       documentMediaTypes.containsKey(_extension(path)) ||
       const {
         'md',
@@ -122,8 +129,9 @@ class PackageArchiveCodec {
 
   static List<(String, ZipFileHeader)> inspect(
     InputStream input,
-    PackageArchiveLimits limits,
-  ) {
+    PackageArchiveLimits limits, {
+    bool isMoyue = false,
+  }) {
     if (input.length > limits.compressedBytes) {
       throw const DocumentFailure(
         DocumentFailureReason.packageTooLarge,
@@ -148,7 +156,7 @@ class PackageArchiveCodec {
         throw const FormatException('压缩包不允许符号链接');
       }
       if (file.filename.endsWith('/') || file.filename.endsWith('\\')) continue;
-      if (!allowedPath(path)) {
+      if (!allowedPath(path, isMoyue: isMoyue)) {
         throw DocumentFailure(
           DocumentFailureReason.unsupportedArchiveEntry,
           '压缩包包含不支持的文件类型：$path',
@@ -196,10 +204,10 @@ class PackageArchiveCodec {
   }
 
   static DecodedPackageArchive _decode(
-    (Uint8List, PackageArchiveLimits) request,
+    (Uint8List, PackageArchiveLimits, bool) request,
   ) {
-    final (bytes, limits) = request;
-    final pending = inspect(InputMemoryStream(bytes), limits);
+    final (bytes, limits, isMoyue) = request;
+    final pending = inspect(InputMemoryStream(bytes), limits, isMoyue: isMoyue);
     final files = <String, Uint8List>{};
     final hashes = <String, String>{};
     var total = 0;

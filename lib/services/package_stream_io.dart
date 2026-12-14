@@ -62,14 +62,18 @@ typedef _Index = ({
   Map<String, String> hashes,
 });
 
-Future<_Index> _extract((String, String) request) async {
-  final (archive, root) = request;
+Future<_Index> _extract((String, String, bool) request) async {
+  final (archive, root, isMoyue) = request;
   final paths = <String, String>{};
   final sizes = <String, int>{};
   final hashes = <String, String>{};
   final input = InputFileStream(archive);
   try {
-    final entries = PackageArchiveCodec.inspect(input, _limits);
+    final entries = PackageArchiveCodec.inspect(
+      input,
+      _limits,
+      isMoyue: isMoyue,
+    );
     for (final (name, header) in entries) {
       // Only generated names are used on disk, never paths from the archive.
       final path = p.join(root, 'entry-${paths.length}');
@@ -113,6 +117,7 @@ Future<void> copyPackageFile(String source, String destination) async {
 Future<PackagePayload> openPackageStream(
   Stream<List<int>> stream, {
   String? path,
+  bool isMoyue = false,
 }) async {
   final root = await Directory.systemTemp.createTemp('moyue-import-');
   Future<void> clean() async {
@@ -143,6 +148,7 @@ Future<PackagePayload> openPackageStream(
     final index = await compute(_extract, (
       path,
       root.path,
+      isMoyue,
     ), debugLabel: 'Stage package entries');
     final images = <String, String>{};
     return PackagePayload.staged(

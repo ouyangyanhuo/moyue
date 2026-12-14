@@ -95,6 +95,33 @@ class _MemoryBookStore implements PackageFileStore {
   }
 }
 
+class _LocalBookStore extends _MemoryBookStore implements LocalPackageFileStore {
+  _LocalBookStore(super.root);
+
+  @override
+  Future<String> resolveLocalFile(String relativePath) async =>
+      p.join(root.path, relativePath);
+
+  @override
+  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
+    for (final entry in newFiles.entries) {
+      final file = File(await resolveLocalFile(entry.key));
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(entry.value);
+    }
+  }
+
+  @override
+  Future<bool> exists(String relativePath) async =>
+      File(await resolveLocalFile(relativePath)).exists();
+
+  @override
+  Future<Uint8List> readBytes(String relativePath) async {
+    reads.add(relativePath);
+    return File(await resolveLocalFile(relativePath)).readAsBytes();
+  }
+}
+
 Uint8List _buildSampleEpubBytes({
   String chapterOneExtra = '',
   bool hasSection = false,
@@ -629,6 +656,75 @@ void main() {
       await service.loadTxtReaderIndex(document);
       expect(store.reads, [document.relativePath]);
     });
+
+    for (final local in [true, false]) {
+      test('分享含 EPUB 的文件夹与子文件夹可重新导入 local=$local', () async {
+        final root = await Directory.systemTemp.createTemp('moyue_share_book_');
+        addTearDown(() => root.delete(recursive: true));
+        final store = local ? _LocalBookStore(root) : _MemoryBookStore(root);
+        final service = DocumentPackageService(store: store);
+        addTearDown(service.close);
+        await service.createFolder('藏书');
+        final folder = (await service.loadFolders()).single;
+        await service.createSubfolder(
+          rootFolder: folder,
+          parentPath: '',
+          name: '科幻',
+        );
+        final bytes = _buildSampleEpubBytes();
+        final book = await service.importIntoFolder(
+          folder: folder,
+          logicalDirectory: '科幻',
+          fileName: '原书.epub',
+          bytes: bytes,
+        );
+        final text = Uint8List.fromList(gbk.encode('第一章\n正文'));
+        await service.importIntoFolder(
+          folder: folder,
+          fileName: '笔记.txt',
+          bytes: text,
+        );
+        await service.importIntoFolder(
+          folder: folder,
+          fileName: '目录.md',
+          bytes: utf8.encode('# 目录'),
+        );
+        for (final nested in [false, true]) {
+          store.reads.clear();
+          final exported = nested
+              ? await service.exportMoyueSubfolder(folder.id, '科幻')
+              : await service.exportMoyueFolder(folder.id);
+          if (local) {
+            final file = File(exported.path!);
+            addTearDown(() => file.parent.delete(recursive: true));
+            expect(store.reads, isNot(contains(book.relativePath)));
+          }
+          final archive = ZipDecoder().decodeBytes(exported.bytes);
+          final files = archive.files.map((f) => f.name).toList();
+          expect(files.where((p) => p.endsWith('.epub')), hasLength(1));
+          if (!nested) expect(files.where((p) => p.endsWith('.txt')), hasLength(1));
+          final copy = local
+              ? await service.importArchive(
+                  exported.fileName, const Stream.empty(), path: exported.path,
+                )
+              : await service.importFile(exported.fileName, exported.bytes);
+          final docs = await (await service.index).packageDocuments(copy.folderId!);
+          expect(docs, hasLength(nested ? 1 : 3));
+          final saved = docs.singleWhere((row) => row['kind'] == 'epub');
+          expect(saved['logical_path'], nested ? '原书.epub' : '科幻/原书.epub');
+          expect(await store.readBytes(saved['relative_path'] as String), bytes);
+          if (nested) {
+            expect(copy.kind, DocumentKind.epub);
+            expect(copy.bookChapterCount, 2);
+            expect(copy.bookAuthor, '刘慈欣');
+            expect(copy.bookCoverBlobPath, isNotNull);
+          } else {
+            final txt = docs.singleWhere((row) => row['kind'] == 'txt');
+            expect(await store.readBytes(txt['relative_path'] as String), text);
+          }
+        }
+      });
+    }
 
     test('导入 EPUB 提取封面至 CAS 池，移动保留书籍索引与书签，删除回收孤儿封面', () async {
       final tempDir = await Directory.systemTemp.createTemp('moyue_book_test_');

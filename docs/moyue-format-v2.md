@@ -17,14 +17,19 @@ notebook.moyue (ZIP)
 ├── meta.json                  # Deflate
 ├── docs/
 │   ├── d1.md                  # Deflate
-│   └── d2.html                # Deflate
+│   ├── d2.html                # Deflate
+│   ├── d3.epub                # STORE
+│   └── d4.txt                 # Deflate
 └── blobs/
     ├── <sha256>.webp          # STORE (CompressionType.none)
     └── <sha256>.css           # Deflate
 ```
 
-- **Text entries** (`meta.json`, `.md`, `.html`, `.htm`, `.css`, `.js`, `.svg`,
+- **Text entries** (`meta.json`, `.md`, `.html`, `.htm`, `.txt`, `.css`, `.js`, `.svg`,
   `.bmp`, `.ico`) are compressed with ZIP Deflate.
+- **EPUB books** use ZIP STORE because the book already contains a compressed
+  archive. Both EPUB and TXT keep their original bytes. The importer rebuilds
+  the book index from those bytes, including the EPUB cover and chapters.
 - **Pre-compressed media** (`.webp`, `.jpg`, `.jpeg`, `.png`, `.gif`, `.avif`,
   `.heic`, `.heif`, and the audio and video formats listed below) are stored with
   ZIP STORE (`CompressionType.none`) to avoid redundant CPU work during export
@@ -94,7 +99,7 @@ notebook.moyue (ZIP)
   - `archive_path`: safe archive path under `docs/` pointing to an existing file.
   - `logical_path`: visible relative path (allows duplicate names in the same
     folder because physical files live under distinct `archive_path`s).
-  - `kind`: `markdown` or `html`.
+  - `kind`: `markdown`, `html`, `epub`, or `txt`.
   - Optional metadata preserved across export/import: `sha256`, `created_at`
     (epoch ms), `edited_at` (epoch ms), `origin` (`created` | `imported`),
     `source_url`.
@@ -116,6 +121,8 @@ notebook.moyue (ZIP)
     All declared paths are still strictly validated against traversal.
   - Missing document files or a missing primary document remain import errors.
 - A package must contain at least two files including `meta.json`.
+- Only a `.moyue` package can include `.epub` and `.txt` entries directly
+  under `docs/`. The ordinary ZIP importer keeps its existing file type rules.
 - Allowed archive file extensions: `meta.json`, `.md`, `.html`, `.htm`, `.css`,
   `.js`, images (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `avif`, `heic`,
   `heif`, `bmp`, `ico`), audio (`mp3`, `m4a`, `aac`, `wav`, `flac`, `ogg`,

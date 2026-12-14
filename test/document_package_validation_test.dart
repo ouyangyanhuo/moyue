@@ -41,6 +41,32 @@ void main() {
     );
   });
 
+  test('电子书包内路径仅允许在 .moyue 的 docs 目录', () async {
+    for (final (name, path) in [
+      ('books.zip', 'docs/d1.epub'),
+      ('books.zip', 'docs/d1.txt'),
+      ('books.moyue', 'blobs/d1.epub'),
+      ('books.moyue', 'd1.txt'),
+    ]) {
+      final archive = Archive()
+        ..addFile(ArchiveFile.string('meta.json', '{}'))
+        ..addFile(ArchiveFile.string(path, 'test'));
+      await expectLater(
+        DocumentPackageService().importFile(
+          name,
+          ZipEncoder().encodeBytes(archive),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains(path),
+          ),
+        ),
+      );
+    }
+  });
+
   test('外层文件扩展名只允许 zip、moyue、md、html 和 htm', () async {
     await expectLater(
       DocumentPackageService().importFile(
