@@ -12,7 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class MoyueGuidePreferences {
   MoyueGuidePreferences._();
 
-  static const int homeGuideVersion = 1;
+  static const int homeGuideVersion = 2;
   static const int epubGuideVersion = 1;
 
   static const String _homeKey = 'moyue_guide_version_home';
@@ -81,11 +81,11 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
 
   late final AnimationController _fadeController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 220),
+    duration: const Duration(milliseconds: 360),
   );
   late final AnimationController _morphController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 280),
+    duration: const Duration(milliseconds: 520),
     value: 1.0,
   );
 
@@ -238,7 +238,10 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
               );
               final stemOpacity = !flippedSide
                   ? spotOpacity
-                  : ((t - 0.55) / 0.45).clamp(0.0, 1.0) * spotOpacity;
+                  : ((t - 0.58) / 0.42).clamp(0.0, 1.0) * spotOpacity;
+              final cardReveal = (!flippedSide || inkMode || reduced)
+                  ? 1.0
+                  : ((t - 0.12) / 0.88).clamp(0.0, 1.0);
               final activeAnchorSpot = flippedSide ? _toSpot : spot;
 
               final card = _GuideSurfaceCard(
@@ -251,7 +254,7 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
                     AnimatedSwitcher(
                       duration: (inkMode || reduced)
                           ? Duration.zero
-                          : const Duration(milliseconds: 180),
+                          : const Duration(milliseconds: 320),
                       child: Column(
                         key: ValueKey<int>(_step),
                         mainAxisSize: MainAxisSize.min,
@@ -376,6 +379,19 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
                     )
                   : null;
 
+              final animatedCard = cardReveal >= 0.999
+                  ? card
+                  : Opacity(
+                      opacity: cardReveal,
+                      child: Transform.translate(
+                        offset: Offset(
+                          0,
+                          (placeBelow ? -14.0 : 14.0) * (1.0 - cardReveal),
+                        ),
+                        child: card,
+                      ),
+                    );
+
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -415,14 +431,14 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
                       left: sideMargin,
                       right: sideMargin,
                       top: cardTop,
-                      child: Center(child: card),
+                      child: Center(child: animatedCard),
                     )
                   else if (placeAbove && cardBottom != null)
                     Positioned(
                       left: sideMargin,
                       right: sideMargin,
                       bottom: cardBottom,
-                      child: Center(child: card),
+                      child: Center(child: animatedCard),
                     )
                   else
                     Positioned.fill(
@@ -430,7 +446,7 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
                         padding: const EdgeInsets.symmetric(
                           horizontal: sideMargin,
                         ),
-                        child: Center(child: card),
+                        child: Center(child: animatedCard),
                       ),
                     ),
                 ],
