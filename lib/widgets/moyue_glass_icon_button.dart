@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -19,6 +20,7 @@ class MoyueGlassIconButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     required this.semanticLabel,
+    this.onLongPress,
     this.size = 44,
     this.useOwnLayer = true,
     this.settings,
@@ -28,6 +30,7 @@ class MoyueGlassIconButton extends StatelessWidget {
 
   final Widget icon;
   final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
   final String semanticLabel;
   final double size;
   final bool useOwnLayer;
@@ -64,6 +67,12 @@ class MoyueGlassIconButton extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onPressed,
+            onLongPress: onLongPress == null
+                ? null
+                : () {
+                    HapticFeedback.mediumImpact();
+                    onLongPress!();
+                  },
             child: SizedBox(
               width: size,
               height: size,
@@ -139,7 +148,20 @@ class MoyueGlassIconButton extends StatelessWidget {
           size: size * 0.5,
           shadows: enabled ? iconShadows : null,
         ),
-        child: icon,
+        child: onLongPress == null || !enabled
+            ? icon
+            : SizedBox(
+                width: size,
+                height: size,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onLongPress: () {
+                    HapticFeedback.mediumImpact();
+                    onLongPress!();
+                  },
+                  child: Center(child: icon),
+                ),
+              ),
       ),
     );
   }

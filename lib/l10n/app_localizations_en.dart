@@ -1593,4 +1593,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchArticles => 'Search articles';
+
+  @override
+  String get importSucceeded => 'Imported successfully';
+
+  @override
+  String importMultipleSucceeded(int count) {
+    return 'Imported $count files';
+  }
+
+  @override
+  String importPartiallySucceeded(int succeeded, int failed) {
+    return 'Imported $succeeded, failed $failed';
+  }
+
+  @override
+  String get importFailedPlain => 'Import failed';
+
+  @override
+  String importingFilesProgress(int current, int total) {
+    return 'Importing ($current/$total)…';
+  }
 }

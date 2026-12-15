@@ -49,69 +49,107 @@ Future<void> _pickAndImport(
   final l10n = context.l10n;
   try {
     // Android SAF can hide Markdown files when a MIME filter is applied.
-    final file = await FilePicker.pickFile(type: FileType.any);
-    if (file == null || !context.mounted) return;
-    final extension = DocumentImportPolicy.supportedExtensionOf(file.name);
-    if (extension == null) {
-      await _showUnsupportedImportDialog(context, file.name);
-      return;
-    }
-    final isPackage = DocumentImportPolicy.packageExtensions.contains(extension);
-    final showProgress = isPackage || extension == 'epub';
-    if (showProgress) {
-      showMoyueSnackBar(
-        context,
-        isPackage ? l10n.importingPackage : l10n.importingBook,
-        autoDismiss: false,
-        owner: toastOwner,
-      );
-      await Future<void>.delayed(Duration.zero);
-    }
+    final files = await FilePicker.pickFiles(type: FileType.any);
+    if (files.isEmpty || !context.mounted) return;
 
     final storage = MoyueStorageService.instance;
-    final ReadingDocument document;
+    final total = files.length;
+    final isBatch = total > 1;
+    var showingProgress = false;
+    var succeeded = 0;
+    var failed = 0;
+    ReadingDocument? singleImported;
+
     try {
-      final length = await file.length();
-      // Unknown or large archives use the bounded streaming path.
-      if (isPackage && (length == null || length >= 64 * 1024)) {
-        final path = kIsWeb ? null : file.path;
-        document = await storage.importArchive(
-          fileName: file.name,
-          path: path,
-          input: path == null ? file.readAsByteStream() : const Stream.empty(),
-          folder: folder,
-          logicalDirectory: logicalDirectory,
-        );
-      } else {
-        if (length != null) DocumentImportPolicy.checkSize(extension, length);
-        final bytes = await file.readAsBytes();
-        if (length != bytes.length) {
-          DocumentImportPolicy.checkSize(extension, bytes.length);
+      for (var i = 0; i < total; i++) {
+        final file = files[i];
+        final extension = DocumentImportPolicy.supportedExtensionOf(file.name);
+        if (extension == null) {
+          failed++;
+          continue;
         }
-        document = await storage.importDocumentPackage(
-          fileName: file.name,
-          bytes: bytes,
-          folder: folder,
-          logicalDirectory: logicalDirectory,
+        final isPackage = DocumentImportPolicy.packageExtensions.contains(
+          extension,
         );
+        final needProgress = isBatch || isPackage || extension == 'epub';
+        if (needProgress && context.mounted) {
+          showingProgress = true;
+          showMoyueSnackBar(
+            context,
+            isBatch
+                ? l10n.importingFilesProgress(i + 1, total)
+                : isPackage
+                ? l10n.importingPackage
+                : l10n.importingBook,
+            autoDismiss: false,
+            owner: toastOwner,
+          );
+          await Future<void>.delayed(Duration.zero);
+        }
+        try {
+          final length = await file.length();
+          final ReadingDocument document;
+          // Unknown or large archives use the bounded streaming path.
+          if (isPackage && (length == null || length >= 64 * 1024)) {
+            final path = kIsWeb ? null : file.path;
+            document = await storage.importArchive(
+              fileName: file.name,
+              path: path,
+              input: path == null
+                  ? file.readAsByteStream()
+                  : const Stream.empty(),
+              folder: folder,
+              logicalDirectory: logicalDirectory,
+            );
+          } else {
+            if (length != null) DocumentImportPolicy.checkSize(extension, length);
+            final bytes = await file.readAsBytes();
+            if (length != bytes.length) {
+              DocumentImportPolicy.checkSize(extension, bytes.length);
+            }
+            document = await storage.importDocumentPackage(
+              fileName: file.name,
+              bytes: bytes,
+              folder: folder,
+              logicalDirectory: logicalDirectory,
+            );
+          }
+          succeeded++;
+          if (!isBatch) singleImported = document;
+        } on Object catch (error, stack) {
+          failed++;
+          logMoyueFailure('Import document', error, stack);
+        }
       }
     } finally {
-      if (showProgress) dismissMoyueOverlayMessage(owner: toastOwner);
+      if (showingProgress) dismissMoyueOverlayMessage(owner: toastOwner);
     }
-    // Folder pages already reload from the storage notification.
-    if (folder != null || !context.mounted) return;
+
+    if (!context.mounted) return;
+    final String summary;
+    if (succeeded == 0) {
+      summary = l10n.importFailedPlain;
+    } else if (failed > 0) {
+      summary = l10n.importPartiallySucceeded(succeeded, failed);
+    } else if (succeeded == 1) {
+      summary = l10n.importSucceeded;
+    } else {
+      summary = l10n.importMultipleSucceeded(succeeded);
+    }
+    showMoyueSnackBar(context, summary);
+
+    // Folder pages already reload from the storage notification; multi-file
+    // imports stay on the list so the user sees all imported items and toast.
+    if (folder != null || singleImported == null || failed > 0) return;
     await Navigator.of(context).push(
-      document.kind.usesBookReader
-          ? bookReaderRoute(context, document)
-          : readerDetailRoute(context, document),
+      singleImported.kind.usesBookReader
+          ? bookReaderRoute(context, singleImported)
+          : readerDetailRoute(context, singleImported),
     );
   } on Object catch (error, stack) {
     logMoyueFailure('Import document', error, stack);
     if (context.mounted) {
-      showMoyueSnackBar(
-        context,
-        l10n.importFailed(documentFailureMessage(context, error)),
-      );
+      showMoyueSnackBar(context, l10n.importFailedPlain);
     }
   }
 }
@@ -556,18 +594,6 @@ class _ReorderInsertionOverlay extends StatelessWidget {
       ],
     );
   }
-}
-
-Future<void> _showUnsupportedImportDialog(
-  BuildContext context,
-  String fileName,
-) async {
-  final l10n = context.l10n;
-  showMoyueSnackBar(
-    context,
-    '${l10n.unsupportedImportFileDescription(fileName)} ${l10n.chooseSupportedDocument}',
-    title: l10n.unsupportedImportFileTitle,
-  );
 }
 
 class _DocumentListProgress {
@@ -1267,6 +1293,8 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   Future<void> showAddMenu() => _showAddMenu();
+
+  Future<void> createMarkdown() => _createMarkdown();
 
   void _selectForDrag(ReadingDocument document) {
     setState(() {
@@ -2411,6 +2439,7 @@ class _FolderPageState extends State<_FolderPage>
                       ? l10n.selectedItemActions
                       : l10n.newOrImportDocument,
                   onAction: _selecting ? _showSelectionActions : _showAddMenu,
+                  onActionLongPress: _selecting ? null : _createMarkdown,
                   // 根文件夹与任意深度的嵌套子文件夹均支持点击标题重命名。
                   onTitleTap: _selecting ? null : _renameFolder,
                 ),

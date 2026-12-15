@@ -494,6 +494,8 @@ class _MoyueShellState extends State<MoyueShell> {
               selectedIndex: _selectedIndex,
               onTabSelected: _selectTab,
               onPrimaryAction: _invokePrimaryAction,
+              onPrimaryLongPress:
+                  _selectedIndex == 0 ? _invokePrimaryLongPress : null,
             ),
           )
         : Material(
@@ -568,10 +570,22 @@ class _MoyueShellState extends State<MoyueShell> {
                         ? Duration.zero
                         : const Duration(milliseconds: 300),
                     extraButton: GlassTabBarExtraButton(
-                      icon: _MorphingActionIcon(
-                        icon: _selectedIndex == 2
-                            ? Icons.info_outline_rounded
-                            : Icons.add_rounded,
+                      icon: SizedBox(
+                        width: 64,
+                        height: 64,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onLongPress: _selectedIndex == 0
+                              ? _invokePrimaryLongPress
+                              : null,
+                          child: Center(
+                            child: _MorphingActionIcon(
+                              icon: _selectedIndex == 2
+                                  ? Icons.info_outline_rounded
+                                  : Icons.add_rounded,
+                            ),
+                          ),
+                        ),
                       ),
                       label: switch (_selectedIndex) {
                         0 => l10n.createOrImport,
@@ -652,6 +666,12 @@ class _MoyueShellState extends State<MoyueShell> {
       _settingsKey.currentState?.showAbout();
     }
   }
+
+  void _invokePrimaryLongPress() {
+    if (_selectedIndex != 0) return;
+    HapticFeedback.mediumImpact();
+    _libraryKey.currentState?.createMarkdown();
+  }
 }
 
 class _InkScrollBehavior extends MaterialScrollBehavior {
@@ -676,12 +696,14 @@ class _InkBottomNavigationBar extends StatelessWidget {
     required this.selectedIndex,
     required this.onTabSelected,
     required this.onPrimaryAction,
+    this.onPrimaryLongPress,
     super.key,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onTabSelected;
   final VoidCallback onPrimaryAction;
+  final VoidCallback? onPrimaryLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -787,6 +809,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
                       ),
                       child: InkWell(
                         onTap: onPrimaryAction,
+                        onLongPress: onPrimaryLongPress,
                         borderRadius: BorderRadius.circular(4),
                         child: SizedBox(
                           width: 42,

@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:markdown/markdown.dart' as md;
@@ -192,6 +192,77 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   bool _documentLoadFailed = false;
   int _contentLoadGeneration = 0;
   bool _inkMode = false;
+  Future<void> _checkboxSaveChain = Future<void>.value();
+
+  void _toggleMarkdownTaskCheckbox(int charOffset, bool checked) {
+    if (widget.readOnly || _document.kind != DocumentKind.markdown) return;
+    final content = _document.content;
+    if (charOffset < 0 || charOffset >= content.length) return;
+    final currentChar = content[charOffset];
+    if (currentChar != ' ' && currentChar != 'x' && currentChar != 'X') return;
+    final nextChar = checked ? 'x' : ' ';
+    if ((currentChar != ' ') == checked) return;
+
+    final docId = _document.id;
+    final nextContent = content.replaceRange(charOffset, charOffset + 1, nextChar);
+    final nextHash = readingContentFingerprint(nextContent);
+    HapticFeedback.selectionClick();
+    setState(() {
+      _document = _document.copyWith(
+        content: nextContent,
+        contentFingerprint: nextHash,
+      );
+      _contentHash = nextHash;
+      if (_chunkDocument != null) {
+        _chunkDocument = _chunkDocument!.replaceCharInChunk(charOffset, nextChar);
+        _chunkedContent = nextContent;
+      }
+    });
+
+    _checkboxSaveChain = _checkboxSaveChain.then((_) async {
+      if (!mounted || _document.id != docId) return;
+      try {
+        final saved = await MoyueStorageService.instance.saveDocument(
+          title: _document.title,
+          content: _document.content,
+          kind: DocumentKind.markdown,
+          existingDocument: _document,
+        );
+        if (mounted &&
+            _document.id == saved.id &&
+            _document.content == saved.content) {
+          _document = saved;
+        }
+      } on Object catch (error, stack) {
+        logMoyueFailure('Toggle Markdown checkbox', error, stack);
+        if (!mounted || _document.id != docId) return;
+        final reverted = _document.content;
+        if (charOffset < reverted.length && reverted[charOffset] == nextChar) {
+          final restored = reverted.replaceRange(
+            charOffset,
+            charOffset + 1,
+            currentChar,
+          );
+          final restoredHash = readingContentFingerprint(restored);
+          setState(() {
+            _document = _document.copyWith(
+              content: restored,
+              contentFingerprint: restoredHash,
+            );
+            _contentHash = restoredHash;
+            if (_chunkDocument != null) {
+              _chunkDocument = _chunkDocument!.replaceCharInChunk(
+                charOffset,
+                currentChar,
+              );
+              _chunkedContent = restored;
+            }
+          });
+        }
+        showMoyueSnackBar(context, documentFailureMessage(context, error));
+      }
+    });
+  }
 
   void _prepareMarkdownChunks() {
     final renderingMode = DisplayPreferencesScope.maybeOf(
@@ -783,6 +854,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               chunkedMarkdownKey: _chunkedMarkdownKey,
               initialChunkIndex: _initialChunkIndex,
               onInteractiveTap: _suppressChromeToggle,
+              onToggleTaskCheckbox: widget.readOnly
+                  ? null
+                  : _toggleMarkdownTaskCheckbox,
               onSelectionChanged: _markdownSelectionChanged,
               clearAfterCopy: _expandedMarkdownSelection,
               renderingMode: renderingMode,
@@ -2470,6 +2544,7 @@ class _MarkdownDocument extends StatelessWidget {
     this.chunkedMarkdownKey,
     this.initialChunkIndex = 0,
     this.onInteractiveTap,
+    this.onToggleTaskCheckbox,
     this.onSelectionChanged,
   });
   final String data;
@@ -2487,6 +2562,7 @@ class _MarkdownDocument extends StatelessWidget {
   final GlobalKey<ChunkedMarkdownViewState>? chunkedMarkdownKey;
   final int initialChunkIndex;
   final VoidCallback? onInteractiveTap;
+  final void Function(int charOffset, bool checked)? onToggleTaskCheckbox;
   final ValueChanged<bool>? onSelectionChanged;
 
   @override
@@ -2553,6 +2629,91 @@ class _MarkdownDocument extends StatelessWidget {
       unawaited(media.openLink(context, uri, title: text));
     }
 
+    MarkdownCheckboxBuilder buildCheckboxBuilder(
+      String source, {
+      int baseOffset = 0,
+    }) {
+      final toggle = onToggleTaskCheckbox;
+      final offsets = toggle == null
+          ? const <int>[]
+          : _findMarkdownTaskCheckboxOffsets(source, baseOffset: baseOffset);
+      final palette = moyueMarkdownPaletteOf(context);
+      final inkMode =
+          DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+      final reducedMotion = moyueReduceMotionOf(context);
+      final baseFontSize = styleSheet.p?.fontSize ?? 17.0;
+      final scaledFontSize = MediaQuery.textScalerOf(
+        context,
+      ).scale(baseFontSize);
+      final boxSize = (scaledFontSize * 1.02).clamp(16.0, 26.0);
+      final hitHeight = boxSize + 10.0;
+      final checkColor = inkMode
+          ? palette.surface
+          : (ThemeData.estimateBrightnessForColor(palette.accent) ==
+                    Brightness.dark
+                ? Colors.white
+                : const Color(0xFF1A1A1A));
+      final fillColor = inkMode ? palette.heading : palette.accent;
+      final borderColor = inkMode
+          ? palette.heading
+          : palette.mutedForeground.withValues(alpha: 0.65);
+      final uncheckedFill = inkMode
+          ? Colors.transparent
+          : palette.foreground.withValues(alpha: 0.03);
+      final radius = BorderRadius.circular(
+        inkMode ? 2.5 : (boxSize * 0.28).clamp(4.0, 6.5),
+      );
+      final duration = (inkMode || reducedMotion)
+          ? Duration.zero
+          : const Duration(milliseconds: 140);
+      var cursor = 0;
+      return (bool checked) {
+        final offset = toggle != null && cursor < offsets.length
+            ? offsets[cursor++]
+            : null;
+        final box = AnimatedContainer(
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          width: boxSize,
+          height: boxSize,
+          decoration: BoxDecoration(
+            color: checked ? fillColor : uncheckedFill,
+            borderRadius: radius,
+            border: Border.all(
+              color: checked ? fillColor : borderColor,
+              width: inkMode ? 1.5 : 1.4,
+            ),
+          ),
+          child: checked
+              ? CustomPaint(painter: _TaskCheckmarkPainter(checkColor))
+              : null,
+        );
+        return Baseline(
+          baseline: hitHeight / 2 + scaledFontSize * 0.36,
+          baselineType: TextBaseline.alphabetic,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: offset == null
+                ? null
+                : () {
+                    onInteractiveTap?.call();
+                    toggle!(offset, !checked);
+                  },
+            child: SizedBox(
+              height: hitHeight,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 9),
+                  child: box,
+                ),
+              ),
+            ),
+          ),
+        );
+      };
+    }
+
     final markdown = switch (renderingMode) {
       MarkdownRenderingMode.segmented
           when chunkDocument != null && chunkDocument!.isMultiChunk =>
@@ -2568,6 +2729,10 @@ class _MarkdownDocument extends StatelessWidget {
           inlineSyntaxes: inlineSyntaxes,
           buildersForChunk: (chunk) =>
               buildElementBuilders(headingStartIndex: chunk.firstHeadingIndex),
+          checkboxBuilderForChunk: (chunk) => buildCheckboxBuilder(
+            chunk.text,
+            baseOffset: chunk.startChar,
+          ),
           imageBuilder: imageBuilder,
           onTapLink: onTapLink,
           initialSectionIndex: initialChunkIndex,
@@ -2588,6 +2753,7 @@ class _MarkdownDocument extends StatelessWidget {
           bottomInset,
         ),
         builders: buildElementBuilders(),
+        checkboxBuilder: buildCheckboxBuilder(data),
         imageBuilder: imageBuilder,
         onTapLink: onTapLink,
         styleSheet: styleSheet,
@@ -2609,6 +2775,7 @@ class _MarkdownDocument extends StatelessWidget {
           blockSyntaxes: blockSyntaxes,
           inlineSyntaxes: inlineSyntaxes,
           builders: buildElementBuilders(),
+          checkboxBuilder: buildCheckboxBuilder(data),
           imageBuilder: imageBuilder,
           onTapLink: onTapLink,
           styleSheet: styleSheet,
@@ -2929,4 +3096,94 @@ class _ReaderTextScaleScope extends StatelessWidget {
       child: child,
     );
   }
+}
+
+final RegExp _kTaskQuotePrefix = RegExp(r'^(?:[ \t]{0,3}>[ \t]?)*');
+final RegExp _kTaskFenceLine = RegExp(r'^[ \t]{0,3}(`{3,}|~{3,})');
+final RegExp _kTaskListMarker = RegExp(
+  r'^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)([ xX])\](?:[ \t]|$)',
+);
+final RegExp _kAnyListMarker = RegExp(r'^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+');
+
+/// Finds the exact character offset of each task-list checkbox state character
+/// (`' '`, `'x'`, `'X'`) in [source], matching GFM list order while skipping
+/// fenced and top-level indented code blocks.
+List<int> _findMarkdownTaskCheckboxOffsets(String source, {int baseOffset = 0}) {
+  final offsets = <int>[];
+  String? fenceChar;
+  var fenceLen = 0;
+  var inList = false;
+  var pos = 0;
+  final length = source.length;
+  while (pos < length) {
+    final nl = source.indexOf('\n', pos);
+    final rawEnd = nl < 0 ? length : nl;
+    final lineEnd = rawEnd > pos && source.codeUnitAt(rawEnd - 1) == 0x0D
+        ? rawEnd - 1
+        : rawEnd;
+    final line = source.substring(pos, lineEnd);
+    final quoteLen = _kTaskQuotePrefix.firstMatch(line)?.end ?? 0;
+    final body = line.substring(quoteLen);
+
+    if (fenceChar != null) {
+      final close = _kTaskFenceLine.firstMatch(body);
+      if (close != null &&
+          close.group(1)![0] == fenceChar &&
+          close.group(1)!.length >= fenceLen &&
+          body.substring(close.end).trim().isEmpty) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+    } else {
+      final open = _kTaskFenceLine.firstMatch(body);
+      if (open != null) {
+        fenceChar = open.group(1)![0];
+        fenceLen = open.group(1)!.length;
+        inList = false;
+      } else if (body.trim().isEmpty) {
+        inList = false;
+      } else {
+        final isIndentedCode =
+            !inList && (body.startsWith('    ') || body.startsWith('\t'));
+        if (!isIndentedCode) {
+          final task = _kTaskListMarker.firstMatch(body);
+          if (task != null) {
+            offsets.add(baseOffset + pos + quoteLen + task.group(1)!.length);
+            inList = true;
+          } else if (_kAnyListMarker.hasMatch(body)) {
+            inList = true;
+          } else if (!body.startsWith('  ') && !body.startsWith('\t')) {
+            inList = false;
+          }
+        }
+      }
+    }
+    pos = nl < 0 ? length : nl + 1;
+  }
+  return offsets;
+}
+
+class _TaskCheckmarkPainter extends CustomPainter {
+  const _TaskCheckmarkPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (size.width * 0.125).clamp(1.7, 2.4)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = Path()
+      ..moveTo(size.width * 0.24, size.height * 0.52)
+      ..lineTo(size.width * 0.43, size.height * 0.71)
+      ..lineTo(size.width * 0.77, size.height * 0.31);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_TaskCheckmarkPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

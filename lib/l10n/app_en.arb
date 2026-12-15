@@ -530,5 +530,27 @@
       "count": {"type": "int"}
     }
   },
-  "searchArticles": "Search articles"
+  "searchArticles": "Search articles",
+  "importSucceeded": "Imported successfully",
+  "importMultipleSucceeded": "Imported {count} files",
+  "@importMultipleSucceeded": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "importPartiallySucceeded": "Imported {succeeded}, failed {failed}",
+  "@importPartiallySucceeded": {
+    "placeholders": {
+      "succeeded": {"type": "int"},
+      "failed": {"type": "int"}
+    }
+  },
+  "importFailedPlain": "Import failed",
+  "importingFilesProgress": "Importing ({current}/{total})…",
+  "@importingFilesProgress": {
+    "placeholders": {
+      "current": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  }
 }

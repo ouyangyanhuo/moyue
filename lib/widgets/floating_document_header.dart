@@ -102,6 +102,7 @@ class FloatingDocumentHeader extends StatefulWidget {
     this.actionIcon,
     this.actionLabel,
     this.onAction,
+    this.onActionLongPress,
     this.actionKey,
     this.actionIconSize,
     this.actionColor,
@@ -131,6 +132,7 @@ class FloatingDocumentHeader extends StatefulWidget {
   final IconData? actionIcon;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final VoidCallback? onActionLongPress;
   final Key? actionKey;
   final double? actionIconSize;
   final Color? actionColor;
@@ -313,6 +315,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                       ),
                       semanticLabel: widget.actionLabel ?? '',
                       onPressed: widget.onAction,
+                      onLongPress: widget.onActionLongPress,
                       useOwnLayer: widget.useOwnLayer,
                       settings: moyueGlassSettings(context),
                       size: FloatingDocumentHeader._buttonSize,

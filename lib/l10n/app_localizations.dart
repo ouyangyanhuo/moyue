@@ -2893,6 +2893,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Search articles'**
   String get searchArticles;
+
+  /// No description provided for @importSucceeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported successfully'**
+  String get importSucceeded;
+
+  /// No description provided for @importMultipleSucceeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {count} files'**
+  String importMultipleSucceeded(int count);
+
+  /// No description provided for @importPartiallySucceeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {succeeded}, failed {failed}'**
+  String importPartiallySucceeded(int succeeded, int failed);
+
+  /// No description provided for @importFailedPlain.
+  ///
+  /// In en, this message translates to:
+  /// **'Import failed'**
+  String get importFailedPlain;
+
+  /// No description provided for @importingFilesProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Importing ({current}/{total})…'**
+  String importingFilesProgress(int current, int total);
 }
 
 class _AppLocalizationsDelegate

@@ -1508,4 +1508,25 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get searchArticles => '搜索文章';
+
+  @override
+  String get importSucceeded => '成功导入';
+
+  @override
+  String importMultipleSucceeded(int count) {
+    return '成功导入 $count 个';
+  }
+
+  @override
+  String importPartiallySucceeded(int succeeded, int failed) {
+    return '成功导入 $succeeded 个，失败 $failed 个';
+  }
+
+  @override
+  String get importFailedPlain => '导入失败';
+
+  @override
+  String importingFilesProgress(int current, int total) {
+    return '正在导入 ($current/$total)…';
+  }
 }

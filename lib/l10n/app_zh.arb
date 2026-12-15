@@ -528,5 +528,27 @@
       "count": {"type": "int"}
     }
   },
-  "searchArticles": "搜索文章"
+  "searchArticles": "搜索文章",
+  "importSucceeded": "成功导入",
+  "importMultipleSucceeded": "成功导入 {count} 个",
+  "@importMultipleSucceeded": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "importPartiallySucceeded": "成功导入 {succeeded} 个，失败 {failed} 个",
+  "@importPartiallySucceeded": {
+    "placeholders": {
+      "succeeded": {"type": "int"},
+      "failed": {"type": "int"}
+    }
+  },
+  "importFailedPlain": "导入失败",
+  "importingFilesProgress": "正在导入 ({current}/{total})…",
+  "@importingFilesProgress": {
+    "placeholders": {
+      "current": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  }
 }

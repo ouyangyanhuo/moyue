@@ -88,6 +88,29 @@ class MarkdownChunkDocument {
     final charPos = chunk.startChar + chunk.charLength * intra;
     return (charPos / totalChars).clamp(0.0, 1.0);
   }
+
+  /// Returns a new [MarkdownChunkDocument] with a single character at
+  /// [charOffset] replaced in-place (preserving chunk bounds & scroll anchor).
+  MarkdownChunkDocument replaceCharInChunk(int charOffset, String replacement) {
+    assert(replacement.length == 1);
+    if (chunks.isEmpty || charOffset < 0 || charOffset >= totalChars) {
+      return this;
+    }
+    final idx = chunkIndexForCharOffset(charOffset);
+    final chunk = chunks[idx];
+    final local = charOffset - chunk.startChar;
+    if (local < 0 || local >= chunk.text.length) return this;
+    final nextChunks = List<MarkdownChunk>.of(chunks);
+    nextChunks[idx] = MarkdownChunk(
+      index: chunk.index,
+      text: chunk.text.replaceRange(local, local + 1, replacement),
+      renderText: chunk.renderText.replaceRange(local, local + 1, replacement),
+      startChar: chunk.startChar,
+      endChar: chunk.endChar,
+      firstHeadingIndex: chunk.firstHeadingIndex,
+    );
+    return MarkdownChunkDocument(chunks: nextChunks, totalChars: totalChars);
+  }
 }
 
 /// Splits [source] into lazily-renderable top-level Markdown chunks in O(N)
