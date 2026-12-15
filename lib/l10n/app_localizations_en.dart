@@ -1603,95 +1603,94 @@ class AppLocalizationsEn extends AppLocalizations {
   String get guideSkip => 'Skip';
 
   @override
-  String get guidePrevious => 'Previous';
+  String get guidePrevious => 'Back';
 
   @override
   String get guideNext => 'Next';
 
   @override
-  String get guideStartUsing => 'Get started';
+  String get guideStartUsing => 'Done';
 
   @override
   String get guideGotIt => 'Got it';
 
   @override
-  String get guideHomeCreateTitle => 'Create and quick write';
+  String get guideHomeCreateTitle => 'Create & import';
 
   @override
   String get guideHomeCreateBody =>
-      'The add button supports both tap and long press, including inside folders.';
+      'Tap or long press the add button. Works inside folders too.';
 
   @override
   String get guideHomeTapTag => 'Tap';
 
   @override
-  String get guideHomeTapDesc =>
-      'Create documents, folders, or batch import files';
+  String get guideHomeTapDesc => 'New document, folder, or batch import';
 
   @override
-  String get guideHomeLongPressTag => 'Long press';
+  String get guideHomeLongPressTag => 'Hold';
 
   @override
-  String get guideHomeLongPressDesc => 'Open the Markdown editor directly';
+  String get guideHomeLongPressDesc => 'Open Markdown editor directly';
 
   @override
-  String get guideHomeSelectTitle => 'Long press to select and drag';
+  String get guideHomeSelectTitle => 'Hold to select';
 
   @override
   String get guideHomeSelectBody =>
-      'Long press any file or folder to select it, tap more to multi-select, or keep holding to drag.';
+      'Long press any item to select, tap more to multi-select, or keep holding to drag.';
 
   @override
   String get guideHomeSelectSampleDoc => 'Reading list';
 
   @override
-  String get guideHomeSelectHintLeft => 'Long press to select or drag';
+  String get guideHomeSelectHintLeft =>
+      'Drag to the bottom bar to move or delete';
 
   @override
-  String get guideHomeSelectHintRight => 'Drop at bottom to move or delete';
+  String get guideHomeSelectHintRight => '';
 
   @override
-  String get guideHomeDragTitle => 'Drag to file and reorder';
+  String get guideHomeDragTitle => 'Drag to organize';
 
   @override
   String get guideHomeDragBody =>
-      'Drop files onto a folder to move them in, or between items to reorder. Tap a folder title to rename it.';
+      'Drop onto a folder to file it, or between items to reorder.';
 
   @override
   String get guideHomeDragSampleFolder => 'Reading notes';
 
   @override
-  String get guideHomeDragDropBadge => 'Drop here';
+  String get guideHomeDragDropBadge => 'Move in';
 
   @override
-  String get guideHomeDragArrowHint =>
-      'Drop into folder, or between rows to reorder';
+  String get guideHomeDragArrowHint => '';
 
   @override
   String get guideHomeDragSampleBook => 'Walden';
 
   @override
-  String get guideHomeDragDragging => 'Dragging';
+  String get guideHomeDragDragging => 'Drop to file';
 
   @override
   String get guideEpubPrevTitle => 'Previous';
 
   @override
-  String get guideEpubPrevDesc => 'Tap left or swipe right';
+  String get guideEpubPrevDesc => 'Tap or swipe right';
 
   @override
   String get guideEpubMenuTitle => 'Toolbar';
 
   @override
-  String get guideEpubMenuDesc => 'Tap center to show or hide controls';
+  String get guideEpubMenuDesc => 'Tap center to toggle';
 
   @override
   String get guideEpubNextTitle => 'Next';
 
   @override
-  String get guideEpubNextDesc => 'Tap right or swipe left';
+  String get guideEpubNextDesc => 'Tap or swipe left';
 
   @override
   String get guideEpubFooterTip =>
-      'Use the bottom bar for contents, bookmarks, typography, and scrubbing pages';
+      'Use the bottom bar for contents, bookmarks, layout, and progress';
 }

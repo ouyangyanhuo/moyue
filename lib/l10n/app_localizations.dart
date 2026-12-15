@@ -2909,7 +2909,7 @@ abstract class AppLocalizations {
   /// No description provided for @guidePrevious.
   ///
   /// In en, this message translates to:
-  /// **'Previous'**
+  /// **'Back'**
   String get guidePrevious;
 
   /// No description provided for @guideNext.
@@ -2921,7 +2921,7 @@ abstract class AppLocalizations {
   /// No description provided for @guideStartUsing.
   ///
   /// In en, this message translates to:
-  /// **'Get started'**
+  /// **'Done'**
   String get guideStartUsing;
 
   /// No description provided for @guideGotIt.
@@ -2933,13 +2933,13 @@ abstract class AppLocalizations {
   /// No description provided for @guideHomeCreateTitle.
   ///
   /// In en, this message translates to:
-  /// **'Create and quick write'**
+  /// **'Create & import'**
   String get guideHomeCreateTitle;
 
   /// No description provided for @guideHomeCreateBody.
   ///
   /// In en, this message translates to:
-  /// **'The add button supports both tap and long press, including inside folders.'**
+  /// **'Tap or long press the add button. Works inside folders too.'**
   String get guideHomeCreateBody;
 
   /// No description provided for @guideHomeTapTag.
@@ -2951,31 +2951,31 @@ abstract class AppLocalizations {
   /// No description provided for @guideHomeTapDesc.
   ///
   /// In en, this message translates to:
-  /// **'Create documents, folders, or batch import files'**
+  /// **'New document, folder, or batch import'**
   String get guideHomeTapDesc;
 
   /// No description provided for @guideHomeLongPressTag.
   ///
   /// In en, this message translates to:
-  /// **'Long press'**
+  /// **'Hold'**
   String get guideHomeLongPressTag;
 
   /// No description provided for @guideHomeLongPressDesc.
   ///
   /// In en, this message translates to:
-  /// **'Open the Markdown editor directly'**
+  /// **'Open Markdown editor directly'**
   String get guideHomeLongPressDesc;
 
   /// No description provided for @guideHomeSelectTitle.
   ///
   /// In en, this message translates to:
-  /// **'Long press to select and drag'**
+  /// **'Hold to select'**
   String get guideHomeSelectTitle;
 
   /// No description provided for @guideHomeSelectBody.
   ///
   /// In en, this message translates to:
-  /// **'Long press any file or folder to select it, tap more to multi-select, or keep holding to drag.'**
+  /// **'Long press any item to select, tap more to multi-select, or keep holding to drag.'**
   String get guideHomeSelectBody;
 
   /// No description provided for @guideHomeSelectSampleDoc.
@@ -2987,25 +2987,25 @@ abstract class AppLocalizations {
   /// No description provided for @guideHomeSelectHintLeft.
   ///
   /// In en, this message translates to:
-  /// **'Long press to select or drag'**
+  /// **'Drag to the bottom bar to move or delete'**
   String get guideHomeSelectHintLeft;
 
   /// No description provided for @guideHomeSelectHintRight.
   ///
   /// In en, this message translates to:
-  /// **'Drop at bottom to move or delete'**
+  /// **''**
   String get guideHomeSelectHintRight;
 
   /// No description provided for @guideHomeDragTitle.
   ///
   /// In en, this message translates to:
-  /// **'Drag to file and reorder'**
+  /// **'Drag to organize'**
   String get guideHomeDragTitle;
 
   /// No description provided for @guideHomeDragBody.
   ///
   /// In en, this message translates to:
-  /// **'Drop files onto a folder to move them in, or between items to reorder. Tap a folder title to rename it.'**
+  /// **'Drop onto a folder to file it, or between items to reorder.'**
   String get guideHomeDragBody;
 
   /// No description provided for @guideHomeDragSampleFolder.
@@ -3017,13 +3017,13 @@ abstract class AppLocalizations {
   /// No description provided for @guideHomeDragDropBadge.
   ///
   /// In en, this message translates to:
-  /// **'Drop here'**
+  /// **'Move in'**
   String get guideHomeDragDropBadge;
 
   /// No description provided for @guideHomeDragArrowHint.
   ///
   /// In en, this message translates to:
-  /// **'Drop into folder, or between rows to reorder'**
+  /// **''**
   String get guideHomeDragArrowHint;
 
   /// No description provided for @guideHomeDragSampleBook.
@@ -3035,7 +3035,7 @@ abstract class AppLocalizations {
   /// No description provided for @guideHomeDragDragging.
   ///
   /// In en, this message translates to:
-  /// **'Dragging'**
+  /// **'Drop to file'**
   String get guideHomeDragDragging;
 
   /// No description provided for @guideEpubPrevTitle.
@@ -3047,7 +3047,7 @@ abstract class AppLocalizations {
   /// No description provided for @guideEpubPrevDesc.
   ///
   /// In en, this message translates to:
-  /// **'Tap left or swipe right'**
+  /// **'Tap or swipe right'**
   String get guideEpubPrevDesc;
 
   /// No description provided for @guideEpubMenuTitle.
@@ -3059,7 +3059,7 @@ abstract class AppLocalizations {
   /// No description provided for @guideEpubMenuDesc.
   ///
   /// In en, this message translates to:
-  /// **'Tap center to show or hide controls'**
+  /// **'Tap center to toggle'**
   String get guideEpubMenuDesc;
 
   /// No description provided for @guideEpubNextTitle.
@@ -3071,13 +3071,13 @@ abstract class AppLocalizations {
   /// No description provided for @guideEpubNextDesc.
   ///
   /// In en, this message translates to:
-  /// **'Tap right or swipe left'**
+  /// **'Tap or swipe left'**
   String get guideEpubNextDesc;
 
   /// No description provided for @guideEpubFooterTip.
   ///
   /// In en, this message translates to:
-  /// **'Use the bottom bar for contents, bookmarks, typography, and scrubbing pages'**
+  /// **'Use the bottom bar for contents, bookmarks, layout, and progress'**
   String get guideEpubFooterTip;
 }
 

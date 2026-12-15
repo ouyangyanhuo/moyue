@@ -1524,84 +1524,83 @@ class AppLocalizationsZh extends AppLocalizations {
   String get guideNext => '下一步';
 
   @override
-  String get guideStartUsing => '开始使用';
+  String get guideStartUsing => '完成';
 
   @override
   String get guideGotIt => '知道了';
 
   @override
-  String get guideHomeCreateTitle => '新建与快捷写作';
+  String get guideHomeCreateTitle => '新建与导入';
 
   @override
-  String get guideHomeCreateBody => '右下角添加按钮支持轻点与长按两种操作，文件夹右上角添加按钮同样适用。';
+  String get guideHomeCreateBody => '右下角按钮支持轻点与长按，文件夹右上角同样适用。';
 
   @override
   String get guideHomeTapTag => '轻点';
 
   @override
-  String get guideHomeTapDesc => '新建文稿、文件夹或批量导入文件';
+  String get guideHomeTapDesc => '新建文稿、文件夹或批量导入';
 
   @override
   String get guideHomeLongPressTag => '长按';
 
   @override
-  String get guideHomeLongPressDesc => '直接打开 Markdown 编辑器开始写作';
+  String get guideHomeLongPressDesc => '直接新建 Markdown 文稿';
 
   @override
-  String get guideHomeSelectTitle => '长按选中与起拖';
+  String get guideHomeSelectTitle => '长按选中与多选';
 
   @override
-  String get guideHomeSelectBody => '长按任意文件或文件夹即可选中，继续轻点可多选多个项目，按住拖动即可批量整理。';
+  String get guideHomeSelectBody => '长按文件或文件夹即可选中，继续点选可多选，按住不放可直接拖动。';
 
   @override
   String get guideHomeSelectSampleDoc => '本周阅读清单';
 
   @override
-  String get guideHomeSelectHintLeft => '长按选中或拖动';
+  String get guideHomeSelectHintLeft => '拖到屏幕底部可移动或删除';
 
   @override
-  String get guideHomeSelectHintRight => '拖至底部可移动与删除';
+  String get guideHomeSelectHintRight => '';
 
   @override
-  String get guideHomeDragTitle => '拖动移入文件夹与排序';
+  String get guideHomeDragTitle => '拖动整理';
 
   @override
-  String get guideHomeDragBody =>
-      '将文件拖到文件夹上松手即可移入，拖到同类条目间隙可调整顺序。进入文件夹后点击顶栏标题可重命名。';
+  String get guideHomeDragBody => '拖到文件夹上松手即可移入，拖到条目之间可调整顺序。';
 
   @override
   String get guideHomeDragSampleFolder => '读书笔记';
 
   @override
-  String get guideHomeDragDropBadge => '松手移入';
+  String get guideHomeDragDropBadge => '移入';
 
   @override
-  String get guideHomeDragArrowHint => '拖到文件夹上移入，拖到行间排序';
+  String get guideHomeDragArrowHint => '';
 
   @override
   String get guideHomeDragSampleBook => '瓦尔登湖';
 
   @override
-  String get guideHomeDragDragging => '拖动中';
+  String get guideHomeDragDragging => '松手归档';
 
   @override
   String get guideEpubPrevTitle => '上一页';
 
   @override
-  String get guideEpubPrevDesc => '轻点左侧或向右滑动';
+  String get guideEpubPrevDesc => '轻点或右滑';
 
   @override
-  String get guideEpubMenuTitle => '呼出工具栏';
+  String get guideEpubMenuTitle => '工具栏';
 
   @override
-  String get guideEpubMenuDesc => '轻点中间区域可显示或收起顶栏与底部工具栏';
+  String get guideEpubMenuDesc => '轻点中间呼出或收起';
 
   @override
   String get guideEpubNextTitle => '下一页';
 
   @override
-  String get guideEpubNextDesc => '轻点右侧或向左滑动';
+  String get guideEpubNextDesc => '轻点或左滑';
 
   @override
-  String get guideEpubFooterTip => '底部工具栏可切换目录、书签、排版设置，并支持拖动进度条快速翻页';
+  String get guideEpubFooterTip => '底部工具栏可切换目录、书签、排版与进度';
 }

@@ -12,7 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class MoyueGuidePreferences {
   MoyueGuidePreferences._();
 
-  static const int homeGuideVersion = 2;
+  static const int homeGuideVersion = 1;
   static const int epubGuideVersion = 1;
 
   static const String _homeKey = 'moyue_guide_version_home';
@@ -72,20 +72,26 @@ class MoyueHomeGuideOverlay extends StatefulWidget {
 class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
     with TickerProviderStateMixin {
   static const int _stepCount = 3;
-  static const Curve _morphCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+  static const double _stemGap = 24.0;
+  static const double _sideMargin = 18.0;
+  static const Curve _glideCurve = Curves.easeInOutCubic;
 
+  final GlobalKey _cardKey = GlobalKey();
   int _step = 0;
   bool _dismissing = false;
   RRect? _fromSpot;
   RRect? _toSpot;
+  double? _fromCardTop;
+  double? _toCardTop;
+  double _measuredCardHeight = 224.0;
 
   late final AnimationController _fadeController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 360),
+    duration: const Duration(milliseconds: 340),
   );
   late final AnimationController _morphController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 520),
+    duration: const Duration(milliseconds: 480),
     value: 1.0,
   );
 
@@ -94,10 +100,16 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _syncMeasuredCardHeight();
+      final size = MediaQuery.sizeOf(context);
+      final padding = MediaQuery.paddingOf(context);
       final spot = _resolveSpotForStep(_step);
+      final top = _cardTopForSpot(spot, size, padding, _measuredCardHeight);
       setState(() {
         _fromSpot = spot;
         _toSpot = spot;
+        _fromCardTop = top;
+        _toCardTop = top;
       });
       final instant =
           MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
@@ -106,6 +118,22 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
       } else {
         _fadeController.forward();
       }
+      // Second-frame measure ensures step 0 card sits accurately above '+'.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_syncMeasuredCardHeight()) {
+          final nextTop = _cardTopForSpot(
+            _toSpot,
+            MediaQuery.sizeOf(context),
+            MediaQuery.paddingOf(context),
+            _measuredCardHeight,
+          );
+          setState(() {
+            _fromCardTop = nextTop;
+            _toCardTop = nextTop;
+          });
+        }
+      });
     });
   }
 
@@ -116,36 +144,118 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
     super.dispose();
   }
 
+  bool _syncMeasuredCardHeight() {
+    final box = _cardKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return false;
+    final h = box.size.height;
+    if ((h - _measuredCardHeight).abs() < 1.0) return false;
+    _measuredCardHeight = h;
+    return true;
+  }
+
+  double _estimatedHeightForStep(int step) => switch (step) {
+    0 => 222.0,
+    1 => 224.0,
+    _ => 244.0,
+  };
+
+  double _cardTopForSpot(
+    RRect? spot,
+    Size size,
+    EdgeInsets padding,
+    double cardHeight,
+  ) {
+    final minTop = padding.top + 20.0;
+    final maxTop = math.max(
+      minTop,
+      size.height - padding.bottom - cardHeight - 20.0,
+    );
+    if (spot == null) {
+      return ((size.height - cardHeight) / 2).clamp(minTop, maxTop);
+    }
+    final inLowerHalf = spot.center.dy > size.height * 0.52;
+    final desired = inLowerHalf
+        ? spot.top - _stemGap - cardHeight
+        : spot.bottom + _stemGap;
+    return desired.clamp(minTop, maxTop);
+  }
+
   RRect? _resolveSpotForStep(int step) => switch (step) {
     0 => widget.resolveAddButtonRect(),
     1 => widget.resolveListItemRect(),
     _ => widget.resolveListAreaRect(),
   };
 
-  RRect? _currentSpot() {
-    final t = _morphCurve.transform(_morphController.value);
+  RRect? _currentSpot(double t) {
     if (_fromSpot == null && _toSpot == null) return null;
     if (_fromSpot == null) return _toSpot;
     if (_toSpot == null) return _fromSpot;
     return RRect.lerp(_fromSpot, _toSpot, t);
   }
 
+  double _currentCardTop(double t, Size size, EdgeInsets padding) {
+    final fallback = _cardTopForSpot(
+      _toSpot,
+      size,
+      padding,
+      _measuredCardHeight,
+    );
+    final from = _fromCardTop ?? fallback;
+    final to = _toCardTop ?? fallback;
+    return lerpDouble(from, to, t) ?? fallback;
+  }
+
   void _goToStep(int next) {
     if (_dismissing || next < 0 || next >= _stepCount || next == _step) return;
-    final current = _currentSpot();
-    final target = _resolveSpotForStep(next);
+    _syncMeasuredCardHeight();
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final curT = _glideCurve.transform(_morphController.value);
+    final currentSpot = _currentSpot(curT);
+    final currentTop = _currentCardTop(curT, size, padding);
+    final targetSpot = _resolveSpotForStep(next);
+    final targetTop = _cardTopForSpot(
+      targetSpot,
+      size,
+      padding,
+      _estimatedHeightForStep(next),
+    );
     final instant =
         MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
+
     setState(() {
       _step = next;
-      _fromSpot = current;
-      _toSpot = target;
+      _fromSpot = currentSpot;
+      _toSpot = targetSpot;
+      _fromCardTop = currentTop;
+      _toCardTop = targetTop;
     });
     if (instant) {
       _morphController.value = 1.0;
     } else {
       _morphController.forward(from: 0.0);
     }
+  }
+
+  void _handleCardSizeChanged() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_syncMeasuredCardHeight()) return;
+      final size = MediaQuery.sizeOf(context);
+      final padding = MediaQuery.paddingOf(context);
+      final refined = _cardTopForSpot(
+        _toSpot,
+        size,
+        padding,
+        _measuredCardHeight,
+      );
+      if (_toCardTop == null || (refined - _toCardTop!).abs() >= 1.5) {
+        setState(() {
+          _toCardTop = refined;
+          if (_morphController.isCompleted) _fromCardTop = refined;
+        });
+      }
+    });
   }
 
   Future<void> _dismiss() async {
@@ -173,13 +283,13 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
     final scrimColor = inkMode
         ? colors.surface.withValues(alpha: 0.86)
         : isDark
-        ? const Color(0xA8060605)
-        : const Color(0x7A1A1713);
+        ? const Color(0xA6060605)
+        : const Color(0x761A1713);
     final ringColor = inkMode
         ? colors.onSurface
         : isDark
-        ? const Color(0x78F3EFE6)
-        : const Color(0xC8FFFDF8);
+        ? const Color(0x66F3EFE6)
+        : const Color(0xB8FFFDF8);
 
     final (String title, String body, Widget visual) = switch (_step) {
       0 => (
@@ -199,18 +309,214 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
       ),
     };
 
+    final maxCardWidth = math.min(400.0, size.width - _sideMargin * 2);
+    final stepContent = Column(
+      key: ValueKey<int>(_step),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15.5,
+                  letterSpacing: -0.1,
+                ),
+              ),
+            ),
+            Text(
+              '${_step + 1} / $_stepCount',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          body,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontSize: 13.2,
+            height: 1.6,
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 12),
+        visual,
+      ],
+    );
+
+    // Built outside AnimatedBuilder so 60/120Hz glide never rebuilds the card
+    // or BackdropFilter subtree.
+    final card = RepaintBoundary(
+      child: NotificationListener<SizeChangedLayoutNotification>(
+        onNotification: (_) {
+          _handleCardSizeChanged();
+          return true;
+        },
+        child: SizeChangedLayoutNotifier(
+          child: KeyedSubtree(
+            key: _cardKey,
+            child: _GuideSurfaceCard(
+              inkMode: inkMode,
+              maxWidth: maxCardWidth,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedSize(
+                    duration: (inkMode || reduced)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 380),
+                    curve: _glideCurve,
+                    alignment: Alignment.topCenter,
+                    child: AnimatedSwitcher(
+                      duration: (inkMode || reduced)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 380),
+                      switchInCurve: const Interval(
+                        0.4,
+                        1.0,
+                        curve: Curves.easeOutCubic,
+                      ),
+                      switchOutCurve: const Interval(
+                        0.65,
+                        1.0,
+                        curve: Curves.easeIn,
+                      ),
+                      layoutBuilder: (currentChild, previousChildren) => Stack(
+                        alignment: Alignment.topLeft,
+                        children: [
+                          ...previousChildren,
+                          ?currentChild,
+                        ],
+                      ),
+                      transitionBuilder: (child, animation) {
+                        if (inkMode || reduced) return child;
+                        final isIncoming =
+                            child.key == ValueKey<int>(_step);
+                        if (!isIncoming) {
+                          return FadeTransition(
+                            opacity: animation,
+                            child: child,
+                          );
+                        }
+                        return FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(0, 0.03),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: stepContent,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: _dismiss,
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.onSurfaceVariant,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
+                          ),
+                          minimumSize: const Size(0, 34),
+                        ),
+                        child: Text(l10n.guideSkip),
+                      ),
+                      const Spacer(),
+                      if (_step > 0)
+                        TextButton(
+                          onPressed: () => _goToStep(_step - 1),
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.onSurfaceVariant,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            minimumSize: const Size(0, 34),
+                          ),
+                          child: Text(l10n.guidePrevious),
+                        ),
+                      const SizedBox(width: 4),
+                      FilledButton(
+                        onPressed: _step < _stepCount - 1
+                            ? () => _goToStep(_step + 1)
+                            : _dismiss,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: colors.onSurface,
+                          foregroundColor: colors.surface,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 7,
+                          ),
+                          minimumSize: const Size(0, 34),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              inkMode ? 4 : 999,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          _step < _stepCount - 1
+                              ? l10n.guideNext
+                              : l10n.guideStartUsing,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final combinedListenable = Listenable.merge([
+      _fadeController,
+      _morphController,
+    ]);
+
     return FadeTransition(
-      opacity: _fadeController,
+      opacity: CurvedAnimation(
+        parent: _fadeController,
+        curve: Curves.easeOutCubic,
+      ),
       child: Material(
         type: MaterialType.transparency,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {},
           child: AnimatedBuilder(
-            animation: _morphController,
-            builder: (context, _) {
-              final t = _morphCurve.transform(_morphController.value);
-              final spot = _currentSpot();
+            animation: combinedListenable,
+            child: card,
+            builder: (context, cachedCard) {
+              final t = _glideCurve.transform(_morphController.value);
+              final enterT = Curves.easeOutCubic.transform(
+                _fadeController.value,
+              );
+              final rawSpot = _currentSpot(t);
+              final spot = (rawSpot != null && !inkMode && !reduced && enterT < 0.999)
+                  ? _scaleRRectAroundCenter(rawSpot, 1.0 + 0.06 * (1.0 - enterT))
+                  : rawSpot;
+
               final double spotOpacity;
               if (_fromSpot == null && _toSpot == null) {
                 spotOpacity = 0.0;
@@ -222,175 +528,74 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
                 spotOpacity = 1.0;
               }
 
+              final cardTop = _currentCardTop(t, size, padding);
               final fromAbove =
                   _fromSpot != null && _fromSpot!.center.dy > size.height * 0.52;
               final toAbove =
                   _toSpot != null && _toSpot!.center.dy > size.height * 0.52;
               final flippedSide =
                   _fromSpot != null && _toSpot != null && fromAbove != toAbove;
-              final placeAbove = _toSpot != null && toAbove;
-              final placeBelow = _toSpot != null && !toAbove;
-              const stemGap = 28.0;
-              const sideMargin = 18.0;
-              final maxCardWidth = math.min(
-                420.0,
-                size.width - sideMargin * 2,
-              );
-              final stemOpacity = !flippedSide
-                  ? spotOpacity
-                  : ((t - 0.58) / 0.42).clamp(0.0, 1.0) * spotOpacity;
-              final cardReveal = (!flippedSide || inkMode || reduced)
-                  ? 1.0
-                  : ((t - 0.12) / 0.88).clamp(0.0, 1.0);
-              final activeAnchorSpot = flippedSide ? _toSpot : spot;
 
-              final card = _GuideSurfaceCard(
-                inkMode: inkMode,
-                maxWidth: maxCardWidth,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AnimatedSwitcher(
-                      duration: (inkMode || reduced)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 320),
-                      child: Column(
-                        key: ValueKey<int>(_step),
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  title,
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 16,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '${_step + 1} / $_stepCount',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                  fontWeight: FontWeight.w600,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 7),
-                          Text(
-                            body,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontSize: 13.2,
-                              height: 1.6,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          visual,
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        TextButton(
-                          onPressed: _dismiss,
-                          style: TextButton.styleFrom(
-                            foregroundColor: colors.onSurfaceVariant,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 6,
-                            ),
-                            minimumSize: const Size(0, 36),
-                          ),
-                          child: Text(l10n.guideSkip),
-                        ),
-                        const Spacer(),
-                        if (_step > 0)
-                          TextButton(
-                            onPressed: () => _goToStep(_step - 1),
-                            style: TextButton.styleFrom(
-                              foregroundColor: colors.onSurfaceVariant,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              minimumSize: const Size(0, 36),
-                            ),
-                            child: Text(l10n.guidePrevious),
-                          ),
-                        const SizedBox(width: 4),
-                        FilledButton(
-                          onPressed: _step < _stepCount - 1
-                              ? () => _goToStep(_step + 1)
-                              : _dismiss,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: inkMode
-                                ? colors.onSurface
-                                : colors.primary,
-                            foregroundColor: inkMode
-                                ? colors.surface
-                                : colors.onPrimary,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 8,
-                            ),
-                            minimumSize: const Size(0, 36),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                inkMode ? 4 : 999,
-                              ),
-                            ),
-                          ),
-                          child: Text(
-                            _step < _stepCount - 1
-                                ? l10n.guideNext
-                                : l10n.guideStartUsing,
-                            style: const TextStyle(
-                              fontSize: 13.2,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
+              // Stem smoothly retracts when flipping sides, then grows from the
+              // settled spotlight edge toward the card.
+              double? stemX;
+              double? stemStartY;
+              double? stemEndY;
+              var stemAlpha = 0.0;
 
-              final double? cardTop = placeBelow && activeAnchorSpot != null
-                  ? math.min(
-                      activeAnchorSpot.bottom + stemGap,
-                      size.height - padding.bottom - 280,
-                    )
-                  : null;
-              final double? cardBottom = placeAbove && activeAnchorSpot != null
-                  ? math.min(
-                      size.height - activeAnchorSpot.top + stemGap,
-                      size.height - padding.top - 280,
-                    )
-                  : null;
+              if (spotOpacity > 0.01 && spot != null) {
+                final clampedX = spot.center.dx.clamp(
+                  _sideMargin + 24.0,
+                  size.width - _sideMargin - 24.0,
+                );
+                if (!flippedSide) {
+                  stemAlpha = spotOpacity;
+                  stemX = clampedX;
+                  if (toAbove) {
+                    stemStartY = spot.top - 3;
+                    stemEndY = cardTop + _measuredCardHeight + 2;
+                  } else {
+                    stemStartY = spot.bottom + 3;
+                    stemEndY = cardTop - 2;
+                  }
+                } else if (t < 0.22 && _fromSpot != null) {
+                  final retract = 1.0 - (t / 0.22);
+                  stemAlpha = retract * spotOpacity;
+                  stemX = _fromSpot!.center.dx.clamp(
+                    _sideMargin + 24.0,
+                    size.width - _sideMargin - 24.0,
+                  );
+                  final fromOrigin = fromAbove
+                      ? _fromSpot!.top - 3
+                      : _fromSpot!.bottom + 3;
+                  final fromEnd = fromAbove
+                      ? (_fromCardTop ?? cardTop) + _measuredCardHeight + 2
+                      : (_fromCardTop ?? cardTop) - 2;
+                  stemStartY = fromOrigin;
+                  stemEndY = lerpDouble(fromOrigin, fromEnd, retract);
+                } else if (t > 0.66 && _toSpot != null) {
+                  final grow = Curves.easeOutCubic.transform(
+                    ((t - 0.66) / 0.34).clamp(0.0, 1.0),
+                  );
+                  stemAlpha = grow * spotOpacity;
+                  stemX = _toSpot!.center.dx.clamp(
+                    _sideMargin + 24.0,
+                    size.width - _sideMargin - 24.0,
+                  );
+                  final toOrigin = toAbove
+                      ? _toSpot!.top - 3
+                      : _toSpot!.bottom + 3;
+                  final toEnd = toAbove
+                      ? cardTop + _measuredCardHeight + 2
+                      : cardTop - 2;
+                  stemStartY = toOrigin;
+                  stemEndY = lerpDouble(toOrigin, toEnd, grow);
+                }
+              }
 
-              final animatedCard = cardReveal >= 0.999
-                  ? card
-                  : Opacity(
-                      opacity: cardReveal,
-                      child: Transform.translate(
-                        offset: Offset(
-                          0,
-                          (placeBelow ? -14.0 : 14.0) * (1.0 - cardReveal),
-                        ),
-                        child: card,
-                      ),
-                    );
+              final entranceDy = (inkMode || reduced)
+                  ? 0.0
+                  : 8.0 * (1.0 - enterT);
 
               return Stack(
                 fit: StackFit.expand,
@@ -403,52 +608,22 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
                           alpha: ringColor.a * spotOpacity,
                         ),
                         stemColor: ringColor.withValues(
-                          alpha: ringColor.a * stemOpacity,
+                          alpha: ringColor.a * stemAlpha,
                         ),
                         spotlight: spotOpacity > 0.01 ? spot : null,
                         dashed: inkMode,
-                        stemX: stemOpacity > 0.01 && activeAnchorSpot != null
-                            ? activeAnchorSpot.center.dx.clamp(
-                                sideMargin + 24,
-                                size.width - sideMargin - 24,
-                              )
-                            : null,
-                        stemStartY: placeBelow && activeAnchorSpot != null
-                            ? activeAnchorSpot.bottom + 3
-                            : placeAbove && cardBottom != null
-                            ? size.height - cardBottom + 2
-                            : null,
-                        stemEndY: placeBelow && cardTop != null
-                            ? cardTop - 2
-                            : placeAbove && activeAnchorSpot != null
-                            ? activeAnchorSpot.top - 3
-                            : null,
+                        stemX: stemX,
+                        stemStartY: stemStartY,
+                        stemEndY: stemEndY,
                       ),
                     ),
                   ),
-                  if (placeBelow && cardTop != null)
-                    Positioned(
-                      left: sideMargin,
-                      right: sideMargin,
-                      top: cardTop,
-                      child: Center(child: animatedCard),
-                    )
-                  else if (placeAbove && cardBottom != null)
-                    Positioned(
-                      left: sideMargin,
-                      right: sideMargin,
-                      bottom: cardBottom,
-                      child: Center(child: animatedCard),
-                    )
-                  else
-                    Positioned.fill(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: sideMargin,
-                        ),
-                        child: Center(child: animatedCard),
-                      ),
-                    ),
+                  Positioned(
+                    left: _sideMargin,
+                    right: _sideMargin,
+                    top: cardTop + entranceDy,
+                    child: Center(child: cachedCard),
+                  ),
                 ],
               );
             },
@@ -457,6 +632,24 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
       ),
     );
   }
+}
+
+RRect _scaleRRectAroundCenter(RRect rrect, double scale) {
+  final center = rrect.center;
+  final halfW = (rrect.width * scale) / 2;
+  final halfH = (rrect.height * scale) / 2;
+  return RRect.fromRectAndCorners(
+    Rect.fromLTRB(
+      center.dx - halfW,
+      center.dy - halfH,
+      center.dx + halfW,
+      center.dy + halfH,
+    ),
+    topLeft: rrect.tlRadius * scale,
+    topRight: rrect.trRadius * scale,
+    bottomLeft: rrect.blRadius * scale,
+    bottomRight: rrect.brRadius * scale,
+  );
 }
 
 /// Single-screen touch-zone and toolbar guide overlay for the EPUB reader.
@@ -474,7 +667,7 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
   bool _dismissing = false;
   late final AnimationController _fadeController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 220),
+    duration: const Duration(milliseconds: 300),
   );
 
   @override
@@ -522,26 +715,26 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
         ? colors.surface.withValues(alpha: 0.88)
         : isDark
         ? const Color(0xA6060605)
-        : const Color(0x7D1A1713);
+        : const Color(0x781A1713);
     final sideTint = inkMode
-        ? colors.onSurface.withValues(alpha: 0.06)
+        ? colors.onSurface.withValues(alpha: 0.05)
         : isDark
-        ? const Color(0x17EBE6DC)
-        : const Color(0x28FBF8F2);
+        ? const Color(0x14EBE6DC)
+        : const Color(0x22FBF8F2);
     final midTint = inkMode
         ? colors.surface.withValues(alpha: 0.45)
         : isDark
-        ? const Color(0x06EBE6DC)
-        : const Color(0x0DFBF8F2);
+        ? const Color(0x05EBE6DC)
+        : const Color(0x0AFBF8F2);
     final lineColor = inkMode
         ? colors.onSurface
         : isDark
-        ? const Color(0x5CEBE6DC)
-        : const Color(0x7AFBF8F2);
+        ? const Color(0x52EBE6DC)
+        : const Color(0x6EFBF8F2);
     final textColor = inkMode ? colors.onSurface : const Color(0xFFFBF8F2);
     final subColor = inkMode
         ? colors.onSurfaceVariant
-        : const Color(0xC2FBF8F2);
+        : const Color(0xBDFBF8F2);
 
     Widget buildZone({
       required IconData icon,
@@ -556,34 +749,25 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: inkMode ? colors.surface : Colors.transparent,
-                  borderRadius: BorderRadius.circular(inkMode ? 4 : 999),
-                  border: Border.all(color: lineColor, width: 1.1),
-                ),
-                child: Icon(icon, size: 18, color: textColor),
-              ),
-              const SizedBox(height: 10),
+              Icon(icon, size: 22, color: textColor),
+              const SizedBox(height: 8),
               Text(
                 title,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleSmall?.copyWith(
                   color: textColor,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   fontSize: 14,
                 ),
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 4),
               Text(
                 desc,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: subColor,
                   fontSize: 11.5,
-                  height: 1.5,
+                  height: 1.45,
                 ),
               ),
             ],
@@ -613,7 +797,7 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
                   Expanded(
                     flex: 56,
                     child: buildZone(
-                      icon: Icons.menu_rounded,
+                      icon: Icons.tune_rounded,
                       title: l10n.guideEpubMenuTitle,
                       desc: l10n.guideEpubMenuDesc,
                       background: midTint,
@@ -640,7 +824,7 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
         ),
         DecoratedBox(
           decoration: BoxDecoration(
-            color: inkMode ? colors.surface : const Color(0x26000000),
+            color: inkMode ? colors.surface : const Color(0x22000000),
             border: inkMode
                 ? Border(top: BorderSide(color: colors.onSurface, width: 1.5))
                 : null,
@@ -658,7 +842,7 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: textColor,
                       fontSize: 12.5,
-                      height: 1.55,
+                      height: 1.5,
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -676,7 +860,10 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
     );
 
     return FadeTransition(
-      opacity: _fadeController,
+      opacity: CurvedAnimation(
+        parent: _fadeController,
+        curve: Curves.easeOutCubic,
+      ),
       child: Material(
         type: MaterialType.transparency,
         child: GestureDetector(
@@ -723,41 +910,41 @@ class _GuideSurfaceCard extends StatelessWidget {
             border: Border.all(color: colors.onSurface, width: 1.5),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(17, 17, 17, 13),
+            padding: const EdgeInsets.fromLTRB(17, 16, 17, 12),
             child: child,
           ),
         ),
       );
     }
 
-    final bg = isDark ? const Color(0xE6262421) : const Color(0xE8FBF8F2);
-    final border = isDark ? const Color(0x26FFFFFF) : const Color(0xC8FFFFFF);
+    final bg = isDark ? const Color(0xEB262421) : const Color(0xEDFBF8F2);
+    final border = isDark ? const Color(0x24FFFFFF) : const Color(0xCCFFFFFF);
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.16),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
+              color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.14),
+              blurRadius: 24,
+              offset: const Offset(0, 10),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: bg,
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: border, width: 1),
               ),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(17, 17, 17, 13),
+                padding: const EdgeInsets.fromLTRB(17, 16, 17, 12),
                 child: child,
               ),
             ),
@@ -807,7 +994,7 @@ class _EpubDismissButton extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xE0262421) : const Color(0xE6FBF8F2),
+              color: isDark ? const Color(0xE0262421) : const Color(0xE8FBF8F2),
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: isDark
@@ -844,45 +1031,25 @@ class _HomeCreateSchematic extends StatelessWidget {
     final colors = theme.colorScheme;
     final l10n = context.l10n;
 
-    Widget row(String tag, String text, {bool emphasis = false}) => Row(
+    Widget row(String label, String text) => Row(
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: emphasis
-                ? (inkMode
-                      ? colors.onSurface
-                      : colors.primary.withValues(alpha: 0.13))
-                : (inkMode
-                      ? colors.surface
-                      : colors.onSurface.withValues(alpha: 0.06)),
-            borderRadius: BorderRadius.circular(inkMode ? 3 : 999),
-            border: Border.all(
-              color: emphasis
-                  ? (inkMode ? colors.onSurface : colors.primary)
-                  : colors.outlineVariant,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            child: Text(
-              tag,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: emphasis
-                    ? (inkMode ? colors.surface : colors.primary)
-                    : colors.onSurface,
-              ),
+        SizedBox(
+          width: 42,
+          child: Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: colors.onSurface,
             ),
           ),
         ),
-        const SizedBox(width: 9),
         Expanded(
           child: Text(
             text,
             style: theme.textTheme.bodySmall?.copyWith(
               fontSize: 12.5,
-              color: colors.onSurface,
+              color: colors.onSurfaceVariant,
             ),
           ),
         ),
@@ -895,12 +1062,17 @@ class _HomeCreateSchematic extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           row(l10n.guideHomeTapTag, l10n.guideHomeTapDesc),
-          const SizedBox(height: 8),
-          row(
-            l10n.guideHomeLongPressTag,
-            l10n.guideHomeLongPressDesc,
-            emphasis: true,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Divider(
+              height: 1,
+              thickness: 0.6,
+              color: inkMode
+                  ? colors.onSurface.withValues(alpha: 0.25)
+                  : colors.outlineVariant.withValues(alpha: 0.55),
+            ),
           ),
+          row(l10n.guideHomeLongPressTag, l10n.guideHomeLongPressDesc),
         ],
       ),
     );
@@ -917,18 +1089,24 @@ class _HomeLongPressSchematic extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final accent = inkMode ? colors.onSurface : colors.primary;
 
     return _SchematicBox(
       inkMode: inkMode,
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color: inkMode ? colors.surface : accent.withValues(alpha: 0.12),
+              color: inkMode
+                  ? colors.surface
+                  : colors.onSurface.withValues(alpha: 0.065),
               borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
-              border: Border.all(color: accent),
+              border: Border.all(
+                color: inkMode
+                    ? colors.onSurface
+                    : colors.onSurface.withValues(alpha: 0.14),
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -937,7 +1115,7 @@ class _HomeLongPressSchematic extends StatelessWidget {
                   Icon(
                     Icons.description_outlined,
                     size: 16,
-                    color: colors.onSurface,
+                    color: colors.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -953,41 +1131,29 @@ class _HomeLongPressSchematic extends StatelessWidget {
                     ),
                   ),
                   Container(
-                    width: 17,
-                    height: 17,
+                    width: 16,
+                    height: 16,
                     decoration: BoxDecoration(
-                      color: accent,
+                      color: colors.onSurface,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
                       Icons.check_rounded,
-                      size: 12,
-                      color: inkMode ? colors.surface : colors.onPrimary,
+                      size: 11,
+                      color: colors.surface,
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                l10n.guideHomeSelectHintLeft,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontSize: 11.2,
-                ),
-              ),
-              Text(
-                l10n.guideHomeSelectHintRight,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontSize: 11.2,
-                ),
-              ),
-            ],
+          const SizedBox(height: 7),
+          Text(
+            l10n.guideHomeSelectHintLeft,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontSize: 11.5,
+            ),
           ),
         ],
       ),
@@ -1005,98 +1171,65 @@ class _HomeDragIntoFolderSchematic extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final accent = inkMode ? colors.onSurface : colors.primary;
 
     return _SchematicBox(
       inkMode: inkMode,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CustomPaint(
-            painter: _DashedRRectPainter(
-              color: accent,
-              radius: inkMode ? 4 : 10,
-              strokeWidth: 1.3,
-            ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: inkMode
+                  ? colors.surface
+                  : colors.onSurface.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
+              border: Border.all(
                 color: inkMode
-                    ? colors.surface
-                    : accent.withValues(alpha: 0.11),
-                borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
+                    ? colors.onSurface
+                    : colors.onSurface.withValues(alpha: 0.16),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.folder_outlined,
-                      size: 16,
-                      color: colors.onSurface,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        l10n.guideHomeDragSampleFolder,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.onSurface,
-                        ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.folder_outlined,
+                    size: 16,
+                    color: colors.onSurface,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.guideHomeDragSampleFolder,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.onSurface,
                       ),
                     ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colors.surface,
-                        borderRadius: BorderRadius.circular(inkMode ? 3 : 999),
-                        border: Border.all(color: accent),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        child: Text(
-                          l10n.guideHomeDragDropBadge,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: accent,
-                          ),
-                        ),
-                      ),
+                  ),
+                  Text(
+                    l10n.guideHomeDragDropBadge,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      color: colors.onSurfaceVariant,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.arrow_upward_rounded, size: 13, color: accent),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  l10n.guideHomeDragArrowHint,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontSize: 11.2,
-                    fontWeight: FontWeight.w600,
-                    color: accent,
-                  ),
-                ),
-              ),
-            ],
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Icon(
+              Icons.keyboard_arrow_up_rounded,
+              size: 16,
+              color: colors.onSurfaceVariant,
+            ),
           ),
-          const SizedBox(height: 6),
           DecoratedBox(
             decoration: BoxDecoration(
               color: colors.surface,
@@ -1104,6 +1237,15 @@ class _HomeDragIntoFolderSchematic extends StatelessWidget {
               border: Border.all(
                 color: inkMode ? colors.onSurface : colors.outlineVariant,
               ),
+              boxShadow: inkMode
+                  ? const []
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.06),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -1112,7 +1254,7 @@ class _HomeDragIntoFolderSchematic extends StatelessWidget {
                   Icon(
                     Icons.menu_book_outlined,
                     size: 15,
-                    color: colors.onSurface,
+                    color: colors.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -1121,7 +1263,7 @@ class _HomeDragIntoFolderSchematic extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12,
+                        fontSize: 12.5,
                         color: colors.onSurface,
                       ),
                     ),
@@ -1156,12 +1298,12 @@ class _SchematicBox extends StatelessWidget {
       decoration: BoxDecoration(
         color: inkMode
             ? colors.surface
-            : colors.onSurface.withValues(alpha: 0.045),
-        borderRadius: BorderRadius.circular(inkMode ? 4 : 13),
+            : colors.onSurface.withValues(alpha: 0.035),
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 12),
         border: Border.all(
           color: inkMode
               ? colors.onSurface
-              : colors.onSurface.withValues(alpha: 0.1),
+              : colors.onSurface.withValues(alpha: 0.08),
         ),
       ),
       child: Padding(
@@ -1205,7 +1347,7 @@ class _SpotlightScrimPainter extends CustomPainter {
       final ringPaint = Paint()
         ..color = ringColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5;
+        ..strokeWidth = dashed ? 1.4 : 1.0;
       if (dashed) {
         _drawDashedPath(canvas, hole, ringPaint, dash: 5, gap: 4);
       } else {
@@ -1216,11 +1358,11 @@ class _SpotlightScrimPainter extends CustomPainter {
           stemX != null &&
           stemStartY != null &&
           stemEndY != null &&
-          (stemEndY! - stemStartY!).abs() > 4) {
+          (stemEndY! - stemStartY!).abs() > 3) {
         final stemPaint = Paint()
           ..color = stemColor
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5;
+          ..strokeWidth = dashed ? 1.4 : 1.0;
         canvas.drawLine(
           Offset(stemX!, stemStartY!),
           Offset(stemX!, stemEndY!),
@@ -1286,40 +1428,6 @@ class _TopDashedRulePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TopDashedRulePainter old) => old.color != color;
-}
-
-class _DashedRRectPainter extends CustomPainter {
-  const _DashedRRectPainter({
-    required this.color,
-    required this.radius,
-    required this.strokeWidth,
-  });
-
-  final Color color;
-  final double radius;
-  final double strokeWidth;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth;
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          (Offset.zero & size).deflate(strokeWidth / 2),
-          Radius.circular(radius),
-        ),
-      );
-    _drawDashedPath(canvas, path, paint, dash: 4.5, gap: 3.5);
-  }
-
-  @override
-  bool shouldRepaint(_DashedRRectPainter old) =>
-      old.color != color ||
-      old.radius != radius ||
-      old.strokeWidth != strokeWidth;
 }
 
 void _drawDashedPath(
