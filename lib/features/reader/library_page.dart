@@ -657,6 +657,7 @@ class LibraryPage extends StatefulWidget {
     required this.loading,
     this.folders = const [],
     this.loadFailed = false,
+    this.previewMode = false,
     this.onRetry,
     super.key,
   });
@@ -664,6 +665,7 @@ class LibraryPage extends StatefulWidget {
   final List<LibraryFolder> folders;
   final bool loading;
   final bool loadFailed;
+  final bool previewMode;
   final VoidCallback? onRetry;
 
   @override
@@ -689,6 +691,16 @@ class LibraryPageState extends State<LibraryPage>
   bool _dragging = false;
   List<LibraryFolder>? _optimisticFolders;
   List<ReadingDocument>? _optimisticDocuments;
+  List<LibraryFolder>? _retiringPreviewFolders;
+  List<ReadingDocument>? _retiringPreviewDocuments;
+  late final AnimationController _previewExit = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  )..addStatusListener(_onPreviewExitStatus);
+  late final Animation<double> _previewExitOpacity = Tween<double>(
+    begin: 1.0,
+    end: 0.0,
+  ).animate(CurvedAnimation(parent: _previewExit, curve: Curves.easeOutCubic));
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
   String? _visibleQuery;
   late List<ReadingDocument> _visibleDocuments;
@@ -725,6 +737,21 @@ class LibraryPageState extends State<LibraryPage>
   @override
   void didUpdateWidget(covariant LibraryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.previewMode &&
+        !widget.previewMode &&
+        widget.documents.isEmpty &&
+        widget.folders.isEmpty &&
+        !MoyueMotion.isInkModeOf(context)) {
+      _retiringPreviewFolders = oldWidget.folders;
+      _retiringPreviewDocuments = oldWidget.documents;
+      _previewExit.duration = moyueReduceMotionOf(context)
+          ? MoyueMotion.reducedFade
+          : const Duration(milliseconds: 280);
+      _previewExit.forward(from: 0);
+    } else if (widget.documents.isNotEmpty || widget.folders.isNotEmpty) {
+      _retiringPreviewFolders = null;
+      _retiringPreviewDocuments = null;
+    }
     if (oldWidget.folders != widget.folders) {
       _optimisticFolders = null;
     }
@@ -734,6 +761,20 @@ class LibraryPageState extends State<LibraryPage>
     }
     _visibleQuery = null;
     _maybeStartInitialReveal();
+  }
+
+  void _onPreviewExitStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    setState(() {
+      _retiringPreviewFolders = null;
+      _retiringPreviewDocuments = null;
+      _visibleQuery = null;
+      _entranceSettled = false;
+    });
+    _initialReveal.duration = moyueReduceMotionOf(context)
+        ? MoyueMotion.reducedFade
+        : const Duration(milliseconds: 300);
+    _initialReveal.forward(from: 0);
   }
 
   void _maybeStartInitialReveal() {
@@ -775,14 +816,16 @@ class LibraryPageState extends State<LibraryPage>
     _progress.dispose();
     _initialReveal.removeStatusListener(_onInitialRevealStatus);
     _initialReveal.dispose();
+    _previewExit.removeStatusListener(_onPreviewExitStatus);
+    _previewExit.dispose();
     super.dispose();
   }
 
   List<ReadingDocument> get _currentDocuments =>
-      _optimisticDocuments ?? widget.documents;
+      _retiringPreviewDocuments ?? _optimisticDocuments ?? widget.documents;
 
   List<LibraryFolder> get _currentFolders =>
-      _optimisticFolders ?? widget.folders;
+      _retiringPreviewFolders ?? _optimisticFolders ?? widget.folders;
 
   void _updateVisibleEntries(String query) {
     if (_visibleQuery == query) return;
@@ -940,9 +983,13 @@ class LibraryPageState extends State<LibraryPage>
               ),
             )
           else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 118),
-              sliver: SliverList.separated(
+            SliverFadeTransition(
+              opacity: _retiringPreviewDocuments != null
+                  ? _previewExitOpacity
+                  : const AlwaysStoppedAnimation<double>(1.0),
+              sliver: SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 118),
+                sliver: SliverList.separated(
                 itemCount: filteredFolders.length + filtered.length,
                 separatorBuilder: (_, index) {
                   bool isSelectedAt(int i) => i < filteredFolders.length
@@ -1247,6 +1294,7 @@ class LibraryPageState extends State<LibraryPage>
                   }
                   return row;
                 },
+              ),
               ),
             ),
         ],

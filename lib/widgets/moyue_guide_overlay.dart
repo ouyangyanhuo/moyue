@@ -57,6 +57,7 @@ class MoyueHomeGuideOverlay extends StatefulWidget {
     required this.resolveListItemRect,
     required this.resolveListAreaRect,
     required this.onDismiss,
+    this.onDismissStart,
     super.key,
   });
 
@@ -64,6 +65,7 @@ class MoyueHomeGuideOverlay extends StatefulWidget {
   final RRect? Function() resolveListItemRect;
   final RRect? Function() resolveListAreaRect;
   final VoidCallback onDismiss;
+  final VoidCallback? onDismissStart;
 
   @override
   State<MoyueHomeGuideOverlay> createState() => _MoyueHomeGuideOverlayState();
@@ -261,6 +263,7 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
   Future<void> _dismiss() async {
     if (_dismissing) return;
     _dismissing = true;
+    widget.onDismissStart?.call();
     final instant =
         MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
     if (!instant) {

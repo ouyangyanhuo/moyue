@@ -371,6 +371,7 @@ class _MoyueShellState extends State<MoyueShell> {
   final _settingsKey = GlobalKey<SettingsPageState>();
   final _addButtonKey = GlobalKey();
   bool _showHomeGuide = false;
+  bool _showingGuidePreview = false;
   bool _homeGuideChecked = false;
   RssPage? _rssPage;
   SettingsPage? _settingsPage;
@@ -420,8 +421,17 @@ class _MoyueShellState extends State<MoyueShell> {
       if (ModalRoute.of(context)?.isCurrent != true) return;
       setState(() {
         _showHomeGuide = true;
+        _showingGuidePreview = _documents.isEmpty && _folders.isEmpty;
         _libraryPage = null;
       });
+    });
+  }
+
+  void _startDismissHomeGuidePreview() {
+    if (!_showingGuidePreview) return;
+    setState(() {
+      _showingGuidePreview = false;
+      _libraryPage = null;
     });
   }
 
@@ -429,7 +439,10 @@ class _MoyueShellState extends State<MoyueShell> {
     if (!_showHomeGuide) return;
     setState(() {
       _showHomeGuide = false;
-      _libraryPage = null;
+      if (_showingGuidePreview) {
+        _showingGuidePreview = false;
+        _libraryPage = null;
+      }
     });
     unawaited(MoyueGuidePreferences.markHomeGuideSeen());
   }
@@ -570,7 +583,10 @@ class _MoyueShellState extends State<MoyueShell> {
     final display = DisplayPreferencesScope.of(context);
     final inkMode = display.isInkMode;
     final useGuidePreview =
-        _showHomeGuide && _documents.isEmpty && _folders.isEmpty && !_loading;
+        _showingGuidePreview &&
+        _documents.isEmpty &&
+        _folders.isEmpty &&
+        !_loading;
     final (displayFolders, displayDocuments) = useGuidePreview
         ? _guidePreviewLibrary(l10n)
         : (_folders, _documents);
@@ -581,6 +597,7 @@ class _MoyueShellState extends State<MoyueShell> {
         folders: displayFolders,
         loading: _loading,
         loadFailed: _libraryLoadFailed,
+        previewMode: useGuidePreview,
         onRetry: () {
           if (!_indexReloading) unawaited(_reloadDocuments());
         },
@@ -780,6 +797,7 @@ class _MoyueShellState extends State<MoyueShell> {
                 resolveAddButtonRect: _resolveAddButtonSpot,
                 resolveListItemRect: _resolveListItemSpot,
                 resolveListAreaRect: _resolveListAreaSpot,
+                onDismissStart: _startDismissHomeGuidePreview,
                 onDismiss: _dismissHomeGuide,
               ),
             ),
