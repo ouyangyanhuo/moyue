@@ -7,7 +7,7 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Material 3 Expressive / Google Play Store wavy circular progress indicator.
 ///
-/// While idle, renders [child] at full [innerSize]. When [active] becomes true,
+/// While idle, renders [child] at full size. When [active] becomes true,
 /// the inner icon smoothly shrinks into the center while an outer circular
 /// progress indicator appears:
 /// - **Active progress arc**: 8-peak sinusoidal wavy path with continuous
@@ -22,8 +22,6 @@ class PlayDownloadProgressIcon extends StatefulWidget {
     required this.child,
     required this.active,
     this.progress,
-    this.outerSize = 52,
-    this.innerSize = 38,
     super.key,
   });
 
@@ -32,8 +30,6 @@ class PlayDownloadProgressIcon extends StatefulWidget {
 
   /// Null while indeterminate (connecting); 0.0..1.0 once determinate.
   final double? progress;
-  final double outerSize;
-  final double innerSize;
 
   @override
   State<PlayDownloadProgressIcon> createState() =>
@@ -42,6 +38,9 @@ class PlayDownloadProgressIcon extends StatefulWidget {
 
 class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
     with TickerProviderStateMixin {
+  static const double _outerSize = 52;
+  static const double _innerSize = 38;
+
   late final AnimationController _waveController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2200),
@@ -183,7 +182,7 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
 
     return RepaintBoundary(
       child: SizedBox.square(
-        dimension: widget.outerSize,
+        dimension: _outerSize,
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -207,7 +206,7 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
                         : (_waveController.value * 1.6) % 1.0;
                     return CustomPaint(
                       key: const ValueKey('play-progress-ring'),
-                      size: Size.square(widget.outerSize),
+                      size: const Size.square(_outerSize),
                       painter: _WavyCircularProgressPainter(
                         progress: _hasDeterminate ? _currentProgress : null,
                         wavePhase: phase,
@@ -233,8 +232,8 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
                     ? Duration.zero
                     : const Duration(milliseconds: 220),
                 curve: MoyueMotion.continuityCurve,
-                width: widget.innerSize,
-                height: widget.innerSize,
+                width: _innerSize,
+                height: _innerSize,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: inkMode

@@ -134,19 +134,9 @@ class MoyueGlassTitlePill extends StatelessWidget {
     // 只保留折射与高光，避免移动时留下暗色缓存圆。
     final settings = moyueGlassSettings(context)
         .copyWith(shadowElevation: 0, shadow: const []);
-    final textShadows = foregroundColor == null
-        ? null
-        : [
-            Shadow(
-              color: foregroundColor!.computeLuminance() > 0.5
-                  ? const Color(0x55000000)
-                  : const Color(0x45FFFFFF),
-              blurRadius: 4,
-            ),
-          ];
     final titleStyle = Theme.of(context).textTheme.labelLarge?.copyWith(
       color: foregroundColor,
-      shadows: textShadows,
+      shadows: moyueGlassContrastShadows(foregroundColor),
     );
     final titleChild = _buildTitleContent(
       style: titleStyle,

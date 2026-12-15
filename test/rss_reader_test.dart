@@ -312,7 +312,7 @@ void main() {
       expect(mdTextOnly, contains('电子墨水屏依靠微胶囊'));
     });
 
-    test('rejects short truncated RSS feed content so HTTP extraction takes over', () {
+    test('rejects short truncated RSS feed content so HTTP extraction takes over', () async {
       final extractor = RssArticleExtractor();
       addTearDown(extractor.dispose);
       final teaserArticle = FeedArticle(
@@ -326,7 +326,8 @@ void main() {
         publishedAt: null,
       );
 
-      expect(extractor.extractSubstantialFeedContent(teaserArticle), isNull);
+      final prepared = await extractor.prepareEmbedded(teaserArticle);
+      expect(prepared.substantial, isFalse);
     });
   });
 

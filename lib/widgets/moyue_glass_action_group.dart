@@ -316,22 +316,14 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     final effectiveColor = enabled
         ? resolvedForeground
         : resolvedForeground.withValues(alpha: 0.38);
-    final shadows = inkMode || action.foregroundColor == null
-        ? null
-        : [
-            Shadow(
-              color: resolvedForeground.computeLuminance() > 0.5
-                  ? const Color(0x55000000)
-                  : const Color(0x45FFFFFF),
-              blurRadius: 4,
-            ),
-          ];
-
+    final shadows = enabled && !inkMode
+        ? moyueGlassContrastShadows(action.foregroundColor)
+        : null;
     final iconWidget = IconTheme(
       data: IconThemeData(
         color: effectiveColor,
         size: widget.iconSize,
-        shadows: enabled ? shadows : null,
+        shadows: shadows,
       ),
       child: action.icon,
     );
@@ -351,7 +343,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
                   fontSize: 10.5,
                   fontWeight: action.active ? FontWeight.w600 : FontWeight.w500,
                   color: effectiveColor,
-                  shadows: enabled ? shadows : null,
+                  shadows: shadows,
                 ),
               ),
             ],

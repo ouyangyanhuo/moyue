@@ -686,68 +686,10 @@ void main() {
     expect(find.textContaining('超过 2 篇文档自动建文件夹'), findsOneWidget);
   });
 
-  testWidgets('导入不支持的文件会明确提示', (tester) async {
-    final originalPicker = FilePickerPlatform.instance;
-    FilePickerPlatform.instance = _SelectedFilePicker(
-      _MemoryPlatformFile(name: '财务报表.pdf', bytes: Uint8List(3)),
-    );
-    addTearDown(() => FilePickerPlatform.instance = originalPicker);
-    final key = GlobalKey<LibraryPageState>();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: LibraryPage(key: key, documents: const [], loading: false),
-        ),
-      ),
-    );
-
-    key.currentState!.showAddMenu();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('导入文件或文档包'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(find.byKey(const ValueKey('moyue-floating-toast')), findsOneWidget);
-    expect(find.text('不支持此文件'), findsOneWidget);
-    expect(find.textContaining('财务报表.pdf'), findsOneWidget);
-    expect(find.textContaining('.htm'), findsOneWidget);
-  });
-
-  for (final (ext, limit) in [('md', 8), ('epub', 80), ('txt', 40)]) {
-    testWidgets('$ext 超限时读取正文前显示正确的大小限制', (tester) async {
-      final original = FilePickerPlatform.instance;
-      FilePickerPlatform.instance = _SelectedFilePicker(
-        _DeferredPlatformFile(
-          name: 'large.$ext',
-          size: limit * 1024 * 1024 + 1,
-          futureBytes: Completer<Uint8List>().future,
-        ),
-      );
-      addTearDown(() => FilePickerPlatform.instance = original);
-      final key = GlobalKey<LibraryPageState>();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: LibraryPage(key: key, documents: const [], loading: false),
-          ),
-        ),
-      );
-      key.currentState!.showAddMenu();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('导入文件或文档包'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('不能超过 $limit MB'), findsOneWidget);
-      expect(find.text('正在导入电子书…'), findsNothing);
-    });
-  }
-
-  testWidgets('导入 .zip 或 .moyue 时展示统一浮动导入提示并在结束后关闭', (tester) async {
-    final originalPicker = FilePickerPlatform.instance;
-    final bytesGate = Completer<Uint8List>();
-    FilePickerPlatform.instance = _SelectedFilePicker(
-      _DeferredPlatformFile(name: '笔记集合.moyue', futureBytes: bytesGate.future),
-    );
-    addTearDown(() => FilePickerPlatform.instance = originalPicker);
+  Future<void> startImport(WidgetTester tester, List<PlatformFile> files) async {
+    final original = FilePickerPlatform.instance;
+    FilePickerPlatform.instance = _SelectedFilePicker(files);
+    addTearDown(() => FilePickerPlatform.instance = original);
     final key = GlobalKey<LibraryPageState>();
     await tester.pumpWidget(
       MaterialApp(
@@ -762,13 +704,53 @@ void main() {
     await tester.tap(find.text('导入文件或文档包'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+  }
 
+  testWidgets('不支持的文件显示导入失败且不读取内容', (tester) async {
+    final file = _ImportFile('财务报表.pdf');
+    await startImport(tester, [file]);
+    await tester.pumpAndSettle();
+    expect(file.reads, 0);
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.byKey(const ValueKey('moyue-floating-toast')), findsOneWidget);
-    expect(find.text('正在导入文档包…'), findsOneWidget);
+    expect(find.text('导入失败'), findsOneWidget);
+  });
 
-    bytesGate.completeError(StateError('cancelled'));
+  for (final (ext, limit) in [('md', 8), ('epub', 80), ('txt', 40)]) {
+    testWidgets('$ext 超限时拒绝导入且不读取正文', (tester) async {
+      final file = _ImportFile('large.$ext', size: limit * 1024 * 1024 + 1);
+      await startImport(tester, [file]);
+      await tester.pumpAndSettle();
+      expect(file.reads, 0);
+      expect(find.text('导入失败'), findsOneWidget);
+      expect(find.text('正在导入电子书…'), findsNothing);
+    });
+  }
+
+  testWidgets('导入文档包时显示进度，读取失败后关闭', (tester) async {
+    final file = _ImportFile('笔记集合.moyue');
+    await startImport(tester, [file]);
+    expect(find.text('正在导入文档包…'), findsOneWidget);
+    file.bytes.completeError(StateError('cancelled'));
     await tester.pumpAndSettle();
     expect(find.text('正在导入文档包…'), findsNothing);
+    expect(find.text('导入失败'), findsOneWidget);
+  });
+
+  testWidgets('批量导入跳过不支持的文件，读取失败后继续下一项', (tester) async {
+    final pdf = _ImportFile('跳过.pdf');
+    final first = _ImportFile('第一篇.md');
+    final second = _ImportFile('第二篇.txt');
+    await startImport(tester, [pdf, first, second]);
+    expect(pdf.reads, 0);
+    expect(find.text('正在导入 (2/3)…'), findsOneWidget);
+    first.bytes.completeError(StateError('unreadable'));
+    await tester.pumpAndSettle();
+    expect(find.text('正在导入 (3/3)…'), findsOneWidget);
+    second.bytes.completeError(StateError('unreadable'));
+    await tester.pumpAndSettle();
+    expect(find.text('导入失败'), findsOneWidget);
+    expect(find.textContaining('正在导入'), findsNothing);
   });
 
   testWidgets('创建文件夹关闭对话框时不会提前释放输入状态', (tester) async {
@@ -3098,12 +3080,12 @@ class _ThrowingFilePicker extends FilePickerPlatform {
 }
 
 class _SelectedFilePicker extends FilePickerPlatform {
-  _SelectedFilePicker(this.file);
+  _SelectedFilePicker(this.files);
 
-  final PlatformFile file;
+  final List<PlatformFile> files;
 
   @override
-  Future<PlatformFile?> pickFile({
+  Future<List<PlatformFile>> pickFiles({
     String? dialogTitle,
     String? initialDirectory,
     FileType type = FileType.any,
@@ -3115,47 +3097,17 @@ class _SelectedFilePicker extends FilePickerPlatform {
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
-  }) async => file;
+  }) async => files;
 }
 
-base class _MemoryPlatformFile extends PlatformFile {
-  _MemoryPlatformFile({required this.name, required this.bytes});
+base class _ImportFile extends PlatformFile {
+  _ImportFile(this.name, {this.size = 0});
 
   @override
   final String name;
-  final Uint8List bytes;
-
-  @override
-  Uri get uri => Uri.dataFromBytes(bytes);
-
-  @override
-  Never get xFile => throw UnsupportedError('Not needed by this test');
-
-  @override
-  Future<int?> length() async => bytes.length;
-
-  @override
-  int? lengthSync() => bytes.length;
-
-  @override
-  Future<Uint8List> readAsBytes() async => bytes;
-
-  @override
-  Stream<Uint8List> readAsByteStream() => Stream.value(bytes);
-}
-
-base class _DeferredPlatformFile extends PlatformFile {
-  _DeferredPlatformFile({
-    required this.name,
-    required this.futureBytes,
-    this.size = 0,
-  });
-
   final int size;
-
-  @override
-  final String name;
-  final Future<Uint8List> futureBytes;
+  final bytes = Completer<Uint8List>();
+  int reads = 0;
 
   @override
   Uri get uri => Uri.parse('file:///$name');
@@ -3170,10 +3122,13 @@ base class _DeferredPlatformFile extends PlatformFile {
   int? lengthSync() => size;
 
   @override
-  Future<Uint8List> readAsBytes() => futureBytes;
+  Future<Uint8List> readAsBytes() {
+    reads++;
+    return bytes.future;
+  }
 
   @override
-  Stream<Uint8List> readAsByteStream() => Stream.fromFuture(futureBytes);
+  Stream<Uint8List> readAsByteStream() => Stream.fromFuture(readAsBytes());
 }
 
 class _RecordingEditorStorage implements MoyueStorageService {

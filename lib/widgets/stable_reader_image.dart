@@ -202,7 +202,6 @@ class StableReaderImage extends StatefulWidget {
     this.width,
     this.height,
     this.maxHeight,
-    this.maxHeightAspectLimit = 3.0,
     this.fit = BoxFit.contain,
     this.alignment = Alignment.center,
     this.placeholderAspectRatio = 16 / 9,
@@ -221,11 +220,10 @@ class StableReaderImage extends StatefulWidget {
   final double? height;
 
   /// Optional vertical cap (e.g. one EPUB page height) applied proportionally
-  /// when the image aspect ratio is within [maxHeightAspectLimit], so tall
+  /// when the height is at most three times the width, so tall
   /// illustrations fit cleanly on a standalone page without squashing extreme
   /// long-scroll strips.
   final double? maxHeight;
-  final double maxHeightAspectLimit;
   final BoxFit fit;
   final AlignmentGeometry alignment;
   final double placeholderAspectRatio;
@@ -304,6 +302,8 @@ class _ImageViewport {
 
 class _StableReaderImageState extends State<StableReaderImage>
     with AutomaticKeepAliveClientMixin {
+  static const double _maxHeightAspectLimit = 3;
+
   final GlobalKey _imageBoxKey = GlobalKey();
   Future<_ReaderImageData?>? _future;
   _ReaderImageData? _resolvedData;
@@ -869,7 +869,7 @@ class _StableReaderImageState extends State<StableReaderImage>
         capHeight > 0 &&
         height > capHeight &&
         ratio > 0 &&
-        (1.0 / ratio) <= widget.maxHeightAspectLimit) {
+        (1.0 / ratio) <= _maxHeightAspectLimit) {
       height = capHeight;
       width = math.min(maxWidth, height * ratio);
     }
@@ -902,7 +902,7 @@ class _StableReaderImageState extends State<StableReaderImage>
         capHeight.isFinite &&
         capHeight > 0 &&
         widget.placeholderAspectRatio > 0 &&
-        (1.0 / widget.placeholderAspectRatio) <= widget.maxHeightAspectLimit) {
+        (1.0 / widget.placeholderAspectRatio) <= _maxHeightAspectLimit) {
       return ConstrainedBox(
         constraints: BoxConstraints(maxHeight: capHeight),
         child: aspect,

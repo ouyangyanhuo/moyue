@@ -1,16 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 Color moyueGlassTint(Brightness brightness, double opacity) =>
     (brightness == Brightness.dark ? const Color(0xFF202020) : Colors.white)
         .withValues(alpha: opacity);
 
 Color moyueGlassForeground(BuildContext context, Brightness backdrop) {
+  final theme = Theme.of(context);
+  final ink = theme.extension<MoyueInkTheme>();
+  if (ink != null && ink.enabled) {
+    return ink.grayRamp[backdrop == Brightness.dark ? 14 : 0];
+  }
   final opacity = DisplayPreferencesScope.glassOpacityOf(context);
   // Once the tint dominates the glass, use its tone for label contrast.
-  final surface = opacity >= 0.65 ? Theme.of(context).brightness : backdrop;
+  final surface = opacity >= 0.65 ? theme.brightness : backdrop;
   return surface == Brightness.dark ? Colors.white : Colors.black;
+}
+
+List<Shadow>? moyueGlassContrastShadows(Color? foreground) {
+  if (foreground == null) return null;
+  return [
+    Shadow(
+      color: foreground.computeLuminance() > 0.5
+          ? const Color(0x55000000)
+          : const Color(0x45FFFFFF),
+      blurRadius: 4,
+    ),
+  ];
 }
 
 /// Shared surface recipe for standalone Moyue glass controls.

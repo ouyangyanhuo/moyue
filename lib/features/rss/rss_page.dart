@@ -129,7 +129,7 @@ class RssPageState extends State<RssPage>
           ? _loadingSourceId != null
           : _loadingSourceId == sourceId,
       onRefreshAll: _refreshAll,
-      onRefreshSource: _refreshSource,
+      onRefreshSource: refreshSource,
       onEditSource: _showEditSource,
       onDeleteSource: _deleteSingleSource,
       onOpenArticle: _openArticleFrom,
@@ -220,7 +220,7 @@ class RssPageState extends State<RssPage>
         if (!_canAutoRefreshNow()) break;
         final current = _findSourceById(source.id);
         if (current == null) continue;
-        await _refreshSource(current, silent: true);
+        await refreshSource(current, silent: true);
       }
     } finally {
       _autoRefreshing = false;
@@ -491,7 +491,7 @@ class RssPageState extends State<RssPage>
             if (_sources.isEmpty && !isSearching && !_storedFeedsFailed)
               SliverFillRemaining(
                 hasScrollBody: false,
-                child: _EmptySources(hasQuery: false, onAdd: _showAddSource),
+                child: _EmptySources(hasQuery: false, onAdd: showAddSource),
               )
             else if (!_storedFeedsFailed || _sources.isNotEmpty) ...[
               // 最近更新 / 搜索匹配文章区块：长按多选订阅源时保持原位占位仅轻微降不透明度，
@@ -659,7 +659,7 @@ class RssPageState extends State<RssPage>
                     ? SliverToBoxAdapter(
                         child: _EmptySources(
                           hasQuery: isSearching,
-                          onAdd: _showAddSource,
+                          onAdd: showAddSource,
                         ),
                       )
                     : SliverList.separated(
@@ -732,11 +732,7 @@ class RssPageState extends State<RssPage>
     );
   }
 
-  Future<void> showAddSource() => _showAddSource();
-
-  Future<bool> refreshSource(FeedSource source) => _refreshSource(source);
-
-  Future<bool> _refreshSource(
+  Future<bool> refreshSource(
     FeedSource source, {
     bool silent = false,
   }) {
@@ -897,7 +893,7 @@ class RssPageState extends State<RssPage>
     var anySucceeded = false;
     for (final source in List<FeedSource>.of(_sources)) {
       if (!mounted) break;
-      if (await _refreshSource(source)) {
+      if (await refreshSource(source)) {
         anySucceeded = true;
       }
     }
@@ -932,7 +928,7 @@ class RssPageState extends State<RssPage>
     );
   }
 
-  Future<void> _showAddSource() async {
+  Future<void> showAddSource() async {
     if (!mounted) return;
     _modalOpen = true;
     final _FeedFormResult? result;
@@ -964,7 +960,7 @@ class RssPageState extends State<RssPage>
       final added = stored.copyWith(hasCustomTitle: result.hasCustomTitle);
       _revision++;
       _setDirectoryState(() => _sources.insert(0, added));
-      await _refreshSource(added);
+      await refreshSource(added);
     } on Object catch (error, stack) {
       logMoyueFailure('Save RSS subscription', error, stack);
       if (mounted) {
@@ -1052,7 +1048,7 @@ class RssPageState extends State<RssPage>
           ];
         });
         if (revertedToFeedTitle) {
-          await _refreshSource(synced);
+          await refreshSource(synced);
         }
         return;
       }
@@ -1085,7 +1081,7 @@ class RssPageState extends State<RssPage>
             .where((article) => article.sourceId != current.id)
             .toList(growable: false);
       });
-      await _refreshSource(savedReset);
+      await refreshSource(savedReset);
     } on Object catch (error, stack) {
       logMoyueFailure('Update RSS subscription', error, stack);
       if (mounted) {

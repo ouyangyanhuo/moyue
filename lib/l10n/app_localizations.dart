@@ -1010,12 +1010,6 @@ abstract class AppLocalizations {
   /// **'FPS display'**
   String get fpsDisplay;
 
-  /// No description provided for @showing.
-  ///
-  /// In en, this message translates to:
-  /// **'Visible'**
-  String get showing;
-
   /// No description provided for @hidden.
   ///
   /// In en, this message translates to:
@@ -1285,24 +1279,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Choose a .zip, .moyue, .md, .html, .htm, .epub, or .txt file'**
   String get chooseSupportedDocument;
-
-  /// No description provided for @unsupportedImportFileTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Unsupported file'**
-  String get unsupportedImportFileTitle;
-
-  /// No description provided for @unsupportedImportFileDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Cannot import \"{fileName}\".'**
-  String unsupportedImportFileDescription(String fileName);
-
-  /// No description provided for @importFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Import failed: {error}'**
-  String importFailed(String error);
 
   /// No description provided for @documentCount.
   ///

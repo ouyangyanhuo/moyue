@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Moyue's standalone icon button interaction.
@@ -96,17 +97,6 @@ class MoyueGlassIconButton extends StatelessWidget {
       shadow: const [],
     );
 
-    final iconShadows = foregroundColor == null
-        ? null
-        : [
-            Shadow(
-              color: resolvedForeground.computeLuminance() > 0.5
-                  ? const Color(0x55000000)
-                  : const Color(0x45FFFFFF),
-              blurRadius: 4,
-            ),
-          ];
-
     final isDark = theme.brightness == Brightness.dark;
     final reduced = moyueReduceMotionOf(context);
     final glowColor = isDark
@@ -146,7 +136,7 @@ class MoyueGlassIconButton extends StatelessWidget {
         data: IconThemeData(
           color: iconColor,
           size: size * 0.5,
-          shadows: enabled ? iconShadows : null,
+          shadows: enabled ? moyueGlassContrastShadows(foregroundColor) : null,
         ),
         child: onLongPress == null || !enabled
             ? icon

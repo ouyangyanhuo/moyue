@@ -534,9 +534,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fpsDisplay => 'FPS display';
 
   @override
-  String get showing => 'Visible';
-
-  @override
   String get hidden => 'Hidden';
 
   @override
@@ -683,19 +680,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get chooseSupportedDocument =>
       'Choose a .zip, .moyue, .md, .html, .htm, .epub, or .txt file';
-
-  @override
-  String get unsupportedImportFileTitle => 'Unsupported file';
-
-  @override
-  String unsupportedImportFileDescription(String fileName) {
-    return 'Cannot import \"$fileName\".';
-  }
-
-  @override
-  String importFailed(String error) {
-    return 'Import failed: $error';
-  }
 
   @override
   String documentCount(int count) {

@@ -58,17 +58,11 @@ class MoyueStaggeredFadeItem extends StatefulWidget {
   const MoyueStaggeredFadeItem({
     required this.index,
     required this.child,
-    this.initialDelay = const Duration(milliseconds: 150),
-    this.step = const Duration(milliseconds: 25),
-    this.maxStaggerIndex = 8,
     super.key,
   });
 
   final int index;
   final Widget child;
-  final Duration initialDelay;
-  final Duration step;
-  final int maxStaggerIndex;
 
   @override
   State<MoyueStaggeredFadeItem> createState() => _MoyueStaggeredFadeItemState();
@@ -104,20 +98,13 @@ class _MoyueStaggeredFadeItemState extends State<MoyueStaggeredFadeItem>
       context,
       const Duration(milliseconds: 220),
     );
-    final cappedIndex = widget.index.clamp(0, widget.maxStaggerIndex);
-    final delayMs =
-        widget.initialDelay.inMilliseconds +
-        cappedIndex * widget.step.inMilliseconds;
+    final delayMs = 150 + widget.index.clamp(0, 8) * 25;
     final scaledDelay = MoyueMotion.isDesktopPlatform
         ? (delayMs * 2 / 3).round()
         : delayMs;
-    if (scaledDelay <= 0) {
-      _controller.forward();
-    } else {
-      _delayTimer = Timer(Duration(milliseconds: scaledDelay), () {
-        if (mounted) _controller.forward();
-      });
-    }
+    _delayTimer = Timer(Duration(milliseconds: scaledDelay), () {
+      if (mounted) _controller.forward();
+    });
   }
 
   @override

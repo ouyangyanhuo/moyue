@@ -234,13 +234,7 @@ class _MoveDestinationSheetBodyState extends State<_MoveDestinationSheetBody> {
 
   Future<void> _createFolderHere() async {
     if (_creatingFolder) return;
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _PickerFolderNameDialog(
-        title: context.l10n.newFolder,
-        actionLabel: context.l10n.create,
-      ),
-    );
+    final name = await showNewFolderDialog(context);
     if (name == null || !mounted) return;
     setState(() => _creatingFolder = true);
     try {
@@ -559,52 +553,4 @@ class _PickerFolderRow extends StatelessWidget {
       ),
     );
   }
-}
-
-class _PickerFolderNameDialog extends StatefulWidget {
-  const _PickerFolderNameDialog({
-    required this.title,
-    required this.actionLabel,
-  });
-
-  final String title;
-  final String actionLabel;
-
-  @override
-  State<_PickerFolderNameDialog> createState() =>
-      _PickerFolderNameDialogState();
-}
-
-class _PickerFolderNameDialogState extends State<_PickerFolderNameDialog> {
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final value = _controller.text.trim();
-    if (value.isNotEmpty) Navigator.pop(context, value);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      maxLength: 80,
-      decoration: InputDecoration(hintText: context.l10n.folderName),
-      onSubmitted: (_) => _submit(),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(context.l10n.cancel),
-      ),
-      FilledButton(onPressed: _submit, child: Text(widget.actionLabel)),
-    ],
-  );
 }

@@ -37,6 +37,7 @@ import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
+import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/document_content_loader.dart';
 

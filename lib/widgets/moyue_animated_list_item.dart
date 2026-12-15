@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -18,7 +19,7 @@ class MoyueListReorderTracker {
   /// Call during build with the ordered list of visible item IDs.
   /// Increments [generation] only when the item set or ordering changes.
   void syncOrder(List<Object> ids) {
-    if (_listEquals(_lastOrder, ids)) return;
+    if (listEquals(_lastOrder, ids)) return;
     if (_lastOrder.isNotEmpty) {
       _previousIds = _lastOrder.toSet();
       _generation++;
@@ -35,14 +36,6 @@ class MoyueListReorderTracker {
 
   void recordPosition(Object id, double contentY) {
     _positions[id] = contentY;
-  }
-
-  static bool _listEquals(List<Object> a, List<Object> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
   }
 }
 

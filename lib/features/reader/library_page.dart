@@ -57,17 +57,13 @@ Future<void> _pickAndImport(
     final isBatch = total > 1;
     var showingProgress = false;
     var succeeded = 0;
-    var failed = 0;
     ReadingDocument? singleImported;
 
     try {
       for (var i = 0; i < total; i++) {
         final file = files[i];
         final extension = DocumentImportPolicy.supportedExtensionOf(file.name);
-        if (extension == null) {
-          failed++;
-          continue;
-        }
+        if (extension == null) continue;
         final isPackage = DocumentImportPolicy.packageExtensions.contains(
           extension,
         );
@@ -117,7 +113,6 @@ Future<void> _pickAndImport(
           succeeded++;
           if (!isBatch) singleImported = document;
         } on Object catch (error, stack) {
-          failed++;
           logMoyueFailure('Import document', error, stack);
         }
       }
@@ -126,21 +121,18 @@ Future<void> _pickAndImport(
     }
 
     if (!context.mounted) return;
-    final String summary;
-    if (succeeded == 0) {
-      summary = l10n.importFailedPlain;
-    } else if (failed > 0) {
-      summary = l10n.importPartiallySucceeded(succeeded, failed);
-    } else if (succeeded == 1) {
-      summary = l10n.importSucceeded;
-    } else {
-      summary = l10n.importMultipleSucceeded(succeeded);
-    }
+    final summary = switch (succeeded) {
+      0 => l10n.importFailedPlain,
+      _ when succeeded < total =>
+        l10n.importPartiallySucceeded(succeeded, total - succeeded),
+      1 => l10n.importSucceeded,
+      _ => l10n.importMultipleSucceeded(succeeded),
+    };
     showMoyueSnackBar(context, summary);
 
     // Folder pages already reload from the storage notification; multi-file
     // imports stay on the list so the user sees all imported items and toast.
-    if (folder != null || singleImported == null || failed > 0) return;
+    if (folder != null || singleImported == null) return;
     await Navigator.of(context).push(
       singleImported.kind.usesBookReader
           ? bookReaderRoute(context, singleImported)
@@ -940,7 +932,7 @@ class LibraryPageState extends State<LibraryPage>
                   hasQuery: query.isNotEmpty,
                   creatingSample: _creatingSample,
                   onOpenSample: _openSampleDocument,
-                  onCreate: _createMarkdown,
+                  onCreate: createMarkdown,
                   onImport: _importDocument,
                 ),
               ),
@@ -1292,10 +1284,6 @@ class LibraryPageState extends State<LibraryPage>
     );
   }
 
-  Future<void> showAddMenu() => _showAddMenu();
-
-  Future<void> createMarkdown() => _createMarkdown();
-
   void _selectForDrag(ReadingDocument document) {
     setState(() {
       _selectedIds.add(document.id);
@@ -1643,21 +1631,15 @@ class LibraryPageState extends State<LibraryPage>
     }
   }
 
-  Future<void> _showAddMenu() async {
+  Future<void> showAddMenu() async {
     final action = await showMoyueCreateMenu(context: context);
-    if (action == MoyueCreateAction.markdown) await _createMarkdown();
+    if (action == MoyueCreateAction.markdown) await createMarkdown();
     if (action == MoyueCreateAction.folder) await _createFolder();
     if (action == MoyueCreateAction.import) await _importDocument();
   }
 
   Future<void> _createFolder() async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _FolderNameDialog(
-        title: context.l10n.newFolder,
-        actionLabel: context.l10n.create,
-      ),
-    );
+    final name = await showNewFolderDialog(context);
     if (name == null || !mounted) return;
     try {
       await MoyueStorageService.instance.createFolder(name);
@@ -1674,7 +1656,7 @@ class LibraryPageState extends State<LibraryPage>
     }
   }
 
-  Future<void> _createMarkdown() async {
+  Future<void> createMarkdown() async {
     Navigator.of(context).restorablePush<ReadingDocument?>(markdownEditorRoute);
   }
 
@@ -3106,13 +3088,7 @@ class _FolderPageState extends State<_FolderPage>
   }
 
   Future<void> _createSubfolder() async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _FolderNameDialog(
-        title: context.l10n.newFolder,
-        actionLabel: context.l10n.create,
-      ),
-    );
+    final name = await showNewFolderDialog(context);
     if (name == null || !mounted) return;
     try {
       await MoyueStorageService.instance.createSubfolder(
@@ -3283,53 +3259,6 @@ class _DraggableSubDirTile extends StatelessWidget {
       child: Opacity(opacity: dimmed ? 0.35 : 1.0, child: tile),
     );
   }
-}
-
-class _FolderNameDialog extends StatefulWidget {
-  const _FolderNameDialog({
-    required this.title,
-    required this.actionLabel,
-  });
-
-  final String title;
-  final String actionLabel;
-
-  @override
-  State<_FolderNameDialog> createState() => _FolderNameDialogState();
-}
-
-class _FolderNameDialogState extends State<_FolderNameDialog> {
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final value = _controller.text.trim();
-    if (value.isNotEmpty) Navigator.pop(context, value);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      maxLength: 80,
-      decoration: InputDecoration(hintText: context.l10n.folderName),
-      onSubmitted: (_) => _submit(),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(context.l10n.cancel),
-      ),
-      FilledButton(onPressed: _submit, child: Text(widget.actionLabel)),
-    ],
-  );
 }
 
 String _formatDocumentTime(BuildContext context, DateTime updatedAt) {

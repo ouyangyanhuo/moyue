@@ -19,8 +19,6 @@ class MoyueMaterialPageRoute<T> extends MaterialPageRoute<T> {
     this.animatedBuilder,
     super.settings,
     super.allowSnapshotting,
-    super.maintainState,
-    super.fullscreenDialog,
   });
 
   final bool reduceMotion;

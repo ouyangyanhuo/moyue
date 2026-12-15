@@ -47,6 +47,90 @@ Future<String?> showRenameDocumentDialog(
   );
 }
 
+List<Widget> inputSheetHeader(
+  BuildContext context, {
+  required Key handleKey,
+  required String title,
+  required String cancelLabel,
+  required String saveLabel,
+  required VoidCallback? onSave,
+}) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  final inkMode = MoyueMotion.isInkModeOf(context);
+  final saveColor = inkMode ? colors.onSurface : colors.primary;
+
+  Widget button(String label, VoidCallback? onPressed, {bool save = false}) {
+    final color = save ? saveColor : colors.onSurfaceVariant;
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: color,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        minimumSize: const Size(48, 36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(
+        label,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontSize: 15,
+          fontWeight: save ? FontWeight.w600 : null,
+          color: onPressed == null
+              ? colors.onSurfaceVariant.withValues(alpha: 0.38)
+              : color,
+        ),
+      ),
+    );
+  }
+
+  return [
+    Center(
+      child: Container(
+        key: handleKey,
+        width: 34,
+        height: 4,
+        decoration: BoxDecoration(
+          color: colors.onSurface.withValues(alpha: inkMode ? 0.55 : 0.18),
+          borderRadius: BorderRadius.circular(999),
+        ),
+      ),
+    ),
+    const SizedBox(height: 10),
+    Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: SizedBox(
+        height: 36,
+        child: Row(
+          children: [
+            button(cancelLabel, () => Navigator.pop(context)),
+            Expanded(
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: colors.onSurface,
+                ),
+              ),
+            ),
+            button(saveLabel, onSave, save: true),
+          ],
+        ),
+      ),
+    ),
+    Divider(
+      height: 1,
+      thickness: inkMode ? 0.9 : 0.7,
+      color: inkMode
+          ? colors.onSurface.withValues(alpha: 0.32)
+          : colors.outlineVariant.withValues(alpha: 0.55),
+    ),
+  ];
+}
+
 class _RenameInputSheet extends StatefulWidget {
   const _RenameInputSheet({
     required this.title,
@@ -145,86 +229,13 @@ class _RenameInputSheetState extends State<_RenameInputSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              key: const ValueKey('moyue-rename-sheet-handle'),
-              width: 34,
-              height: 4,
-              decoration: BoxDecoration(
-                color: colors.onSurface.withValues(
-                  alpha: inkMode ? 0.55 : 0.18,
-                ),
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            child: SizedBox(
-              height: 36,
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: TextButton.styleFrom(
-                      foregroundColor: colors.onSurfaceVariant,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      minimumSize: const Size(48, 36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      widget.cancelLabel,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 15,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: canSave ? _submit : null,
-                    style: TextButton.styleFrom(
-                      foregroundColor: inkMode
-                          ? colors.onSurface
-                          : colors.primary,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      minimumSize: const Size(48, 36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      widget.saveLabel,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: canSave
-                            ? (inkMode ? colors.onSurface : colors.primary)
-                            : colors.onSurfaceVariant.withValues(alpha: 0.38),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Divider(
-            height: 1,
-            thickness: inkMode ? 0.9 : 0.7,
-            color: inkMode
-                ? colors.onSurface.withValues(alpha: 0.32)
-                : colors.outlineVariant.withValues(alpha: 0.55),
+          ...inputSheetHeader(
+            context,
+            handleKey: const ValueKey('moyue-rename-sheet-handle'),
+            title: widget.title,
+            cancelLabel: widget.cancelLabel,
+            saveLabel: widget.saveLabel,
+            onSave: canSave ? _submit : null,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
@@ -277,13 +288,12 @@ class _RenameInputSheetState extends State<_RenameInputSheet> {
                             maxLines: 1,
                             maxLength: widget.maxLength,
                             textInputAction: TextInputAction.done,
-                            buildCounter:
-                                (
-                                  _, {
-                                  required currentLength,
-                                  required isFocused,
-                                  required maxLength,
-                                }) => null,
+                            buildCounter: (
+                              _, {
+                              required currentLength,
+                              required isFocused,
+                              required maxLength,
+                            }) => null,
                             style: theme.textTheme.bodyLarge?.copyWith(
                               fontSize: 16,
                               height: 1.3,

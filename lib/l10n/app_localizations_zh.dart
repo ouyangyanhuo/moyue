@@ -488,9 +488,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fpsDisplay => '帧率显示';
 
   @override
-  String get showing => '显示中';
-
-  @override
   String get hidden => '已隐藏';
 
   @override
@@ -634,19 +631,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get chooseSupportedDocument =>
       '请选择 .zip、.moyue、.md、.html、.htm、.epub 或 .txt 文件';
-
-  @override
-  String get unsupportedImportFileTitle => '不支持此文件';
-
-  @override
-  String unsupportedImportFileDescription(String fileName) {
-    return '无法导入“$fileName”。';
-  }
-
-  @override
-  String importFailed(String error) {
-    return '导入失败：$error';
-  }
 
   @override
   String documentCount(int count) {

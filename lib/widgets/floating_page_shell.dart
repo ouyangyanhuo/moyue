@@ -15,7 +15,6 @@ class FloatingPageShell extends StatefulWidget {
     required this.child,
     this.searchHint,
     this.onSearch,
-    this.searchKey,
     this.showSearch = true,
     this.trailing,
     super.key,
@@ -26,7 +25,6 @@ class FloatingPageShell extends StatefulWidget {
 
   final String? searchHint;
   final ValueChanged<String>? onSearch;
-  final GlobalKey<ExpandableGlassSearchState>? searchKey;
   final bool showSearch;
 
   /// 页面滚动内容，通常是 CustomScrollView。
@@ -83,7 +81,6 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
         ],
         if (widget.showSearch && widget.onSearch != null)
           ExpandableGlassSearch(
-            key: widget.searchKey,
             hintText: widget.searchHint ?? '',
             onChanged: widget.onSearch!,
             onProgressChanged: _handleSearchProgress,

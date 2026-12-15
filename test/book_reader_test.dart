@@ -157,6 +157,28 @@ String _readingBlock(WidgetTester tester, String viewportKey) {
   return first!.blockId;
 }
 
+Widget _readerApp(
+  MoyueDisplayPreferences display,
+  Widget home, {
+  bool? inkMode,
+}) => DisplayPreferencesScope(
+  controller: display,
+  child: MaterialApp(
+    locale: const Locale('zh'),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    theme: inkMode == null
+        ? null
+        : buildMoyueTheme(
+            brightness: Brightness.light,
+            inkMode: inkMode,
+            seedColor: MoyuePalette.moss,
+            fontFamily: MoyueFontFamily.system,
+          ),
+    home: home,
+  ),
+);
+
 void main() {
   setUpAll(() {
     sqfliteFfiInit();
@@ -936,18 +958,13 @@ void main() {
       ];
 
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(
-              body: LibraryPage(
-                documents: docs,
-                folders: folders,
-                loading: false,
-              ),
+        _readerApp(
+          display,
+          Scaffold(
+            body: LibraryPage(
+              documents: docs,
+              folders: folders,
+              loading: false,
             ),
           ),
         ),
@@ -988,15 +1005,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(document: doc, initialBytes: txtBytes),
-          ),
-        ),
+        _readerApp(display, BookReaderPage(document: doc, initialBytes: txtBytes)),
       );
       await tester.pumpAndSettle();
 
@@ -1093,16 +1102,11 @@ void main() {
       );
 
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              document: doc,
-              initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
-            ),
+        _readerApp(
+          display,
+          BookReaderPage(
+            document: doc,
+            initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
           ),
         ),
       );
@@ -1370,22 +1374,17 @@ void main() {
         chapterOneExtra: '<p>文末的正文。</p>' * 50,
       );
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              document: ReadingDocument(
-                id: 'widget-epub-tall-image',
-                title: '跨页长图',
-                content: '',
-                kind: DocumentKind.epub,
-                updatedAt: DateTime(2026),
-              ),
-              initialBytes: bytes,
+        _readerApp(
+          display,
+          BookReaderPage(
+            document: ReadingDocument(
+              id: 'widget-epub-tall-image',
+              title: '跨页长图',
+              content: '',
+              kind: DocumentKind.epub,
+              updatedAt: DateTime(2026),
             ),
+            initialBytes: bytes,
           ),
         ),
       );
@@ -1544,15 +1543,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(document: doc, initialBytes: epubBytes),
-          ),
-        ),
+        _readerApp(display, BookReaderPage(document: doc, initialBytes: epubBytes)),
       );
       await tester.pumpAndSettle();
 
@@ -1590,18 +1581,13 @@ void main() {
       );
 
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              document: doc,
-              initialBytes: epubBytes,
-              onRenameDocument: (target, newTitle) async =>
-                  target.copyWith(title: newTitle),
-            ),
+        _readerApp(
+          display,
+          BookReaderPage(
+            document: doc,
+            initialBytes: epubBytes,
+            onRenameDocument: (target, newTitle) async =>
+                target.copyWith(title: newTitle),
           ),
         ),
       );
@@ -1647,18 +1633,13 @@ void main() {
       ];
 
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(
-              body: LibraryPage(
-                documents: docs,
-                folders: const [],
-                loading: false,
-              ),
+        _readerApp(
+          display,
+          Scaffold(
+            body: LibraryPage(
+              documents: docs,
+              folders: const [],
+              loading: false,
             ),
           ),
         ),
@@ -1701,18 +1682,13 @@ void main() {
         updatedAt: DateTime(2026),
       );
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              document: bookDoc,
-              initialBytes: epubBytes,
-              onRenameDocument: (target, newTitle) async =>
-                  target.copyWith(title: newTitle),
-            ),
+        _readerApp(
+          display,
+          BookReaderPage(
+            document: bookDoc,
+            initialBytes: epubBytes,
+            onRenameDocument: (target, newTitle) async =>
+                target.copyWith(title: newTitle),
           ),
         ),
       );
@@ -1736,18 +1712,13 @@ void main() {
         updatedAt: DateTime(2026),
       );
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: ReaderDetailPage(
-              document: mdDoc,
-              initialProgress: Future.value(null),
-              onRenameDocument: (target, newTitle) async =>
-                  target.copyWith(title: newTitle),
-            ),
+        _readerApp(
+          display,
+          ReaderDetailPage(
+            document: mdDoc,
+            initialProgress: Future.value(null),
+            onRenameDocument: (target, newTitle) async =>
+                target.copyWith(title: newTitle),
           ),
         ),
       );
@@ -1763,18 +1734,13 @@ void main() {
 
       // 3. 只读文稿点击顶部标题不会弹出重命名框
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: ReaderDetailPage(
-              key: const ValueKey('readonly-md-reader'),
-              document: mdDoc.copyWith(title: '只读预览标题'),
-              initialProgress: Future.value(null),
-              readOnly: true,
-            ),
+        _readerApp(
+          display,
+          ReaderDetailPage(
+            key: const ValueKey('readonly-md-reader'),
+            document: mdDoc.copyWith(title: '只读预览标题'),
+            initialProgress: Future.value(null),
+            readOnly: true,
           ),
         ),
       );
@@ -1806,16 +1772,11 @@ void main() {
         updatedAt: DateTime(2026),
       );
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              document: txtDoc,
-              initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
-            ),
+        _readerApp(
+          display,
+          BookReaderPage(
+            document: txtDoc,
+            initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
           ),
         ),
       );
@@ -1873,17 +1834,12 @@ void main() {
         updatedAt: DateTime(2026),
       );
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              key: const ValueKey('epub-live-scrub-reader'),
-              document: epubDoc,
-              initialBytes: epubBytes,
-            ),
+        _readerApp(
+          display,
+          BookReaderPage(
+            key: const ValueKey('epub-live-scrub-reader'),
+            document: epubDoc,
+            initialBytes: epubBytes,
           ),
         ),
       );
@@ -1929,15 +1885,7 @@ void main() {
           ),
           child: child!,
         ),
-        child: DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: home,
-          ),
-        ),
+        child: _readerApp(display, home),
       );
 
       // 1. BookReaderPage (TXT/EPUB)
@@ -2047,17 +1995,12 @@ void main() {
       );
 
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              key: const ValueKey('epub-cross-bookmark-reader'),
-              document: epubDoc,
-              initialBytes: epubBytes,
-            ),
+        _readerApp(
+          display,
+          BookReaderPage(
+            key: const ValueKey('epub-cross-bookmark-reader'),
+            document: epubDoc,
+            initialBytes: epubBytes,
           ),
         ),
       );
@@ -2119,17 +2062,12 @@ void main() {
         updatedAt: DateTime(2026),
       );
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              key: const ValueKey('txt-scroll-bookmark-reader'),
-              document: txtDoc,
-              initialBytes: Uint8List.fromList(utf8.encode(txtBuf.toString())),
-            ),
+        _readerApp(
+          display,
+          BookReaderPage(
+            key: const ValueKey('txt-scroll-bookmark-reader'),
+            document: txtDoc,
+            initialBytes: Uint8List.fromList(utf8.encode(txtBuf.toString())),
           ),
         ),
       );
@@ -2279,17 +2217,12 @@ void main() {
       );
 
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              key: const ValueKey('cover-turn-txt-reader'),
-              document: doc,
-              initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
-            ),
+        _readerApp(
+          display,
+          BookReaderPage(
+            key: const ValueKey('cover-turn-txt-reader'),
+            document: doc,
+            initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
           ),
         ),
       );
@@ -2360,17 +2293,12 @@ void main() {
       await inkDisplay.setMode(ReadingDisplayMode.ink);
       addTearDown(inkDisplay.dispose);
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: inkDisplay,
-          child: MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              key: const ValueKey('cover-turn-ink-reader'),
-              document: doc.copyWith(id: 'widget-cover-turn-ink'),
-              initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
-            ),
+        _readerApp(
+          inkDisplay,
+          BookReaderPage(
+            key: const ValueKey('cover-turn-ink-reader'),
+            document: doc.copyWith(id: 'widget-cover-turn-ink'),
+            initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
           ),
         ),
       );
@@ -2422,26 +2350,16 @@ void main() {
         updatedAt: DateTime(2026),
       );
       await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            theme: buildMoyueTheme(
-              brightness: Brightness.light,
-              seedColor: const Color(0xFFC3C6B8),
-              fontFamily: MoyueFontFamily.system,
-              inkMode: false,
-            ),
-            locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: BookReaderPage(
-              key: const ValueKey('rename-sheet-tone-reader'),
-              document: doc,
-              initialBytes: Uint8List.fromList(utf8.encode('第一章 序言\n正文段落。')),
-              onRenameDocument: (target, newTitle) async =>
-                  target.copyWith(title: newTitle),
-            ),
+        _readerApp(
+          display,
+          BookReaderPage(
+            key: const ValueKey('rename-sheet-tone-reader'),
+            document: doc,
+            initialBytes: Uint8List.fromList(utf8.encode('第一章 序言\n正文段落。')),
+            onRenameDocument: (target, newTitle) async =>
+                target.copyWith(title: newTitle),
           ),
+          inkMode: false,
         ),
       );
       await tester.pumpAndSettle();
@@ -2585,20 +2503,10 @@ void main() {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
 
-      Widget buildApp({bool inkMode = false}) => DisplayPreferencesScope(
-        controller: display,
-        child: MaterialApp(
-          locale: const Locale('zh'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          theme: buildMoyueTheme(
-            brightness: Brightness.light,
-            inkMode: inkMode,
-            seedColor: MoyuePalette.moss,
-            fontFamily: MoyueFontFamily.system,
-          ),
-          home: BookReaderPage(document: doc, initialBytes: bytes),
-        ),
+      Widget buildApp({bool inkMode = false}) => _readerApp(
+        display,
+        BookReaderPage(document: doc, initialBytes: bytes),
+        inkMode: inkMode,
       );
 
       // 普通模式：工具栏进度条使用与设置页玻璃透度同款配置的 GlassSlider
@@ -2659,20 +2567,10 @@ void main() {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
 
-      Widget buildApp({bool inkMode = false}) => DisplayPreferencesScope(
-        controller: display,
-        child: MaterialApp(
-          locale: const Locale('zh'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          theme: buildMoyueTheme(
-            brightness: Brightness.light,
-            inkMode: inkMode,
-            seedColor: MoyuePalette.moss,
-            fontFamily: MoyueFontFamily.system,
-          ),
-          home: BookReaderPage(document: doc, initialBytes: bytes),
-        ),
+      Widget buildApp({bool inkMode = false}) => _readerApp(
+        display,
+        BookReaderPage(document: doc, initialBytes: bytes),
+        inkMode: inkMode,
       );
 
       // 1. 分页模式：向右拖动跨页时，book-scrub-motion-layer 触发轻退缩放与正向微滑

@@ -14,7 +14,6 @@ import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dar
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/markdown_math.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
@@ -680,42 +679,17 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
       final ext = _detectImageExtension(cached, url: url, trustedImage: true);
       if (ext != null) return (bytes: cached, extension: ext);
     }
-    final uri = Uri.tryParse(url);
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+    final response = await _fetchImage(url, const Duration(seconds: 10));
+    if (response == null || response.bodyBytes.length > _maxOfflineImageBytes) {
       return null;
     }
-    try {
-      final referer = _readerArticle.link?.origin ?? uri.origin;
-      final response = await _imageClient
-          .get(
-            uri,
-            headers: {
-              'user-agent':
-                  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
-              'referer': '$referer/',
-              'accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-            },
-          )
-          .timeout(const Duration(seconds: 10));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return null;
-      }
-      final bytes = response.bodyBytes;
-      if (bytes.isEmpty || bytes.length > _maxOfflineImageBytes) {
-        return null;
-      }
-      final contentType = response.headers['content-type'];
-      final ext = _detectImageExtension(
-        bytes,
-        contentType: contentType,
-        url: url,
-        trustedImage: false,
-      );
-      if (ext == null) return null;
-      return (bytes: bytes, extension: ext);
-    } on Object {
-      return null;
-    }
+    final ext = _detectImageExtension(
+      response.bodyBytes,
+      contentType: response.headers['content-type'],
+      url: url,
+      trustedImage: false,
+    );
+    return ext == null ? null : (bytes: response.bodyBytes, extension: ext);
   }
 
   static String? _detectImageExtension(
@@ -820,7 +794,10 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     await openMoyueExternalLink(context, link);
   }
 
-  Future<Uint8List?> _loadRemoteImage(String url) async {
+  Future<Uint8List?> _loadRemoteImage(String url) async =>
+      (await _fetchImage(url, const Duration(seconds: 12)))?.bodyBytes;
+
+  Future<http.Response?> _fetchImage(String url, Duration timeout) async {
     final uri = Uri.tryParse(url);
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
       return null;
@@ -837,12 +814,12 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
               'accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
             },
           )
-          .timeout(const Duration(seconds: 12));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
+          .timeout(timeout);
+      if (response.statusCode < 200 || response.statusCode >= 300 ||
+          response.bodyBytes.isEmpty) {
         return null;
       }
-      if (response.bodyBytes.isEmpty) return null;
-      return response.bodyBytes;
+      return response;
     } on Object {
       return null;
     }
@@ -1004,16 +981,6 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     final mm = local.month.toString().padLeft(2, '0');
     final dd = local.day.toString().padLeft(2, '0');
     return '${local.year}-$mm-$dd';
-  }
-
-  Color _overlayForeground(BuildContext context, Brightness background) {
-    final ink = Theme.of(context).extension<MoyueInkTheme>();
-    if (ink?.enabled ?? false) {
-      return background == Brightness.dark
-          ? ink!.grayRamp[14]
-          : ink!.grayRamp[0];
-    }
-    return moyueGlassForeground(context, background);
   }
 
   void _updateOverlayTone(ReaderOverlayTone tone) {
@@ -1469,11 +1436,16 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                   valueListenable: _chromeVisible,
                   builder: (context, visible, _) {
                     if (!visible) return const SizedBox.shrink();
-                    return _RssInkReaderHeader(
+                    return InkDocumentHeader(
                       key: const ValueKey('rss-ink-reader-header'),
                       title: headerTitle,
                       onBack: () => Navigator.of(context).maybePop(),
-                      onAction: _showReaderMenu,
+                      trailing: IconButton(
+                        icon: const Icon(Icons.more_horiz_rounded, size: 22),
+                        tooltip: context.l10n.rssReaderTitle,
+                        color: Theme.of(context).colorScheme.onSurface,
+                        onPressed: _showReaderMenu,
+                      ),
                     );
                   },
                 ),
@@ -1500,7 +1472,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                       child: ValueListenableBuilder<ReaderOverlayTone?>(
                         valueListenable: _overlayTone,
                         builder: (context, tone, _) {
-                          final titleColor = _overlayForeground(
+                          final titleColor = moyueGlassForeground(
                             context,
                             tone?.topTitle ?? fallbackBrightness,
                           );
@@ -1513,12 +1485,12 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                             actionLabel: l10n.rssReaderTitle,
                             onAction: _showReaderMenu,
                             foregroundColor: titleColor,
-                            leadingForegroundColor: _overlayForeground(
+                            leadingForegroundColor: moyueGlassForeground(
                               context,
                               tone?.topLeading ?? fallbackBrightness,
                             ),
                             titleForegroundColor: titleColor,
-                            actionForegroundColor: _overlayForeground(
+                            actionForegroundColor: moyueGlassForeground(
                               context,
                               tone?.topAction ?? fallbackBrightness,
                             ),
@@ -2123,72 +2095,6 @@ class _QuietFooterAction extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RssInkReaderHeader extends StatelessWidget {
-  const _RssInkReaderHeader({
-    required this.title,
-    required this.onBack,
-    required this.onAction,
-    super.key,
-  });
-
-  final String title;
-  final VoidCallback onBack;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final l10n = context.l10n;
-    return Material(
-      color: colors.surface,
-      elevation: 0,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: colors.onSurface, width: 1)),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: SizedBox(
-            height: 52,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.chevron_left_rounded, size: 24),
-                    tooltip: l10n.back,
-                    color: colors.onSurface,
-                    onPressed: onBack,
-                  ),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.more_horiz_rounded, size: 22),
-                    tooltip: l10n.rssReaderTitle,
-                    color: colors.onSurface,
-                    onPressed: onAction,
-                  ),
-                ],
-              ),
             ),
           ),
         ),

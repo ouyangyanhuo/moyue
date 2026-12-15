@@ -822,21 +822,30 @@ class DocumentPackageService {
 
   Future<List<ReadingDocument>> loadDocuments({
     bool includeContent = true,
+  }) async => _loadIndexedDocuments(
+    await (await index).primaryDocuments(),
+    includeContent: includeContent,
+  );
+
+  Future<List<ReadingDocument>> _loadIndexedDocuments(
+    List<Map<String, Object?>> rows, {
+    required bool includeContent,
+    Map<String, Object?>? folder,
   }) async {
-    final rows = await (await index).primaryDocuments();
     final documents = <ReadingDocument>[];
     for (final row in rows) {
       final relativePath = row['relative_path']! as String;
       final kind = DocumentKind.fromStorage(row['kind']);
+      final loadContent = includeContent && !kind.isBook;
       try {
         documents.add(
           ReadingDocument(
             id: row['id']! as String,
             title: row['name']! as String,
-            content: includeContent && !kind.isBook
+            content: loadContent
                 ? decodeImportedText(await _files.readBytes(relativePath))
                 : '',
-            contentLoaded: includeContent && !kind.isBook,
+            contentLoaded: loadContent,
             createdAt: row.documentDate('created_at'),
             editedAt: row.documentDate('edited_at'),
             origin: row.documentOrigin,
@@ -844,13 +853,17 @@ class DocumentPackageService {
             updatedAt: DateTime.fromMillisecondsSinceEpoch(
               row['updated_at']! as int,
             ),
-            sourceLabel: row['single'] == 1 ? '本地文件' : '文档包',
+            sourceLabel: folder != null
+                ? '文件夹'
+                : row['single'] == 1 ? '本地文件' : '文档包',
             filePath: relativePath,
             folderId: row['folder_id']! as String,
             relativePath: relativePath,
             logicalPath: _logicalPath(
               row,
-              folderPath: row['folder_path']! as String,
+              folderPath: folder == null
+                  ? row['folder_path']! as String
+                  : folder['relative_path']! as String,
             ),
             sortOrder: row['sort_order'] as int?,
             bookAuthor: row['book_author'] as String?,
@@ -889,49 +902,11 @@ class DocumentPackageService {
     final folders = <LibraryFolder>[];
     for (final folderRow in indexRows.folders) {
       final folderId = folderRow['id']! as String;
-      final documents = <ReadingDocument>[];
-      final rows = documentsByFolder[folderId] ?? const <Map<String, Object?>>[];
-      for (final row in rows) {
-        final relativePath = row['relative_path']! as String;
-        final kind = DocumentKind.fromStorage(row['kind']);
-        try {
-          documents.add(
-            ReadingDocument(
-              id: row['id']! as String,
-              title: row['name']! as String,
-              content: includeContent && !kind.isBook
-                  ? decodeImportedText(await _files.readBytes(relativePath))
-                  : '',
-              contentLoaded: includeContent && !kind.isBook,
-              createdAt: row.documentDate('created_at'),
-              editedAt: row.documentDate('edited_at'),
-              origin: row.documentOrigin,
-              kind: kind,
-              updatedAt: DateTime.fromMillisecondsSinceEpoch(
-                row['updated_at']! as int,
-              ),
-              sourceLabel: '文件夹',
-              filePath: relativePath,
-              folderId: folderId,
-              relativePath: relativePath,
-              logicalPath: _logicalPath(
-                row,
-                folderPath: folderRow['relative_path']! as String,
-              ),
-              sortOrder: row['sort_order'] as int?,
-              bookAuthor: row['book_author'] as String?,
-              bookDescription: row['book_description'] as String?,
-              bookCoverBlobPath: row['book_cover_blob_path'] as String?,
-              bookChapterCount: (row['book_chapter_count'] as num?)?.toInt(),
-              bookTotalChars: (row['book_total_chars'] as num?)?.toInt(),
-              bookEncoding: row['book_encoding'] as String?,
-              bookFileSizeBytes: (row['book_file_size_bytes'] as num?)?.toInt(),
-            ),
-          );
-        } on Object {
-          // Keep the folder visible even if one indexed file is missing.
-        }
-      }
+      final documents = await _loadIndexedDocuments(
+        documentsByFolder[folderId] ?? const [],
+        includeContent: includeContent,
+        folder: folderRow,
+      );
       folders.add(
         LibraryFolder(
           id: folderId,

@@ -15,7 +15,6 @@ import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
 import 'package:moyue_application/features/reader/document_media_bindings.dart';
@@ -1066,16 +1065,20 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                       if (!visible) return const SizedBox.shrink();
                       final canRename =
                           !widget.readOnly && _document.folderId != null;
-                      return _InkReaderHeader(
+                      return InkDocumentHeader(
                         key: const ValueKey('ink-reader-header'),
                         title: _document.title,
                         onBack: _leaveReader,
                         onTitleTap: canRename ? _renameCurrentDocument : null,
-                        editTooltip: _document.kind == DocumentKind.txt
-                            ? context.l10n.editTxt
-                            : context.l10n.editMarkdown,
-                        onEdit: !widget.readOnly && _document.kind.isEditable
-                            ? _editDocument
+                        trailing: !widget.readOnly && _document.kind.isEditable
+                            ? IconButton(
+                                icon: const Icon(Icons.edit_outlined, size: 20),
+                                tooltip: _document.kind == DocumentKind.txt
+                                    ? context.l10n.editTxt
+                                    : context.l10n.editMarkdown,
+                                color: Theme.of(context).colorScheme.onSurface,
+                                onPressed: _editDocument,
+                              )
                             : null,
                       );
                     },
@@ -1214,7 +1217,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                           valueListenable: _overlayTone,
                                           builder: (context, tone, _) {
                                             final titleColor =
-                                                _overlayForeground(
+                                                moyueGlassForeground(
                                                   context,
                                                   tone?.topTitle ??
                                                       fallbackBrightness,
@@ -1250,7 +1253,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                                     : null,
                                                 foregroundColor: titleColor,
                                                 leadingForegroundColor:
-                                                    _overlayForeground(
+                                                    moyueGlassForeground(
                                                       context,
                                                       tone?.topLeading ??
                                                           fallbackBrightness,
@@ -1258,7 +1261,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                                 titleForegroundColor:
                                                     titleColor,
                                                 actionForegroundColor:
-                                                    _overlayForeground(
+                                                    moyueGlassForeground(
                                                       context,
                                                       tone?.topAction ??
                                                           fallbackBrightness,
@@ -1331,25 +1334,25 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                           ),
                                           onShare: _shareDocument,
                                           tocForegroundColor:
-                                              _overlayForeground(
+                                              moyueGlassForeground(
                                                 context,
                                                 tone?.bottomAt(0) ??
                                                     fallbackBrightness,
                                               ),
                                           decreaseForegroundColor:
-                                              _overlayForeground(
+                                              moyueGlassForeground(
                                                 context,
                                                 tone?.bottomAt(1) ??
                                                     fallbackBrightness,
                                               ),
                                           increaseForegroundColor:
-                                              _overlayForeground(
+                                              moyueGlassForeground(
                                                 context,
                                                 tone?.bottomAt(2) ??
                                                     fallbackBrightness,
                                               ),
                                           shareForegroundColor:
-                                              _overlayForeground(
+                                              moyueGlassForeground(
                                                 context,
                                                 tone?.bottomAt(shareSlot) ??
                                                     fallbackBrightness,
@@ -1390,16 +1393,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (_chromeBackdropActive.value != next) {
       _chromeBackdropActive.value = next;
     }
-  }
-
-  Color _overlayForeground(BuildContext context, Brightness background) {
-    final ink = Theme.of(context).extension<MoyueInkTheme>();
-    if (ink?.enabled ?? false) {
-      return background == Brightness.dark
-          ? ink!.grayRamp[14]
-          : ink!.grayRamp[0];
-    }
-    return moyueGlassForeground(context, background);
   }
 
   void _suppressChromeToggle() {
@@ -2235,102 +2228,6 @@ class _InkBookFooter extends StatelessWidget {
                       );
                     },
                   ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _InkReaderHeader extends StatelessWidget {
-  const _InkReaderHeader({
-    required this.title,
-    required this.onBack,
-    required this.onEdit,
-    this.onTitleTap,
-    this.editTooltip,
-    super.key,
-  });
-
-  final String title;
-  final VoidCallback onBack;
-  final VoidCallback? onEdit;
-  final VoidCallback? onTitleTap;
-  final String? editTooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final l10n = context.l10n;
-    return Material(
-      color: colors.surface,
-      elevation: 0,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: colors.onSurface, width: 1)),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: SizedBox(
-            height: 52,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.chevron_left_rounded, size: 24),
-                    tooltip: l10n.back,
-                    color: colors.onSurface,
-                    onPressed: onBack,
-                  ),
-                  Expanded(
-                    child: onTitleTap == null
-                        ? Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: colors.onSurface,
-                            ),
-                          )
-                        : InkWell(
-                            onTap: onTitleTap,
-                            borderRadius: BorderRadius.circular(4),
-                            child: Center(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 8,
-                                ),
-                                child: Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: colors.onSurface,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                  ),
-                  if (onEdit != null)
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 20),
-                      tooltip: editTooltip ?? l10n.editMarkdown,
-                      color: colors.onSurface,
-                      onPressed: onEdit,
-                    )
-                  else
-                    const SizedBox(width: 48),
                 ],
               ),
             ),

@@ -297,13 +297,12 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
               top: 0,
               left: 0,
               right: 0,
-              child: _InkBundledLicensesHeader(
+              child: InkDocumentHeader(
                 key: const ValueKey('ink-bundled-licenses-header'),
                 title: l10n.bundledLicenseNotices,
                 backTooltip: backTooltip,
                 searchHint: l10n.search,
-                searchTooltip: l10n.search,
-                closeSearchTooltip: l10n.closeSearch,
+                searchTriggerKey: const ValueKey('bundled-licenses-search-toggle'),
                 onBack: () => Navigator.of(context).maybePop(),
                 onSearchChanged: (value) => setState(() => _query = value),
               ),
@@ -351,162 +350,6 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
                   'bundled-licenses-search-toggle',
                 ),
                 onSearchChanged: (value) => setState(() => _query = value),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _InkBundledLicensesHeader extends StatefulWidget {
-  const _InkBundledLicensesHeader({
-    required this.title,
-    required this.backTooltip,
-    required this.searchHint,
-    required this.searchTooltip,
-    required this.closeSearchTooltip,
-    required this.onBack,
-    required this.onSearchChanged,
-    super.key,
-  });
-
-  final String title;
-  final String backTooltip;
-  final String searchHint;
-  final String searchTooltip;
-  final String closeSearchTooltip;
-  final VoidCallback onBack;
-  final ValueChanged<String> onSearchChanged;
-
-  @override
-  State<_InkBundledLicensesHeader> createState() =>
-      _InkBundledLicensesHeaderState();
-}
-
-class _InkBundledLicensesHeaderState extends State<_InkBundledLicensesHeader> {
-  final TextEditingController _controller = TextEditingController();
-  final FocusNode _focusNode = FocusNode();
-  bool _expanded = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  void _openSearch() {
-    setState(() => _expanded = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _expanded) _focusNode.requestFocus();
-    });
-  }
-
-  void _closeSearch() {
-    _controller.clear();
-    widget.onSearchChanged('');
-    _focusNode.unfocus();
-    setState(() => _expanded = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Material(
-      color: colors.surface,
-      elevation: 0,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: colors.onSurface, width: 1)),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: SizedBox(
-            height: 52,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.chevron_left_rounded, size: 24),
-                    tooltip: widget.backTooltip,
-                    color: colors.onSurface,
-                    onPressed: widget.onBack,
-                  ),
-                  if (_expanded) ...[
-                    Expanded(
-                      child: SizedBox(
-                        height: 38,
-                        child: TextField(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          onChanged: (value) {
-                            setState(() {});
-                            widget.onSearchChanged(value);
-                          },
-                          style: theme.textTheme.bodyMedium,
-                          decoration: InputDecoration(
-                            hintText: widget.searchHint,
-                            isDense: true,
-                            filled: true,
-                            fillColor: colors.surface,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              size: 18,
-                              color: colors.onSurfaceVariant,
-                            ),
-                            suffixIcon: _controller.text.isEmpty
-                                ? null
-                                : IconButton(
-                                    icon: const Icon(
-                                      Icons.cancel_rounded,
-                                      size: 18,
-                                    ),
-                                    onPressed: () {
-                                      _controller.clear();
-                                      setState(() {});
-                                      widget.onSearchChanged('');
-                                    },
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 20),
-                      tooltip: widget.closeSearchTooltip,
-                      color: colors.onSurface,
-                      onPressed: _closeSearch,
-                    ),
-                  ] else ...[
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: colors.onSurface,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      key: const ValueKey('bundled-licenses-search-toggle'),
-                      icon: const Icon(Icons.search_rounded, size: 20),
-                      tooltip: widget.searchTooltip,
-                      color: colors.onSurface,
-                      onPressed: _openSearch,
-                    ),
-                  ],
-                ],
               ),
             ),
           ),

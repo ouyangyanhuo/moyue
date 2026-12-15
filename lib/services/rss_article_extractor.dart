@@ -110,13 +110,6 @@ class RssArticleExtractor {
     '.post-body',
   ];
 
-  /// Attempts to build a full [RssReaderArticle] from the RSS feed's embedded
-  /// HTML when it already looks like a complete article rather than a teaser.
-  RssReaderArticle? extractSubstantialFeedContent(FeedArticle article) {
-    final prepared = _prepareEmbedded(article);
-    return prepared.substantial ? prepared.article : null;
-  }
-
   Future<PreparedFeedContent> prepareEmbedded(FeedArticle article) async {
     if ((article.contentHtml?.length ?? 0) < backgroundDocumentTextThreshold) {
       return _prepareEmbedded(article);

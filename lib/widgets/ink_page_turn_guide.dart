@@ -69,17 +69,14 @@ InkPageTurnPlan? computeInkPageTurnPlan({
 
 /// Manages the transient, zero-animation reading continuation line for Ink Mode.
 class InkPageTurnGuideController extends ValueNotifier<InkPageTurnGuide?> {
-  InkPageTurnGuideController({
-    this.displayDuration = const Duration(milliseconds: 1400),
-  }) : super(null);
+  InkPageTurnGuideController() : super(null);
 
-  final Duration displayDuration;
   Timer? _hideTimer;
 
   void show(InkPageTurnPlan plan) {
     _hideTimer?.cancel();
     value = (y: plan.guideY, direction: plan.direction);
-    _hideTimer = Timer(displayDuration, () {
+    _hideTimer = Timer(const Duration(milliseconds: 1400), () {
       _hideTimer = null;
       value = null;
     });

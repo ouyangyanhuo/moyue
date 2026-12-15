@@ -16,9 +16,6 @@ abstract final class MoyuePalette {
   static const mutedInk = Color(0xFF697068);
   static const moss = Color(0xFFC3C6B8);
   static const hairline = Color(0xFFCFD3C9);
-  static const eInkPaper = Color(0xFFE6E6DF);
-  static const eInkSurface = Color(0xFFD8D8CF);
-  static const eInk = Color(0xFF141513);
   static const nightPaper = Color(0xFF171A18);
   static const nightSurface = Color(0xFF202420);
   static const nightSurfaceStrong = Color(0xFF2A2F2A);

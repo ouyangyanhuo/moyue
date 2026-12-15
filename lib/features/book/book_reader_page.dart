@@ -16,7 +16,6 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/book/book_sheets.dart';
 import 'package:moyue_application/features/book/book_scroll_anchors.dart';
 import 'package:moyue_application/features/book/txt_paginator.dart';
@@ -2209,31 +2208,6 @@ class _BookReaderPageState extends State<BookReaderPage>
     _overlayTone.value = tone;
   }
 
-  Color _overlayForeground(BuildContext context, Brightness background) {
-    final ink = Theme.of(context).extension<MoyueInkTheme>();
-    if (ink?.enabled ?? false) {
-      return background == Brightness.dark
-          ? ink!.grayRamp[14]
-          : ink!.grayRamp[0];
-    }
-    return moyueGlassForeground(context, background);
-  }
-
-  List<Shadow>? _glassContrastShadows(
-    Color foreground, {
-    required bool inkMode,
-  }) {
-    if (inkMode) return null;
-    return [
-      Shadow(
-        color: foreground.computeLuminance() > 0.5
-            ? const Color(0x55000000)
-            : const Color(0x45FFFFFF),
-        blurRadius: 4,
-      ),
-    ];
-  }
-
   Future<void> _turnPreviousPage() async {
     _pinnedContent = null;
     final engine = _engine;
@@ -3428,7 +3402,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                   child: ValueListenableBuilder<ReaderOverlayTone?>(
                     valueListenable: _overlayTone,
                     builder: (context, tone, _) {
-                      final titleFg = _overlayForeground(
+                      final titleFg = moyueGlassForeground(
                         context,
                         tone?.topTitle ?? fallbackBrightness,
                       );
@@ -3440,7 +3414,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                             ? null
                             : _renameCurrentBook,
                         foregroundColor: titleFg,
-                        leadingForegroundColor: _overlayForeground(
+                        leadingForegroundColor: moyueGlassForeground(
                           context,
                           tone?.topLeading ?? fallbackBrightness,
                         ),
@@ -3470,7 +3444,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                   final tone = _overlayTone.value;
                   final progressFg = inkMode
                       ? colors.onSurface
-                      : _overlayForeground(
+                      : moyueGlassForeground(
                           context,
                           tone?.secondaryBottom ??
                               tone?.bottom ??
@@ -3479,13 +3453,11 @@ class _BookReaderPageState extends State<BookReaderPage>
                   final progressMuted = inkMode
                       ? colors.onSurfaceVariant
                       : progressFg.withValues(alpha: 0.78);
-                  final progressShadows = _glassContrastShadows(
-                    progressFg,
-                    inkMode: inkMode,
-                  );
+                  final progressShadows =
+                      inkMode ? null : moyueGlassContrastShadows(progressFg);
                   Color dockSlotFg(int slot) => inkMode
                       ? colors.onSurface
-                      : _overlayForeground(
+                      : moyueGlassForeground(
                           context,
                           tone?.bottomAt(slot) ?? fallbackBrightness,
                         );

@@ -23,6 +23,14 @@ class MoyueIndexDatabase {
   );
 
   static Future<void> _create(Database db, int version) async {
+    await _createCoreTablesV10(db);
+    await _createBookTables(db);
+    await _createFeedIndex(db);
+    await _createCoreIndexes(db);
+  }
+
+  // Shared by fresh installs and the v10 rebuild. Keep later migrations separate.
+  static Future<void> _createCoreTablesV10(Database db) async {
     await db.execute('''
       CREATE TABLE folders (
         id TEXT PRIMARY KEY,
@@ -71,9 +79,6 @@ class MoyueIndexDatabase {
         compression_quality INTEGER
       )
     ''');
-    await _createBookTables(db);
-    await _createFeedIndex(db);
-    await _createCoreIndexes(db);
   }
 
   static Future<void> _createCoreIndexes(Database db) async {
@@ -263,54 +268,7 @@ class MoyueIndexDatabase {
       await db.execute('DROP TABLE documents');
       await db.execute('DROP TABLE folders');
 
-      await db.execute('''
-        CREATE TABLE folders (
-          id TEXT PRIMARY KEY,
-          category TEXT NOT NULL CHECK(category IN ('markdown','html','rss','book')),
-          name TEXT NOT NULL,
-          single INTEGER NOT NULL CHECK(single IN (0,1)),
-          marker TEXT NOT NULL,
-          relative_path TEXT NOT NULL UNIQUE,
-          entry_count INTEGER NOT NULL DEFAULT 0,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL,
-          parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
-          logical_path TEXT NOT NULL DEFAULT '',
-          sort_order INTEGER
-        )
-      ''');
-      await db.execute('''
-        CREATE TABLE documents (
-          id TEXT PRIMARY KEY,
-          folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
-          name TEXT NOT NULL,
-          kind TEXT NOT NULL CHECK(kind IN ('markdown','html','rss','epub','txt')),
-          relative_path TEXT NOT NULL UNIQUE,
-          logical_path TEXT NOT NULL,
-          is_primary INTEGER NOT NULL DEFAULT 0 CHECK(is_primary IN (0,1)),
-          content_hash TEXT NOT NULL,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL,
-          source_url TEXT,
-          origin TEXT,
-          edited_at INTEGER,
-          sort_order INTEGER
-        )
-      ''');
-      await db.execute('''
-        CREATE TABLE resources (
-          id TEXT PRIMARY KEY,
-          folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
-          document_id TEXT REFERENCES documents(id) ON DELETE SET NULL,
-          name TEXT NOT NULL,
-          mime_type TEXT NOT NULL,
-          relative_path TEXT NOT NULL UNIQUE,
-          content_hash TEXT NOT NULL,
-          size_bytes INTEGER NOT NULL,
-          blob_path TEXT,
-          compression_quality INTEGER
-        )
-      ''');
+      await _createCoreTablesV10(db);
 
       await db.execute('''
         INSERT INTO folders (

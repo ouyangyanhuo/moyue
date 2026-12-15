@@ -104,8 +104,6 @@ class FloatingDocumentHeader extends StatefulWidget {
     this.onAction,
     this.onActionLongPress,
     this.actionKey,
-    this.actionIconSize,
-    this.actionColor,
     this.searchHint,
     this.onSearchChanged,
     this.searchTriggerKey,
@@ -134,8 +132,6 @@ class FloatingDocumentHeader extends StatefulWidget {
   final VoidCallback? onAction;
   final VoidCallback? onActionLongPress;
   final Key? actionKey;
-  final double? actionIconSize;
-  final Color? actionColor;
   final String? searchHint;
   final ValueChanged<String>? onSearchChanged;
   final Key? searchTriggerKey;
@@ -308,11 +304,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                   child: Center(
                     child: MoyueGlassIconButton(
                       key: widget.actionKey,
-                      icon: Icon(
-                        widget.actionIcon,
-                        size: widget.actionIconSize,
-                        color: widget.actionColor,
-                      ),
+                      icon: Icon(widget.actionIcon),
                       semanticLabel: widget.actionLabel ?? '',
                       onPressed: widget.onAction,
                       onLongPress: widget.onActionLongPress,
@@ -350,6 +342,186 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
       enabled: MoyueFloatingGlassMotion.canShareBackdropOf(context),
       backdrop: const SizedBox.shrink(),
       overlay: header,
+    );
+  }
+}
+
+class InkDocumentHeader extends StatefulWidget {
+  const InkDocumentHeader({
+    required this.title,
+    required this.onBack,
+    this.backTooltip,
+    this.onTitleTap,
+    this.trailing,
+    this.searchHint,
+    this.searchTriggerKey,
+    this.initialQuery,
+    this.onSearchChanged,
+    super.key,
+  });
+
+  final String title;
+  final VoidCallback onBack;
+  final String? backTooltip;
+  final VoidCallback? onTitleTap;
+  final Widget? trailing;
+  final String? searchHint;
+  final Key? searchTriggerKey;
+  final String? initialQuery;
+  final ValueChanged<String>? onSearchChanged;
+
+  @override
+  State<InkDocumentHeader> createState() => _InkDocumentHeaderState();
+}
+
+class _InkDocumentHeaderState extends State<InkDocumentHeader> {
+  TextEditingController? _controller;
+  FocusNode? _focusNode;
+  late bool _expanded = widget.initialQuery?.trim().isNotEmpty ?? false;
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    _focusNode?.dispose();
+    super.dispose();
+  }
+
+  void _openSearch() {
+    setState(() => _expanded = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _expanded) _focusNode?.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _controller?.clear();
+    widget.onSearchChanged?.call('');
+    _focusNode?.unfocus();
+    setState(() => _expanded = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasSearch = widget.onSearchChanged != null;
+    final title = Text(
+      widget.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: theme.textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w700,
+        color: colors.onSurface,
+      ),
+    );
+    return Material(
+      color: colors.surface,
+      elevation: 0,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.onSurface, width: 1)),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: 52,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left_rounded, size: 24),
+                    tooltip: widget.backTooltip ?? context.l10n.back,
+                    color: colors.onSurface,
+                    onPressed: widget.onBack,
+                  ),
+                  if (hasSearch && _expanded) ...[
+                    Expanded(
+                      child: SizedBox(
+                        height: 38,
+                        child: TextField(
+                          controller: _controller ??= TextEditingController(
+                            text: widget.initialQuery?.trim(),
+                          ),
+                          focusNode: _focusNode ??= FocusNode(),
+                          onChanged: (value) {
+                            setState(() {});
+                            widget.onSearchChanged?.call(value);
+                          },
+                          style: theme.textTheme.bodyMedium,
+                          decoration: InputDecoration(
+                            hintText: widget.searchHint,
+                            isDense: true,
+                            filled: true,
+                            fillColor: colors.surface,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            suffixIcon: _controller!.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(
+                                      Icons.cancel_rounded,
+                                      size: 18,
+                                    ),
+                                    onPressed: () {
+                                      _controller!.clear();
+                                      setState(() {});
+                                      widget.onSearchChanged?.call('');
+                                    },
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      tooltip: context.l10n.closeSearch,
+                      color: colors.onSurface,
+                      onPressed: _closeSearch,
+                    ),
+                  ] else ...[
+                    Expanded(
+                      child: widget.onTitleTap == null
+                          ? title
+                          : InkWell(
+                              onTap: widget.onTitleTap,
+                              borderRadius: BorderRadius.circular(4),
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 8,
+                                  ),
+                                  child: title,
+                                ),
+                              ),
+                            ),
+                    ),
+                    if (hasSearch)
+                      IconButton(
+                        key: widget.searchTriggerKey,
+                        icon: const Icon(Icons.search_rounded, size: 20),
+                        tooltip: context.l10n.search,
+                        color: colors.onSurface,
+                        onPressed: _openSearch,
+                      )
+                    else
+                      widget.trailing ?? const SizedBox(width: 48),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

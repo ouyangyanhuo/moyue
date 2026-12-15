@@ -7,6 +7,38 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 enum MoyueCreateAction { markdown, folder, import }
 
+Future<String?> showNewFolderDialog(BuildContext context) {
+  final l10n = context.l10n;
+  var name = '';
+  return showDialog<String>(
+    context: context,
+    builder: (context) {
+      void submit(String text) {
+        final value = text.trim();
+        if (value.isNotEmpty) Navigator.pop(context, value);
+      }
+
+      return AlertDialog(
+        title: Text(l10n.newFolder),
+        content: TextField(
+          autofocus: true,
+          maxLength: 80,
+          decoration: InputDecoration(hintText: l10n.folderName),
+          onChanged: (value) => name = value,
+          onSubmitted: submit,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(onPressed: () => submit(name), child: Text(l10n.create)),
+        ],
+      );
+    },
+  );
+}
+
 /// 新增菜单与拖拽目标共用的 Material Sheet 表面。
 class MoyueMaterialSheet extends StatelessWidget {
   const MoyueMaterialSheet({

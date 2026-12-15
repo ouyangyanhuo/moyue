@@ -10,13 +10,11 @@ class ReaderTopEdgeScrim extends StatelessWidget {
   const ReaderTopEdgeScrim({
     required this.surfaceColor,
     required this.topPadding,
-    this.extraHeight = 64,
     super.key,
   });
 
   final Color surfaceColor;
   final double topPadding;
-  final double extraHeight;
 
   /// Resolves the feathered scrim tint so both light and dark readers show a
   /// clear, soft transition from the page surface up into the status bar.
@@ -30,7 +28,7 @@ class ReaderTopEdgeScrim extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalHeight = math.max(0.0, topPadding + extraHeight);
+    final totalHeight = math.max(0.0, topPadding + 64);
     if (totalHeight <= 0) return const SizedBox.shrink();
     final isDark =
         ThemeData.estimateBrightnessForColor(surfaceColor) == Brightness.dark;

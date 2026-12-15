@@ -1184,10 +1184,7 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final l = context.l10n;
-    final inkMode = MoyueMotion.isInkModeOf(context);
     final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     final bottomPadding = keyboardBottom > 0
@@ -1205,84 +1202,13 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              key: const ValueKey('editor-fields-sheet-handle'),
-              width: 34,
-              height: 4,
-              decoration: BoxDecoration(
-                color: colors.onSurface.withValues(
-                  alpha: inkMode ? 0.55 : 0.18,
-                ),
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            child: SizedBox(
-              height: 36,
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: TextButton.styleFrom(
-                      foregroundColor: colors.onSurfaceVariant,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      minimumSize: const Size(48, 36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      l.cancel,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 15,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _submit,
-                    style: TextButton.styleFrom(
-                      foregroundColor: inkMode
-                          ? colors.onSurface
-                          : colors.primary,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      minimumSize: const Size(48, 36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      l.save,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: inkMode ? colors.onSurface : colors.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Divider(
-            height: 1,
-            thickness: inkMode ? 0.9 : 0.7,
-            color: inkMode
-                ? colors.onSurface.withValues(alpha: 0.32)
-                : colors.outlineVariant.withValues(alpha: 0.55),
+          ...inputSheetHeader(
+            context,
+            handleKey: const ValueKey('editor-fields-sheet-handle'),
+            title: widget.title,
+            cancelLabel: l.cancel,
+            saveLabel: l.save,
+            onSave: _submit,
           ),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: maxBodyHeight),
