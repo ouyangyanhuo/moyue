@@ -32,6 +32,7 @@ import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
+import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
@@ -353,6 +354,8 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   bool _pendingJumpToLastPage = false;
   double? _pendingJumpFraction;
+  bool _showEpubGuide = false;
+  bool _epubGuideChecked = false;
 
   late final ReadingProgressSession _progressSession = ReadingProgressSession(
     widget.document.id,
@@ -413,6 +416,23 @@ class _BookReaderPageState extends State<BookReaderPage>
     _pendingScrollSettleTimer?.cancel();
     _pendingScrollSettleTimer = null;
     _pendingScrollTargetFraction = null;
+  }
+
+  Future<void> _maybeShowEpubGuide() async {
+    if (_epubGuideChecked || !mounted) return;
+    _epubGuideChecked = true;
+    final shouldShow = await MoyueGuidePreferences.shouldShowEpubGuide();
+    if (!shouldShow || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      setState(() => _showEpubGuide = true);
+    });
+  }
+
+  void _dismissEpubGuide() {
+    if (!_showEpubGuide) return;
+    setState(() => _showEpubGuide = false);
+    unawaited(MoyueGuidePreferences.markEpubGuideSeen());
   }
 
   void _armPendingScrollTarget(double fraction, int generation) {
@@ -770,6 +790,9 @@ class _BookReaderPageState extends State<BookReaderPage>
       );
       if (mounted) {
         setState(() => _loading = false);
+        if (widget.document.kind == DocumentKind.epub) {
+          unawaited(_maybeShowEpubGuide());
+        }
       }
     } on Object catch (error, stack) {
       logMoyueFailure('Open book', error, stack);
@@ -3868,20 +3891,32 @@ class _BookReaderPageState extends State<BookReaderPage>
       ),
     );
 
+    final body = ValueListenableBuilder<bool>(
+      valueListenable: _chromeBackdropActive,
+      child: readerBackdrop,
+      builder: (context, backdropActive, backdrop) =>
+          GlassBackdropGroup.hoisted(
+            key: const ValueKey('book-chrome-backdrop-group'),
+            enabled: !inkMode && (_chromeVisible || backdropActive),
+            backdrop: backdrop!,
+            overlay: chromeOverlay,
+          ),
+    );
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: false,
-      body: ValueListenableBuilder<bool>(
-        valueListenable: _chromeBackdropActive,
-        child: readerBackdrop,
-        builder: (context, backdropActive, backdrop) =>
-            GlassBackdropGroup.hoisted(
-              key: const ValueKey('book-chrome-backdrop-group'),
-              enabled: !inkMode && (_chromeVisible || backdropActive),
-              backdrop: backdrop!,
-              overlay: chromeOverlay,
-            ),
-      ),
+      body: _showEpubGuide
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                body,
+                Positioned.fill(
+                  child: MoyueEpubGuideOverlay(onDismiss: _dismissEpubGuide),
+                ),
+              ],
+            )
+          : body,
     );
   }
 

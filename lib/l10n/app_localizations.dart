@@ -2899,6 +2899,186 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Importing ({current}/{total})…'**
   String importingFilesProgress(int current, int total);
+
+  /// No description provided for @guideSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get guideSkip;
+
+  /// No description provided for @guidePrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous'**
+  String get guidePrevious;
+
+  /// No description provided for @guideNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get guideNext;
+
+  /// No description provided for @guideStartUsing.
+  ///
+  /// In en, this message translates to:
+  /// **'Get started'**
+  String get guideStartUsing;
+
+  /// No description provided for @guideGotIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get guideGotIt;
+
+  /// No description provided for @guideHomeCreateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create and quick write'**
+  String get guideHomeCreateTitle;
+
+  /// No description provided for @guideHomeCreateBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The add button supports both tap and long press, including inside folders.'**
+  String get guideHomeCreateBody;
+
+  /// No description provided for @guideHomeTapTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap'**
+  String get guideHomeTapTag;
+
+  /// No description provided for @guideHomeTapDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Create documents, folders, or batch import files'**
+  String get guideHomeTapDesc;
+
+  /// No description provided for @guideHomeLongPressTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Long press'**
+  String get guideHomeLongPressTag;
+
+  /// No description provided for @guideHomeLongPressDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the Markdown editor directly'**
+  String get guideHomeLongPressDesc;
+
+  /// No description provided for @guideHomeSelectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Long press to select and drag'**
+  String get guideHomeSelectTitle;
+
+  /// No description provided for @guideHomeSelectBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Long press any file or folder to select it, tap more to multi-select, or keep holding to drag.'**
+  String get guideHomeSelectBody;
+
+  /// No description provided for @guideHomeSelectSampleDoc.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading list'**
+  String get guideHomeSelectSampleDoc;
+
+  /// No description provided for @guideHomeSelectHintLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Long press to select or drag'**
+  String get guideHomeSelectHintLeft;
+
+  /// No description provided for @guideHomeSelectHintRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop at bottom to move or delete'**
+  String get guideHomeSelectHintRight;
+
+  /// No description provided for @guideHomeDragTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag to file and reorder'**
+  String get guideHomeDragTitle;
+
+  /// No description provided for @guideHomeDragBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop files onto a folder to move them in, or between items to reorder. Tap a folder title to rename it.'**
+  String get guideHomeDragBody;
+
+  /// No description provided for @guideHomeDragSampleFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading notes'**
+  String get guideHomeDragSampleFolder;
+
+  /// No description provided for @guideHomeDragDropBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop here'**
+  String get guideHomeDragDropBadge;
+
+  /// No description provided for @guideHomeDragArrowHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop into folder, or between rows to reorder'**
+  String get guideHomeDragArrowHint;
+
+  /// No description provided for @guideHomeDragSampleBook.
+  ///
+  /// In en, this message translates to:
+  /// **'Walden'**
+  String get guideHomeDragSampleBook;
+
+  /// No description provided for @guideHomeDragDragging.
+  ///
+  /// In en, this message translates to:
+  /// **'Dragging'**
+  String get guideHomeDragDragging;
+
+  /// No description provided for @guideEpubPrevTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous'**
+  String get guideEpubPrevTitle;
+
+  /// No description provided for @guideEpubPrevDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap left or swipe right'**
+  String get guideEpubPrevDesc;
+
+  /// No description provided for @guideEpubMenuTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Toolbar'**
+  String get guideEpubMenuTitle;
+
+  /// No description provided for @guideEpubMenuDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap center to show or hide controls'**
+  String get guideEpubMenuDesc;
+
+  /// No description provided for @guideEpubNextTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get guideEpubNextTitle;
+
+  /// No description provided for @guideEpubNextDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap right or swipe left'**
+  String get guideEpubNextDesc;
+
+  /// No description provided for @guideEpubFooterTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the bottom bar for contents, bookmarks, typography, and scrubbing pages'**
+  String get guideEpubFooterTip;
 }
 
 class _AppLocalizationsDelegate

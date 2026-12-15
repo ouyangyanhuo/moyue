@@ -21,6 +21,7 @@ import 'package:moyue_application/services/debug_service.dart';
 import 'package:moyue_application/services/incoming_file_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 
 class MoyueLibrarySnapshot {
@@ -368,6 +369,9 @@ class _MoyueShellState extends State<MoyueShell> {
   final _libraryKey = GlobalKey<LibraryPageState>();
   final _rssKey = GlobalKey<RssPageState>();
   final _settingsKey = GlobalKey<SettingsPageState>();
+  final _addButtonKey = GlobalKey();
+  bool _showHomeGuide = false;
+  bool _homeGuideChecked = false;
   RssPage? _rssPage;
   SettingsPage? _settingsPage;
   final Set<int> _mountedTabs = {0};
@@ -400,7 +404,67 @@ class _MoyueShellState extends State<MoyueShell> {
       _folders = initial.folders;
       _libraryLoadFailed = initial.loadFailed;
       _loading = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_maybeShowHomeGuide());
+      });
     }
+  }
+
+  Future<void> _maybeShowHomeGuide() async {
+    if (_homeGuideChecked || !mounted || _loading) return;
+    _homeGuideChecked = true;
+    final shouldShow = await MoyueGuidePreferences.shouldShowHomeGuide();
+    if (!shouldShow || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedIndex != 0) return;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      setState(() => _showHomeGuide = true);
+    });
+  }
+
+  void _dismissHomeGuide() {
+    if (!_showHomeGuide) return;
+    setState(() => _showHomeGuide = false);
+    unawaited(MoyueGuidePreferences.markHomeGuideSeen());
+  }
+
+  RRect? _resolveAddButtonSpot() {
+    final ancestor = context.findRenderObject();
+    final box = _addButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return null;
+    final rect =
+        (box.localToGlobal(Offset.zero, ancestor: ancestor) & box.size).inflate(
+          5,
+        );
+    final inkMode = DisplayPreferencesScope.of(context).isInkMode;
+    return RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(inkMode ? 8 : rect.width / 2),
+    );
+  }
+
+  RRect? _resolveListItemSpot() {
+    final rect = _libraryKey.currentState?.guideFirstItemRect(
+      context.findRenderObject(),
+    );
+    if (rect == null) return null;
+    final inkMode = DisplayPreferencesScope.of(context).isInkMode;
+    return RRect.fromRectAndRadius(
+      rect.inflate(4),
+      Radius.circular(inkMode ? 6 : 14),
+    );
+  }
+
+  RRect? _resolveListAreaSpot() {
+    final rect = _libraryKey.currentState?.guideListAreaRect(
+      context.findRenderObject(),
+    );
+    if (rect == null) return null;
+    final inkMode = DisplayPreferencesScope.of(context).isInkMode;
+    return RRect.fromRectAndRadius(
+      rect.inflate(4),
+      Radius.circular(inkMode ? 6 : 16),
+    );
   }
 
   @override
@@ -442,6 +506,7 @@ class _MoyueShellState extends State<MoyueShell> {
       _loading = false;
       _libraryPage = null;
     });
+    if (!_homeGuideChecked) unawaited(_maybeShowHomeGuide());
   }
 
   @override
@@ -496,6 +561,7 @@ class _MoyueShellState extends State<MoyueShell> {
               onPrimaryAction: _invokePrimaryAction,
               onPrimaryLongPress:
                   _selectedIndex == 0 ? _invokePrimaryLongPress : null,
+              primaryActionKey: _addButtonKey,
             ),
           )
         : Material(
@@ -571,6 +637,7 @@ class _MoyueShellState extends State<MoyueShell> {
                         : const Duration(milliseconds: 300),
                     extraButton: GlassTabBarExtraButton(
                       icon: SizedBox(
+                        key: _addButtonKey,
                         width: 64,
                         height: 64,
                         child: GestureDetector(
@@ -617,9 +684,13 @@ class _MoyueShellState extends State<MoyueShell> {
           );
 
     return PopScope<void>(
-      canPop: _exitArmed,
+      canPop: _exitArmed && !_showHomeGuide,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (_showHomeGuide) {
+          _dismissHomeGuide();
+          return;
+        }
         if (_exitArmed) {
           SystemNavigator.pop();
           return;
@@ -642,6 +713,15 @@ class _MoyueShellState extends State<MoyueShell> {
                 child: Center(
                   child: MoyueFloatingPill(message: l10n.pressBackAgain),
                 ),
+              ),
+            ),
+          if (_showHomeGuide)
+            Positioned.fill(
+              child: MoyueHomeGuideOverlay(
+                resolveAddButtonRect: _resolveAddButtonSpot,
+                resolveListItemRect: _resolveListItemSpot,
+                resolveListAreaRect: _resolveListAreaSpot,
+                onDismiss: _dismissHomeGuide,
               ),
             ),
         ],
@@ -697,6 +777,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
     required this.onTabSelected,
     required this.onPrimaryAction,
     this.onPrimaryLongPress,
+    this.primaryActionKey,
     super.key,
   });
 
@@ -704,6 +785,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
   final ValueChanged<int> onTabSelected;
   final VoidCallback onPrimaryAction;
   final VoidCallback? onPrimaryLongPress;
+  final Key? primaryActionKey;
 
   @override
   Widget build(BuildContext context) {
@@ -812,6 +894,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
                         onLongPress: onPrimaryLongPress,
                         borderRadius: BorderRadius.circular(4),
                         child: SizedBox(
+                          key: primaryActionKey,
                           width: 42,
                           height: 42,
                           child: Icon(

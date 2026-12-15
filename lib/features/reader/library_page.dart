@@ -678,6 +678,8 @@ class LibraryPageState extends State<LibraryPage>
   final Set<String> _activeDragDocumentIds = {};
   final Set<String> _activeDragFolderIds = {};
   final _progress = _DocumentListProgress();
+  final GlobalKey _guideFirstRowKey = GlobalKey();
+  final GlobalKey _guideSecondRowKey = GlobalKey();
 
   @override
   double get _dragBottomInset => 148;
@@ -1097,7 +1099,7 @@ class LibraryPageState extends State<LibraryPage>
                             ),
                       ),
                     );
-                    return MoyueAnimatedListItem(
+                    final row = MoyueAnimatedListItem(
                       key: ValueKey('lib-folder-row-${folder.id}'),
                       itemId: 'folder:${folder.id}',
                       tracker: _reorderTracker,
@@ -1112,6 +1114,13 @@ class LibraryPageState extends State<LibraryPage>
                             )
                           : folderTile,
                     );
+                    if (index == 0) {
+                      return KeyedSubtree(key: _guideFirstRowKey, child: row);
+                    }
+                    if (index == 1) {
+                      return KeyedSubtree(key: _guideSecondRowKey, child: row);
+                    }
+                    return row;
                   }
                   final docIndex = index - filteredFolders.length;
                   final document = filtered[docIndex];
@@ -1216,7 +1225,7 @@ class LibraryPageState extends State<LibraryPage>
                           ),
                     ),
                   );
-                  return MoyueAnimatedListItem(
+                  final row = MoyueAnimatedListItem(
                     key: ValueKey('lib-doc-row-${document.id}'),
                     itemId: 'doc:${document.id}',
                     tracker: _reorderTracker,
@@ -1230,6 +1239,13 @@ class LibraryPageState extends State<LibraryPage>
                           )
                         : docTile,
                   );
+                  if (index == 0) {
+                    return KeyedSubtree(key: _guideFirstRowKey, child: row);
+                  }
+                  if (index == 1) {
+                    return KeyedSubtree(key: _guideSecondRowKey, child: row);
+                  }
+                  return row;
                 },
               ),
             ),
@@ -1282,6 +1298,23 @@ class LibraryPageState extends State<LibraryPage>
           ),
       ],
     );
+  }
+
+  Rect? _rectOf(GlobalKey key, RenderObject? ancestor) {
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return null;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: ancestor);
+    return topLeft & box.size;
+  }
+
+  Rect? guideFirstItemRect(RenderObject? ancestor) =>
+      _rectOf(_guideFirstRowKey, ancestor);
+
+  Rect? guideListAreaRect(RenderObject? ancestor) {
+    final first = _rectOf(_guideFirstRowKey, ancestor);
+    if (first == null) return null;
+    final second = _rectOf(_guideSecondRowKey, ancestor);
+    return second == null ? first : first.expandToInclude(second);
   }
 
   void _selectForDrag(ReadingDocument document) {
@@ -1949,6 +1982,8 @@ class _FolderPageState extends State<_FolderPage>
   late LibraryFolder _folder;
   late String _subPath = widget.subPath;
   final _progress = _DocumentListProgress();
+  final GlobalKey _guideFirstRowKey = GlobalKey();
+  final GlobalKey _guideSecondRowKey = GlobalKey();
 
   @override
   double get _dragBottomInset => 96;
@@ -2545,6 +2580,23 @@ class _FolderPageState extends State<_FolderPage>
         _selectedDirectories.remove(logicalPath);
       }
     });
+  }
+
+  Rect? _rectOf(GlobalKey key, RenderObject? ancestor) {
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return null;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: ancestor);
+    return topLeft & box.size;
+  }
+
+  Rect? guideFirstItemRect(RenderObject? ancestor) =>
+      _rectOf(_guideFirstRowKey, ancestor);
+
+  Rect? guideListAreaRect(RenderObject? ancestor) {
+    final first = _rectOf(_guideFirstRowKey, ancestor);
+    if (first == null) return null;
+    final second = _rectOf(_guideSecondRowKey, ancestor);
+    return second == null ? first : first.expandToInclude(second);
   }
 
   void _selectForDrag(ReadingDocument document) {
