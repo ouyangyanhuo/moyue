@@ -2641,12 +2641,11 @@ class _MarkdownDocument extends StatelessWidget {
       final inkMode =
           DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
       final reducedMotion = moyueReduceMotionOf(context);
-      final baseFontSize = styleSheet.p?.fontSize ?? 17.0;
+      final bodyStyle = styleSheet.p ?? const TextStyle(fontSize: 17);
       final scaledFontSize = MediaQuery.textScalerOf(
         context,
-      ).scale(baseFontSize);
-      final boxSize = (scaledFontSize * 1.02).clamp(16.0, 26.0);
-      final hitHeight = boxSize + 10.0;
+      ).scale(bodyStyle.fontSize ?? 17.0);
+      final boxSize = (scaledFontSize * 0.96).clamp(15.5, 23.0);
       final checkColor = inkMode
           ? palette.surface
           : (ThemeData.estimateBrightnessForColor(palette.accent) ==
@@ -2688,9 +2687,7 @@ class _MarkdownDocument extends StatelessWidget {
               ? CustomPaint(painter: _TaskCheckmarkPainter(checkColor))
               : null,
         );
-        return Baseline(
-          baseline: hitHeight / 2 + scaledFontSize * 0.36,
-          baselineType: TextBaseline.alphabetic,
+        return SelectionContainer.disabled(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: offset == null
@@ -2699,14 +2696,22 @@ class _MarkdownDocument extends StatelessWidget {
                     onInteractiveTap?.call();
                     toggle!(offset, !checked);
                   },
-            child: SizedBox(
-              height: hitHeight,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 9),
-                  child: box,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 7),
+              child: Text.rich(
+                TextSpan(
+                  style: bodyStyle,
+                  children: [
+                    const TextSpan(text: '\u200B'),
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.middle,
+                      child: box,
+                    ),
+                  ],
                 ),
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                softWrap: false,
               ),
             ),
           ),
