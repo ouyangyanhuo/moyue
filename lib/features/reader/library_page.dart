@@ -1308,6 +1308,7 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   Rect? guideFirstItemRect(RenderObject? ancestor) =>
+      _rectOf(_guideSecondRowKey, ancestor) ??
       _rectOf(_guideFirstRowKey, ancestor);
 
   Rect? guideListAreaRect(RenderObject? ancestor) {
@@ -2590,6 +2591,7 @@ class _FolderPageState extends State<_FolderPage>
   }
 
   Rect? guideFirstItemRect(RenderObject? ancestor) =>
+      _rectOf(_guideSecondRowKey, ancestor) ??
       _rectOf(_guideFirstRowKey, ancestor);
 
   Rect? guideListAreaRect(RenderObject? ancestor) {

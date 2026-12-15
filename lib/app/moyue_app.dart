@@ -418,14 +418,68 @@ class _MoyueShellState extends State<MoyueShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _selectedIndex != 0) return;
       if (ModalRoute.of(context)?.isCurrent != true) return;
-      setState(() => _showHomeGuide = true);
+      setState(() {
+        _showHomeGuide = true;
+        _libraryPage = null;
+      });
     });
   }
 
   void _dismissHomeGuide() {
     if (!_showHomeGuide) return;
-    setState(() => _showHomeGuide = false);
+    setState(() {
+      _showHomeGuide = false;
+      _libraryPage = null;
+    });
     unawaited(MoyueGuidePreferences.markHomeGuideSeen());
+  }
+
+  (List<LibraryFolder>, List<ReadingDocument>) _guidePreviewLibrary(
+    AppLocalizations l10n,
+  ) {
+    final now = DateTime.now();
+    final folderDoc = ReadingDocument(
+      id: '__guide_folder_doc__',
+      title: l10n.guideHomeSelectSampleDoc,
+      content: '',
+      contentLoaded: false,
+      kind: DocumentKind.markdown,
+      updatedAt: now,
+      createdAt: now,
+      origin: DocumentOrigin.created,
+      folderId: '__guide_folder__',
+    );
+    final folders = [
+      LibraryFolder(
+        id: '__guide_folder__',
+        name: l10n.guideHomeDragSampleFolder,
+        documents: [folderDoc],
+        updatedAt: now,
+      ),
+    ];
+    final documents = [
+      ReadingDocument(
+        id: '__guide_doc_1__',
+        title: l10n.guideHomeSelectSampleDoc,
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.markdown,
+        updatedAt: now.subtract(const Duration(minutes: 12)),
+        createdAt: now.subtract(const Duration(minutes: 12)),
+        origin: DocumentOrigin.created,
+      ),
+      ReadingDocument(
+        id: '__guide_doc_2__',
+        title: l10n.guideHomeDragSampleBook,
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.epub,
+        updatedAt: now.subtract(const Duration(hours: 2)),
+        createdAt: now.subtract(const Duration(hours: 2)),
+        origin: DocumentOrigin.imported,
+      ),
+    ];
+    return (folders, documents);
   }
 
   RRect? _resolveAddButtonSpot() {
@@ -515,11 +569,16 @@ class _MoyueShellState extends State<MoyueShell> {
     final l10n = AppLocalizations.of(context);
     final display = DisplayPreferencesScope.of(context);
     final inkMode = display.isInkMode;
+    final useGuidePreview =
+        _showHomeGuide && _documents.isEmpty && _folders.isEmpty && !_loading;
+    final (displayFolders, displayDocuments) = useGuidePreview
+        ? _guidePreviewLibrary(l10n)
+        : (_folders, _documents);
     final pages = [
       _libraryPage ??= LibraryPage(
         key: _libraryKey,
-        documents: _documents,
-        folders: _folders,
+        documents: displayDocuments,
+        folders: displayFolders,
         loading: _loading,
         loadFailed: _libraryLoadFailed,
         onRetry: () {
