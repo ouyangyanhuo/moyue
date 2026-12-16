@@ -1693,4 +1693,45 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get guideEpubFooterTip =>
       'Use the bottom bar for contents, bookmarks, layout, and progress';
+
+  @override
+  String get guideEditorTopTitle => 'Top action bar';
+
+  @override
+  String get guideEditorTopBody =>
+      'Tap or slide across to switch undo, redo, more, preview, and done.';
+
+  @override
+  String get guideEditorTopSlideTag => 'Slide';
+
+  @override
+  String get guideEditorTopSlideDesc =>
+      'Glide across buttons with the glass lens';
+
+  @override
+  String get guideEditorTopMoreTag => 'More';
+
+  @override
+  String get guideEditorTopMoreDesc => 'Find and replace, word count, and mode';
+
+  @override
+  String get guideEditorDockTitle => 'Scrollable format bar';
+
+  @override
+  String get guideEditorDockBody =>
+      'Sits above the keyboard while writing. Scroll horizontally for headings, tables, code, and math.';
+
+  @override
+  String get guideEditorDockSwipeHint => 'Scroll';
+
+  @override
+  String get guideEditorDockListNote =>
+      'Inside a list, a floating indent control appears above the bar.';
+
+  @override
+  String get guideFolderRenameTitle => 'Tap title to rename';
+
+  @override
+  String get guideFolderRenameBody =>
+      'Tap the folder name at the top to rename it anytime, including subfolders.';
 }

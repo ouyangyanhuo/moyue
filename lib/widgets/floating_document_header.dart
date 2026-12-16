@@ -108,6 +108,7 @@ class FloatingDocumentHeader extends StatefulWidget {
     this.onSearchChanged,
     this.searchTriggerKey,
     this.initialSearchQuery,
+    this.titleKey,
     this.onTitleTap,
     this.useOwnLayer = true,
     this.shareBackdrop = false,
@@ -136,6 +137,7 @@ class FloatingDocumentHeader extends StatefulWidget {
   final ValueChanged<String>? onSearchChanged;
   final Key? searchTriggerKey;
   final String? initialSearchQuery;
+  final Key? titleKey;
   final VoidCallback? onTitleTap;
   final bool useOwnLayer;
   final bool shareBackdrop;
@@ -234,6 +236,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
           );
 
           final titlePill = MoyueGlassTitlePill(
+            key: widget.titleKey,
             title: widget.title,
             width: pillWidth,
             onTap: widget.onTitleTap,

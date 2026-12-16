@@ -3079,6 +3079,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use the bottom bar for contents, bookmarks, layout, and progress'**
   String get guideEpubFooterTip;
+
+  /// No description provided for @guideEditorTopTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Top action bar'**
+  String get guideEditorTopTitle;
+
+  /// No description provided for @guideEditorTopBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap or slide across to switch undo, redo, more, preview, and done.'**
+  String get guideEditorTopBody;
+
+  /// No description provided for @guideEditorTopSlideTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Slide'**
+  String get guideEditorTopSlideTag;
+
+  /// No description provided for @guideEditorTopSlideDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Glide across buttons with the glass lens'**
+  String get guideEditorTopSlideDesc;
+
+  /// No description provided for @guideEditorTopMoreTag.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get guideEditorTopMoreTag;
+
+  /// No description provided for @guideEditorTopMoreDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Find and replace, word count, and mode'**
+  String get guideEditorTopMoreDesc;
+
+  /// No description provided for @guideEditorDockTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Scrollable format bar'**
+  String get guideEditorDockTitle;
+
+  /// No description provided for @guideEditorDockBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Sits above the keyboard while writing. Scroll horizontally for headings, tables, code, and math.'**
+  String get guideEditorDockBody;
+
+  /// No description provided for @guideEditorDockSwipeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scroll'**
+  String get guideEditorDockSwipeHint;
+
+  /// No description provided for @guideEditorDockListNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Inside a list, a floating indent control appears above the bar.'**
+  String get guideEditorDockListNote;
+
+  /// No description provided for @guideFolderRenameTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap title to rename'**
+  String get guideFolderRenameTitle;
+
+  /// No description provided for @guideFolderRenameBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the folder name at the top to rename it anytime, including subfolders.'**
+  String get guideFolderRenameBody;
 }
 
 class _AppLocalizationsDelegate

@@ -35,6 +35,7 @@ import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/rename_document_dialog.dart';
@@ -178,6 +179,11 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
   String _txtEncoding = TxtEncodingOption.utf8Name;
   bool _txtBodyEdited = false;
   bool _applyingEncodingReload = false;
+  final GlobalKey _topActionsGuideKey = GlobalKey();
+  final GlobalKey _formatBarGuideKey = GlobalKey();
+  bool _showEditorGuide = false;
+  bool _showGuideFormatDock = false;
+  bool _editorGuideChecked = false;
   bool _importingImage = false;
   String? _editorMessage;
   bool _saveFailed = false;
@@ -299,6 +305,55 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
     _listenersAttached = true;
     if (_dirty.value) _scheduleSave();
     _scheduleTitle();
+    if (!_isTxt && !_editorGuideChecked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_maybeShowEditorGuide());
+      });
+    }
+  }
+
+  Future<void> _maybeShowEditorGuide() async {
+    if (_editorGuideChecked || _isTxt || !mounted) return;
+    _editorGuideChecked = true;
+    final shouldShow = await MoyueGuidePreferences.shouldShowEditorGuide();
+    if (!shouldShow || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isTxt || _mode.value != 0) return;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      setState(() {
+        _showEditorGuide = true;
+        _showGuideFormatDock = true;
+      });
+    });
+  }
+
+  void _startDismissEditorGuide() {
+    if (!_showGuideFormatDock) return;
+    setState(() => _showGuideFormatDock = false);
+  }
+
+  void _dismissEditorGuide() {
+    if (!_showEditorGuide) return;
+    setState(() {
+      _showEditorGuide = false;
+      _showGuideFormatDock = false;
+    });
+    unawaited(MoyueGuidePreferences.markEditorGuideSeen());
+  }
+
+  RRect? _resolveEditorAnchorSpot(GlobalKey key) {
+    final ancestor = context.findRenderObject();
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return null;
+    final rect =
+        (box.localToGlobal(Offset.zero, ancestor: ancestor) & box.size).inflate(
+          5,
+        );
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    return RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(inkMode ? 6 : rect.height / 2),
+    );
   }
 
   String get _effectiveTitle {
@@ -460,6 +515,10 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
+          if (_showEditorGuide) {
+            _dismissEditorGuide();
+            return;
+          }
           unawaited(_exitWithSave());
         },
         child: Scaffold(
@@ -687,7 +746,9 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                               ),
                               Align(
                                 alignment: Alignment.centerRight,
-                                child: ListenableBuilder(
+                                child: KeyedSubtree(
+                                  key: _topActionsGuideKey,
+                                  child: ListenableBuilder(
                                   listenable: Listenable.merge([
                                     _titleFocus,
                                     _bodyFocus,
@@ -846,6 +907,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                     );
                                   },
                                 ),
+                                ),
                               ),
                             ],
                           ),
@@ -857,6 +919,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                     editor: _editor,
                     enabled: _mode.value == 0,
                     showToolbar: !_isTxt,
+                    forceShowForGuide: _showGuideFormatDock,
+                    formatBarKey: _formatBarGuideKey,
                     titleFocus: _titleFocus,
                     bodyFocus: _bodyFocus,
                     bodyScrollClearance: _bodyScrollClearance,
@@ -892,6 +956,17 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                       );
                     },
                   ),
+                  if (_showEditorGuide)
+                    Positioned.fill(
+                      child: MoyueEditorGuideOverlay(
+                        resolveTopActionsRect: () =>
+                            _resolveEditorAnchorSpot(_topActionsGuideKey),
+                        resolveFormatBarRect: () =>
+                            _resolveEditorAnchorSpot(_formatBarGuideKey),
+                        onDismissStart: _startDismissEditorGuide,
+                        onDismiss: _dismissEditorGuide,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1673,10 +1748,14 @@ class _EditorKeyboardDock extends StatefulWidget {
     required this.onHideKeyboard,
     required this.importingImage,
     this.showToolbar = true,
+    this.forceShowForGuide = false,
+    this.formatBarKey,
   });
 
   final bool enabled;
   final bool showToolbar;
+  final bool forceShowForGuide;
+  final Key? formatBarKey;
   final FocusNode titleFocus;
   final FocusNode bodyFocus;
   final ValueNotifier<double> bodyScrollClearance;
@@ -1692,7 +1771,8 @@ class _EditorKeyboardDock extends StatefulWidget {
   State<_EditorKeyboardDock> createState() => _EditorKeyboardDockState();
 }
 
-class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
+class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
+    with SingleTickerProviderStateMixin {
   static const double _toolbarScrollReserve = 72;
 
   EditorKeyboardController? _keyboard;
@@ -1700,6 +1780,11 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
   double _formatBarScrollOffset = 0;
   bool _hasInset = false;
   bool _dismissingWithKeyboard = false;
+  bool _retiringFromGuide = false;
+  late final AnimationController _guideExit = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  )..addStatusListener(_onGuideExitStatus);
 
   bool get _isDesktop =>
       !kIsWeb &&
@@ -1708,7 +1793,8 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
           defaultTargetPlatform == TargetPlatform.linux);
 
   bool get _dockActive =>
-      widget.enabled && (_isDesktop || widget.bodyFocus.hasFocus);
+      widget.enabled &&
+      (_isDesktop || widget.bodyFocus.hasFocus || widget.forceShowForGuide);
 
   @override
   void initState() {
@@ -1739,6 +1825,22 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
     if (oldWidget.bodyFocus != widget.bodyFocus) {
       oldWidget.bodyFocus.removeListener(_focusChanged);
       widget.bodyFocus.addListener(_focusChanged);
+    }
+    if (oldWidget.forceShowForGuide &&
+        !widget.forceShowForGuide &&
+        !_dockActive) {
+      if (MoyueMotion.isInkModeOf(context)) {
+        _retiringFromGuide = false;
+      } else {
+        _retiringFromGuide = true;
+        _guideExit.duration = moyueReduceMotionOf(context)
+            ? MoyueMotion.reducedFade
+            : const Duration(milliseconds: 280);
+        _guideExit.forward(from: 0);
+      }
+    } else if (_dockActive && _retiringFromGuide) {
+      _retiringFromGuide = false;
+      _guideExit.stop();
     }
     if (oldWidget.enabled != widget.enabled ||
         oldWidget.bodyFocus != widget.bodyFocus ||
@@ -1815,8 +1917,16 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
     }
   }
 
+  void _onGuideExitStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted && _retiringFromGuide) {
+      setState(() => _retiringFromGuide = false);
+    }
+  }
+
   @override
   void dispose() {
+    _guideExit.removeStatusListener(_onGuideExitStatus);
+    _guideExit.dispose();
     _keyboard?.dispose();
     widget.titleFocus.removeListener(_focusChanged);
     widget.bodyFocus.removeListener(_focusChanged);
@@ -1836,7 +1946,7 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
         _dismissingWithKeyboard &&
         !widget.titleFocus.hasFocus &&
         liveInset > 0;
-    if (!active && !dismissing) {
+    if (!active && !dismissing && !_retiringFromGuide) {
       return const SizedBox.shrink();
     }
 
@@ -1870,15 +1980,20 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
                     onIndent: () => widget.onFormat(MdStyle.indent),
                   ),
                 ),
-                _FormatBar(
-                  editor: widget.editor,
-                  onFormat: widget.onFormat,
-                  onInsertImage: widget.onInsertImage,
-                  onHideKeyboard: liveInset > 0 ? widget.onHideKeyboard : null,
-                  importingImage: widget.importingImage,
-                  initialScrollOffset: _formatBarScrollOffset,
-                  onScrollOffsetChanged: (offset) =>
-                      _formatBarScrollOffset = offset,
+                KeyedSubtree(
+                  key: widget.formatBarKey,
+                  child: _FormatBar(
+                    editor: widget.editor,
+                    onFormat: widget.onFormat,
+                    onInsertImage: widget.onInsertImage,
+                    onHideKeyboard: liveInset > 0
+                        ? widget.onHideKeyboard
+                        : null,
+                    importingImage: widget.importingImage,
+                    initialScrollOffset: _formatBarScrollOffset,
+                    onScrollOffsetChanged: (offset) =>
+                        _formatBarScrollOffset = offset,
+                  ),
                 ),
               ],
             ),
@@ -1900,7 +2015,19 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock> {
           left: 12,
           right: 12,
           bottom: bottom,
-          child: dismissing
+          child: _retiringFromGuide
+              ? IgnorePointer(
+                  child: FadeTransition(
+                    opacity: Tween<double>(begin: 1.0, end: 0.0).animate(
+                      CurvedAnimation(
+                        parent: _guideExit,
+                        curve: Curves.easeOutCubic,
+                      ),
+                    ),
+                    child: child!,
+                  ),
+                )
+              : dismissing
               ? IgnorePointer(
                   child: MoyueMotion.isInkModeOf(context)
                       ? child!

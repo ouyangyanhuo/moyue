@@ -12,11 +12,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 class MoyueGuidePreferences {
   MoyueGuidePreferences._();
 
+  /// Enabled in [main] for production launches; left off by default so widget
+  /// tests pumping pages with empty preferences aren't blocked by first-run
+  /// overlays unless they explicitly opt in.
+  static bool enabled = false;
+
   static const int homeGuideVersion = 1;
   static const int epubGuideVersion = 1;
+  static const int editorGuideVersion = 1;
+  static const int folderGuideVersion = 1;
 
   static const String _homeKey = 'moyue_guide_version_home';
   static const String _epubKey = 'moyue_guide_version_epub';
+  static const String _editorKey = 'moyue_guide_version_editor';
+  static const String _folderKey = 'moyue_guide_version_folder';
 
   static SharedPreferencesAsync get _store => SharedPreferencesAsync();
 
@@ -32,7 +41,20 @@ class MoyueGuidePreferences {
   static Future<void> markEpubGuideSeen() =>
       _markSeen(_epubKey, epubGuideVersion);
 
+  static Future<bool> shouldShowEditorGuide() =>
+      _shouldShow(_editorKey, editorGuideVersion);
+
+  static Future<void> markEditorGuideSeen() =>
+      _markSeen(_editorKey, editorGuideVersion);
+
+  static Future<bool> shouldShowFolderGuide() =>
+      _shouldShow(_folderKey, folderGuideVersion);
+
+  static Future<void> markFolderGuideSeen() =>
+      _markSeen(_folderKey, folderGuideVersion);
+
   static Future<bool> _shouldShow(String key, int targetVersion) async {
+    if (!enabled) return false;
     try {
       final seen = await _store.getInt(key);
       return (seen ?? 0) < targetVersion;
@@ -50,8 +72,24 @@ class MoyueGuidePreferences {
   }
 }
 
+class _SpotlightGuideStep {
+  const _SpotlightGuideStep({
+    required this.title,
+    required this.body,
+    required this.resolveSpot,
+    required this.estimatedHeight,
+    this.visual,
+  });
+
+  final String title;
+  final String body;
+  final RRect? Function() resolveSpot;
+  final double estimatedHeight;
+  final Widget? visual;
+}
+
 /// 3-step spotlight onboarding overlay for the Home (Library) screen.
-class MoyueHomeGuideOverlay extends StatefulWidget {
+class MoyueHomeGuideOverlay extends StatelessWidget {
   const MoyueHomeGuideOverlay({
     required this.resolveAddButtonRect,
     required this.resolveListItemRect,
@@ -68,12 +106,145 @@ class MoyueHomeGuideOverlay extends StatefulWidget {
   final VoidCallback? onDismissStart;
 
   @override
-  State<MoyueHomeGuideOverlay> createState() => _MoyueHomeGuideOverlayState();
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    return _MoyueSpotlightGuideOverlay(
+      onDismiss: onDismiss,
+      onDismissStart: onDismissStart,
+      steps: [
+        _SpotlightGuideStep(
+          title: l10n.guideHomeCreateTitle,
+          body: l10n.guideHomeCreateBody,
+          resolveSpot: resolveAddButtonRect,
+          estimatedHeight: 222,
+          visual: _KvGuideSchematic(
+            inkMode: inkMode,
+            firstKey: l10n.guideHomeTapTag,
+            firstValue: l10n.guideHomeTapDesc,
+            secondKey: l10n.guideHomeLongPressTag,
+            secondValue: l10n.guideHomeLongPressDesc,
+          ),
+        ),
+        _SpotlightGuideStep(
+          title: l10n.guideHomeSelectTitle,
+          body: l10n.guideHomeSelectBody,
+          resolveSpot: resolveListItemRect,
+          estimatedHeight: 224,
+          visual: _HomeLongPressSchematic(inkMode: inkMode),
+        ),
+        _SpotlightGuideStep(
+          title: l10n.guideHomeDragTitle,
+          body: l10n.guideHomeDragBody,
+          resolveSpot: resolveListAreaRect,
+          estimatedHeight: 244,
+          visual: _HomeDragIntoFolderSchematic(inkMode: inkMode),
+        ),
+      ],
+    );
+  }
 }
 
-class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
+/// 2-step spotlight onboarding overlay for the Markdown Editor.
+class MoyueEditorGuideOverlay extends StatelessWidget {
+  const MoyueEditorGuideOverlay({
+    required this.resolveTopActionsRect,
+    required this.resolveFormatBarRect,
+    required this.onDismiss,
+    this.onDismissStart,
+    super.key,
+  });
+
+  final RRect? Function() resolveTopActionsRect;
+  final RRect? Function() resolveFormatBarRect;
+  final VoidCallback onDismiss;
+  final VoidCallback? onDismissStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    return _MoyueSpotlightGuideOverlay(
+      onDismiss: onDismiss,
+      onDismissStart: onDismissStart,
+      steps: [
+        _SpotlightGuideStep(
+          title: l10n.guideEditorTopTitle,
+          body: l10n.guideEditorTopBody,
+          resolveSpot: resolveTopActionsRect,
+          estimatedHeight: 224,
+          visual: _KvGuideSchematic(
+            inkMode: inkMode,
+            keyWidth: 58,
+            firstKey: l10n.guideEditorTopSlideTag,
+            firstValue: l10n.guideEditorTopSlideDesc,
+            secondKey: l10n.guideEditorTopMoreTag,
+            secondValue: l10n.guideEditorTopMoreDesc,
+          ),
+        ),
+        _SpotlightGuideStep(
+          title: l10n.guideEditorDockTitle,
+          body: l10n.guideEditorDockBody,
+          resolveSpot: resolveFormatBarRect,
+          estimatedHeight: 228,
+          visual: _EditorFormatBarSchematic(inkMode: inkMode),
+        ),
+      ],
+    );
+  }
+}
+
+/// 1-step spotlight onboarding overlay reminding users to tap the folder title
+/// pill to rename any folder or subfolder.
+class MoyueFolderGuideOverlay extends StatelessWidget {
+  const MoyueFolderGuideOverlay({
+    required this.resolveTitlePillRect,
+    required this.onDismiss,
+    super.key,
+  });
+
+  final RRect? Function() resolveTitlePillRect;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return _MoyueSpotlightGuideOverlay(
+      onDismiss: onDismiss,
+      dismissOnScrimTap: true,
+      steps: [
+        _SpotlightGuideStep(
+          title: l10n.guideFolderRenameTitle,
+          body: l10n.guideFolderRenameBody,
+          resolveSpot: resolveTitlePillRect,
+          estimatedHeight: 138,
+        ),
+      ],
+    );
+  }
+}
+
+class _MoyueSpotlightGuideOverlay extends StatefulWidget {
+  const _MoyueSpotlightGuideOverlay({
+    required this.steps,
+    required this.onDismiss,
+    this.onDismissStart,
+    this.dismissOnScrimTap = false,
+  });
+
+  final List<_SpotlightGuideStep> steps;
+  final VoidCallback onDismiss;
+  final VoidCallback? onDismissStart;
+  final bool dismissOnScrimTap;
+
+  @override
+  State<_MoyueSpotlightGuideOverlay> createState() =>
+      _MoyueSpotlightGuideOverlayState();
+}
+
+class _MoyueSpotlightGuideOverlayState
+    extends State<_MoyueSpotlightGuideOverlay>
     with TickerProviderStateMixin {
-  static const int _stepCount = 3;
   static const double _stemGap = 24.0;
   static const double _sideMargin = 18.0;
   static const Curve _glideCurve = Curves.easeInOutCubic;
@@ -85,7 +256,7 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
   RRect? _toSpot;
   double? _fromCardTop;
   double? _toCardTop;
-  double _measuredCardHeight = 224.0;
+  late double _measuredCardHeight = widget.steps.first.estimatedHeight;
 
   late final AnimationController _fadeController = AnimationController(
     vsync: this,
@@ -105,7 +276,7 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
       _syncMeasuredCardHeight();
       final size = MediaQuery.sizeOf(context);
       final padding = MediaQuery.paddingOf(context);
-      final spot = _resolveSpotForStep(_step);
+      final spot = widget.steps[_step].resolveSpot();
       final top = _cardTopForSpot(spot, size, padding, _measuredCardHeight);
       setState(() {
         _fromSpot = spot;
@@ -120,17 +291,21 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
       } else {
         _fadeController.forward();
       }
-      // Second-frame measure ensures step 0 card sits accurately above '+'.
+      // Second-frame measure ensures card sits accurately relative to anchor.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (_syncMeasuredCardHeight()) {
+        final refreshedSpot = widget.steps[_step].resolveSpot();
+        final heightChanged = _syncMeasuredCardHeight();
+        if (heightChanged || refreshedSpot != _toSpot) {
           final nextTop = _cardTopForSpot(
-            _toSpot,
+            refreshedSpot,
             MediaQuery.sizeOf(context),
             MediaQuery.paddingOf(context),
             _measuredCardHeight,
           );
           setState(() {
+            _fromSpot = refreshedSpot;
+            _toSpot = refreshedSpot;
             _fromCardTop = nextTop;
             _toCardTop = nextTop;
           });
@@ -155,12 +330,6 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
     return true;
   }
 
-  double _estimatedHeightForStep(int step) => switch (step) {
-    0 => 222.0,
-    1 => 224.0,
-    _ => 244.0,
-  };
-
   double _cardTopForSpot(
     RRect? spot,
     Size size,
@@ -182,12 +351,6 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
     return desired.clamp(minTop, maxTop);
   }
 
-  RRect? _resolveSpotForStep(int step) => switch (step) {
-    0 => widget.resolveAddButtonRect(),
-    1 => widget.resolveListItemRect(),
-    _ => widget.resolveListAreaRect(),
-  };
-
   RRect? _currentSpot(double t) {
     if (_fromSpot == null && _toSpot == null) return null;
     if (_fromSpot == null) return _toSpot;
@@ -208,19 +371,21 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
   }
 
   void _goToStep(int next) {
-    if (_dismissing || next < 0 || next >= _stepCount || next == _step) return;
+    final count = widget.steps.length;
+    if (_dismissing || next < 0 || next >= count || next == _step) return;
     _syncMeasuredCardHeight();
     final size = MediaQuery.sizeOf(context);
     final padding = MediaQuery.paddingOf(context);
     final curT = _glideCurve.transform(_morphController.value);
     final currentSpot = _currentSpot(curT);
     final currentTop = _currentCardTop(curT, size, padding);
-    final targetSpot = _resolveSpotForStep(next);
+    final targetStep = widget.steps[next];
+    final targetSpot = targetStep.resolveSpot();
     final targetTop = _cardTopForSpot(
       targetSpot,
       size,
       padding,
-      _estimatedHeightForStep(next),
+      targetStep.estimatedHeight,
     );
     final instant =
         MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
@@ -282,6 +447,9 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
     final l10n = context.l10n;
     final size = MediaQuery.sizeOf(context);
     final padding = MediaQuery.paddingOf(context);
+    final stepCount = widget.steps.length;
+    final current = widget.steps[_step];
+    final isSingleStep = stepCount <= 1;
 
     final scrimColor = inkMode
         ? colors.surface.withValues(alpha: 0.86)
@@ -294,24 +462,6 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
         ? const Color(0x66F3EFE6)
         : const Color(0xB8FFFDF8);
 
-    final (String title, String body, Widget visual) = switch (_step) {
-      0 => (
-        l10n.guideHomeCreateTitle,
-        l10n.guideHomeCreateBody,
-        _HomeCreateSchematic(inkMode: inkMode),
-      ),
-      1 => (
-        l10n.guideHomeSelectTitle,
-        l10n.guideHomeSelectBody,
-        _HomeLongPressSchematic(inkMode: inkMode),
-      ),
-      _ => (
-        l10n.guideHomeDragTitle,
-        l10n.guideHomeDragBody,
-        _HomeDragIntoFolderSchematic(inkMode: inkMode),
-      ),
-    };
-
     final maxCardWidth = math.min(400.0, size.width - _sideMargin * 2);
     final stepContent = Column(
       key: ValueKey<int>(_step),
@@ -322,7 +472,7 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
           children: [
             Expanded(
               child: Text(
-                title,
+                current.title,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                   fontSize: 15.5,
@@ -330,161 +480,168 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
                 ),
               ),
             ),
-            Text(
-              '${_step + 1} / $_stepCount',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            if (!isSingleStep)
+              Text(
+                '${_step + 1} / $stepCount',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 6),
         Text(
-          body,
+          current.body,
           style: theme.textTheme.bodyMedium?.copyWith(
             fontSize: 13.2,
             height: 1.6,
             color: colors.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: 12),
-        visual,
+        if (current.visual != null) ...[
+          const SizedBox(height: 12),
+          current.visual!,
+        ],
       ],
     );
 
     // Built outside AnimatedBuilder so 60/120Hz glide never rebuilds the card
     // or BackdropFilter subtree.
     final card = RepaintBoundary(
-      child: NotificationListener<SizeChangedLayoutNotification>(
-        onNotification: (_) {
-          _handleCardSizeChanged();
-          return true;
-        },
-        child: SizeChangedLayoutNotifier(
-          child: KeyedSubtree(
-            key: _cardKey,
-            child: _GuideSurfaceCard(
-              inkMode: inkMode,
-              maxWidth: maxCardWidth,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedSize(
-                    duration: (inkMode || reduced)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 380),
-                    curve: _glideCurve,
-                    alignment: Alignment.topCenter,
-                    child: AnimatedSwitcher(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {},
+        child: NotificationListener<SizeChangedLayoutNotification>(
+          onNotification: (_) {
+            _handleCardSizeChanged();
+            return true;
+          },
+          child: SizeChangedLayoutNotifier(
+            child: KeyedSubtree(
+              key: _cardKey,
+              child: _GuideSurfaceCard(
+                inkMode: inkMode,
+                maxWidth: maxCardWidth,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AnimatedSize(
                       duration: (inkMode || reduced)
                           ? Duration.zero
                           : const Duration(milliseconds: 380),
-                      switchInCurve: const Interval(
-                        0.4,
-                        1.0,
-                        curve: Curves.easeOutCubic,
-                      ),
-                      switchOutCurve: const Interval(
-                        0.65,
-                        1.0,
-                        curve: Curves.easeIn,
-                      ),
-                      layoutBuilder: (currentChild, previousChildren) => Stack(
-                        alignment: Alignment.topLeft,
-                        children: [
-                          ...previousChildren,
-                          ?currentChild,
-                        ],
-                      ),
-                      transitionBuilder: (child, animation) {
-                        if (inkMode || reduced) return child;
-                        final isIncoming =
-                            child.key == ValueKey<int>(_step);
-                        if (!isIncoming) {
+                      curve: _glideCurve,
+                      alignment: Alignment.topCenter,
+                      child: AnimatedSwitcher(
+                        duration: (inkMode || reduced)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 380),
+                        switchInCurve: const Interval(
+                          0.4,
+                          1.0,
+                          curve: Curves.easeOutCubic,
+                        ),
+                        switchOutCurve: const Interval(
+                          0.65,
+                          1.0,
+                          curve: Curves.easeIn,
+                        ),
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              alignment: Alignment.topLeft,
+                              children: [...previousChildren, ?currentChild],
+                            ),
+                        transitionBuilder: (child, animation) {
+                          if (inkMode || reduced) return child;
+                          final isIncoming = child.key == ValueKey<int>(_step);
+                          if (!isIncoming) {
+                            return FadeTransition(
+                              opacity: animation,
+                              child: child,
+                            );
+                          }
                           return FadeTransition(
                             opacity: animation,
-                            child: child,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.03),
+                                end: Offset.zero,
+                              ).animate(animation),
+                              child: child,
+                            ),
                           );
-                        }
-                        return FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(
-                              begin: const Offset(0, 0.03),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: stepContent,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      TextButton(
-                        onPressed: _dismiss,
-                        style: TextButton.styleFrom(
-                          foregroundColor: colors.onSurfaceVariant,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 6,
-                          ),
-                          minimumSize: const Size(0, 34),
-                        ),
-                        child: Text(l10n.guideSkip),
+                        },
+                        child: stepContent,
                       ),
-                      const Spacer(),
-                      if (_step > 0)
-                        TextButton(
-                          onPressed: () => _goToStep(_step - 1),
-                          style: TextButton.styleFrom(
-                            foregroundColor: colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        if (!isSingleStep)
+                          TextButton(
+                            onPressed: _dismiss,
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.onSurfaceVariant,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 6,
+                              ),
+                              minimumSize: const Size(0, 34),
+                            ),
+                            child: Text(l10n.guideSkip),
+                          ),
+                        const Spacer(),
+                        if (_step > 0)
+                          TextButton(
+                            onPressed: () => _goToStep(_step - 1),
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.onSurfaceVariant,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              minimumSize: const Size(0, 34),
+                            ),
+                            child: Text(l10n.guidePrevious),
+                          ),
+                        if (_step > 0) const SizedBox(width: 4),
+                        FilledButton(
+                          onPressed: _step < stepCount - 1
+                              ? () => _goToStep(_step + 1)
+                              : _dismiss,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: colors.onSurface,
+                            foregroundColor: colors.surface,
+                            elevation: 0,
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
+                              horizontal: 16,
+                              vertical: 7,
                             ),
                             minimumSize: const Size(0, 34),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                inkMode ? 4 : 999,
+                              ),
+                            ),
                           ),
-                          child: Text(l10n.guidePrevious),
-                        ),
-                      const SizedBox(width: 4),
-                      FilledButton(
-                        onPressed: _step < _stepCount - 1
-                            ? () => _goToStep(_step + 1)
-                            : _dismiss,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: colors.onSurface,
-                          foregroundColor: colors.surface,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 7,
-                          ),
-                          minimumSize: const Size(0, 34),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              inkMode ? 4 : 999,
+                          child: Text(
+                            isSingleStep
+                                ? l10n.guideGotIt
+                                : _step < stepCount - 1
+                                ? l10n.guideNext
+                                : l10n.guideStartUsing,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
-                        child: Text(
-                          _step < _stepCount - 1
-                              ? l10n.guideNext
-                              : l10n.guideStartUsing,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -506,7 +663,7 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
         type: MaterialType.transparency,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () {},
+          onTap: widget.dismissOnScrimTap ? _dismiss : () {},
           child: AnimatedBuilder(
             animation: combinedListenable,
             child: card,
@@ -516,7 +673,8 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
                 _fadeController.value,
               );
               final rawSpot = _currentSpot(t);
-              final spot = (rawSpot != null && !inkMode && !reduced && enterT < 0.999)
+              final spot =
+                  (rawSpot != null && !inkMode && !reduced && enterT < 0.999)
                   ? _scaleRRectAroundCenter(rawSpot, 1.0 + 0.06 * (1.0 - enterT))
                   : rawSpot;
 
@@ -539,8 +697,6 @@ class _MoyueHomeGuideOverlayState extends State<MoyueHomeGuideOverlay>
               final flippedSide =
                   _fromSpot != null && _toSpot != null && fromAbove != toAbove;
 
-              // Stem smoothly retracts when flipping sides, then grows from the
-              // settled spotlight edge toward the card.
               double? stemX;
               double? stemStartY;
               double? stemEndY;
@@ -1023,21 +1179,34 @@ class _EpubDismissButton extends StatelessWidget {
   }
 }
 
-class _HomeCreateSchematic extends StatelessWidget {
-  const _HomeCreateSchematic({required this.inkMode});
+class _KvGuideSchematic extends StatelessWidget {
+  const _KvGuideSchematic({
+    required this.inkMode,
+    required this.firstKey,
+    required this.firstValue,
+    required this.secondKey,
+    required this.secondValue,
+    this.keyWidth = 42,
+  });
 
   final bool inkMode;
+  final String firstKey;
+  final String firstValue;
+  final String secondKey;
+  final String secondValue;
+  final double keyWidth;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final l10n = context.l10n;
 
     Widget row(String label, String text) => Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
       children: [
         SizedBox(
-          width: 42,
+          width: keyWidth,
           child: Text(
             label,
             style: theme.textTheme.labelMedium?.copyWith(
@@ -1047,6 +1216,7 @@ class _HomeCreateSchematic extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(width: 6),
         Expanded(
           child: Text(
             text,
@@ -1064,7 +1234,7 @@ class _HomeCreateSchematic extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          row(l10n.guideHomeTapTag, l10n.guideHomeTapDesc),
+          row(firstKey, firstValue),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 7),
             child: Divider(
@@ -1075,7 +1245,81 @@ class _HomeCreateSchematic extends StatelessWidget {
                   : colors.outlineVariant.withValues(alpha: 0.55),
             ),
           ),
-          row(l10n.guideHomeLongPressTag, l10n.guideHomeLongPressDesc),
+          row(secondKey, secondValue),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditorFormatBarSchematic extends StatelessWidget {
+  const _EditorFormatBarSchematic({required this.inkMode});
+
+  final bool inkMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    const tokens = ['H', 'B', 'I', '☑', '⊞', '</>', '∑'];
+
+    return _SchematicBox(
+      inkMode: inkMode,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(inkMode ? 4 : 9),
+              border: Border.all(
+                color: inkMode
+                    ? colors.onSurface
+                    : colors.onSurface.withValues(alpha: 0.1),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 11,
+                      children: [
+                        for (final token in tokens)
+                          Text(
+                            token,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: colors.onSurface.withValues(alpha: 0.85),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    l10n.guideEditorDockSwipeHint,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            l10n.guideEditorDockListNote,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontSize: 11.5,
+              height: 1.45,
+            ),
+          ),
         ],
       ),
     );

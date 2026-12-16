@@ -1603,4 +1603,40 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get guideEpubFooterTip => '底部工具栏可切换目录、书签、排版与进度';
+
+  @override
+  String get guideEditorTopTitle => '顶部操作胶囊';
+
+  @override
+  String get guideEditorTopBody => '支持轻点或按住横向滑动，快速切换撤销、重做、更多、预览与完成。';
+
+  @override
+  String get guideEditorTopSlideTag => '按住滑动';
+
+  @override
+  String get guideEditorTopSlideDesc => '玻璃透镜随手指滑动切换按钮';
+
+  @override
+  String get guideEditorTopMoreTag => '更多';
+
+  @override
+  String get guideEditorTopMoreDesc => '查找替换、字数统计与编辑模式';
+
+  @override
+  String get guideEditorDockTitle => '横向滑动格式栏';
+
+  @override
+  String get guideEditorDockBody => '编辑正文时常驻键盘上方，左右滑动可插入标题、表格、代码块与公式。';
+
+  @override
+  String get guideEditorDockSwipeHint => '左右滑动';
+
+  @override
+  String get guideEditorDockListNote => '处于列表行时，工具栏上方会自动弹出缩进调节浮窗。';
+
+  @override
+  String get guideFolderRenameTitle => '点击标题重命名';
+
+  @override
+  String get guideFolderRenameBody => '点击顶部文件夹名称可随时修改，嵌套子文件夹同样适用。';
 }

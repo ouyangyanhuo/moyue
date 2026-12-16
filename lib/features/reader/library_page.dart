@@ -33,6 +33,7 @@ import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
+import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/rename_document_dialog.dart';
@@ -2071,12 +2072,52 @@ class _FolderPageState extends State<_FolderPage>
     return slash < 0 ? '' : _subPath.substring(0, slash);
   }
 
+  final GlobalKey _folderTitleKey = GlobalKey();
+  bool _showFolderGuide = false;
+  bool _folderGuideChecked = false;
+
   @override
   void initState() {
     super.initState();
     _folder = widget.folder;
     unawaited(_progress.load(_children.docs));
     MoyueStorageService.instance.addListener(_reloadFolder);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_maybeShowFolderGuide());
+    });
+  }
+
+  Future<void> _maybeShowFolderGuide() async {
+    if (_folderGuideChecked || !mounted) return;
+    _folderGuideChecked = true;
+    final shouldShow = await MoyueGuidePreferences.shouldShowFolderGuide();
+    if (!shouldShow || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selecting) return;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      setState(() => _showFolderGuide = true);
+    });
+  }
+
+  void _dismissFolderGuide() {
+    if (!_showFolderGuide) return;
+    setState(() => _showFolderGuide = false);
+    unawaited(MoyueGuidePreferences.markFolderGuideSeen());
+  }
+
+  RRect? _resolveFolderTitleSpot() {
+    final ancestor = context.findRenderObject();
+    final box = _folderTitleKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return null;
+    final rect =
+        (box.localToGlobal(Offset.zero, ancestor: ancestor) & box.size).inflate(
+          5,
+        );
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    return RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(inkMode ? 6 : rect.height / 2),
+    );
   }
 
   final Object _importToastOwner = Object();
@@ -2402,10 +2443,15 @@ class _FolderPageState extends State<_FolderPage>
     final parentDestination = _subPath.isNotEmpty
         ? MoveDestination.folder(_folder, logicalPath: _parentSubPath)
         : null;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      resizeToAvoidBottomInset: false,
-      body: Stack(
+    return PopScope<void>(
+      canPop: !_showFolderGuide,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _showFolderGuide) _dismissFolderGuide();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        resizeToAvoidBottomInset: false,
+        body: Stack(
         children: [
           const Positioned.fill(child: MoyueBackdrop()),
           Positioned.fill(child: listContent),
@@ -2493,6 +2539,7 @@ class _FolderPageState extends State<_FolderPage>
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                 child: FloatingDocumentHeader(
+                  titleKey: _folderTitleKey,
                   title: _selecting
                       ? l10n.selectedItems(_selectionCount)
                       : currentName,
@@ -2512,7 +2559,15 @@ class _FolderPageState extends State<_FolderPage>
               ),
             ),
           ),
+          if (_showFolderGuide)
+            Positioned.fill(
+              child: MoyueFolderGuideOverlay(
+                resolveTitlePillRect: _resolveFolderTitleSpot,
+                onDismiss: _dismissFolderGuide,
+              ),
+            ),
         ],
+      ),
       ),
     );
   }
