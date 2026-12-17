@@ -41,17 +41,23 @@ class DocumentMediaBindings {
   final Future<Uint8List?> Function(String source)? loadResource;
   final VoidCallback? onInteraction;
 
-  Map<String, MarkdownElementBuilder> get builders => {
-    _blockTag: _MediaBuilder(this, block: true),
-    _inlineTag: _MediaBuilder(this, block: false),
-  };
+  Map<String, MarkdownElementBuilder> get builders => buildersForScope('doc');
 
-  Widget? fromUri(Uri uri, String? title) {
+  Map<String, MarkdownElementBuilder> buildersForScope(String scope) {
+    final allocator = _MediaInstanceAllocator(scope);
+    return {
+      _blockTag: _MediaBuilder(this, block: true, allocator: allocator),
+      _inlineTag: _MediaBuilder(this, block: false, allocator: allocator),
+    };
+  }
+
+  Widget? fromUri(Uri uri, String? title, {String? instanceKey}) {
     final kind = DocumentMediaKind.fromUri(uri);
     if (kind == null) return null;
     return DocumentMediaPlayer(
       kind: kind,
       sources: [uri.toString()],
+      instanceKey: instanceKey,
       title: title,
       artist: documentTitle,
       loadMedia: loadMedia,
@@ -60,7 +66,7 @@ class DocumentMediaBindings {
     );
   }
 
-  Widget fromElement(dom.Element element) {
+  Widget fromElement(dom.Element element, {String? instanceKey}) {
     final attrs = element.attributes;
     return DocumentMediaPlayer(
       kind: element.localName == 'audio'
@@ -71,6 +77,7 @@ class DocumentMediaBindings {
         for (final source in element.querySelectorAll('source[src]'))
           source.attributes['src']!,
       ],
+      instanceKey: instanceKey,
       title: attrs['title'] ?? attrs['aria-label'],
       artist: documentTitle,
       poster: attrs['poster'],
@@ -154,10 +161,20 @@ class MediaInlineSyntax extends md.InlineSyntax {
   }
 }
 
+class _MediaInstanceAllocator {
+  _MediaInstanceAllocator(this.scope);
+
+  final String scope;
+  int _counter = 0;
+
+  String next() => '$scope:tag:${_counter++}';
+}
+
 class _MediaBuilder extends MarkdownElementBuilder {
-  _MediaBuilder(this.bindings, {required this.block});
+  _MediaBuilder(this.bindings, {required this.block, required this.allocator});
   final DocumentMediaBindings bindings;
   final bool block;
+  final _MediaInstanceAllocator allocator;
 
   @override
   bool isBlockElement() => block;
@@ -172,7 +189,7 @@ class _MediaBuilder extends MarkdownElementBuilder {
     final fragment = html.parseFragment(element.attributes['markup']!);
     final players = fragment.children
         .where((e) => e.localName == 'audio' || e.localName == 'video')
-        .map(bindings.fromElement)
+        .map((e) => bindings.fromElement(e, instanceKey: allocator.next()))
         .toList();
     if (players.isEmpty) return const SizedBox.shrink();
     if (players.length == 1) return players.single;

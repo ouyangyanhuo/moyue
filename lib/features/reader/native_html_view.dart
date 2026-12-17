@@ -289,9 +289,21 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
     onInteraction: widget.onMediaInteraction,
   );
 
+  String _domInstanceKey(dom.Element element) {
+    final segments = <int>[];
+    dom.Node? current = element;
+    while (current != null) {
+      final parent = current.parentNode;
+      if (parent == null) break;
+      segments.add(parent.nodes.indexOf(current));
+      current = parent;
+    }
+    return 'html:${segments.reversed.join('.')}';
+  }
+
   Widget? _customElement(BuildContext context, dom.Element element) {
     if (element.localName == 'audio' || element.localName == 'video') {
-      return _media.fromElement(element);
+      return _media.fromElement(element, instanceKey: _domInstanceKey(element));
     }
     if (element.classes.contains('segmented')) {
       final periodButtons = element.querySelectorAll('[data-period]');

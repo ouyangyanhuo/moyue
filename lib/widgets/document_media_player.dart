@@ -246,6 +246,7 @@ class DocumentMediaPlayer extends StatefulWidget {
   const DocumentMediaPlayer({
     required this.kind,
     required this.sources,
+    this.instanceKey,
     this.title,
     this.artist,
     this.poster,
@@ -257,6 +258,7 @@ class DocumentMediaPlayer extends StatefulWidget {
 
   final DocumentMediaKind kind;
   final List<String> sources;
+  final String? instanceKey;
   final String? title;
   final String? artist;
   final String? poster;
@@ -277,6 +279,7 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
   static final Map<String, Uint8List> _videoThumbnailCache = {};
   static const int _maxThumbnailCacheEntries = 24;
 
+  final Object _fallbackInstanceId = Object();
   Player? _player;
   VideoController? _video;
   StreamSubscription<String>? _errors;
@@ -288,7 +291,7 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
   _Status _status = _Status.idle;
 
   String get _mediaKey =>
-      '${widget.kind.name}|${widget.sources.join('|')}|${widget.title ?? ''}';
+      '${widget.instanceKey ?? identityHashCode(_fallbackInstanceId)}|${widget.kind.name}|${widget.sources.join('|')}|${widget.title ?? ''}';
 
   @override
   bool get wantKeepAlive => _active == this;

@@ -2522,13 +2522,14 @@ class _MarkdownDocument extends StatelessWidget {
     ];
     Map<String, MarkdownElementBuilder> buildElementBuilders({
       int headingStartIndex = 0,
+      String mediaScope = 'doc',
     }) {
       final headingAllocator = _MarkdownHeadingAllocator(
         headingKeys,
         startIndex: headingStartIndex,
       );
       return <String, MarkdownElementBuilder>{
-        ...media.builders,
+        ...media.buildersForScope(mediaScope),
         ...buildMoyueMarkdownMathBuilders(),
         'pre': buildMoyueCodeBlockBuilder(context),
         for (final tag in const ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
@@ -2536,34 +2537,43 @@ class _MarkdownDocument extends StatelessWidget {
       };
     }
 
-    Widget imageBuilder(Uri uri, String? title, String? alt) =>
-        media.fromUri(uri, alt ?? title) ??
-        ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: StableReaderImage(
-            cacheKey: '${document.id}:${uri.toString()}',
-            sessionCache: imageCache,
-            loader: () => MoyueStorageService.instance.readLinkedResource(
-              document,
-              uri.toString(),
+    MarkdownImageBuilder buildImageBuilder(String mediaScope) {
+      var mediaIndex = 0;
+      return (Uri uri, String? title, String? alt) =>
+          media.fromUri(
+            uri,
+            alt ?? title,
+            instanceKey: '$mediaScope:img:${mediaIndex++}',
+          ) ??
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: StableReaderImage(
+              cacheKey: '${document.id}:${uri.toString()}',
+              sessionCache: imageCache,
+              loader: () => MoyueStorageService.instance.readLinkedResource(
+                document,
+                uri.toString(),
+              ),
+              fit: BoxFit.contain,
+              semanticLabel: alt,
+              onTapImage: (payload) {
+                onInteractiveTap?.call();
+                unawaited(
+                  ImageLightbox.show(
+                    context,
+                    payload.bytes,
+                    sourceRect: payload.sourceRect,
+                    intrinsicSize: payload.intrinsicSize,
+                    sourceBorderRadius: BorderRadius.circular(12),
+                    previewCacheWidth: payload.previewCacheWidth,
+                  ),
+                );
+              },
             ),
-            fit: BoxFit.contain,
-            semanticLabel: alt,
-            onTapImage: (payload) {
-              onInteractiveTap?.call();
-              unawaited(
-                ImageLightbox.show(
-                  context,
-                  payload.bytes,
-                  sourceRect: payload.sourceRect,
-                  intrinsicSize: payload.intrinsicSize,
-                  sourceBorderRadius: BorderRadius.circular(12),
-                  previewCacheWidth: payload.previewCacheWidth,
-                ),
-              );
-            },
-          ),
-        );
+          );
+    }
+
+    final imageBuilder = buildImageBuilder('doc');
     void onTapLink(String text, String? href, String _) {
       final uri = href == null ? null : Uri.tryParse(href);
       unawaited(media.openLink(context, uri, title: text));
@@ -2672,13 +2682,17 @@ class _MarkdownDocument extends StatelessWidget {
           styleSheet: styleSheet,
           blockSyntaxes: blockSyntaxes,
           inlineSyntaxes: inlineSyntaxes,
-          buildersForChunk: (chunk) =>
-              buildElementBuilders(headingStartIndex: chunk.firstHeadingIndex),
+          buildersForChunk: (chunk) => buildElementBuilders(
+            headingStartIndex: chunk.firstHeadingIndex,
+            mediaScope: 'chunk:${chunk.index}',
+          ),
           checkboxBuilderForChunk: (chunk) => buildCheckboxBuilder(
             chunk.text,
             baseOffset: chunk.startChar,
           ),
           imageBuilder: imageBuilder,
+          imageBuilderForChunk: (chunk) =>
+              buildImageBuilder('chunk:${chunk.index}'),
           onTapLink: onTapLink,
           initialSectionIndex: initialChunkIndex,
         ),

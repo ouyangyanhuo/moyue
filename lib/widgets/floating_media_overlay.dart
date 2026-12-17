@@ -91,6 +91,11 @@ class MoyueFloatingMediaController extends ChangeNotifier {
   }) {
     final current = _session;
     if (current == null || current.mediaKey != mediaKey) return null;
+    if (_inlineContext != null &&
+        _inlineContext != inlineContext &&
+        _inlineContext!.mounted) {
+      return null;
+    }
     _inlineContext = inlineContext;
     _inlineClosedCallback = onClosed;
     return current;

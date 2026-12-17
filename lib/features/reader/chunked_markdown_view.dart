@@ -34,6 +34,7 @@ class ChunkedMarkdownView extends StatefulWidget {
     required this.buildersForChunk,
     this.checkboxBuilderForChunk,
     required this.imageBuilder,
+    this.imageBuilderForChunk,
     required this.onTapLink,
     this.initialSectionIndex = 0,
     super.key,
@@ -52,6 +53,8 @@ class ChunkedMarkdownView extends StatefulWidget {
   final MarkdownCheckboxBuilder? Function(MarkdownChunk chunk)?
   checkboxBuilderForChunk;
   final MarkdownImageBuilder imageBuilder;
+  final MarkdownImageBuilder Function(MarkdownChunk chunk)?
+  imageBuilderForChunk;
   final MarkdownTapLinkCallback onTapLink;
   final int initialSectionIndex;
 
@@ -230,7 +233,8 @@ class ChunkedMarkdownViewState extends State<ChunkedMarkdownView> {
             inlineSyntaxes: widget.inlineSyntaxes,
             builders: widget.buildersForChunk(chunk),
             checkboxBuilder: widget.checkboxBuilderForChunk?.call(chunk),
-            imageBuilder: widget.imageBuilder,
+            imageBuilder:
+                widget.imageBuilderForChunk?.call(chunk) ?? widget.imageBuilder,
             onTapLink: widget.onTapLink,
             styleSheet: widget.styleSheet,
           ),
