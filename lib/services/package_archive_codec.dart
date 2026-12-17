@@ -7,9 +7,6 @@ import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
 
-import 'archive_inflate_stub.dart'
-    if (dart.library.io) 'archive_inflate_io.dart';
-
 class PackageArchiveLimits {
   const PackageArchiveLimits({
     this.compressedBytes = 128 * 1024 * 1024,
@@ -171,15 +168,29 @@ class PackageArchiveCodec {
           '暂不支持加密压缩包',
         );
       }
-      declaredTotal += header.uncompressedSize;
-      if (header.uncompressedSize > limits.fileBytes ||
+      if (header.uncompressedSize < 0 ||
+          header.uncompressedSize > limits.fileBytes ||
           file.uncompressedSize > limits.fileBytes ||
-          declaredTotal > limits.totalBytes) {
+          header.uncompressedSize > limits.totalBytes - declaredTotal) {
         throw const DocumentFailure(
           DocumentFailureReason.packageTooLarge,
           '压缩包解压后大小超过限制',
         );
       }
+      // 内存和流式导入共用这次检查，解压后只需与中央目录核对一次。
+      if (header.uncompressedSize != file.uncompressedSize ||
+          header.crc32 != file.crc32) {
+        throw FormatException('压缩包文件校验失败：$path');
+      }
+      if (file.unsupportedMethod != null ||
+          !const {
+            CompressionType.none,
+            CompressionType.deflate,
+            CompressionType.bzip2,
+          }.contains(file.compressionMethod)) {
+        throw const FormatException('不支持此 ZIP 压缩算法');
+      }
+      declaredTotal += header.uncompressedSize;
       pending.add((path, header));
     }
     if (pending.length < 2) {
@@ -192,14 +203,16 @@ class PackageArchiveCodec {
   }
 
   static void extract(ZipFileHeader header, OutputStream output) {
-    final file = header.file!;
-    if (file.compressionMethod == CompressionType.deflate) {
-      inflatePackageEntry(file.getStream(decompress: false), output);
-    } else if (file.compressionMethod == CompressionType.bzip2 ||
-        file.compressionMethod == CompressionType.none) {
-      file.decompress(output);
-    } else {
-      throw const FormatException('不支持此 ZIP 压缩算法');
+    // archive 在每次写入前限制实际输出不超过条目声明的大小。
+    try {
+      header.file!
+        ..throwOnError = true
+        ..decompress(output);
+    } on ArchiveLimitException {
+      throw const DocumentFailure(
+        DocumentFailureReason.packageTooLarge,
+        '压缩包解压后大小超过限制',
+      );
     }
   }
 
@@ -210,23 +223,14 @@ class PackageArchiveCodec {
     final pending = inspect(InputMemoryStream(bytes), limits, isMoyue: isMoyue);
     final files = <String, Uint8List>{};
     final hashes = <String, String>{};
-    var total = 0;
     for (final (path, header) in pending) {
-      final file = header.file!;
-      final output = _LimitedOutput(
-        limits.fileBytes < limits.totalBytes - total
-            ? limits.fileBytes
-            : limits.totalBytes - total,
-      );
+      final output = OutputMemoryStream();
       extract(header, output);
       final data = output.getBytes();
       if (data.length != header.uncompressedSize ||
-          data.length != file.uncompressedSize ||
-          getCrc32(data) != header.crc32 ||
-          header.crc32 != file.crc32) {
+          getCrc32(data) != header.crc32) {
         throw FormatException('压缩包文件校验失败：$path');
       }
-      total += data.length;
       files[path] = data;
       hashes[path] = _hash(data);
     }
@@ -262,27 +266,21 @@ class PackageArchiveCodec {
     }
     return ZipEncoder().encodeBytes(
       archive,
-      output: _LimitedOutput(
-        limits.compressedBytes,
-        message: '文档包压缩后超过大小限制，请分批分享',
-        reason: DocumentFailureReason.exportTooLarge,
-      ),
+      output: _ExportBuffer(limits.compressedBytes),
     );
   }
 }
 
-/// Checks actual decompressor writes, not just attacker-controlled ZIP sizes.
-class _LimitedOutput extends OutputMemoryStream {
-  _LimitedOutput(
-    this.limit, {
-    this.message = '压缩包解压后大小超过限制',
-    this.reason = DocumentFailureReason.packageTooLarge,
-  });
+class _ExportBuffer extends OutputMemoryStream {
+  _ExportBuffer(this.limit);
   final int limit;
-  final String message;
-  final DocumentFailureReason reason;
   void _check(int count) {
-    if (length + count > limit) throw DocumentFailure(reason, message);
+    if (length + count > limit) {
+      throw const DocumentFailure(
+        DocumentFailureReason.exportTooLarge,
+        '文档包压缩后超过大小限制，请分批分享',
+      );
+    }
   }
 
   @override

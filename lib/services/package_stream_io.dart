@@ -13,21 +13,17 @@ import 'storage/package_file_store_base.dart';
 
 const _limits = PackageArchiveLimits();
 
-class _BoundedFile extends OutputFileStream {
-  _BoundedFile(String path, this.limit, {this.exporting = false})
+class _ExportFile extends OutputFileStream {
+  _ExportFile(String path)
     : super.withFileHandle(
         FileHandle(path, mode: FileAccess.write),
         bufferSize: 64 * 1024,
       );
 
-  final int limit;
-  final bool exporting;
   void _check(int extra) {
-    if (length + extra <= limit) return;
-    throw DocumentFailure(
-      exporting
-          ? DocumentFailureReason.exportTooLarge
-          : DocumentFailureReason.packageTooLarge,
+    if (length + extra <= _limits.compressedBytes) return;
+    throw const DocumentFailure(
+      DocumentFailureReason.exportTooLarge,
       '文档包超过安全大小限制',
     );
   }
@@ -63,26 +59,49 @@ typedef _Index = ({
   Map<String, String> hashes,
 });
 
-Future<EntryDigest> _extractDart(ZipFileHeader header, String path) async {
-  final output = _BoundedFile(path, header.uncompressedSize);
+class _DigestSink implements Sink<Digest> {
+  late Digest value;
+  @override
+  void add(Digest data) => value = data;
+  @override
+  void close() {}
+}
+
+// 在文件缓冲区刷出时校验实际写入的区间，不再重新打开临时文件。
+class _HashFile extends FileHandle {
+  _HashFile(super.path) : super(mode: FileAccess.write);
+  final digest = _DigestSink();
+  late final hash = sha256.startChunkedConversion(digest);
+  int crc = 0;
+
+  @override
+  void writeFromSync(List<int> buffer, [int start = 0, int? end]) {
+    super.writeFromSync(buffer, start, end);
+    final data = buffer is Uint8List
+        ? Uint8List.sublistView(buffer, start, end)
+        : buffer.sublist(start, end);
+    crc = getCrc32(data, crc);
+    hash.add(data);
+  }
+}
+
+EntryDigest extractDartEntry(ZipFileHeader header, String path) {
+  final file = _HashFile(path);
+  final output = OutputFileStream.withFileHandle(file, bufferSize: 64 * 1024);
   try {
     PackageArchiveCodec.extract(header, output);
   } finally {
     output.closeSync();
   }
-  var crc = 0;
-  final digest = await sha256
-      .bind(
-        File(path).openRead().map((chunk) {
-          crc = getCrc32(chunk, crc);
-          return chunk;
-        }),
-      )
-      .single;
-  return (size: output.length, crc: crc, hash: digest.toString());
+  file.hash.close();
+  return (
+    size: output.length,
+    crc: file.crc,
+    hash: file.digest.value.toString(),
+  );
 }
 
-Future<_Index> _extract((String, String, bool) request) async {
+_Index _extract((String, String, bool) request) {
   final (archive, root, isMoyue) = request;
   final paths = <String, String>{};
   final sizes = <String, int>{};
@@ -98,12 +117,9 @@ Future<_Index> _extract((String, String, bool) request) async {
       // Only generated names are used on disk, never paths from the archive.
       final path = p.join(root, 'entry-${paths.length}');
       final digest =
-          extractNativeEntry(header, path) ?? await _extractDart(header, path);
-      final file = header.file!;
+          extractNativeEntry(header, path) ?? extractDartEntry(header, path);
       if (digest.size != header.uncompressedSize ||
-          digest.size != file.uncompressedSize ||
-          digest.crc != header.crc32 ||
-          digest.crc != file.crc32) {
+          digest.crc != header.crc32) {
         throw FormatException('压缩包文件校验失败：$name');
       }
       paths[name] = path;
@@ -251,11 +267,7 @@ String _export((Map<String, String>, Map<String, Uint8List>, String) request) {
   final folder = cache.createTempSync('share-');
   final target = p.join(folder.path, p.basename(name));
   try {
-    final output = _BoundedFile(
-      target,
-      _limits.compressedBytes,
-      exporting: true,
-    );
+    final output = _ExportFile(target);
     try {
       final encoder = ZipEncoder()..startEncode(output);
       var size = 0, count = 0;

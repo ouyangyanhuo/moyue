@@ -7,54 +7,18 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/native/archive.dart';
 import 'package:moyue_application/services/package_archive_codec.dart';
+import 'package:moyue_application/services/package_stream_io.dart';
 
 const mib = 1024 * 1024;
 
-class _DigestSink implements Sink<Digest> {
-  late Digest value;
-  @override
-  void add(Digest data) => value = data;
-  @override
-  void close() {}
-}
-
-// Single-pass Dart control. Hash only the bytes actually sent to the file.
-class _HashFile extends FileHandle {
-  _HashFile(super.path) : super(mode: FileAccess.write);
-  final digest = _DigestSink();
-  late final hash = sha256.startChunkedConversion(digest);
-  int crc = 0;
-
-  @override
-  void writeFromSync(List<int> buffer, [int start = 0, int? end]) {
-    super.writeFromSync(buffer, start, end);
-    final data = Uint8List.sublistView(buffer as Uint8List, start, end);
-    crc = getCrc32(data, crc);
-    hash.add(data);
-  }
-}
-
-Future<EntryDigest> _dart(
-  ZipFileHeader header,
-  String path,
-  bool single,
-) async {
-  final file = single
-      ? _HashFile(path)
-      : FileHandle(path, mode: FileAccess.write);
+// 仅用于对比旧版回读成本。
+Future<EntryDigest> _baseline(ZipFileHeader header, String path) async {
+  final file = FileHandle(path, mode: FileAccess.write);
   final out = OutputFileStream.withFileHandle(file, bufferSize: 65536);
   try {
     PackageArchiveCodec.extract(header, out);
   } finally {
     out.closeSync();
-  }
-  if (file is _HashFile) {
-    file.hash.close();
-    return (
-      size: out.length,
-      crc: file.crc,
-      hash: file.digest.value.toString(),
-    );
   }
   var crc = 0;
   final hash = await sha256
@@ -77,9 +41,11 @@ Future<List<EntryDigest>> _run(String mode, String root) async {
       const PackageArchiveLimits(),
     )) {
       final path = '$root/entry-${results.length}';
-      final result = mode == 'C'
-          ? extractNativeEntry(header, path)!
-          : await _dart(header, path, mode == 'B');
+      final result = switch (mode) {
+        'C' => extractNativeEntry(header, path)!,
+        'B' => extractDartEntry(header, path),
+        _ => await _baseline(header, path),
+      };
       if (result.crc != header.crc32 ||
           result.size != header.uncompressedSize) {
         throw StateError('Incorrect output in $mode');

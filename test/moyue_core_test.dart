@@ -12,7 +12,7 @@ import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/native/archive.dart';
 import 'package:moyue_application/native/moyue_core.dart';
 import 'package:moyue_application/native/src/core_ffi.dart';
-import 'package:moyue_application/services/package_stream.dart';
+import 'package:moyue_application/services/package_stream_io.dart';
 
 void main() {
   test('missing native library permits Dart fallback', () {
@@ -88,6 +88,31 @@ void main() {
       },
     );
   }
+
+  test('Dart 回退在写入超过声明大小前拒绝条目', () {
+    final dir = Directory.systemTemp.createTempSync('moyue-limit-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final target = File('${dir.path}/out');
+    for (final method in [
+      CompressionType.none,
+      CompressionType.deflate,
+      CompressionType.bzip2,
+    ]) {
+      final header = _header(Uint8List(131072), method)..uncompressedSize = 10;
+      header.file!.uncompressedSize = 10;
+      expect(
+        () => extractDartEntry(header, target.path),
+        throwsA(
+          isA<DocumentFailure>().having(
+            (e) => e.reason,
+            'reason',
+            DocumentFailureReason.packageTooLarge,
+          ),
+        ),
+      );
+      expect(target.lengthSync(), lessThanOrEqualTo(10));
+    }
+  });
 
   test(
     'mixed ZIP stages STORE, DEFLATE and BZIP2 with identical hashes',
