@@ -40,6 +40,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get audioFailedTapToRetry => '无法播放，轻点重试';
 
   @override
+  String get enterFullscreen => '全屏播放';
+
+  @override
+  String get exitFullscreen => '退出全屏';
+
+  @override
+  String get muteAudio => '静音';
+
+  @override
+  String get unmuteAudio => '取消静音';
+
+  @override
+  String get rewind10s => '后退 10 秒';
+
+  @override
+  String get forward10s => '前进 10 秒';
+
+  @override
   String get mediaPlaybackFailed => '无法播放，请检查网络或文件格式';
 
   @override

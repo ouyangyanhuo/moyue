@@ -74,7 +74,7 @@ class DocumentPlaybackPlugin :
             boundService = service
             val pending = pendingOpen ?: return
             pendingOpen = null
-            startAudioOnService(service, pending.id, pending.call, pending.result)
+            startOnService(service, pending.id, pending.call, pending.result)
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -154,7 +154,7 @@ class DocumentPlaybackPlugin :
         }
     }
 
-    private fun startAudioOnService(
+    private fun startOnService(
         service: DocumentPlaybackService,
         id: Long,
         call: MethodCall,
@@ -185,42 +185,33 @@ class DocumentPlaybackPlugin :
         }
         try {
             if (call.method == "open") {
-                val isVideo = call.argument<Boolean>("video") == true
-                if (!isVideo) {
-                    maybeRequestNotificationPermission()
-                    close(keepServiceBound = serviceBound)
-                    val service = boundService
-                    if (service != null) {
-                        startAudioOnService(service, id, call, result)
-                    } else {
-                        pendingOpen = PendingOpen(id, call, result)
+                maybeRequestNotificationPermission()
+                close(keepServiceBound = serviceBound)
+                val service = boundService
+                if (service != null) {
+                    startOnService(service, id, call, result)
+                } else {
+                    pendingOpen = PendingOpen(id, call, result)
+                    if (!serviceBound) {
+                        val intent = Intent(
+                            binding.applicationContext,
+                            DocumentPlaybackService::class.java,
+                        ).setAction(DocumentPlaybackService.ACTION_LOCAL_CONTROL)
+                        serviceBound = binding.applicationContext.bindService(
+                            intent,
+                            serviceConnection,
+                            Context.BIND_AUTO_CREATE,
+                        )
                         if (!serviceBound) {
-                            val intent = Intent(
-                                binding.applicationContext,
-                                DocumentPlaybackService::class.java,
-                            ).setAction(DocumentPlaybackService.ACTION_LOCAL_CONTROL)
-                            serviceBound = binding.applicationContext.bindService(
-                                intent,
-                                serviceConnection,
-                                Context.BIND_AUTO_CREATE,
-                            )
-                            if (!serviceBound) {
-                                pendingOpen = null
-                                // Fallback to local ExoPlayer if service binding is unavailable.
-                                val fallback = createLocalSession(id)
-                                session = fallback
-                                fallback.start(call, artworkBytes = null)
-                                result.success(null)
-                            }
+                            pendingOpen = null
+                            // Fallback to local ExoPlayer if service binding is unavailable.
+                            val fallback = createLocalSession(id)
+                            session = fallback
+                            fallback.start(call, artworkBytes = null)
+                            result.success(null)
                         }
                     }
-                    return
                 }
-                close()
-                val next = createLocalSession(id)
-                session = next
-                next.start(call, artworkBytes = null)
-                result.success(null)
                 return
             }
 
@@ -324,11 +315,14 @@ class DocumentPlaybackPlugin :
             val appName = context.getString(R.string.moyue_app_name)
             val title = call.argument<String>("title")?.trim().takeIf { !it.isNullOrEmpty() } ?: appName
             val artist = call.argument<String>("artist")?.trim().takeIf { !it.isNullOrEmpty() } ?: appName
+            val isVideo = call.argument<Boolean>("video") == true
             val metadataBuilder = MediaMetadata.Builder()
                 .setTitle(title)
                 .setDisplayTitle(title)
                 .setArtist(artist)
-                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                .setMediaType(
+                    if (isVideo) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_MUSIC,
+                )
             if (artworkBytes != null && artworkBytes.isNotEmpty()) {
                 metadataBuilder.setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
             }
@@ -347,14 +341,17 @@ class DocumentPlaybackPlugin :
                     DefaultMediaSourceFactory(DefaultHttpDataSource.Factory()).createMediaSource(item)
                 else -> throw IllegalArgumentException("Unsupported document media")
             }
-            if (call.argument<Boolean>("video") == true) {
+            if (isVideo) {
                 val producer = binding.textureRegistry.createSurfaceProducer()
                 texture = producer
                 producer.setCallback(this)
                 producer.setSize(1, 1)
                 player.setVideoSurface(producer.surface)
+            } else {
+                player.clearVideoSurface()
             }
             player.setPlaybackSpeed(1f)
+            player.volume = 1f
             player.addListener(this)
             player.setMediaSource(source)
             player.prepare()

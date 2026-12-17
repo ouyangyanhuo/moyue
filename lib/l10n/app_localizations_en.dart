@@ -40,6 +40,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioFailedTapToRetry => 'Playback failed, tap to retry';
 
   @override
+  String get enterFullscreen => 'Enter fullscreen';
+
+  @override
+  String get exitFullscreen => 'Exit fullscreen';
+
+  @override
+  String get muteAudio => 'Mute';
+
+  @override
+  String get unmuteAudio => 'Unmute';
+
+  @override
+  String get rewind10s => 'Rewind 10 seconds';
+
+  @override
+  String get forward10s => 'Forward 10 seconds';
+
+  @override
   String get mediaPlaybackFailed =>
       'Could not play. Check your connection or the file format.';
 

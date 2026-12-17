@@ -158,6 +158,42 @@ abstract class AppLocalizations {
   /// **'Playback failed, tap to retry'**
   String get audioFailedTapToRetry;
 
+  /// No description provided for @enterFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter fullscreen'**
+  String get enterFullscreen;
+
+  /// No description provided for @exitFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit fullscreen'**
+  String get exitFullscreen;
+
+  /// No description provided for @muteAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute'**
+  String get muteAudio;
+
+  /// No description provided for @unmuteAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get unmuteAudio;
+
+  /// No description provided for @rewind10s.
+  ///
+  /// In en, this message translates to:
+  /// **'Rewind 10 seconds'**
+  String get rewind10s;
+
+  /// No description provided for @forward10s.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward 10 seconds'**
+  String get forward10s;
+
   /// No description provided for @mediaPlaybackFailed.
   ///
   /// In en, this message translates to:

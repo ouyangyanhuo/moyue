@@ -3,8 +3,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/document_media.dart';
@@ -14,6 +17,54 @@ import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 
 const List<double> _playbackRates = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+String _formatMediaTime(Duration value) {
+  final totalSeconds = math.max(0, value.inSeconds);
+  final hours = totalSeconds ~/ 3600;
+  final minutes = (totalSeconds % 3600) ~/ 60;
+  final seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return '$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+  }
+  return '$minutes:${seconds.toString().padLeft(2, '0')}';
+}
+
+String _formatPlaybackRate(double rate) {
+  if (rate == rate.roundToDouble()) return '${rate.toStringAsFixed(1)}×';
+  final s = rate.toStringAsFixed(2);
+  return '${s.endsWith('0') ? s.substring(0, s.length - 1) : s}×';
+}
+
+Future<double?> _showPlaybackSpeedSheet(
+  BuildContext context, {
+  required double currentRate,
+}) => showMoyueActionMenu<double>(
+  context: context,
+  title: context.l10n.playbackSpeed,
+  enableDrag: true,
+  actions: [
+    for (final rate in _playbackRates)
+      MoyueMenuAction<double>(
+        value: rate,
+        label: _formatPlaybackRate(rate),
+        icon: (currentRate - rate).abs() < 0.01
+            ? Icons.check_rounded
+            : Icons.speed_rounded,
+      ),
+  ],
+);
+
+LiquidGlassSettings _videoGlassSettings(BuildContext context) {
+  final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+  return moyueGlassSettings(context).copyWith(
+    glassColor: const Color(0xFF1A1917).withValues(
+      alpha: (opacity * 0.50 + 0.22).clamp(0.24, 0.56),
+    ),
+    shadowElevation: 0,
+    shadow: const [],
+    platformViewFallbackColor: Colors.black,
+  );
+}
 
 /// Only the document store can supply a local path. Never pass arbitrary
 /// file:, asset: or player-specific URIs from untrusted markup to the decoder.
@@ -71,17 +122,8 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Audio continues playing in the background via Android's Media3
-    // MediaSessionService so lock-screen controls and media islands stay live.
-    if (widget.kind != DocumentMediaKind.video) return;
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
-      if (_status == _Status.loading) {
-        _stop();
-      } else {
-        unawaited(_player?.pause());
-      }
-    }
+    // Both audio and video run on Android's Media3 MediaSessionService so
+    // background playback, lock-screen controls, and media islands stay live.
   }
 
   @override
@@ -262,117 +304,1134 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
       );
     }
 
-    final colors = Theme.of(context).colorScheme;
+    final videoTitle = _resolveMediaTitle(context);
+    final explicitTitle = widget.title?.trim();
+    final hasExplicitTitle = explicitTitle != null && explicitTitle.isNotEmpty;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final radius = inkMode ? 4.0 : 16.0;
+    final borderColor = inkMode
+        ? colors.onSurface
+        : colors.onSurface.withValues(alpha: dark ? 0.14 : 0.10);
+    final boxShadow = inkMode
+        ? null
+        : [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.28 : 0.08),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ];
+
     final Widget content;
     if (_status == _Status.missing || widget.sources.isEmpty) {
       content = const MissingResourcePlaceholder();
     } else if (_status == _Status.failed) {
-      content = Tooltip(
-        message: context.l10n.retryOperation,
-        child: TextButton.icon(
-          onPressed: _start,
-          icon: const Icon(Icons.refresh_rounded),
-          label: Text(context.l10n.mediaPlaybackFailed),
+      content = _VideoPosterFrame(
+        poster: widget.poster,
+        loadResource: widget.loadResource,
+        inkMode: inkMode,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _VideoGlassPillButton(
+                  quality: GlassQuality.standard,
+                  inkMode: inkMode,
+                  height: 40,
+                  onTap: _start,
+                  label: context.l10n.retryOperation,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: inkMode ? colors.onSurface : Colors.white,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        context.l10n.retryOperation,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: inkMode ? colors.onSurface : Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  context.l10n.mediaPlaybackFailed,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: inkMode
+                        ? colors.onSurfaceVariant
+                        : Colors.white.withValues(alpha: 0.78),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     } else if (_video case final controller?) {
-      final buttons = [
-        const MaterialPositionIndicator(),
-        const Spacer(),
-        _SpeedButton(player: controller.player, video: true),
-        const MaterialFullscreenButton(),
-      ];
-      content = MaterialVideoControlsTheme(
-        normal: kDefaultMaterialVideoControlsThemeData.copyWith(
-          bottomButtonBar: buttons,
+      content = Video(
+        controller: controller,
+        pauseUponEnteringBackgroundMode: false,
+        controls: (state) => _MoyueVideoControls(
+          state: state,
+          title: hasExplicitTitle ? explicitTitle : videoTitle,
         ),
-        fullscreen: kDefaultMaterialVideoControlsThemeDataFullscreen.copyWith(
-          bottomButtonBar: buttons,
-        ),
-        child: Video(controller: controller, controls: MaterialVideoControls),
       );
-    } else if (_status == _Status.loading) {
-      content = const Center(child: CircularProgressIndicator.adaptive());
     } else {
-      final label = context.l10n.playVideo;
-      final poster = widget.poster;
+      final isLoading = _status == _Status.loading;
       content = Semantics(
         button: true,
-        label: label,
+        label: context.l10n.playVideo,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: _start,
-          child: Stack(
-            alignment: Alignment.center,
-            fit: StackFit.expand,
-            children: [
-              if (poster != null &&
-                  poster.isNotEmpty &&
-                  widget.loadResource != null)
-                StableReaderImage(
-                  cacheKey: poster,
-                  loader: () => widget.loadResource!(poster),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_) => const SizedBox.shrink(),
-                ),
-              const Center(
-                child: CircleAvatar(
-                  radius: 25,
-                  backgroundColor: Colors.black54,
-                  child: Icon(
-                    Icons.play_arrow_rounded,
-                    size: 36,
-                    color: Colors.white,
+          onTap: isLoading ? null : _start,
+          child: _VideoPosterFrame(
+            poster: widget.poster,
+            loadResource: widget.loadResource,
+            inkMode: inkMode,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (hasExplicitTitle)
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    right: 10,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _VideoGlassTitleBadge(
+                        title: explicitTitle,
+                        quality: GlassQuality.standard,
+                        inkMode: inkMode,
+                      ),
+                    ),
+                  ),
+                Center(
+                  child: _VideoPlayPauseOrb(
+                    size: 58,
+                    playing: false,
+                    loading: isLoading,
+                    quality: GlassQuality.standard,
+                    inkMode: inkMode,
+                    semanticLabel: context.l10n.playVideo,
+                    onTap: isLoading ? null : _start,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
     }
+
     return SelectionContainer.disabled(
       child: Listener(
         onPointerUp: (_) => widget.onInteraction?.call(),
-        child: Material(
-          color: colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: AspectRatio(aspectRatio: 16 / 9, child: content),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: borderColor),
+            boxShadow: boxShadow,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(math.max(0, radius - 0.5)),
+            child: AspectRatio(aspectRatio: 16 / 9, child: content),
+          ),
         ),
       ),
     );
   }
 }
 
-class _SpeedButton extends StatelessWidget {
-  const _SpeedButton({required this.player, this.video = false});
-  final Player player;
-  final bool video;
+class _VideoPosterFrame extends StatelessWidget {
+  const _VideoPosterFrame({
+    required this.poster,
+    required this.loadResource,
+    required this.inkMode,
+    required this.child,
+  });
+
+  final String? poster;
+  final Future<Uint8List?> Function(String source)? loadResource;
+  final bool inkMode;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) => PopupMenuButton<double>(
-    tooltip: context.l10n.playbackSpeed,
-    onSelected: player.setRate,
-    itemBuilder: (_) => [
-      for (final rate in _playbackRates)
-        CheckedPopupMenuItem(
-          value: rate,
-          checked: player.state.rate == rate,
-          child: Text('$rate×'),
-        ),
-    ],
-    child: Padding(
-      padding: const EdgeInsets.all(10),
-      child: StreamBuilder<double>(
-        stream: player.stream.rate,
-        builder: (_, value) => Text(
-          '${value.data ?? player.state.rate}×',
-          style: TextStyle(color: video ? Colors.white : null, fontSize: 13),
-        ),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: inkMode ? colors.surfaceContainerLow : const Color(0xFF171614),
+        gradient: inkMode
+            ? null
+            : const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF282520), Color(0xFF161513)],
+              ),
       ),
-    ),
-  );
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (poster != null && poster!.isNotEmpty && loadResource != null)
+            StableReaderImage(
+              cacheKey: poster!,
+              loader: () => loadResource!(poster!),
+              fit: BoxFit.cover,
+              errorBuilder: (_) => const SizedBox.shrink(),
+            ),
+          if (!inkMode && poster != null && poster!.isNotEmpty)
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0x40000000),
+                    Color(0x14000000),
+                    Color(0x52000000),
+                  ],
+                ),
+              ),
+            ),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _VideoGlassTitleBadge extends StatelessWidget {
+  const _VideoGlassTitleBadge({
+    required this.title,
+    required this.quality,
+    required this.inkMode,
+    this.height = 30,
+  });
+
+  final String title;
+  final GlassQuality quality;
+  final bool inkMode;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final text = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.labelMedium?.copyWith(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: inkMode ? colors.onSurface : Colors.white.withValues(alpha: 0.94),
+        shadows: inkMode
+            ? null
+            : const [Shadow(color: Color(0x55000000), blurRadius: 4)],
+      ),
+    );
+
+    if (inkMode) {
+      return Container(
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: colors.onSurface),
+        ),
+        alignment: Alignment.centerLeft,
+        child: text,
+      );
+    }
+
+    return GlassContainer(
+      height: height,
+      useOwnLayer: true,
+      quality: quality,
+      platformViewBackdrop: false,
+      settings: _videoGlassSettings(context),
+      shape: LiquidRoundedSuperellipse(borderRadius: height / 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.centerLeft,
+      child: text,
+    );
+  }
+}
+
+class _VideoGlassOrbIconButton extends StatelessWidget {
+  const _VideoGlassOrbIconButton({
+    required this.icon,
+    required this.semanticLabel,
+    required this.onPressed,
+    required this.size,
+    required this.quality,
+    required this.inkMode,
+    this.iconSize,
+    super.key,
+  });
+
+  final IconData icon;
+  final String semanticLabel;
+  final VoidCallback? onPressed;
+  final double size;
+  final GlassQuality quality;
+  final bool inkMode;
+  final double? iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final resolvedIconSize = iconSize ?? size * 0.5;
+    if (inkMode) {
+      return Semantics(
+        button: true,
+        label: semanticLabel,
+        child: Material(
+          color: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(4),
+            side: BorderSide(color: colors.onSurface),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Icon(icon, size: resolvedIconSize, color: colors.onSurface),
+            ),
+          ),
+        ),
+      );
+    }
+    final reduced = moyueReduceMotionOf(context);
+    return GlassIconButton(
+      icon: Icon(icon),
+      onPressed: onPressed,
+      size: size,
+      iconSize: resolvedIconSize,
+      iconColor: Colors.white,
+      semanticLabel: semanticLabel,
+      shape: GlassIconButtonShape.circle,
+      useOwnLayer: true,
+      quality: quality,
+      platformViewBackdrop: false,
+      settings: _videoGlassSettings(context),
+      interactionScale: reduced ? 1.0 : 1.12,
+      glowColor: const Color(0x38FFFFFF),
+      glowRadius: 18,
+    );
+  }
+}
+
+class _VideoGlassPillButton extends StatelessWidget {
+  const _VideoGlassPillButton({
+    required this.child,
+    required this.onTap,
+    required this.label,
+    required this.quality,
+    required this.inkMode,
+    this.height = 34,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final String label;
+  final GlassQuality quality;
+  final bool inkMode;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    if (inkMode) {
+      return Semantics(
+        button: true,
+        label: label,
+        child: Material(
+          color: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(4),
+            side: BorderSide(color: colors.onSurface),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              height: height,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              alignment: Alignment.center,
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
+    final reduced = moyueReduceMotionOf(context);
+    return GlassButton.custom(
+      onTap: onTap ?? () {},
+      enabled: onTap != null,
+      label: label,
+      height: height,
+      shape: LiquidRoundedSuperellipse(borderRadius: height / 2),
+      useOwnLayer: true,
+      quality: quality,
+      platformViewBackdrop: false,
+      settings: _videoGlassSettings(context),
+      interactionScale: reduced ? 1.0 : 1.08,
+      stretch: reduced ? 0.0 : 0.22,
+      glowColor: const Color(0x34FFFFFF),
+      glowRadius: 1.4,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Center(child: child),
+      ),
+    );
+  }
+}
+
+class _VideoPlayPauseOrb extends StatelessWidget {
+  const _VideoPlayPauseOrb({
+    required this.size,
+    required this.playing,
+    required this.loading,
+    required this.quality,
+    required this.inkMode,
+    required this.semanticLabel,
+    required this.onTap,
+  });
+
+  final double size;
+  final bool playing;
+  final bool loading;
+  final GlassQuality quality;
+  final bool inkMode;
+  final String semanticLabel;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final fg = inkMode ? colors.onSurface : Colors.white;
+    final iconDuration = MoyueMotion.duration(
+      context,
+      const Duration(milliseconds: 260),
+    );
+    final glyph = AnimatedSwitcher(
+      duration: iconDuration,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        if (iconDuration == Duration.zero) return child;
+        final isPause = child.key == const ValueKey('v-pause');
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.58, end: 1.0).animate(animation),
+            child: RotationTransition(
+              turns: Tween<double>(
+                begin: isPause ? -0.08 : 0.08,
+                end: 0.0,
+              ).animate(animation),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: loading
+          ? SizedBox(
+              key: const ValueKey('v-loading'),
+              width: size * 0.38,
+              height: size * 0.38,
+              child: CircularProgressIndicator(strokeWidth: 2.2, color: fg),
+            )
+          : playing
+          ? Icon(
+              Icons.pause_rounded,
+              key: const ValueKey('v-pause'),
+              size: size * 0.52,
+              color: fg,
+            )
+          : Icon(
+              Icons.play_arrow_rounded,
+              key: const ValueKey('v-play'),
+              size: size * 0.58,
+              color: fg,
+            ),
+    );
+
+    if (inkMode) {
+      return Semantics(
+        button: true,
+        label: semanticLabel,
+        child: Material(
+          color: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(4),
+            side: BorderSide(color: colors.onSurface),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Center(child: glyph),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final reduced = moyueReduceMotionOf(context);
+    return GlassButton.custom(
+      onTap: onTap ?? () {},
+      enabled: onTap != null,
+      label: semanticLabel,
+      width: size,
+      height: size,
+      shape: const LiquidOval(),
+      useOwnLayer: true,
+      quality: quality,
+      platformViewBackdrop: false,
+      settings: _videoGlassSettings(context),
+      interactionScale: reduced ? 1.0 : 1.14,
+      stretch: reduced ? 0.0 : 0.36,
+      anchorStretch: true,
+      glowColor: const Color(0x3CFFFFFF),
+      glowRadius: 1.5,
+      glowBlurRadius: 16,
+      child: Center(child: glyph),
+    );
+  }
+}
+
+class _MoyueVideoControls extends StatefulWidget {
+  const _MoyueVideoControls({
+    required this.state,
+    required this.title,
+  });
+
+  final VideoState state;
+  final String title;
+
+  @override
+  State<_MoyueVideoControls> createState() => _MoyueVideoControlsState();
+}
+
+class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
+  static const Duration _autoHideDelay = Duration(milliseconds: 3200);
+
+  Timer? _hideTimer;
+  bool _visible = true;
+  bool _sheetOpen = false;
+  double? _dragFraction;
+  double? _lastSliderLocalX;
+  double _volumeBeforeMute = 100.0;
+
+  bool _playing = false;
+  bool _buffering = false;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  double _rate = 1.0;
+  double _volume = 100.0;
+
+  final List<StreamSubscription<dynamic>> _subs = [];
+
+  Player get _player => widget.state.widget.controller.player;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFromPlayer();
+    _subs.addAll([
+      _player.stream.playing.listen((value) {
+        if (!mounted) return;
+        setState(() => _playing = value);
+        if (value) {
+          _scheduleAutoHide();
+        } else {
+          _hideTimer?.cancel();
+          if (!_visible) setState(() => _visible = true);
+        }
+      }),
+      _player.stream.buffering.listen((value) {
+        if (mounted && _buffering != value) setState(() => _buffering = value);
+      }),
+      _player.stream.position.listen((value) {
+        if (mounted && _position != value) setState(() => _position = value);
+      }),
+      _player.stream.duration.listen((value) {
+        if (mounted && _duration != value) setState(() => _duration = value);
+      }),
+      _player.stream.rate.listen((value) {
+        if (mounted && _rate != value) setState(() => _rate = value);
+      }),
+      _player.stream.volume.listen((value) {
+        if (mounted && _volume != value) setState(() => _volume = value);
+      }),
+    ]);
+    if (_playing) _scheduleAutoHide();
+  }
+
+  void _syncFromPlayer() {
+    final s = _player.state;
+    _playing = s.playing;
+    _buffering = s.buffering;
+    _position = s.position;
+    _duration = s.duration;
+    _rate = s.rate;
+    _volume = s.volume;
+    if (_volume > 0) _volumeBeforeMute = _volume;
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    for (final sub in _subs) {
+      unawaited(sub.cancel());
+    }
+    super.dispose();
+  }
+
+  void _scheduleAutoHide() {
+    _hideTimer?.cancel();
+    if (!_playing || _dragFraction != null || _sheetOpen) return;
+    _hideTimer = Timer(_autoHideDelay, () {
+      if (mounted && _playing && _dragFraction == null && !_sheetOpen) {
+        setState(() => _visible = false);
+      }
+    });
+  }
+
+  void _toggleControls() {
+    if (_visible) {
+      _hideTimer?.cancel();
+      setState(() => _visible = false);
+    } else {
+      setState(() => _visible = true);
+      _scheduleAutoHide();
+    }
+  }
+
+  void _seekRelative(Duration delta) {
+    final maxMs = _duration.inMilliseconds;
+    final targetMs = (_position + delta)
+        .inMilliseconds
+        .clamp(
+          0,
+          maxMs > 0 ? maxMs : math.max(0, (_position + delta).inMilliseconds),
+        )
+        .toInt();
+    unawaited(_player.seek(Duration(milliseconds: targetMs)));
+    _scheduleAutoHide();
+  }
+
+  void _toggleMute() {
+    if (_volume <= 0.01) {
+      final restore = _volumeBeforeMute > 0.01 ? _volumeBeforeMute : 100.0;
+      unawaited(_player.setVolume(restore));
+    } else {
+      _volumeBeforeMute = _volume;
+      unawaited(_player.setVolume(0));
+    }
+    _scheduleAutoHide();
+  }
+
+  Future<void> _openSpeedMenu() async {
+    _hideTimer?.cancel();
+    _sheetOpen = true;
+    try {
+      final selected = await _showPlaybackSpeedSheet(
+        context,
+        currentRate: _rate,
+      );
+      if (selected != null && mounted) {
+        await _player.setRate(selected);
+      }
+    } finally {
+      _sheetOpen = false;
+      if (mounted) _scheduleAutoHide();
+    }
+  }
+
+  Widget _buildScrubber({
+    required double displayFraction,
+    required bool fullscreen,
+    required GlassQuality quality,
+    required bool inkMode,
+    required bool reduced,
+  }) {
+    final maxMs = _duration.inMilliseconds.toDouble();
+    final canSeek = maxMs > 0;
+    final thumbRadius = fullscreen ? 13.0 : 10.0;
+    final trackHeight = fullscreen ? 6.0 : 5.0;
+
+    if (inkMode) {
+      final colors = Theme.of(context).colorScheme;
+      return SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: 4,
+          activeTrackColor: colors.onSurface,
+          inactiveTrackColor: colors.onSurface.withValues(alpha: 0.22),
+          thumbColor: colors.onSurface,
+          overlayShape: SliderComponentShape.noOverlay,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        ),
+        child: Slider(
+          value: displayFraction.clamp(0.0, 1.0),
+          onChangeStart: canSeek
+              ? (v) {
+                  _hideTimer?.cancel();
+                  setState(() => _dragFraction = v);
+                }
+              : null,
+          onChanged: canSeek
+              ? (v) => setState(() => _dragFraction = v)
+              : null,
+          onChangeEnd: canSeek
+              ? (v) {
+                  setState(() => _dragFraction = null);
+                  unawaited(
+                    _player.seek(Duration(milliseconds: (v * maxMs).round())),
+                  );
+                  _scheduleAutoHide();
+                }
+              : null,
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isRtl = Directionality.of(context) == TextDirection.rtl;
+        double fractionForLocalX(double localX) {
+          final trackWidth = math.max(1.0, constraints.maxWidth - thumbRadius * 2);
+          final raw = ((localX - thumbRadius) / trackWidth).clamp(0.0, 1.0);
+          return isRtl ? 1.0 - raw : raw;
+        }
+
+        return Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (e) => _lastSliderLocalX = e.localPosition.dx,
+          onPointerMove: (e) => _lastSliderLocalX = e.localPosition.dx,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: canSeek
+                ? (details) {
+                    final target = fractionForLocalX(details.localPosition.dx);
+                    unawaited(
+                      _player.seek(
+                        Duration(milliseconds: (target * maxMs).round()),
+                      ),
+                    );
+                    _scheduleAutoHide();
+                  }
+                : null,
+            child: GlassSlider(
+              value: displayFraction.clamp(0.0, 1.0),
+              activeColor: Colors.white,
+              inactiveColor: Colors.white.withValues(alpha: 0.28),
+              thumbColor: Colors.white,
+              trackHeight: trackHeight,
+              thumbRadius: thumbRadius,
+              useOwnLayer: true,
+              quality: quality,
+              settings: _videoGlassSettings(context),
+              interactionBehavior: reduced
+                  ? GlassInteractionBehavior.none
+                  : GlassInteractionBehavior.full,
+              onChangeStart: canSeek
+                  ? (v) {
+                      _hideTimer?.cancel();
+                      final localX = _lastSliderLocalX;
+                      final initial = localX != null
+                          ? fractionForLocalX(localX)
+                          : v;
+                      setState(() => _dragFraction = initial);
+                    }
+                  : null,
+              onChanged: canSeek
+                  ? (v) => setState(() => _dragFraction = v)
+                  : null,
+              onChangeEnd: canSeek
+                  ? (v) {
+                      _lastSliderLocalX = null;
+                      setState(() => _dragFraction = null);
+                      unawaited(
+                        _player.seek(
+                          Duration(milliseconds: (v * maxMs).round()),
+                        ),
+                      );
+                      _scheduleAutoHide();
+                    }
+                  : null,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBottomDock({
+    required bool fullscreen,
+    required GlassQuality quality,
+    required bool inkMode,
+    required bool reduced,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final maxMs = _duration.inMilliseconds.toDouble();
+    final liveFraction = maxMs > 0
+        ? (_position.inMilliseconds / maxMs).clamp(0.0, 1.0)
+        : 0.0;
+    final displayFraction = _dragFraction ?? liveFraction;
+    final displayPosition = maxMs > 0
+        ? Duration(milliseconds: (displayFraction * maxMs).round())
+        : _position;
+    final timeColor = inkMode ? colors.onSurface : Colors.white;
+    final totalColor = inkMode
+        ? colors.onSurfaceVariant
+        : Colors.white.withValues(alpha: 0.78);
+    final timeStyle = theme.textTheme.labelSmall?.copyWith(
+      fontSize: fullscreen ? 12 : 11,
+      fontWeight: FontWeight.w500,
+      color: timeColor,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final totalStyle = timeStyle?.copyWith(color: totalColor);
+    final dockRadius = inkMode ? 4.0 : (fullscreen ? 24.0 : 20.0);
+
+    final Widget dockContent = fullscreen
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  height: 30,
+                  child: _buildScrubber(
+                    displayFraction: displayFraction,
+                    fullscreen: true,
+                    quality: quality,
+                    inkMode: inkMode,
+                    reduced: reduced,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(_formatMediaTime(displayPosition), style: timeStyle),
+                    Text(
+                      maxMs > 0 ? _formatMediaTime(_duration) : '—',
+                      style: totalStyle,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            child: Row(
+              children: [
+                Text(_formatMediaTime(displayPosition), style: timeStyle),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SizedBox(
+                    height: 26,
+                    child: _buildScrubber(
+                      displayFraction: displayFraction,
+                      fullscreen: false,
+                      quality: quality,
+                      inkMode: inkMode,
+                      reduced: reduced,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  maxMs > 0 ? _formatMediaTime(_duration) : '—',
+                  style: totalStyle,
+                ),
+              ],
+            ),
+          );
+
+    if (inkMode) {
+      return Container(
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(dockRadius),
+          border: Border.all(color: colors.onSurface),
+        ),
+        child: dockContent,
+      );
+    }
+
+    // Sibling GlassContainer behind GlassSlider so the slider retains full
+    // liquid specular refraction and its lifted jelly thumb is never clipped.
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: GlassContainer(
+              useOwnLayer: true,
+              quality: quality,
+              platformViewBackdrop: false,
+              settings: _videoGlassSettings(context),
+              shape: LiquidRoundedSuperellipse(borderRadius: dockRadius),
+              padding: EdgeInsets.zero,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+        dockContent,
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fullscreen = widget.state.isFullscreen();
+    final quality = fullscreen ? GlassQuality.premium : GlassQuality.standard;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    final l10n = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final fadeDuration = MoyueMotion.duration(
+      context,
+      const Duration(milliseconds: 240),
+    );
+    final muted = _volume <= 0.01;
+    final topBtnSize = fullscreen ? 42.0 : 34.0;
+    final inset = fullscreen ? 16.0 : 10.0;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Full-frame tap surface to show or hide iOS-style controls.
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: _toggleControls,
+          child: const SizedBox.expand(),
+        ),
+        // Subtle top/bottom edge scrims while controls are visible.
+        if (!inkMode)
+          IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _visible ? 1.0 : 0.0,
+              duration: fadeDuration,
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0.0, 0.28, 0.68, 1.0],
+                    colors: [
+                      Color(0x6E000000),
+                      Color(0x00000000),
+                      Color(0x00000000),
+                      Color(0x88000000),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        // Standalone buffering spinner when controls are hidden.
+        if (_buffering && !_visible)
+          IgnorePointer(
+            child: Center(
+              child: _VideoPlayPauseOrb(
+                size: fullscreen ? 64 : 52,
+                playing: _playing,
+                loading: true,
+                quality: quality,
+                inkMode: inkMode,
+                semanticLabel: l10n.audioBuffering,
+                onTap: null,
+              ),
+            ),
+          ),
+        // Main Liquid Glass overlay chrome.
+        IgnorePointer(
+          ignoring: !_visible,
+          child: AnimatedOpacity(
+            opacity: _visible ? 1.0 : 0.0,
+            duration: fadeDuration,
+            curve: Curves.easeOutCubic,
+            child: SafeArea(
+              top: fullscreen,
+              bottom: fullscreen,
+              left: fullscreen,
+              right: fullscreen,
+              child: Padding(
+                padding: EdgeInsets.all(inset),
+                child: Column(
+                  children: [
+                    // Top bar: fullscreen/close + optional title on left,
+                    // speed capsule + mute orb on right.
+                    Row(
+                      children: [
+                        _VideoGlassOrbIconButton(
+                          key: const ValueKey('moyue-video-fullscreen'),
+                          icon: fullscreen
+                              ? Icons.close_rounded
+                              : Icons.open_in_full_rounded,
+                          semanticLabel: fullscreen
+                              ? l10n.exitFullscreen
+                              : l10n.enterFullscreen,
+                          size: topBtnSize,
+                          iconSize: fullscreen ? 21 : 17,
+                          quality: quality,
+                          inkMode: inkMode,
+                          onPressed: () {
+                            if (fullscreen) {
+                              unawaited(widget.state.exitFullscreen());
+                            } else {
+                              unawaited(widget.state.enterFullscreen());
+                            }
+                          },
+                        ),
+                        if (fullscreen && widget.title.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: _VideoGlassTitleBadge(
+                              title: widget.title,
+                              height: topBtnSize,
+                              quality: quality,
+                              inkMode: inkMode,
+                            ),
+                          ),
+                        ] else
+                          const Spacer(),
+                        if (fullscreen && widget.title.isNotEmpty)
+                          const Spacer(),
+                        _VideoGlassPillButton(
+                          height: topBtnSize,
+                          quality: quality,
+                          inkMode: inkMode,
+                          label: l10n.playbackSpeed,
+                          onTap: _openSpeedMenu,
+                          child: Text(
+                            _formatPlaybackRate(_rate),
+                            style: TextStyle(
+                              fontSize: fullscreen ? 12.5 : 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: inkMode ? colors.onSurface : Colors.white,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: fullscreen ? 10 : 7),
+                        _VideoGlassOrbIconButton(
+                          icon: muted
+                              ? Icons.volume_off_rounded
+                              : Icons.volume_up_rounded,
+                          semanticLabel:
+                              muted ? l10n.unmuteAudio : l10n.muteAudio,
+                          size: topBtnSize,
+                          iconSize: fullscreen ? 20 : 17,
+                          quality: quality,
+                          inkMode: inkMode,
+                          onPressed: _toggleMute,
+                        ),
+                      ],
+                    ),
+                    // Center transport cluster.
+                    Expanded(
+                      child: Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (fullscreen) ...[
+                              _VideoGlassOrbIconButton(
+                                icon: Icons.replay_10_rounded,
+                                semanticLabel: l10n.rewind10s,
+                                size: 50,
+                                iconSize: 26,
+                                quality: quality,
+                                inkMode: inkMode,
+                                onPressed: () => _seekRelative(
+                                  const Duration(seconds: -10),
+                                ),
+                              ),
+                              const SizedBox(width: 28),
+                            ],
+                            _VideoPlayPauseOrb(
+                              size: fullscreen ? 68 : 54,
+                              playing: _playing,
+                              loading: _buffering,
+                              quality: quality,
+                              inkMode: inkMode,
+                              semanticLabel:
+                                  _playing ? l10n.pauseMedia : l10n.playVideo,
+                              onTap: () {
+                                unawaited(_player.playOrPause());
+                                _scheduleAutoHide();
+                              },
+                            ),
+                            if (fullscreen) ...[
+                              const SizedBox(width: 28),
+                              _VideoGlassOrbIconButton(
+                                icon: Icons.forward_10_rounded,
+                                semanticLabel: l10n.forward10s,
+                                size: 50,
+                                iconSize: 26,
+                                quality: quality,
+                                inkMode: inkMode,
+                                onPressed: () => _seekRelative(
+                                  const Duration(seconds: 10),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    // Bottom floating Liquid Glass scrubber dock.
+                    AnimatedSlide(
+                      offset: _visible || reduced
+                          ? Offset.zero
+                          : const Offset(0, 0.25),
+                      duration: fadeDuration,
+                      curve: Curves.easeOutCubic,
+                      child: _buildBottomDock(
+                        fullscreen: fullscreen,
+                        quality: quality,
+                        inkMode: inkMode,
+                        reduced: reduced,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _AudioCard extends StatefulWidget {
@@ -475,40 +1534,12 @@ class _AudioCardState extends State<_AudioCard> {
     _subs.clear();
   }
 
-  String _formatTime(Duration value) {
-    final totalSeconds = math.max(0, value.inSeconds);
-    final hours = totalSeconds ~/ 3600;
-    final minutes = (totalSeconds % 3600) ~/ 60;
-    final seconds = totalSeconds % 60;
-    if (hours > 0) {
-      return '$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-    }
-    return '$minutes:${seconds.toString().padLeft(2, '0')}';
-  }
-
-  String _formatRate(double rate) {
-    if (rate == rate.roundToDouble()) return '${rate.toStringAsFixed(1)}×';
-    final s = rate.toStringAsFixed(2);
-    return '${s.endsWith('0') ? s.substring(0, s.length - 1) : s}×';
-  }
-
   Future<void> _openSpeedSheet() async {
     final player = widget.player;
     if (player == null) return;
-    final selected = await showMoyueActionMenu<double>(
-      context: context,
-      title: context.l10n.playbackSpeed,
-      enableDrag: true,
-      actions: [
-        for (final rate in _playbackRates)
-          MoyueMenuAction<double>(
-            value: rate,
-            label: _formatRate(rate),
-            icon: (_rate - rate).abs() < 0.01
-                ? Icons.check_rounded
-                : Icons.speed_rounded,
-          ),
-      ],
+    final selected = await _showPlaybackSpeedSheet(
+      context,
+      currentRate: _rate,
     );
     if (selected != null && mounted && widget.player == player) {
       await player.setRate(selected);
@@ -621,7 +1652,7 @@ class _AudioCardState extends State<_AudioCard> {
     final (String rightTimeKey, String rightTimeText) = isIdle
         ? ('hint', l10n.audioTapToPlay)
         : isActive && maxMs > 0
-        ? ('dur', _formatTime(_duration))
+        ? ('dur', _formatMediaTime(_duration))
         : ('dash', '—');
 
     final buttonTooltip = isFailed
@@ -842,7 +1873,7 @@ class _AudioCardState extends State<_AudioCard> {
                           duration: slotDuration,
                           curve: Curves.easeOutCubic,
                           child: _AudioSpeedChip(
-                            label: _formatRate(_rate),
+                            label: _formatPlaybackRate(_rate),
                             tooltip: l10n.playbackSpeed,
                             inkMode: inkMode,
                             onTap: _openSpeedSheet,
@@ -896,7 +1927,7 @@ class _AudioCardState extends State<_AudioCard> {
                 children: [
                   Text(
                     isActive
-                        ? _formatTime(
+                        ? _formatMediaTime(
                             Duration(milliseconds: currentMs.round()),
                           )
                         : '0:00',

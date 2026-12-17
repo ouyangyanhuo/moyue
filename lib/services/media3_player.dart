@@ -123,7 +123,12 @@ class Media3Player extends PlatformPlayer {
   @override
   Future<void> setRate(double rate) => _send('rate', rate);
   @override
-  Future<void> setVolume(double volume) => _send('volume', volume);
+  Future<void> setVolume(double volume) async {
+    final clamped = volume.clamp(0.0, 100.0).toDouble();
+    state = state.copyWith(volume: clamped);
+    volumeController.add(clamped);
+    await _send('volume', clamped);
+  }
   @override
   Future<void> dispose() async {
     if (_closed) return;

@@ -147,7 +147,7 @@ void main() {
   );
 
   testWidgets(
-    'Android video uses the original Flutter controls and a single texture',
+    'Android video uses iOS Liquid Glass controls and a single texture',
     (tester) async {
       await tester.pumpWidget(
         screen(
@@ -173,11 +173,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(tester.widget<Texture>(find.byType(Texture)).textureId, 42);
       expect(find.byType(Video), findsOneWidget);
-      await tester.tap(find.byType(Video));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byType(MaterialFullscreenButton), findsOneWidget);
-      await tester.tap(find.byType(MaterialFullscreenButton));
+      final fullscreenBtn = find.byKey(const ValueKey('moyue-video-fullscreen'));
+      expect(fullscreenBtn, findsOneWidget);
+      await tester.tap(fullscreenBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(calls.where((call) => call.method == 'open'), hasLength(1));
@@ -188,6 +186,8 @@ void main() {
             .toSet(),
         {42},
       );
+      expect(find.byIcon(Icons.replay_10_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.forward_10_rounded), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
