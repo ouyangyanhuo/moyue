@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stddef.h>
 
 #if defined(_WIN32)
 #define MOYUE_API __declspec(dllexport)
@@ -12,8 +13,42 @@
 extern "C" {
 #endif
 
-// Increment only for incompatible changes to the exported C interface.
+// Dart 加载动态库时检查此版本。只有旧接口不再兼容时才递增。
 MOYUE_API uint32_t moyue_core_abi_version(void);
+
+#ifndef MOYUE_NO_ARCHIVE
+// 每个 ZIP 条目对应一个上下文，Dart 只持有它的指针。
+typedef struct MoyueEntry MoyueEntry;
+
+// 字段顺序和宽度须与 lib/native/archive.dart 中的 _Digest 一致。
+// 长度和两种校验值均针对解压后的内容，SHA-256 返回原始字节。
+typedef struct {
+  uint64_t size;
+  uint32_t crc32;
+  uint8_t sha256[32];
+} MoyueDigest;
+
+// 与 Dart 传入的路径编码对应。Windows 使用 UTF-16，其他平台使用 UTF-8。
+#ifdef _WIN32
+typedef wchar_t MoyuePathChar;
+#else
+typedef char MoyuePathChar;
+#endif
+
+enum { MOYUE_OK, MOYUE_INVALID, MOYUE_TOO_LARGE, MOYUE_IO_ERROR };
+
+// path 由 Dart 在暂存目录中生成。method 取 0（STORE）或 8（DEFLATE）。
+// 打开失败返回空指针。打开成功后，即使中途写入失败也要调用一次 close。
+MOYUE_API MoyueEntry* moyue_entry_open(const MoyuePathChar* path, uint32_t method,
+                                      uint64_t expected_size);
+
+// 输入为条目的原始数据块，不含 ZIP 文件头。返回后 Dart 即可复用输入缓冲区。
+MOYUE_API int moyue_entry_write(MoyueEntry* entry, const uint8_t* data, uint32_t size);
+
+// 正常结束时写入 result，中途取消时传空指针。两种情况都会释放上下文，
+// 暂存文件的清理由 Dart 统一负责。
+MOYUE_API int moyue_entry_close(MoyueEntry* entry, MoyueDigest* result);
+#endif
 
 #ifdef __cplusplus
 }

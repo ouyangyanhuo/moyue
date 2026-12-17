@@ -150,6 +150,21 @@ void main() {
       find.text('https://github.com/sdegenaar/liquid_glass_widgets'),
       findsOneWidget,
     );
+    final list = find.descendant(
+      of: find.byType(OpenSourceLicensesPage),
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(find.text('zlib'), 220, scrollable: list);
+    await tester.pumpAndSettle();
+    expect(find.text('https://github.com/madler/zlib'), findsOneWidget);
+    expect(find.text('sha-2'), findsOneWidget);
+    expect(find.text('https://github.com/amosnier/sha-2'), findsOneWidget);
+    expect(find.text('Unlicense OR 0BSD'), findsOneWidget);
+    expect(find.text('ffi'), findsOneWidget);
+    expect(
+      find.text('https://github.com/dart-lang/native/tree/main/pkgs/ffi'),
+      findsOneWidget,
+    );
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsOneWidget);

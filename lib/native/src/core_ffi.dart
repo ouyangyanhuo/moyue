@@ -1,9 +1,14 @@
 import 'dart:ffi';
 import 'dart:io';
 
-int? readAbiVersion() {
+final DynamicLibrary? coreLibrary = _load();
+
+DynamicLibrary? _load() {
+  const testPath = String.fromEnvironment('MOYUE_CORE_TEST_LIBRARY');
   final String path;
-  if (Platform.isAndroid) {
+  if (testPath.isNotEmpty) {
+    path = testPath;
+  } else if (Platform.isAndroid) {
     path = 'libmoyue_core.so';
   } else if (Platform.isWindows || Platform.isLinux) {
     final directory = File(Platform.resolvedExecutable).parent.uri;
@@ -13,18 +18,22 @@ int? readAbiVersion() {
   } else {
     return null;
   }
-  return probeLibrary(path);
+  return _open(path);
 }
 
-int? probeLibrary(String path) {
+DynamicLibrary? _open(String path) {
   try {
-    final library = DynamicLibrary.open(path);
-    final version = library.lookupFunction<Uint32 Function(), int Function()>(
-      'moyue_core_abi_version',
-    );
-    return version();
+    return DynamicLibrary.open(path);
   } on ArgumentError {
-    // Opening the library or looking up the ABI entry point failed.
     return null;
   }
+}
+
+int? readAbiVersion() => _version(coreLibrary);
+int? probeLibrary(String path) => _version(_open(path));
+
+int? _version(DynamicLibrary? library) {
+  const name = 'moyue_core_abi_version';
+  if (library == null || !library.providesSymbol(name)) return null;
+  return library.lookupFunction<Uint32 Function(), int Function()>(name)();
 }

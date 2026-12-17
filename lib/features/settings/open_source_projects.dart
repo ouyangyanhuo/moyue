@@ -167,6 +167,21 @@ const openSourceProjects = <OpenSourceProject>[
     source: 'https://github.com/brendan-duncan/archive',
   ),
   (
+    name: 'zlib',
+    license: 'Zlib',
+    source: 'https://github.com/madler/zlib',
+  ),
+  (
+    name: 'sha-2',
+    license: 'Unlicense OR 0BSD',
+    source: 'https://github.com/amosnier/sha-2',
+  ),
+  (
+    name: 'ffi',
+    license: 'BSD-3-Clause',
+    source: 'https://github.com/dart-lang/native/tree/main/pkgs/ffi',
+  ),
+  (
     name: 'charset',
     license: 'Apache-2.0',
     source: 'https://github.com/shirne/charset-dart',

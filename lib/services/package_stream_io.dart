@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/files/document_failure.dart';
+import '../native/archive.dart';
 import 'package_archive_codec.dart';
 import 'package_payload.dart';
 import 'storage/package_file_store_base.dart';
@@ -62,6 +63,25 @@ typedef _Index = ({
   Map<String, String> hashes,
 });
 
+Future<EntryDigest> _extractDart(ZipFileHeader header, String path) async {
+  final output = _BoundedFile(path, header.uncompressedSize);
+  try {
+    PackageArchiveCodec.extract(header, output);
+  } finally {
+    output.closeSync();
+  }
+  var crc = 0;
+  final digest = await sha256
+      .bind(
+        File(path).openRead().map((chunk) {
+          crc = getCrc32(chunk, crc);
+          return chunk;
+        }),
+      )
+      .single;
+  return (size: output.length, crc: crc, hash: digest.toString());
+}
+
 Future<_Index> _extract((String, String, bool) request) async {
   final (archive, root, isMoyue) = request;
   final paths = <String, String>{};
@@ -77,31 +97,18 @@ Future<_Index> _extract((String, String, bool) request) async {
     for (final (name, header) in entries) {
       // Only generated names are used on disk, never paths from the archive.
       final path = p.join(root, 'entry-${paths.length}');
-      final output = _BoundedFile(path, header.uncompressedSize);
-      try {
-        PackageArchiveCodec.extract(header, output);
-      } finally {
-        output.closeSync();
-      }
+      final digest =
+          extractNativeEntry(header, path) ?? await _extractDart(header, path);
       final file = header.file!;
-      var crc = 0;
-      final digest = await sha256
-          .bind(
-            File(path).openRead().map((chunk) {
-              crc = getCrc32(chunk, crc);
-              return chunk;
-            }),
-          )
-          .single;
-      if (output.length != header.uncompressedSize ||
-          output.length != file.uncompressedSize ||
-          crc != header.crc32 ||
-          crc != file.crc32) {
+      if (digest.size != header.uncompressedSize ||
+          digest.size != file.uncompressedSize ||
+          digest.crc != header.crc32 ||
+          digest.crc != file.crc32) {
         throw FormatException('压缩包文件校验失败：$name');
       }
       paths[name] = path;
-      sizes[name] = output.length;
-      hashes[name] = digest.toString();
+      sizes[name] = digest.size;
+      hashes[name] = digest.hash;
     }
     return (paths: paths, sizes: sizes, hashes: hashes);
   } finally {
