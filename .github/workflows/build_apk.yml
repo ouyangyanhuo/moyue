@@ -57,6 +57,12 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
+      - name: Verify C++ core and Dart FFI
+        run: |
+          cmake -S native/moyue_core -B build/core-host -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/core-host
+          flutter test test/moyue_core_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
+
       # 解析版本号：
       # - 手动触发时优先用输入值
       # - push tag 时去掉前缀 v（v1.0.1+3 -> 1.0.1 / build 3）
@@ -227,6 +233,11 @@ jobs:
           set -euo pipefail
           RELEASE_DIR="$GITHUB_WORKSPACE/release"
           APK_DIR="$GITHUB_WORKSPACE/build/app/outputs/flutter-apk"
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            for apk in "$APK_DIR/app-$abi-release.apk" "$APK_DIR/app-release.apk"; do
+              unzip -t "$apk" "lib/$abi/libmoyue_core.so"
+            done
+          done
           mkdir -p "$RELEASE_DIR"
           cp "$APK_DIR/app-armeabi-v7a-release.apk" "$RELEASE_DIR/moyue-application-${VERSION}-armeabi-v7a.apk"
           cp "$APK_DIR/app-arm64-v8a-release.apk" "$RELEASE_DIR/moyue-application-${VERSION}-arm64-v8a.apk"

@@ -53,6 +53,7 @@ pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
 
 # 应用程序构建；参见 runner/CMakeLists.txt。
 add_subdirectory("runner")
+add_subdirectory("../native/moyue_core" moyue_core)
 
 # 运行 Flutter 工具负责的构建部分。不得删除此项。
 add_dependencies(${BINARY_NAME} flutter_assemble)
@@ -96,6 +97,8 @@ install(FILES
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
+install(TARGETS moyue_core LIBRARY DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
 foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})

@@ -48,6 +48,7 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 
 # 应用程序构建；参见 runner/CMakeLists.txt。
 add_subdirectory("runner")
+add_subdirectory("../native/moyue_core" moyue_core)
 
 
 # 生成的插件构建规则，用于构建插件并将其添加到应用程序中。
@@ -75,6 +76,8 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
+install(TARGETS moyue_core RUNTIME DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
 if(PLUGIN_BUNDLED_LIBRARIES)
