@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:media_kit/media_kit.dart';
@@ -106,7 +107,13 @@ class MoyueFloatingMediaController extends ChangeNotifier {
     _inlineClosedCallback = null;
     if (_inlineVisible) {
       _inlineVisible = false;
-      notifyListeners();
+      // detachInline runs from an inline child's dispose(). Defer notifying
+      // listeners until after the frame so tearing down the parent route (or
+      // unmounting a SliverList chunk) never triggers setState or ancestor
+      // lookups on a deactivated overlay element.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!_disposed) notifyListeners();
+      });
     }
   }
 
@@ -310,6 +317,10 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
     reverseCurve: Curves.easeInCubic,
   );
 
+  bool _isActive = true;
+  Duration _enterDuration = const Duration(milliseconds: 300);
+  Duration _exitDuration = const Duration(milliseconds: 240);
+
   bool _dockRight = true;
   bool _tucked = false;
   double? _restingTop;
@@ -334,6 +345,31 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _enterDuration = MoyueMotion.duration(
+      context,
+      const Duration(milliseconds: 300),
+    );
+    _exitDuration = MoyueMotion.duration(
+      context,
+      const Duration(milliseconds: 240),
+    );
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _isActive = true;
+  }
+
+  @override
+  void deactivate() {
+    _isActive = false;
+    super.deactivate();
+  }
+
+  @override
   void didUpdateWidget(_FloatingMediaOverlayLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
@@ -345,6 +381,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
 
   @override
   void dispose() {
+    _isActive = false;
     _videoCtrlTimer?.cancel();
     widget.controller.removeListener(_onControllerChanged);
     _unbindSession();
@@ -354,15 +391,12 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
   }
 
   void _onPresenceStatus(AnimationStatus status) {
-    if (mounted) setState(() {});
+    if (mounted && _isActive) setState(() {});
   }
 
   void _syncPresence(bool show) {
-    if (!mounted) return;
-    final duration = MoyueMotion.duration(
-      context,
-      Duration(milliseconds: show ? 300 : 240),
-    );
+    if (!mounted || !_isActive) return;
+    final duration = show ? _enterDuration : _exitDuration;
     if (duration == Duration.zero) {
       _presence.value = show ? 1.0 : 0.0;
     } else if (show) {
@@ -373,6 +407,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
   }
 
   void _onControllerChanged() {
+    if (!mounted || !_isActive) return;
     final next = widget.controller.session;
     if (next != _boundSession) {
       _tucked = false;
@@ -390,7 +425,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
     } else {
       _syncPresence(show);
     }
-    if (mounted) setState(() {});
+    if (mounted && _isActive) setState(() {});
   }
 
   void _bindSession(MoyueFloatingMediaSession? session) {
