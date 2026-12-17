@@ -7,12 +7,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -60,6 +65,8 @@ class DocumentPlaybackPlugin :
 
     private lateinit var binding: FlutterPlugin.FlutterPluginBinding
     private lateinit var channel: MethodChannel
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
     private var activity: Activity? = null
     private var askedNotificationPermission = false
 
@@ -90,6 +97,7 @@ class DocumentPlaybackPlugin :
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        thumbnailExecutor.shutdownNow()
         close()
     }
 
@@ -177,7 +185,94 @@ class DocumentPlaybackPlugin :
         }
     }
 
+    private fun extractVideoThumbnail(
+        uriString: String?,
+        bytes: ByteArray?,
+        result: MethodChannel.Result,
+    ) {
+        thumbnailExecutor.execute {
+            val encoded = runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    when {
+                        bytes != null && bytes.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> {
+                            retriever.setDataSource(object : MediaDataSource() {
+                                override fun getSize(): Long = bytes.size.toLong()
+                                override fun readAt(
+                                    position: Long,
+                                    buffer: ByteArray,
+                                    offset: Int,
+                                    size: Int,
+                                ): Int {
+                                    if (position >= bytes.size) return -1
+                                    val available = (bytes.size - position.toInt()).coerceAtMost(size)
+                                    System.arraycopy(bytes, position.toInt(), buffer, offset, available)
+                                    return available
+                                }
+
+                                override fun close() {}
+                            })
+                        }
+                        !uriString.isNullOrBlank() -> {
+                            val uri = Uri.parse(uriString)
+                            when (uri.scheme) {
+                                "file" -> {
+                                    val path = uri.path ?: return@runCatching null
+                                    retriever.setDataSource(path)
+                                }
+                                "http", "https" -> retriever.setDataSource(uriString, emptyMap())
+                                else -> return@runCatching null
+                            }
+                        }
+                        else -> return@runCatching null
+                    }
+
+                    val embedded = retriever.embeddedPicture
+                    if (embedded != null && embedded.isNotEmpty()) {
+                        return@runCatching embedded
+                    }
+
+                    val frame: Bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        retriever.getScaledFrameAtTime(
+                            -1L,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            960,
+                            540,
+                        ) ?: retriever.getScaledFrameAtTime(
+                            0L,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            960,
+                            540,
+                        )
+                    } else {
+                        retriever.getFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    } ?: return@runCatching null
+
+                    try {
+                        val out = ByteArrayOutputStream()
+                        frame.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                        out.toByteArray()
+                    } finally {
+                        frame.recycle()
+                    }
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }.getOrNull()
+            mainHandler.post { result.success(encoded) }
+        }
+    }
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "thumbnail") {
+            extractVideoThumbnail(
+                uriString = call.argument<String>("uri"),
+                bytes = call.argument<ByteArray>("bytes"),
+                result = result,
+            )
+            return
+        }
         val id = call.argument<Number>("id")?.toLong()
         if (id == null) {
             result.error("invalid_session", "Missing playback session", null)

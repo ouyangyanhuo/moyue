@@ -14,6 +14,7 @@ import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
+import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 
 const List<double> _playbackRates = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
@@ -100,23 +101,108 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   static _DocumentMediaPlayerState? _active;
   static Future<void>? _closing;
+  static final Map<String, Uint8List> _videoThumbnailCache = {};
+  static const int _maxThumbnailCacheEntries = 24;
+
   Player? _player;
   VideoController? _video;
   StreamSubscription<String>? _errors;
   int _generation = 0;
+  int _thumbnailGeneration = 0;
+  Uint8List? _thumbnailBytes;
   _Status _status = _Status.idle;
 
   @override
   bool get wantKeepAlive => _active == this;
 
   @override
+  void initState() {
+    super.initState();
+    _scheduleVideoThumbnail();
+  }
+
+  @override
   void didUpdateWidget(DocumentMediaPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.kind != widget.kind ||
-        !listEquals(oldWidget.sources, widget.sources)) {
-      _release();
-      _status = _Status.idle;
-      updateKeepAlive();
+        !listEquals(oldWidget.sources, widget.sources) ||
+        oldWidget.poster != widget.poster) {
+      if (oldWidget.kind != widget.kind ||
+          !listEquals(oldWidget.sources, widget.sources)) {
+        _release();
+        _status = _Status.idle;
+        updateKeepAlive();
+      }
+      _thumbnailBytes = null;
+      _scheduleVideoThumbnail();
+    }
+  }
+
+  String _thumbnailCacheKey() => widget.sources.join('|');
+
+  void _scheduleVideoThumbnail() {
+    _thumbnailGeneration++;
+    if (widget.kind != DocumentMediaKind.video ||
+        widget.sources.isEmpty ||
+        (widget.poster != null && widget.poster!.trim().isNotEmpty) ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    final cacheKey = _thumbnailCacheKey();
+    final cached = _videoThumbnailCache[cacheKey];
+    if (cached != null) {
+      _thumbnailBytes = cached;
+      return;
+    }
+    unawaited(_loadVideoThumbnail(_thumbnailGeneration, cacheKey));
+  }
+
+  Future<void> _loadVideoThumbnail(int token, String cacheKey) async {
+    for (final raw in widget.sources) {
+      if (!mounted || token != _thumbnailGeneration) return;
+      final link = raw.trim();
+      final uri = Uri.tryParse(link.startsWith('//') ? 'https:$link' : link);
+      if (uri == null || link.isEmpty) continue;
+      Uri? resolvedUri;
+      Uint8List? resolvedBytes;
+      if (uri.isScheme('https') || uri.isScheme('http')) {
+        if (uri.host.isEmpty) continue;
+        resolvedUri = uri;
+      } else {
+        final mime = documentMediaMimeType(uri);
+        if (uri.hasScheme || uri.hasAuthority || mime == null) continue;
+        final loader = widget.loadMedia;
+        if (loader != null) {
+          final source = await loader(link);
+          if (!mounted || token != _thumbnailGeneration) return;
+          if (source?.path case final path?) {
+            resolvedUri = Uri.file(path);
+          } else {
+            resolvedBytes = source?.bytes;
+          }
+        } else {
+          resolvedBytes = await widget.loadResource?.call(link);
+          if (!mounted || token != _thumbnailGeneration) return;
+        }
+        if (resolvedUri == null &&
+            (resolvedBytes == null || resolvedBytes.isEmpty)) {
+          continue;
+        }
+      }
+      final thumb = await Media3Player.extractVideoThumbnail(
+        uri: resolvedUri,
+        bytes: resolvedBytes,
+      );
+      if (!mounted || token != _thumbnailGeneration) return;
+      if (thumb != null && thumb.isNotEmpty) {
+        if (_videoThumbnailCache.length >= _maxThumbnailCacheEntries) {
+          _videoThumbnailCache.remove(_videoThumbnailCache.keys.first);
+        }
+        _videoThumbnailCache[cacheKey] = thumb;
+        setState(() => _thumbnailBytes = thumb);
+        return;
+      }
     }
   }
 
@@ -331,6 +417,7 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
     } else if (_status == _Status.failed) {
       content = _VideoPosterFrame(
         poster: widget.poster,
+        thumbnailBytes: _thumbnailBytes,
         loadResource: widget.loadResource,
         inkMode: inkMode,
         child: Center(
@@ -400,6 +487,7 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
           onTap: isLoading ? null : _start,
           child: _VideoPosterFrame(
             poster: widget.poster,
+            thumbnailBytes: _thumbnailBytes,
             loadResource: widget.loadResource,
             inkMode: inkMode,
             child: Stack(
@@ -459,12 +547,14 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
 class _VideoPosterFrame extends StatelessWidget {
   const _VideoPosterFrame({
     required this.poster,
+    required this.thumbnailBytes,
     required this.loadResource,
     required this.inkMode,
     required this.child,
   });
 
   final String? poster;
+  final Uint8List? thumbnailBytes;
   final Future<Uint8List?> Function(String source)? loadResource;
   final bool inkMode;
   final Widget child;
@@ -472,6 +562,15 @@ class _VideoPosterFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final hasExplicitPoster =
+        poster != null && poster!.isNotEmpty && loadResource != null;
+    final hasThumbnail = !hasExplicitPoster && thumbnailBytes != null;
+    final hasBackdropImage = hasExplicitPoster || hasThumbnail;
+    final fadeDuration = MoyueMotion.duration(
+      context,
+      const Duration(milliseconds: 220),
+    );
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: inkMode ? colors.surfaceContainerLow : const Color(0xFF171614),
@@ -486,21 +585,39 @@ class _VideoPosterFrame extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (poster != null && poster!.isNotEmpty && loadResource != null)
+          if (hasExplicitPoster)
             StableReaderImage(
               cacheKey: poster!,
               loader: () => loadResource!(poster!),
               fit: BoxFit.cover,
               errorBuilder: (_) => const SizedBox.shrink(),
+            )
+          else if (hasThumbnail)
+            Image.memory(
+              thumbnailBytes!,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              frameBuilder: (context, imageChild, frame, wasSynchronouslyLoaded) {
+                if (wasSynchronouslyLoaded || fadeDuration == Duration.zero) {
+                  return imageChild;
+                }
+                return AnimatedOpacity(
+                  opacity: frame == null ? 0.0 : 1.0,
+                  duration: fadeDuration,
+                  curve: Curves.easeOut,
+                  child: imageChild,
+                );
+              },
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
-          if (!inkMode && poster != null && poster!.isNotEmpty)
+          if (!inkMode && hasBackdropImage)
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Color(0x40000000),
+                    Color(0x3C000000),
                     Color(0x14000000),
                     Color(0x52000000),
                   ],
@@ -972,6 +1089,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
 
   Widget _buildScrubber({
     required double displayFraction,
+    required double thumbRadius,
     required bool fullscreen,
     required GlassQuality quality,
     required bool inkMode,
@@ -979,7 +1097,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
   }) {
     final maxMs = _duration.inMilliseconds.toDouble();
     final canSeek = maxMs > 0;
-    final thumbRadius = fullscreen ? 13.0 : 10.0;
     final trackHeight = fullscreen ? 6.0 : 5.0;
 
     if (inkMode) {
@@ -1093,6 +1210,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
     required GlassQuality quality,
     required bool inkMode,
     required bool reduced,
+    required Duration fadeDuration,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -1116,24 +1234,28 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
     );
     final totalStyle = timeStyle?.copyWith(color: totalColor);
     final dockRadius = inkMode ? 4.0 : (fullscreen ? 24.0 : 20.0);
+    // GlassSlider positions its thumb assuming total height == thumbRadius * 2 + 16.
+    // Matching that exact height keeps the thumb and track on the exact same line.
+    final thumbRadius = fullscreen ? 11.5 : 9.0;
+    final sliderHeight = thumbRadius * 2 + 16.0;
 
     final Widget dockContent = fullscreen
         ? Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  height: 30,
+                  height: sliderHeight,
                   child: _buildScrubber(
                     displayFraction: displayFraction,
+                    thumbRadius: thumbRadius,
                     fullscreen: true,
                     quality: quality,
                     inkMode: inkMode,
                     reduced: reduced,
                   ),
                 ),
-                const SizedBox(height: 2),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -1148,16 +1270,18 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
             ),
           )
         : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Text(_formatMediaTime(displayPosition), style: timeStyle),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: SizedBox(
-                    height: 26,
+                    height: sliderHeight,
                     child: _buildScrubber(
                       displayFraction: displayFraction,
+                      thumbRadius: thumbRadius,
                       fullscreen: false,
                       quality: quality,
                       inkMode: inkMode,
@@ -1165,7 +1289,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Text(
                   maxMs > 0 ? _formatMediaTime(_duration) : '—',
                   style: totalStyle,
@@ -1185,25 +1309,46 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
       );
     }
 
-    // Sibling GlassContainer behind GlassSlider so the slider retains full
-    // liquid specular refraction and its lifted jelly thumb is never clipped.
+    final hiddenOffset = reduced ? Offset.zero : const Offset(0, 0.25);
+
+    // Sibling GlassContainer behind GlassSlider: GlassContainer dissolves
+    // through MoyueFloatingGlassMotion (shader visibility, zero OpacityLayer
+    // so Impeller never flashes black), while foreground content fades in sync.
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
-          child: IgnorePointer(
-            child: GlassContainer(
-              useOwnLayer: true,
-              quality: quality,
-              platformViewBackdrop: false,
-              settings: _videoGlassSettings(context),
-              shape: LiquidRoundedSuperellipse(borderRadius: dockRadius),
-              padding: EdgeInsets.zero,
-              child: const SizedBox.expand(),
+          child: MoyueFloatingGlassMotion(
+            visible: _visible,
+            hiddenOffset: hiddenOffset,
+            duration: fadeDuration,
+            child: IgnorePointer(
+              child: GlassContainer(
+                useOwnLayer: true,
+                quality: quality,
+                platformViewBackdrop: false,
+                settings: _videoGlassSettings(context),
+                shape: LiquidRoundedSuperellipse(borderRadius: dockRadius),
+                padding: EdgeInsets.zero,
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
         ),
-        dockContent,
+        IgnorePointer(
+          ignoring: !_visible,
+          child: AnimatedSlide(
+            offset: _visible ? Offset.zero : hiddenOffset,
+            duration: fadeDuration,
+            curve: MoyueMotion.continuityCurve,
+            child: AnimatedOpacity(
+              opacity: _visible ? 1.0 : 0.0,
+              duration: fadeDuration,
+              curve: Curves.easeOutCubic,
+              child: dockContent,
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -1223,6 +1368,147 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
     final muted = _volume <= 0.01;
     final topBtnSize = fullscreen ? 42.0 : 34.0;
     final inset = fullscreen ? 16.0 : 10.0;
+
+    final topBar = Row(
+      children: [
+        _VideoGlassOrbIconButton(
+          key: const ValueKey('moyue-video-fullscreen'),
+          icon: fullscreen
+              ? Icons.close_rounded
+              : Icons.open_in_full_rounded,
+          semanticLabel: fullscreen
+              ? l10n.exitFullscreen
+              : l10n.enterFullscreen,
+          size: topBtnSize,
+          iconSize: fullscreen ? 21 : 17,
+          quality: quality,
+          inkMode: inkMode,
+          onPressed: () {
+            if (fullscreen) {
+              unawaited(widget.state.exitFullscreen());
+            } else {
+              unawaited(widget.state.enterFullscreen());
+            }
+          },
+        ),
+        if (fullscreen && widget.title.isNotEmpty) ...[
+          const SizedBox(width: 10),
+          Flexible(
+            child: _VideoGlassTitleBadge(
+              title: widget.title,
+              height: topBtnSize,
+              quality: quality,
+              inkMode: inkMode,
+            ),
+          ),
+        ] else
+          const Spacer(),
+        if (fullscreen && widget.title.isNotEmpty) const Spacer(),
+        _VideoGlassPillButton(
+          height: topBtnSize,
+          quality: quality,
+          inkMode: inkMode,
+          label: l10n.playbackSpeed,
+          onTap: _openSpeedMenu,
+          child: Text(
+            _formatPlaybackRate(_rate),
+            style: TextStyle(
+              fontSize: fullscreen ? 12.5 : 11.5,
+              fontWeight: FontWeight.w600,
+              color: inkMode ? colors.onSurface : Colors.white,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        SizedBox(width: fullscreen ? 10 : 7),
+        _VideoGlassOrbIconButton(
+          icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+          semanticLabel: muted ? l10n.unmuteAudio : l10n.muteAudio,
+          size: topBtnSize,
+          iconSize: fullscreen ? 20 : 17,
+          quality: quality,
+          inkMode: inkMode,
+          onPressed: _toggleMute,
+        ),
+      ],
+    );
+
+    final centerCluster = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (fullscreen) ...[
+          _VideoGlassOrbIconButton(
+            icon: Icons.replay_10_rounded,
+            semanticLabel: l10n.rewind10s,
+            size: 50,
+            iconSize: 26,
+            quality: quality,
+            inkMode: inkMode,
+            onPressed: () => _seekRelative(const Duration(seconds: -10)),
+          ),
+          const SizedBox(width: 28),
+        ],
+        _VideoPlayPauseOrb(
+          size: fullscreen ? 68 : 54,
+          playing: _playing,
+          loading: _buffering,
+          quality: quality,
+          inkMode: inkMode,
+          semanticLabel: _playing ? l10n.pauseMedia : l10n.playVideo,
+          onTap: () {
+            unawaited(_player.playOrPause());
+            _scheduleAutoHide();
+          },
+        ),
+        if (fullscreen) ...[
+          const SizedBox(width: 28),
+          _VideoGlassOrbIconButton(
+            icon: Icons.forward_10_rounded,
+            semanticLabel: l10n.forward10s,
+            size: 50,
+            iconSize: 26,
+            quality: quality,
+            inkMode: inkMode,
+            onPressed: () => _seekRelative(const Duration(seconds: 10)),
+          ),
+        ],
+      ],
+    );
+
+    final bottomDock = _buildBottomDock(
+      fullscreen: fullscreen,
+      quality: quality,
+      inkMode: inkMode,
+      reduced: reduced,
+      fadeDuration: fadeDuration,
+    );
+
+    final Widget overlayColumn = Column(
+      children: [
+        if (inkMode)
+          topBar
+        else
+          MoyueFloatingGlassMotion(
+            visible: _visible,
+            hiddenOffset: reduced ? Offset.zero : const Offset(0, -0.22),
+            duration: fadeDuration,
+            child: topBar,
+          ),
+        Expanded(
+          child: Center(
+            child: inkMode
+                ? centerCluster
+                : MoyueFloatingGlassMotion(
+                    visible: _visible,
+                    hiddenOffset: Offset.zero,
+                    duration: fadeDuration,
+                    child: centerCluster,
+                  ),
+          ),
+        ),
+        bottomDock,
+      ],
+    );
 
     return Stack(
       fit: StackFit.expand,
@@ -1271,162 +1557,23 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
               ),
             ),
           ),
-        // Main Liquid Glass overlay chrome.
-        IgnorePointer(
-          ignoring: !_visible,
-          child: AnimatedOpacity(
-            opacity: _visible ? 1.0 : 0.0,
-            duration: fadeDuration,
-            curve: Curves.easeOutCubic,
-            child: SafeArea(
-              top: fullscreen,
-              bottom: fullscreen,
-              left: fullscreen,
-              right: fullscreen,
-              child: Padding(
-                padding: EdgeInsets.all(inset),
-                child: Column(
-                  children: [
-                    // Top bar: fullscreen/close + optional title on left,
-                    // speed capsule + mute orb on right.
-                    Row(
-                      children: [
-                        _VideoGlassOrbIconButton(
-                          key: const ValueKey('moyue-video-fullscreen'),
-                          icon: fullscreen
-                              ? Icons.close_rounded
-                              : Icons.open_in_full_rounded,
-                          semanticLabel: fullscreen
-                              ? l10n.exitFullscreen
-                              : l10n.enterFullscreen,
-                          size: topBtnSize,
-                          iconSize: fullscreen ? 21 : 17,
-                          quality: quality,
-                          inkMode: inkMode,
-                          onPressed: () {
-                            if (fullscreen) {
-                              unawaited(widget.state.exitFullscreen());
-                            } else {
-                              unawaited(widget.state.enterFullscreen());
-                            }
-                          },
-                        ),
-                        if (fullscreen && widget.title.isNotEmpty) ...[
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: _VideoGlassTitleBadge(
-                              title: widget.title,
-                              height: topBtnSize,
-                              quality: quality,
-                              inkMode: inkMode,
-                            ),
-                          ),
-                        ] else
-                          const Spacer(),
-                        if (fullscreen && widget.title.isNotEmpty)
-                          const Spacer(),
-                        _VideoGlassPillButton(
-                          height: topBtnSize,
-                          quality: quality,
-                          inkMode: inkMode,
-                          label: l10n.playbackSpeed,
-                          onTap: _openSpeedMenu,
-                          child: Text(
-                            _formatPlaybackRate(_rate),
-                            style: TextStyle(
-                              fontSize: fullscreen ? 12.5 : 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: inkMode ? colors.onSurface : Colors.white,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                        SizedBox(width: fullscreen ? 10 : 7),
-                        _VideoGlassOrbIconButton(
-                          icon: muted
-                              ? Icons.volume_off_rounded
-                              : Icons.volume_up_rounded,
-                          semanticLabel:
-                              muted ? l10n.unmuteAudio : l10n.muteAudio,
-                          size: topBtnSize,
-                          iconSize: fullscreen ? 20 : 17,
-                          quality: quality,
-                          inkMode: inkMode,
-                          onPressed: _toggleMute,
-                        ),
-                      ],
-                    ),
-                    // Center transport cluster.
-                    Expanded(
-                      child: Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (fullscreen) ...[
-                              _VideoGlassOrbIconButton(
-                                icon: Icons.replay_10_rounded,
-                                semanticLabel: l10n.rewind10s,
-                                size: 50,
-                                iconSize: 26,
-                                quality: quality,
-                                inkMode: inkMode,
-                                onPressed: () => _seekRelative(
-                                  const Duration(seconds: -10),
-                                ),
-                              ),
-                              const SizedBox(width: 28),
-                            ],
-                            _VideoPlayPauseOrb(
-                              size: fullscreen ? 68 : 54,
-                              playing: _playing,
-                              loading: _buffering,
-                              quality: quality,
-                              inkMode: inkMode,
-                              semanticLabel:
-                                  _playing ? l10n.pauseMedia : l10n.playVideo,
-                              onTap: () {
-                                unawaited(_player.playOrPause());
-                                _scheduleAutoHide();
-                              },
-                            ),
-                            if (fullscreen) ...[
-                              const SizedBox(width: 28),
-                              _VideoGlassOrbIconButton(
-                                icon: Icons.forward_10_rounded,
-                                semanticLabel: l10n.forward10s,
-                                size: 50,
-                                iconSize: 26,
-                                quality: quality,
-                                inkMode: inkMode,
-                                onPressed: () => _seekRelative(
-                                  const Duration(seconds: 10),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    // Bottom floating Liquid Glass scrubber dock.
-                    AnimatedSlide(
-                      offset: _visible || reduced
-                          ? Offset.zero
-                          : const Offset(0, 0.25),
-                      duration: fadeDuration,
-                      curve: Curves.easeOutCubic,
-                      child: _buildBottomDock(
-                        fullscreen: fullscreen,
-                        quality: quality,
-                        inkMode: inkMode,
-                        reduced: reduced,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+        // Main Liquid Glass overlay chrome (never wrapped in OpacityLayer).
+        SafeArea(
+          top: fullscreen,
+          bottom: fullscreen,
+          left: fullscreen,
+          right: fullscreen,
+          child: Padding(
+            padding: EdgeInsets.all(inset),
+            child: inkMode
+                ? Visibility(
+                    visible: _visible,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: overlayColumn,
+                  )
+                : overlayColumn,
           ),
         ),
       ],

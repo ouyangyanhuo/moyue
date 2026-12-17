@@ -120,11 +120,15 @@ void main() {
       await tester.pumpAndSettle();
       final players = find.byType(DocumentMediaPlayer);
       expect(players, findsNWidgets(3));
-      expect(reads, isEmpty);
+      // Audio tags stay completely lazy on layout; idle video without poster
+      // may resolve local paths to extract its cover thumbnail.
+      expect(reads, isNot(contains('sound.mp3')));
+      expect(reads, isNot(contains('song.ogg')));
       expect(tester.widget<DocumentMediaPlayer>(players.at(1)).sources, [
         'a.mp4',
         'b.webm',
       ]);
+      reads.clear();
       await tester.tap(players.at(1));
       await tester.pumpAndSettle();
       expect(reads, ['a.mp4', 'b.webm']);

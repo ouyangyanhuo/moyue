@@ -13,6 +13,20 @@ class Media3Player extends PlatformPlayer {
   static const _channel = MethodChannel('com.moyue.application/media3');
   static int _nextId = 0;
   static Media3Player? _current;
+
+  static Future<Uint8List?> extractVideoThumbnail({
+    Uri? uri,
+    Uint8List? bytes,
+  }) async {
+    try {
+      return await _channel.invokeMethod<Uint8List>('thumbnail', {
+        if (uri != null) 'uri': uri.toString(),
+        'bytes': ?bytes,
+      });
+    } on Object {
+      return null;
+    }
+  }
   final _id = ++_nextId;
   bool _closed = false;
   _Media3Texture? _output;

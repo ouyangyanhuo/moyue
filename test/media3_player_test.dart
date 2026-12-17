@@ -161,9 +161,10 @@ void main() {
       );
       await tester.tap(find.byType(DocumentMediaPlayer));
       await tester.pump();
-      final id = calls.single.arguments['id'] as int;
+      final openCall = calls.firstWhere((call) => call.method == 'open');
+      final id = openCall.arguments['id'] as int;
       expect(
-        Uri.parse(calls.single.arguments['uri'] as String)
+        Uri.parse(openCall.arguments['uri'] as String)
             .toFilePath(windows: false),
         '/library/片段 1.mp4',
       );
