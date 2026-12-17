@@ -18,6 +18,7 @@
   <a href="https://github.com/ouyangyanhuo/moyue/releases/latest"><strong>下载 Android APK</strong></a> |
   <a href="#界面截图">界面截图</a> |
   <a href="#快速上手">快速上手</a> |
+  <a href="#架构概览">架构概览</a> |
   <a href="#本地开发">本地开发</a> |
   <a href="https://github.com/ouyangyanhuo/moyue/issues">反馈问题</a> |
   <a href="README_EN.md">English</a>
@@ -80,6 +81,16 @@ Android 版要求 **Android 7.0（API 24）及以上**。大多数手机选择 `
 
 `.moyue` 是根目录包含 `meta.json` 的 ZIP 归档（v2 格式，内置 `blobs/` 去重池与媒体 STORE 直存）。打包规则、元数据示例及导入校验见 [墨阅文档包格式 v2](docs/moyue-format-v2.md)。
 
+## C++ 用于哪些流程
+
+墨阅内置了轻量级原生 C++ 核心库（`moyue_core`），**专门用于加速 `.zip` 与 `.moyue` 文档包的流式导入**：
+
+- **负责的环节**：在导入较大的文档包或包含大量附件的压缩包时，墨阅会在后台线程（Dart Isolate）通过 FFI 调用 C++，对 `STORE`（直存）和 `DEFLATE`（常规压缩）条目执行流式解压（基于 `zlib`）与写盘，并在写入每一块数据时**同步完成大小限制检查、CRC32 与 SHA-256 校验**，省去写完后再回读文件计算哈希的磁盘开销。
+- **不影响的环节**：文档包导出、内存导入、EPUB 阅读、正文排版、RSS 解析等流程均保持纯 Dart / Flutter 实现；目录安全校验与临时文件命名也仍由 Dart 严格控制，压缩包内的原始路径不会直接传给原生文件接口。
+- **自动回退机制**：遇到 `BZIP2` 条目，或在尚未提供原生动态库的平台（如 Web、iOS、macOS）以及动态库版本不匹配时，会自动无缝回退到 Dart 实现完成导入，不影响正常使用。
+
+更多原生构建、测试与基准数据详见 [墨阅 C++ 核心库](docs/moyue-core.md)。
+
 ## 平台与数据
 
 | 平台 | 支持情况 |
@@ -90,12 +101,71 @@ Android 版要求 **Android 7.0（API 24）及以上**。大多数手机选择 `
 
 Android 上，文档、订阅缓存和阅读偏好保存在本机，外部文件通过系统选择器或分享入口导入。刷新订阅、提取网页正文和加载远程图片等操作会访问相应的网站。
 
+## 架构概览
+
+面向开发者，墨阅采用「**Flutter 表现层 + Dart 业务与存储层 + 原生能力层（C++ FFI / Android Kotlin）**」的分层架构：
+
+```mermaid
+flowchart TB
+    subgraph UI["表现层 · Flutter UI"]
+        App["应用入口与导航 (lib/app/)"]
+        Features["业务页面 (lib/features/) · 书库 / 阅读器 / 编辑器 / RSS / 设置"]
+        Widgets["通用组件与动效 (lib/widgets/ · lib/core/) · Liquid Glass / 纸纹 / 墨模式 / 悬浮媒体窗"]
+        App --> Features
+        Features --> Widgets
+    end
+
+    subgraph Domain["业务与服务层 · Dart Services (lib/services/)"]
+        PkgSvc["文档包编解码与流式导入导出 (package_stream / package_archive_codec)"]
+        ReaderSvc["阅读与解析引擎 · EPUB / TXT / HTML 预处理 / 本地 WebView 媒体服务 / PNG 长图拼接"]
+        RssSvc["RSS 订阅刷新 / 缓存 / 网页正文提取"]
+        MediaBridge["跨平台音视频抽象 (media3_player / media_kit)"]
+        SysBridge["系统交互服务 · 分享导入 / 键盘事件 / 图片压缩 / 动态取色"]
+    end
+
+    subgraph Storage["持久化层 · Local Storage & Index"]
+        SQLite[("SQLite 索引库 (MoyueIndexDatabase) · 目录 / 文档 / 资源 / 书籍 / RSS 索引")]
+        FS[("本地文件系统 (StorageBackend / PackageFileStore) · 正文与 blobs 去重池")]
+    end
+
+    subgraph Native["原生与平台层 · Native & Platform"]
+        CppCore["C++ 核心库 (native/moyue_core) · zlib 流式解压 + 同步 CRC32 & SHA-256"]
+        DartFallback["Dart 解压回退 (archive) · BZIP2 / 无原生库平台"]
+        AndroidKt["Android Kotlin · Media3/ExoPlayer 音视频与后台会话 / 键盘监听 / WebP 压缩 / Intent 接收"]
+        DesktopMedia["桌面与 iOS 媒体后端 · media_kit (实验性)"]
+    end
+
+    Features --> PkgSvc
+    Features --> ReaderSvc
+    Features --> RssSvc
+    Widgets --> MediaBridge
+    Features --> SysBridge
+
+    PkgSvc --> SQLite
+    PkgSvc --> FS
+    ReaderSvc --> SQLite
+    ReaderSvc --> FS
+    RssSvc --> SQLite
+    RssSvc --> FS
+
+    PkgSvc -- "后台 Isolate · Dart FFI (lib/native/)" --> CppCore
+    PkgSvc -. "BZIP2 / 缺库自动回退" .-> DartFallback
+    MediaBridge -- "MethodChannel / EventChannel (Android)" --> AndroidKt
+    SysBridge -- "MethodChannel (Android)" --> AndroidKt
+    MediaBridge -. "非 Android 平台" .-> DesktopMedia
+```
+
+- **Flutter UI 与核心层**：`lib/app/`、`lib/features/`、`lib/widgets/`、`lib/core/` 负责界面排版、Liquid Glass 交互、纸纹/墨模式主题与分块阅读渲染。
+- **Dart 服务与数据层**：`lib/services/` 汇总业务逻辑，通过 SQLite（`MoyueIndexDatabase`）维护文档、书籍与 RSS 元数据索引，正文与附件通过 `blobs/` 内容寻址去重池存储在本地文件系统。
+- **C++ FFI 原生核心**：`lib/native/` 绑定 `native/moyue_core/` 编译出的共享库，仅承接 `.zip`/`.moyue` 流式导入中计算与 I/O 密集的解压及双校验任务，保持边界窄而清晰。
+- **Android 平台原生桥接**：`android/app/src/main/kotlin/` 通过 `MethodChannel` / `EventChannel` 提供 Media3/ExoPlayer 音视频及后台前台服务播放、IME 键盘逐帧动画监听、原生 WebP 压缩、系统分享接入与动态主题取色。
+
 ## 本地开发
 
 ### 环境
 
 - Flutter stable，使用随 SDK 提供的 Dart 3.13 或满足 `^3.13.0` 的更新版本。Flutter 3.47.0 随附 Dart 3.13.0。SDK 约束见 [`pubspec.yaml`](pubspec.yaml)。
-- Android 开发需要 JDK 21（与 CI 一致）、Android SDK，以及 Android 真机或模拟器。Gradle 从 Flutter SDK 读取 Android SDK 版本配置。
+- Android 开发需要 JDK 21（与 CI 一致）、Android SDK、Flutter 对应版本的 Android NDK 与 CMake 3.22.1（Gradle 构建 APK 时会自动按 ABI 编译 `native/moyue_core`），以及 Android 真机或模拟器。详情见 [墨阅 C++ 核心库](docs/moyue-core.md)。
 
 ### 运行
 
@@ -128,9 +198,11 @@ APK 输出到 `build/app/outputs/flutter-apk/`。本地可通过 `KEYSTORE_PATH`
 | --- | --- |
 | [`lib/app/`](lib/app/) | 应用入口界面、导航和主题接入 |
 | [`lib/features/`](lib/features/) | 书库、阅读器、编辑器、RSS 和设置页面 |
-| [`lib/services/`](lib/services/) | SQLite 索引、文档包、阅读进度、订阅与正文提取 |
+| [`lib/services/`](lib/services/) | SQLite 索引、文档包流式编解码、阅读进度、订阅与正文提取 |
 | [`lib/core/`](lib/core/) · [`lib/widgets/`](lib/widgets/) | 显示偏好、主题及共用组件 |
-| [`test/`](test/) | 渲染、存储、编辑和订阅相关测试 |
+| [`lib/native/`](lib/native/) · [`native/moyue_core/`](native/moyue_core/) | C++ 核心库源码、CMake 构建配置与 Dart FFI 绑定 |
+| [`android/app/src/main/kotlin/`](android/app/src/main/kotlin/) | Android 原生桥接（Media3 播放服务、键盘监听、图片压缩、文件接入） |
+| [`docs/`](docs/) · [`test/`](test/) | 格式规范、C++ 核心库文档与单元/组件测试 |
 
 ## 反馈与贡献
 
