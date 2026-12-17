@@ -15,6 +15,7 @@ import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
+import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 
 const List<double> _playbackRates = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
@@ -636,56 +637,81 @@ class _VideoGlassTitleBadge extends StatelessWidget {
     required this.title,
     required this.quality,
     required this.inkMode,
-    this.height = 30,
+    this.height = 32,
+    this.maxWidth = 200,
   });
 
   final String title;
   final GlassQuality quality;
   final bool inkMode;
   final double height;
+  final double maxWidth;
+
+  double _measureWidth(
+    BuildContext context,
+    TextStyle? style,
+    double horizontalPadding,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: title, style: style),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final measured = painter.width.ceilToDouble() + horizontalPadding * 2 + 2;
+    painter.dispose();
+    return measured.clamp(math.min(64.0, maxWidth), maxWidth);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final text = Text(
+    final horizontalPadding = inkMode ? 12.0 : 16.0;
+    final style = theme.textTheme.labelMedium?.copyWith(
+      fontSize: height >= 38 ? 13 : 12,
+      fontWeight: FontWeight.w600,
+      height: 1.2,
+      color: inkMode ? colors.onSurface : Colors.white.withValues(alpha: 0.95),
+      shadows: inkMode
+          ? null
+          : const [Shadow(color: Color(0x55000000), blurRadius: 4)],
+    );
+    final pillWidth = _measureWidth(context, style, horizontalPadding);
+    final titleContent = ScrollingTitle(
       title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.labelMedium?.copyWith(
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-        color: inkMode ? colors.onSurface : Colors.white.withValues(alpha: 0.94),
-        shadows: inkMode
-            ? null
-            : const [Shadow(color: Color(0x55000000), blurRadius: 4)],
-      ),
+      autoScroll: true,
+      textAlign: TextAlign.center,
+      edgeFadeWidth: 16,
+      style: style,
     );
 
     if (inkMode) {
       return Container(
+        width: pillWidth,
         height: height,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         decoration: BoxDecoration(
           color: colors.surface,
           borderRadius: BorderRadius.circular(4),
           border: Border.all(color: colors.onSurface),
         ),
-        alignment: Alignment.centerLeft,
-        child: text,
+        alignment: Alignment.center,
+        child: titleContent,
       );
     }
 
     return GlassContainer(
+      width: pillWidth,
       height: height,
       useOwnLayer: true,
       quality: quality,
       platformViewBackdrop: false,
       settings: _videoGlassSettings(context),
       shape: LiquidRoundedSuperellipse(borderRadius: height / 2),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      alignment: Alignment.centerLeft,
-      child: text,
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      alignment: Alignment.center,
+      child: titleContent,
     );
   }
 }
@@ -1168,8 +1194,9 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
               trackHeight: trackHeight,
               thumbRadius: thumbRadius,
               useOwnLayer: true,
-              quality: quality,
-              settings: _videoGlassSettings(context),
+              // Match Settings glass-opacity slider settings & default premium
+              // lens quality so dragging shows the same crisp specular rim.
+              settings: moyueGlassSettings(context),
               interactionBehavior: reduced
                   ? GlassInteractionBehavior.none
                   : GlassInteractionBehavior.full,
@@ -1236,7 +1263,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
     final dockRadius = inkMode ? 4.0 : (fullscreen ? 24.0 : 20.0);
     // GlassSlider positions its thumb assuming total height == thumbRadius * 2 + 16.
     // Matching that exact height keeps the thumb and track on the exact same line.
-    final thumbRadius = fullscreen ? 11.5 : 9.0;
+    final thumbRadius = fullscreen ? 13.0 : 10.0;
     final sliderHeight = thumbRadius * 2 + 16.0;
 
     final Widget dockContent = fullscreen
@@ -1391,19 +1418,25 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
             }
           },
         ),
-        if (fullscreen && widget.title.isNotEmpty) ...[
-          const SizedBox(width: 10),
-          Flexible(
-            child: _VideoGlassTitleBadge(
-              title: widget.title,
-              height: topBtnSize,
-              quality: quality,
-              inkMode: inkMode,
+        if (fullscreen && widget.title.isNotEmpty)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Center(
+                  child: _VideoGlassTitleBadge(
+                    title: widget.title,
+                    height: topBtnSize,
+                    maxWidth: math.min(240.0, constraints.maxWidth),
+                    quality: quality,
+                    inkMode: inkMode,
+                  ),
+                ),
+              ),
             ),
-          ),
-        ] else
+          )
+        else
           const Spacer(),
-        if (fullscreen && widget.title.isNotEmpty) const Spacer(),
         _VideoGlassPillButton(
           height: topBtnSize,
           quality: quality,
