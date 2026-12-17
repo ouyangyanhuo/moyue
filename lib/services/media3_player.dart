@@ -20,7 +20,12 @@ class Media3Player extends PlatformPlayer {
   VideoController attachVideo(Player player) =>
       _output ??= _Media3Texture(player);
 
-  Future<void> openDocument({Uri? uri, Uint8List? bytes}) async {
+  Future<void> openDocument({
+    Uri? uri,
+    Uint8List? bytes,
+    String? title,
+    String? artist,
+  }) async {
     if (_closed) return;
     _current = this;
     _channel.setMethodCallHandler(_onEvent);
@@ -31,6 +36,8 @@ class Media3Player extends PlatformPlayer {
       'video': _output != null,
       if (uri != null) 'uri': uri.toString(),
       'bytes': ?bytes,
+      if (title != null && title.isNotEmpty) 'title': title,
+      if (artist != null && artist.isNotEmpty) 'artist': artist,
     });
     if (!completer.isCompleted) completer.complete();
   }

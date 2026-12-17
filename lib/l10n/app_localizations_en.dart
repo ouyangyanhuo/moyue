@@ -22,6 +22,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playbackSpeed => 'Playback speed';
 
   @override
+  String get audioLabel => 'Audio';
+
+  @override
+  String get audioPlaying => 'Playing';
+
+  @override
+  String get audioPaused => 'Paused';
+
+  @override
+  String get audioBuffering => 'Buffering…';
+
+  @override
+  String get audioTapToPlay => 'Tap to play';
+
+  @override
+  String get audioFailedTapToRetry => 'Playback failed, tap to retry';
+
+  @override
   String get mediaPlaybackFailed =>
       'Could not play. Check your connection or the file format.';
 

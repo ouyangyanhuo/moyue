@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="moyue_app_name">墨阅</string>
+    <string name="media_playback_channel_name">媒体播放</string>
 </resources>

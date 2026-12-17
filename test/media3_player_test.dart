@@ -99,7 +99,7 @@ void main() {
   );
 
   testWidgets(
-    'Android audio keeps inline controls, pauses in background and can retry',
+    'Android audio keeps inline controls, continues in background and can retry',
     (tester) async {
       await tester.pumpWidget(
         screen(
@@ -112,22 +112,30 @@ void main() {
         ),
       );
       expect(calls, isEmpty);
+      final idleHeight = tester.getSize(find.byType(DocumentMediaPlayer)).height;
       await tester.tap(find.byType(DocumentMediaPlayer));
       await tester.pump();
       expect(calls.single.arguments['bytes'], [1, 2, 3]);
+      expect(calls.single.arguments['title'], '音乐');
       final id = calls.single.arguments['id'] as int;
       await event('state', id, state);
-      await tester.pump();
-      expect(find.text('0:30 / 1:30'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(DocumentMediaPlayer)).height,
+        idleHeight,
+      );
+      expect(find.text('0:30'), findsOneWidget);
+      expect(find.text('1:30'), findsOneWidget);
       expect(find.text('1.5×'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.pause_rounded));
       expect(calls.last.method, 'toggle');
+      final callCountBeforeBackground = calls.length;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump();
-      expect(calls.last.method, 'pause');
+      expect(calls.length, callCountBeforeBackground);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await event('error', id, {'code': 'decoder'});
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
       await tester.tap(find.byIcon(Icons.refresh_rounded));
       await tester.pump();

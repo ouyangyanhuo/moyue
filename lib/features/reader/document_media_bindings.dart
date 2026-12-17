@@ -13,6 +13,7 @@ import 'package:moyue_application/widgets/document_media_player.dart';
 
 class DocumentMediaBindings {
   const DocumentMediaBindings({
+    this.documentTitle,
     this.loadMedia,
     this.loadResource,
     this.onInteraction,
@@ -24,6 +25,7 @@ class DocumentMediaBindings {
   }) {
     final store = MoyueStorageService.instance;
     return DocumentMediaBindings(
+      documentTitle: document?.title,
       loadMedia: document == null
           ? null
           : (link) => store.linkedMedia(document, link),
@@ -34,6 +36,7 @@ class DocumentMediaBindings {
     );
   }
 
+  final String? documentTitle;
   final DocumentMediaLoader? loadMedia;
   final Future<Uint8List?> Function(String source)? loadResource;
   final VoidCallback? onInteraction;
@@ -50,6 +53,7 @@ class DocumentMediaBindings {
       kind: kind,
       sources: [uri.toString()],
       title: title,
+      artist: documentTitle,
       loadMedia: loadMedia,
       loadResource: loadResource,
       onInteraction: onInteraction,
@@ -68,6 +72,7 @@ class DocumentMediaBindings {
           source.attributes['src']!,
       ],
       title: attrs['title'] ?? attrs['aria-label'],
+      artist: documentTitle,
       poster: attrs['poster'],
       loadMedia: loadMedia,
       loadResource: loadResource,

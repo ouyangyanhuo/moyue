@@ -22,6 +22,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playbackSpeed => '播放速度';
 
   @override
+  String get audioLabel => '音频';
+
+  @override
+  String get audioPlaying => '正在播放';
+
+  @override
+  String get audioPaused => '已暂停';
+
+  @override
+  String get audioBuffering => '正在缓冲…';
+
+  @override
+  String get audioTapToPlay => '轻点播放';
+
+  @override
+  String get audioFailedTapToRetry => '无法播放，轻点重试';
+
+  @override
   String get mediaPlaybackFailed => '无法播放，请检查网络或文件格式';
 
   @override

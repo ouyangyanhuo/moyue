@@ -122,6 +122,42 @@ abstract class AppLocalizations {
   /// **'Playback speed'**
   String get playbackSpeed;
 
+  /// No description provided for @audioLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get audioLabel;
+
+  /// No description provided for @audioPlaying.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing'**
+  String get audioPlaying;
+
+  /// No description provided for @audioPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get audioPaused;
+
+  /// No description provided for @audioBuffering.
+  ///
+  /// In en, this message translates to:
+  /// **'Buffering…'**
+  String get audioBuffering;
+
+  /// No description provided for @audioTapToPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to play'**
+  String get audioTapToPlay;
+
+  /// No description provided for @audioFailedTapToRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback failed, tap to retry'**
+  String get audioFailedTapToRetry;
+
   /// No description provided for @mediaPlaybackFailed.
   ///
   /// In en, this message translates to:
