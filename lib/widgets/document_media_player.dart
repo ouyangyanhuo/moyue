@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -13,7 +14,6 @@ import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
-import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
@@ -40,21 +40,192 @@ String _formatPlaybackRate(double rate) {
 Future<double?> _showPlaybackSpeedSheet(
   BuildContext context, {
   required double currentRate,
-}) => showMoyueActionMenu<double>(
-  context: context,
-  title: context.l10n.playbackSpeed,
-  enableDrag: true,
-  actions: [
-    for (final rate in _playbackRates)
-      MoyueMenuAction<double>(
-        value: rate,
-        label: _formatPlaybackRate(rate),
-        icon: (currentRate - rate).abs() < 0.01
-            ? Icons.check_rounded
-            : Icons.speed_rounded,
+}) {
+  var initialIndex = 0;
+  var bestDiff = double.infinity;
+  for (var i = 0; i < _playbackRates.length; i++) {
+    final diff = (_playbackRates[i] - currentRate).abs();
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      initialIndex = i;
+    }
+  }
+  return showModalBottomSheet<double>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    sheetAnimationStyle: moyueSheetAnimationStyle(context),
+    builder: (_) => _PlaybackSpeedWheelSheet(initialIndex: initialIndex),
+  );
+}
+
+class _PlaybackSpeedWheelSheet extends StatefulWidget {
+  const _PlaybackSpeedWheelSheet({required this.initialIndex});
+
+  final int initialIndex;
+
+  @override
+  State<_PlaybackSpeedWheelSheet> createState() =>
+      _PlaybackSpeedWheelSheetState();
+}
+
+class _PlaybackSpeedWheelSheetState extends State<_PlaybackSpeedWheelSheet> {
+  late final FixedExtentScrollController _controller;
+  late final ValueNotifier<int> _selectedIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialIndex.clamp(0, _playbackRates.length - 1);
+    _controller = FixedExtentScrollController(initialItem: initial);
+    _selectedIndex = ValueNotifier(initial);
+  }
+
+  @override
+  void dispose() {
+    _selectedIndex.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final jumpDuration = MoyueMotion.duration(
+      context,
+      const Duration(milliseconds: 200),
+    );
+
+    return SizedBox(
+      height: 360,
+      child: Column(
+        children: [
+          Text(context.l10n.playbackSpeed, style: theme.textTheme.titleLarge),
+          const SizedBox(height: 8),
+          Expanded(
+            child: ListWheelScrollView.useDelegate(
+              key: const ValueKey('playback-speed-wheel'),
+              controller: _controller,
+              itemExtent: 56,
+              physics: const FixedExtentScrollPhysics(),
+              diameterRatio: 1.55,
+              onSelectedItemChanged: (index) {
+                if (_selectedIndex.value != index) {
+                  HapticFeedback.selectionClick();
+                  _selectedIndex.value = index;
+                }
+              },
+              childDelegate: ListWheelChildBuilderDelegate(
+                childCount: _playbackRates.length,
+                builder: (context, index) => ValueListenableBuilder<int>(
+                  valueListenable: _selectedIndex,
+                  builder: (_, current, _) {
+                    final selected = current == index;
+                    final label = _formatPlaybackRate(_playbackRates[index]);
+                    return Center(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: selected
+                            ? null
+                            : () {
+                                if (jumpDuration == Duration.zero) {
+                                  _controller.jumpToItem(index);
+                                } else {
+                                  unawaited(
+                                    _controller.animateToItem(
+                                      index,
+                                      duration: jumpDuration,
+                                      curve: Curves.easeOutCubic,
+                                    ),
+                                  );
+                                }
+                              },
+                        child: Semantics(
+                          selected: selected,
+                          child: Container(
+                            width: 216,
+                            height: 46,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: selected
+                                ? BoxDecoration(
+                                    color: inkMode
+                                        ? colors.surface
+                                        : colors.secondaryContainer,
+                                    borderRadius: BorderRadius.circular(
+                                      inkMode ? 4 : 18,
+                                    ),
+                                    border: inkMode
+                                        ? Border.all(color: colors.onSurface)
+                                        : null,
+                                  )
+                                : null,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(
+                                          color: selected
+                                              ? (inkMode
+                                                    ? colors.onSurface
+                                                    : colors
+                                                          .onSecondaryContainer)
+                                              : colors.onSurfaceVariant
+                                                    .withValues(alpha: 0.44),
+                                          fontWeight: selected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                  ),
+                                ),
+                                if (selected) ...[
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 18,
+                                    color: inkMode
+                                        ? colors.onSurface
+                                        : colors.onSecondaryContainer,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.pop(
+                  context,
+                  _playbackRates[_controller.selectedItem],
+                ),
+                child: Text(context.l10n.apply),
+              ),
+            ),
+          ),
+        ],
       ),
-  ],
-);
+    );
+  }
+}
 
 LiquidGlassSettings _videoGlassSettings(BuildContext context) {
   final opacity = DisplayPreferencesScope.glassOpacityOf(context);
@@ -1632,15 +1803,15 @@ class _AudioCard extends StatefulWidget {
 }
 
 class _AudioCardState extends State<_AudioCard> {
-  static const double _cardHeight = 96;
+  static const double _cardHeight = 108;
 
   double? _dragMs;
+  double? _lastSliderLocalX;
   bool _buttonPressed = false;
   bool _playing = false;
   bool _buffering = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
-  Duration _buffer = Duration.zero;
   double _rate = 1.0;
 
   final List<StreamSubscription<dynamic>> _subs = [];
@@ -1673,7 +1844,6 @@ class _AudioCardState extends State<_AudioCard> {
       _buffering = false;
       _position = Duration.zero;
       _duration = Duration.zero;
-      _buffer = Duration.zero;
       _rate = 1.0;
       return;
     }
@@ -1682,7 +1852,6 @@ class _AudioCardState extends State<_AudioCard> {
     _buffering = state.buffering;
     _position = state.position;
     _duration = state.duration;
-    _buffer = state.buffer;
     _rate = state.rate;
 
     _subs.addAll([
@@ -1697,9 +1866,6 @@ class _AudioCardState extends State<_AudioCard> {
       }),
       player.stream.duration.listen((value) {
         if (mounted && _duration != value) setState(() => _duration = value);
-      }),
-      player.stream.buffer.listen((value) {
-        if (mounted && _buffer != value) setState(() => _buffer = value);
       }),
       player.stream.rate.listen((value) {
         if (mounted && _rate != value) setState(() => _rate = value);
@@ -1824,9 +1990,6 @@ class _AudioCardState extends State<_AudioCard> {
     );
     final playedRatio = isActive && maxMs > 0
         ? (currentMs / maxMs).clamp(0.0, 1.0)
-        : 0.0;
-    final bufferedRatio = isActive && maxMs > 0
-        ? (_buffer.inMilliseconds / maxMs).clamp(0.0, 1.0)
         : 0.0;
 
     final (String rightTimeKey, String rightTimeText) = isIdle
@@ -2066,42 +2229,18 @@ class _AudioCardState extends State<_AudioCard> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 2),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _AudioScrubBar(
-                active: isActive,
+              _buildAudioSlider(
+                context,
                 canSeek: isActive && maxMs > 0,
                 playedRatio: playedRatio,
-                bufferedRatio: bufferedRatio,
-                dragging: _dragMs != null,
+                maxMs: maxMs,
                 inkMode: inkMode,
-                onSeekFraction: (fraction) {
-                  if (maxMs <= 0) return;
-                  final target = (fraction.clamp(0.0, 1.0) * maxMs).round();
-                  setState(() => _dragMs = null);
-                  unawaited(
-                    widget.player?.seek(Duration(milliseconds: target)),
-                  );
-                },
-                onDragFraction: (fraction) {
-                  if (maxMs <= 0) return;
-                  setState(() => _dragMs = fraction.clamp(0.0, 1.0) * maxMs);
-                },
-                onDragEnd: () {
-                  final target = _dragMs;
-                  setState(() => _dragMs = null);
-                  if (target != null) {
-                    unawaited(
-                      widget.player?.seek(
-                        Duration(milliseconds: target.round()),
-                      ),
-                    );
-                  }
-                },
+                dark: dark,
               ),
-              const SizedBox(height: 1),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -2171,6 +2310,137 @@ class _AudioCardState extends State<_AudioCard> {
     }
     return cardBody;
   }
+
+  Widget _buildAudioSlider(
+    BuildContext context, {
+    required bool canSeek,
+    required double playedRatio,
+    required double maxMs,
+    required bool inkMode,
+    required bool dark,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final reduced = moyueReduceMotionOf(context);
+    const thumbRadius = 10.0;
+    const sliderHeight = thumbRadius * 2 + 16.0;
+
+    if (inkMode) {
+      return SizedBox(
+        height: sliderHeight,
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 4,
+            activeTrackColor: colors.onSurface,
+            inactiveTrackColor: colors.onSurface.withValues(alpha: 0.20),
+            disabledActiveTrackColor: colors.onSurface.withValues(alpha: 0.25),
+            disabledInactiveTrackColor: colors.onSurface.withValues(
+              alpha: 0.16,
+            ),
+            thumbColor: colors.onSurface,
+            disabledThumbColor: colors.onSurface.withValues(alpha: 0.35),
+            overlayShape: SliderComponentShape.noOverlay,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+          ),
+          child: Slider(
+            value: playedRatio.clamp(0.0, 1.0),
+            onChangeStart: canSeek
+                ? (v) => setState(() => _dragMs = v * maxMs)
+                : null,
+            onChanged: canSeek
+                ? (v) => setState(() => _dragMs = v * maxMs)
+                : null,
+            onChangeEnd: canSeek
+                ? (v) {
+                    setState(() => _dragMs = null);
+                    unawaited(
+                      widget.player?.seek(
+                        Duration(milliseconds: (v * maxMs).round()),
+                      ),
+                    );
+                  }
+                : null,
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: sliderHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isRtl = Directionality.of(context) == TextDirection.rtl;
+          double fractionForLocalX(double localX) {
+            final trackWidth = math.max(
+              1.0,
+              constraints.maxWidth - thumbRadius * 2,
+            );
+            final raw = ((localX - thumbRadius) / trackWidth).clamp(0.0, 1.0);
+            return isRtl ? 1.0 - raw : raw;
+          }
+
+          return Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (e) => _lastSliderLocalX = e.localPosition.dx,
+            onPointerMove: (e) => _lastSliderLocalX = e.localPosition.dx,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: canSeek
+                  ? (details) {
+                      final target = fractionForLocalX(
+                        details.localPosition.dx,
+                      );
+                      setState(() => _dragMs = null);
+                      unawaited(
+                        widget.player?.seek(
+                          Duration(milliseconds: (target * maxMs).round()),
+                        ),
+                      );
+                    }
+                  : null,
+              child: GlassSlider(
+                value: playedRatio.clamp(0.0, 1.0),
+                activeColor: colors.onSurface,
+                inactiveColor: colors.onSurface.withValues(
+                  alpha: dark ? 0.16 : 0.12,
+                ),
+                thumbColor: Colors.white,
+                trackHeight: 5,
+                thumbRadius: thumbRadius,
+                useOwnLayer: true,
+                settings: moyueGlassSettings(context),
+                interactionBehavior: reduced
+                    ? GlassInteractionBehavior.none
+                    : GlassInteractionBehavior.full,
+                onChangeStart: canSeek
+                    ? (v) {
+                        final localX = _lastSliderLocalX;
+                        final initial = localX != null
+                            ? fractionForLocalX(localX)
+                            : v;
+                        setState(() => _dragMs = initial * maxMs);
+                      }
+                    : null,
+                onChanged: canSeek
+                    ? (v) => setState(() => _dragMs = v * maxMs)
+                    : null,
+                onChangeEnd: canSeek
+                    ? (v) {
+                        _lastSliderLocalX = null;
+                        setState(() => _dragMs = null);
+                        unawaited(
+                          widget.player?.seek(
+                            Duration(milliseconds: (v * maxMs).round()),
+                          ),
+                        );
+                      }
+                    : null,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 class _AudioSpeedChip extends StatelessWidget {
@@ -2223,154 +2493,6 @@ class _AudioSpeedChip extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _AudioScrubBar extends StatelessWidget {
-  const _AudioScrubBar({
-    required this.active,
-    required this.canSeek,
-    required this.playedRatio,
-    required this.bufferedRatio,
-    required this.dragging,
-    required this.inkMode,
-    required this.onSeekFraction,
-    required this.onDragFraction,
-    required this.onDragEnd,
-  });
-
-  final bool active;
-  final bool canSeek;
-  final double playedRatio;
-  final double bufferedRatio;
-  final bool dragging;
-  final bool inkMode;
-  final ValueChanged<double> onSeekFraction;
-  final ValueChanged<double> onDragFraction;
-  final VoidCallback onDragEnd;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-
-    final trackBg = colors.onSurface.withValues(
-      alpha: inkMode ? 0.18 : (dark ? 0.14 : 0.10),
-    );
-    final bufColor = colors.onSurface.withValues(
-      alpha: inkMode ? 0.35 : (dark ? 0.28 : 0.22),
-    );
-    final fillColor = colors.onSurface;
-
-    final fillDuration = dragging
-        ? Duration.zero
-        : MoyueMotion.duration(context, const Duration(milliseconds: 200));
-    final thumbDuration = MoyueMotion.duration(
-      context,
-      const Duration(milliseconds: 280),
-    );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final double playedWidth = (width * playedRatio).clamp(0.0, width).toDouble();
-        final double bufferedWidth = (width * bufferedRatio).clamp(0.0, width).toDouble();
-        const thumbSize = 12.0;
-        final double thumbLeft = (playedWidth - thumbSize / 2)
-            .clamp(0.0, math.max(0.0, width - thumbSize))
-            .toDouble();
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: canSeek && width > 0
-              ? (details) =>
-                    onSeekFraction(details.localPosition.dx / width)
-              : null,
-          onHorizontalDragStart: canSeek && width > 0
-              ? (details) =>
-                    onDragFraction(details.localPosition.dx / width)
-              : null,
-          onHorizontalDragUpdate: canSeek && width > 0
-              ? (details) =>
-                    onDragFraction(details.localPosition.dx / width)
-              : null,
-          onHorizontalDragEnd: canSeek ? (_) => onDragEnd() : null,
-          onHorizontalDragCancel: canSeek ? onDragEnd : null,
-          child: SizedBox(
-            height: 16,
-            width: width,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              clipBehavior: Clip.none,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    width: width,
-                    height: 4,
-                    color: trackBg,
-                    child: Stack(
-                      children: [
-                        AnimatedContainer(
-                          duration: fillDuration,
-                          curve: Curves.easeOutCubic,
-                          width: bufferedWidth,
-                          height: 4,
-                          color: bufColor,
-                        ),
-                        AnimatedContainer(
-                          duration: fillDuration,
-                          curve: Curves.easeOutCubic,
-                          width: playedWidth,
-                          height: 4,
-                          color: fillColor,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                AnimatedPositioned(
-                  duration: fillDuration,
-                  curve: Curves.easeOutCubic,
-                  left: thumbLeft,
-                  top: (16 - thumbSize) / 2,
-                  child: AnimatedOpacity(
-                    opacity: active ? 1.0 : 0.0,
-                    duration: thumbDuration,
-                    curve: Curves.easeOut,
-                    child: AnimatedScale(
-                      scale: !active ? 0.0 : (dragging ? 1.18 : 1.0),
-                      duration: thumbDuration,
-                      curve: active && !dragging
-                          ? Curves.easeOutBack
-                          : Curves.easeOutCubic,
-                      child: Container(
-                        width: thumbSize,
-                        height: thumbSize,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: fillColor,
-                          boxShadow: inkMode
-                              ? null
-                              : const [
-                                  BoxShadow(
-                                    color: Color(0x38000000),
-                                    blurRadius: 4,
-                                    offset: Offset(0, 1),
-                                  ),
-                                ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }
