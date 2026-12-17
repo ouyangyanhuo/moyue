@@ -68,14 +68,13 @@ class ImageCompressionService {
     _preset = preset;
   }
 
-  /// 对单张图片按指定（或当前全局）档位执行压缩。
+  /// 按当前档位压缩单张图片。
   Future<CompressedImageResult> compress({
     required Uint8List bytes,
     required String extension,
-    MoyueImageCompressionPreset? presetOverride,
   }) async {
     final normalizedExt = _normalizeExtension(extension);
-    final activePreset = presetOverride ?? _preset;
+    final activePreset = _preset;
     final passthrough = CompressedImageResult(
       bytes: bytes,
       extension: normalizedExt,

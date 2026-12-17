@@ -26,7 +26,6 @@ class FeedRefreshProgress {
   const FeedRefreshProgress({
     required this.phase,
     this.fraction,
-    this.hasExactRatio = false,
     this.receivedBytes = 0,
     this.totalBytes,
   });
@@ -36,8 +35,6 @@ class FeedRefreshProgress {
   /// Null while indeterminate (connecting); 0.0..1.0 during download/parse/done.
   final double? fraction;
 
-  /// True when derived from an explicit HTTP `Content-Length` header.
-  final bool hasExactRatio;
   final int receivedBytes;
   final int? totalBytes;
 }
@@ -124,7 +121,6 @@ class RssService {
         FeedRefreshProgress(
           phase: FeedRefreshPhase.downloading,
           fraction: 0.08,
-          hasExactRatio: hasExact,
           receivedBytes: 0,
           totalBytes: hasExact ? contentLength : null,
         ),
@@ -170,7 +166,6 @@ class RssService {
             FeedRefreshProgress(
               phase: FeedRefreshPhase.downloading,
               fraction: clamped,
-              hasExactRatio: hasExact,
               receivedBytes: received,
               totalBytes: hasExact ? contentLength : null,
             ),
@@ -182,7 +177,6 @@ class RssService {
         FeedRefreshProgress(
           phase: FeedRefreshPhase.parsing,
           fraction: 0.94,
-          hasExactRatio: hasExact,
           receivedBytes: received,
           totalBytes: hasExact ? contentLength : null,
         ),

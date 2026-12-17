@@ -98,9 +98,7 @@ class _Packages extends DocumentPackageService {
 
 class _Backend implements MoyueStorageBackend {
   @override
-  Future<List<ReadingDocument>> loadDocuments({
-    bool includeContent = true,
-  }) async => [];
+  Future<List<ReadingDocument>> loadDocuments() async => const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

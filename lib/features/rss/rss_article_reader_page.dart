@@ -38,7 +38,6 @@ import 'package:moyue_application/widgets/stable_reader_image.dart';
 Route<void> rssArticleReaderRoute(
   BuildContext context,
   FeedArticle article, {
-  RssArticleExtractor? extractor,
   RssArticleCacheService? cache,
   MoyueStorageService? storage,
   http.Client? imageClient,
@@ -49,7 +48,6 @@ Route<void> rssArticleReaderRoute(
   allowSnapshotting: false,
   builder: (_) => RssArticleReaderPage(
     article: article,
-    extractor: extractor,
     cache: cache,
     storage: storage,
     imageClient: imageClient,

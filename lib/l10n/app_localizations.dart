@@ -194,12 +194,6 @@ abstract class AppLocalizations {
   /// **'Forward 10 seconds'**
   String get forward10s;
 
-  /// No description provided for @playingInFloatingWindow.
-  ///
-  /// In en, this message translates to:
-  /// **'Playing in floating window'**
-  String get playingInFloatingWindow;
-
   /// No description provided for @tuckFloatingPlayer.
   ///
   /// In en, this message translates to:
@@ -3092,12 +3086,6 @@ abstract class AppLocalizations {
   /// **'Drag to the bottom bar to move or delete'**
   String get guideHomeSelectHintLeft;
 
-  /// No description provided for @guideHomeSelectHintRight.
-  ///
-  /// In en, this message translates to:
-  /// **''**
-  String get guideHomeSelectHintRight;
-
   /// No description provided for @guideHomeDragTitle.
   ///
   /// In en, this message translates to:
@@ -3121,12 +3109,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Move in'**
   String get guideHomeDragDropBadge;
-
-  /// No description provided for @guideHomeDragArrowHint.
-  ///
-  /// In en, this message translates to:
-  /// **''**
-  String get guideHomeDragArrowHint;
 
   /// No description provided for @guideHomeDragSampleBook.
   ///

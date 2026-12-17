@@ -1,12 +1,9 @@
 import 'dart:io';
 
-/// Creates a chunked native C zlib compression sink feeding [output].
-Sink<List<int>> createZlibChunkedSink(
-  void Function(List<int> chunk) onData, {
-  int level = 4,
-}) {
+/// Creates a chunked native C zlib compression sink feeding [onData].
+Sink<List<int>> createZlibChunkedSink(void Function(List<int> chunk) onData) {
   final receiver = _CallbackByteSink(onData);
-  return ZLibEncoder(level: level).startChunkedConversion(receiver);
+  return ZLibEncoder(level: 4).startChunkedConversion(receiver);
 }
 
 class _CallbackByteSink implements Sink<List<int>> {

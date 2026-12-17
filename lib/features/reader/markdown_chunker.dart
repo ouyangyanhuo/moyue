@@ -116,7 +116,7 @@ class MarkdownChunkDocument {
 /// Splits [source] into lazily-renderable top-level Markdown chunks in O(N)
 /// without running a full Markdown AST parse.
 ///
-/// - Short documents (`< minSplitChars`) stay a single chunk.
+/// - Documents shorter than [markdownChunkMinimumLength] stay in one chunk.
 /// - Fenced code blocks (` ``` ` / `~~~`), display math blocks (`$$`), lists,
 ///   blockquotes, and contiguous tables are never split mid-block.
 /// - Document-level reference link definitions (`[id]: url`) are preserved and
@@ -124,9 +124,8 @@ class MarkdownChunkDocument {
 MarkdownChunkDocument splitMarkdownIntoChunks(
   String source, {
   int targetChunkChars = 480,
-  int minSplitChars = markdownChunkMinimumLength,
 }) {
-  if (source.isEmpty || source.length < minSplitChars) {
+  if (source.length < markdownChunkMinimumLength) {
     return MarkdownChunkDocument(
       chunks: [
         MarkdownChunk(

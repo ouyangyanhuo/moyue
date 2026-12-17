@@ -66,12 +66,12 @@ class MoyueCodeThemeRegistry {
     return List.unmodifiable(_themes.values);
   }
 
-  static void register(MoyueCodeThemeDefinition theme, {bool replace = false}) {
+  static void register(MoyueCodeThemeDefinition theme) {
     _ensureBuiltIns();
     if (theme.id.trim().isEmpty) {
       throw ArgumentError.value(theme.id, 'theme.id', 'must not be empty');
     }
-    if (!replace && _themes.containsKey(theme.id)) {
+    if (_themes.containsKey(theme.id)) {
       throw StateError('Code theme "${theme.id}" is already registered.');
     }
     _themes[theme.id] = theme;

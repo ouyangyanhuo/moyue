@@ -10,14 +10,14 @@ import 'package:moyue_application/services/png_zlib_sink_stub.dart'
 /// 峰值内存仅占用单片画布与压缩后 PNG 字节，不会为整篇长文分配整张解码位图，
 /// 从而突破 GPU 单纹理高度限制并在超长文档导出时保持高分辨率锐利文字。
 class PngVerticalStitcher {
-  PngVerticalStitcher({required this.width, int compressionLevel = 4})
+  PngVerticalStitcher({required this.width})
     : assert(width > 0) {
     // PNG 8-byte signature
     _output.add(_pngSignature);
     // Placeholder IHDR chunk (height patched in finish() once all slices land).
     _ihdrChunkOffset = _output.length;
     _output.add(_buildIhdrChunk(width: width, height: 0));
-    _zlibSink = createZlibChunkedSink(_writeIdatChunk, level: compressionLevel);
+    _zlibSink = createZlibChunkedSink(_writeIdatChunk);
   }
 
   static const List<int> _pngSignature = <int>[

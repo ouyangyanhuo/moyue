@@ -23,7 +23,6 @@ class MoyueFloatingMediaSession {
     required this.title,
     required this.player,
     this.videoController,
-    this.returnAnchor,
   });
 
   final String mediaKey;

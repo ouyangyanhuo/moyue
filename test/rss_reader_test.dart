@@ -807,7 +807,6 @@ void main() {
         const FeedRefreshProgress(
           phase: FeedRefreshPhase.downloading,
           fraction: 0.91,
-          hasExactRatio: true,
           receivedBytes: 116 * 1024,
           totalBytes: 128 * 1024,
         ),

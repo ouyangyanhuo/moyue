@@ -3,16 +3,13 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart' as archive;
 
 /// Web fallback chunked sink buffering raw scanlines and compressing on close.
-Sink<List<int>> createZlibChunkedSink(
-  void Function(List<int> chunk) onData, {
-  int level = 4,
-}) => _BufferedArchiveZlibSink(onData, level: level);
+Sink<List<int>> createZlibChunkedSink(void Function(List<int> chunk) onData) =>
+    _BufferedArchiveZlibSink(onData);
 
 class _BufferedArchiveZlibSink implements Sink<List<int>> {
-  _BufferedArchiveZlibSink(this._onData, {required this.level});
+  _BufferedArchiveZlibSink(this._onData);
 
   final void Function(List<int> chunk) _onData;
-  final int level;
   final BytesBuilder _buffer = BytesBuilder(copy: false);
 
   @override
@@ -24,7 +21,7 @@ class _BufferedArchiveZlibSink implements Sink<List<int>> {
   void close() {
     final encoded = archive.ZLibEncoder().encodeBytes(
       _buffer.takeBytes(),
-      level: level,
+      level: 4,
     );
     if (encoded.isNotEmpty) _onData(encoded);
   }

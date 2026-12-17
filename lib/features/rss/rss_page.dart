@@ -14,7 +14,6 @@ import 'package:moyue_application/features/rss/rss_feed_articles_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/feed_icon_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
-import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
@@ -28,7 +27,6 @@ class RssPage extends StatefulWidget {
   const RssPage({
     this.initialSources = const [],
     this.rssService,
-    this.articleExtractor,
     this.storage,
     this.iconService,
     this.autoRefresh = true,
@@ -47,7 +45,6 @@ class RssPage extends StatefulWidget {
 
   final List<FeedSource> initialSources;
   final RssService? rssService;
-  final RssArticleExtractor? articleExtractor;
   final MoyueStorageService? storage;
   final FeedIconService? iconService;
   final bool autoRefresh;
@@ -921,7 +918,6 @@ class RssPageState extends State<RssPage>
       rssArticleReaderRoute(
         navContext,
         article,
-        extractor: widget.articleExtractor,
         storage: _storage,
         titleHeroTag: heroTag,
       ),

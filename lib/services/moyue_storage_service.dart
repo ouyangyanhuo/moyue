@@ -159,7 +159,7 @@ class MoyueStorageService extends ChangeNotifier {
   Future<List<ReadingDocument>> _loadDocumentIndex() async {
     final results = await Future.wait<List<ReadingDocument>>([
       _packages.loadDocuments(includeContent: false),
-      _backend.loadDocuments(includeContent: false),
+      _backend.loadDocuments(),
     ]);
     return [...results[0], ...results[1]]..sort((a, b) {
       final ao = a.sortOrder;

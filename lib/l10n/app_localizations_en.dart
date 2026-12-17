@@ -58,9 +58,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get forward10s => 'Forward 10 seconds';
 
   @override
-  String get playingInFloatingWindow => 'Playing in floating window';
-
-  @override
   String get tuckFloatingPlayer => 'Tuck to edge';
 
   @override
@@ -1699,9 +1696,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Drag to the bottom bar to move or delete';
 
   @override
-  String get guideHomeSelectHintRight => '';
-
-  @override
   String get guideHomeDragTitle => 'Drag to organize';
 
   @override
@@ -1713,9 +1707,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get guideHomeDragDropBadge => 'Move in';
-
-  @override
-  String get guideHomeDragArrowHint => '';
 
   @override
   String get guideHomeDragSampleBook => 'Walden';

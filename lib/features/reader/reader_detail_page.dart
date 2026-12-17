@@ -1318,7 +1318,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                         final shareSlot = useWebView ? 1 : 3;
                                         return _ReaderToolbar(
                                           showTextControls: !useWebView,
-                                          textControlsEnabled: true,
                                           onTableOfContents: () =>
                                               _showTableOfContents(
                                                 ModalRoute.of(context),
@@ -2395,7 +2394,6 @@ class _InkReaderToolbar extends StatelessWidget {
 class _ReaderToolbar extends StatelessWidget {
   const _ReaderToolbar({
     required this.showTextControls,
-    required this.textControlsEnabled,
     required this.onTableOfContents,
     required this.onDecreaseText,
     required this.onIncreaseText,
@@ -2407,7 +2405,6 @@ class _ReaderToolbar extends StatelessWidget {
   });
 
   final bool showTextControls;
-  final bool textControlsEnabled;
   final VoidCallback onTableOfContents;
   final VoidCallback onDecreaseText;
   final VoidCallback onIncreaseText;
@@ -2431,13 +2428,13 @@ class _ReaderToolbar extends StatelessWidget {
         MoyueGlassGroupAction(
           icon: const Icon(Icons.text_decrease_rounded),
           semanticLabel: l10n.decreaseFontSize,
-          onPressed: textControlsEnabled ? onDecreaseText : null,
+          onPressed: onDecreaseText,
           foregroundColor: decreaseForegroundColor,
         ),
         MoyueGlassGroupAction(
           icon: const Icon(Icons.text_increase_rounded),
           semanticLabel: l10n.increaseFontSize,
-          onPressed: textControlsEnabled ? onIncreaseText : null,
+          onPressed: onIncreaseText,
           foregroundColor: increaseForegroundColor,
         ),
       ],

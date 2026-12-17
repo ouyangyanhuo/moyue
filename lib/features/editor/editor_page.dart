@@ -2603,7 +2603,6 @@ class _FormatBarState extends State<_FormatBar> {
             label: label,
             color: colors.onSurface,
             width: 42,
-            lensSize: 36,
             active: activeStyles.contains(style),
             enabled: style != MdStyle.image || !widget.importingImage,
             onTap: style == MdStyle.image
@@ -2677,7 +2676,6 @@ class _FormatBarState extends State<_FormatBar> {
                   label: l10n.hideKeyboard,
                   color: colors.onSurface,
                   width: 44,
-                  lensSize: 36,
                   onTap: widget.onHideKeyboard!,
                 ),
               ],
@@ -2729,7 +2727,6 @@ class _FormatBarGlassAction extends StatefulWidget {
     required this.color,
     required this.onTap,
     this.width = 42,
-    this.lensSize = 36,
     this.active = false,
     this.enabled = true,
   });
@@ -2739,7 +2736,6 @@ class _FormatBarGlassAction extends StatefulWidget {
   final Color color;
   final VoidCallback onTap;
   final double width;
-  final double lensSize;
   final bool active;
   final bool enabled;
 
@@ -2763,7 +2759,8 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
         ? widget.color.withValues(alpha: 0.38)
         : widget.color;
     final highlighted = widget.active || _pressed;
-    final lensRadius = widget.lensSize / 2;
+    const lensSize = 36.0;
+    const lensRadius = lensSize / 2;
     final BoxDecoration decoration;
     if (!highlighted) {
       decoration = BoxDecoration(borderRadius: BorderRadius.circular(lensRadius));
@@ -2841,8 +2838,8 @@ class _FormatBarGlassActionState extends State<_FormatBarGlassAction> {
               child: AnimatedContainer(
                 duration: Duration(milliseconds: reduced ? 60 : 140),
                 curve: Curves.easeOutCubic,
-                width: widget.lensSize,
-                height: widget.lensSize,
+                width: lensSize,
+                height: lensSize,
                 decoration: decoration,
                 child: AnimatedScale(
                   scale: _pressed && !reduced ? 1.12 : 1.0,

@@ -29,24 +29,18 @@ class MoyueInkTheme extends ThemeExtension<MoyueInkTheme> {
   const MoyueInkTheme({
     required this.enabled,
     required this.paper,
-    required this.ink,
-    required this.mutedInk,
     required this.grayRamp,
     required this.textureOpacity,
   });
 
   final bool enabled;
   final Color paper;
-  final Color ink;
-  final Color mutedInk;
   final List<Color> grayRamp;
   final double textureOpacity;
 
   static const disabled = MoyueInkTheme(
     enabled: false,
     paper: Colors.transparent,
-    ink: Colors.transparent,
-    mutedInk: Colors.transparent,
     grayRamp: <Color>[],
     textureOpacity: 0,
   );
@@ -55,15 +49,11 @@ class MoyueInkTheme extends ThemeExtension<MoyueInkTheme> {
   MoyueInkTheme copyWith({
     bool? enabled,
     Color? paper,
-    Color? ink,
-    Color? mutedInk,
     List<Color>? grayRamp,
     double? textureOpacity,
   }) => MoyueInkTheme(
     enabled: enabled ?? this.enabled,
     paper: paper ?? this.paper,
-    ink: ink ?? this.ink,
-    mutedInk: mutedInk ?? this.mutedInk,
     grayRamp: grayRamp ?? this.grayRamp,
     textureOpacity: textureOpacity ?? this.textureOpacity,
   );
@@ -253,8 +243,6 @@ ThemeData buildMoyueTheme({
         MoyueInkTheme(
           enabled: true,
           paper: scheme.surface,
-          ink: scheme.onSurface,
-          mutedInk: scheme.onSurfaceVariant,
           grayRamp: moyueInkGrayRamp,
           textureOpacity: dark ? 0.11 : 0.15,
         )

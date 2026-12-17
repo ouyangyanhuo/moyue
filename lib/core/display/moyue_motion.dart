@@ -33,19 +33,14 @@ abstract final class MoyueMotion {
   static bool isInkModeOf(BuildContext context) =>
       DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
 
-  /// Scales [mobileDuration] to 2/3 on desktop (and shorter on keyboard).
+  /// Scales [mobileDuration] to 2/3 on desktop.
   /// Returns [Duration.zero] under reduced motion or Ink Mode.
-  static Duration duration(
-    BuildContext context,
-    Duration mobileDuration, {
-    bool keyboard = false,
-  }) {
+  static Duration duration(BuildContext context, Duration mobileDuration) {
     if (moyueReduceMotionOf(context)) {
       return Duration.zero;
     }
     var ms = mobileDuration.inMilliseconds.toDouble();
     if (isDesktopPlatform) ms *= 2 / 3;
-    if (keyboard) ms *= 0.75;
     return Duration(milliseconds: ms.round().clamp(1, 2000));
   }
 }

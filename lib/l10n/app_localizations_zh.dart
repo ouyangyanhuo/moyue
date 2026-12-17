@@ -58,9 +58,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get forward10s => '前进 10 秒';
 
   @override
-  String get playingInFloatingWindow => '正在悬浮窗中播放';
-
-  @override
   String get tuckFloatingPlayer => '贴边收起';
 
   @override
@@ -1611,9 +1608,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get guideHomeSelectHintLeft => '拖到屏幕底部可移动或删除';
 
   @override
-  String get guideHomeSelectHintRight => '';
-
-  @override
   String get guideHomeDragTitle => '拖动整理';
 
   @override
@@ -1624,9 +1618,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get guideHomeDragDropBadge => '移入';
-
-  @override
-  String get guideHomeDragArrowHint => '';
 
   @override
   String get guideHomeDragSampleBook => '瓦尔登湖';
