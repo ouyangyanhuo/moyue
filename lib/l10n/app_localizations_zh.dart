@@ -58,6 +58,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get forward10s => '前进 10 秒';
 
   @override
+  String get playingInFloatingWindow => '正在悬浮窗中播放';
+
+  @override
+  String get tuckFloatingPlayer => '贴边收起';
+
+  @override
+  String get expandFloatingPlayer => '展开浮窗';
+
+  @override
+  String get jumpToMediaPosition => '回到正文位置';
+
+  @override
+  String get closeFloatingPlayer => '关闭浮窗';
+
+  @override
   String get mediaPlaybackFailed => '无法播放，请检查网络或文件格式';
 
   @override

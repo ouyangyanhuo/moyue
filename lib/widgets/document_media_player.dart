@@ -13,6 +13,7 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
+import 'package:moyue_application/widgets/floating_media_overlay.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
@@ -279,10 +280,15 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
   Player? _player;
   VideoController? _video;
   StreamSubscription<String>? _errors;
+  MoyueFloatingMediaController? _host;
+  ScrollPosition? _scrollPosition;
   int _generation = 0;
   int _thumbnailGeneration = 0;
   Uint8List? _thumbnailBytes;
   _Status _status = _Status.idle;
+
+  String get _mediaKey =>
+      '${widget.kind.name}|${widget.sources.join('|')}|${widget.title ?? ''}';
 
   @override
   bool get wantKeepAlive => _active == this;
@@ -294,6 +300,95 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextHost = MoyueFloatingMediaScope.maybeOf(context);
+    if (_host != nextHost) {
+      _host?.removeListener(_onHostChanged);
+      _host?.detachInline(_mediaKey, context);
+      _host = nextHost;
+      _host?.addListener(_onHostChanged);
+      _tryReattachFromHost();
+    }
+    final nextScroll = Scrollable.maybeOf(context)?.position;
+    if (_scrollPosition != nextScroll) {
+      _scrollPosition?.removeListener(_updateInlineVisibility);
+      _scrollPosition = nextScroll;
+      _scrollPosition?.addListener(_updateInlineVisibility);
+    }
+  }
+
+  void _tryReattachFromHost() {
+    final host = _host;
+    if (host == null) return;
+    final existing = host.attachInline(
+      _mediaKey,
+      inlineContext: context,
+      onClosed: _handleHostClosed,
+    );
+    if (existing != null) {
+      _player = existing.player;
+      _video = existing.videoController;
+      _status = _Status.ready;
+      _active = this;
+      updateKeepAlive();
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _updateInlineVisibility(),
+      );
+    }
+  }
+
+  void _onHostChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _handleHostClosed() {
+    if (!mounted) return;
+    _generation++;
+    if (_active == this) _active = null;
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_errors?.cancel());
+    _errors = null;
+    _player = null;
+    _video = null;
+    setState(() => _status = _Status.idle);
+    updateKeepAlive();
+  }
+
+  void _updateInlineVisibility() {
+    if (!mounted) return;
+    final host = _host;
+    if (host == null || !host.isSessionKey(_mediaKey)) return;
+    // Keep inlineVisible untouched when a fullscreen route sits above us.
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+    final height = renderObject.size.height;
+    if (height <= 0) return;
+    final top = renderObject.localToGlobal(Offset.zero).dy;
+    final bottom = top + height;
+    final media = MediaQuery.of(context);
+    final visibleTop = media.padding.top + 8;
+    final visibleBottom = media.size.height - media.padding.bottom - 8;
+    final overlap =
+        (math.min(bottom, visibleBottom) - math.max(top, visibleTop)).clamp(
+          0.0,
+          height,
+        );
+    if (host.inlineVisible) {
+      if (overlap <= height * 0.08) {
+        host.setInlineVisible(_mediaKey, false);
+      }
+    } else {
+      if (overlap >= height * 0.30) {
+        host.setInlineVisible(_mediaKey, true);
+      }
+    }
+  }
+
+  @override
   void didUpdateWidget(DocumentMediaPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.kind != widget.kind ||
@@ -301,7 +396,7 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
         oldWidget.poster != widget.poster) {
       if (oldWidget.kind != widget.kind ||
           !listEquals(oldWidget.sources, widget.sources)) {
-        _release();
+        _release(disposeHostedSession: true);
         _status = _Status.idle;
         updateKeepAlive();
       }
@@ -386,19 +481,33 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
 
   @override
   void dispose() {
-    _release();
+    _scrollPosition?.removeListener(_updateInlineVisibility);
+    _scrollPosition = null;
+    _host?.removeListener(_onHostChanged);
+    _release(disposeHostedSession: false);
+    _host = null;
     super.dispose();
   }
 
-  void _release() {
+  void _release({required bool disposeHostedSession}) {
     _generation++;
     if (_active == this) _active = null;
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_errors?.cancel());
     _errors = null;
+    final host = _host;
+    final hosted = host != null && host.isSessionKey(_mediaKey);
     final player = _player;
     _player = null;
     _video = null;
+    if (hosted) {
+      if (disposeHostedSession) {
+        unawaited(host.closeSession(notifyInline: false));
+      } else {
+        host.detachInline(_mediaKey, context);
+      }
+      return;
+    }
     if (player != null) {
       _closing = player
           .dispose()
@@ -410,7 +519,7 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
   }
 
   void _stop([_Status status = _Status.idle]) {
-    _release();
+    _release(disposeHostedSession: true);
     setState(() => _status = status);
     updateKeepAlive();
   }
@@ -490,6 +599,9 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
         ? explicitArtist
         : context.l10n.appName;
     _active?._stop();
+    if (_host != null && _host!.session != null && !_host!.isSessionKey(_mediaKey)) {
+      unawaited(_host!.closeSession());
+    }
     _active = this;
     WidgetsBinding.instance.addObserver(this);
     final generation = ++_generation;
@@ -497,6 +609,7 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
     updateKeepAlive();
     try {
       if (_closing != null) await _closing;
+      if (_host?.pendingDisposal != null) await _host!.pendingDisposal;
       if (generation != _generation) return;
       final media = await _resolve(generation);
       if (generation != _generation) return;
@@ -538,7 +651,28 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
         if (generation != _generation) return;
         await player.open(source);
       }
-      if (generation == _generation) setState(() => _status = _Status.ready);
+      if (generation == _generation) {
+        final host = _host;
+        if (host != null && mounted) {
+          await host.activateSession(
+            MoyueFloatingMediaSession(
+              mediaKey: _mediaKey,
+              kind: widget.kind,
+              title: resolvedTitle,
+              player: player,
+              videoController: _video,
+            ),
+            inlineContext: context,
+            onClosed: _handleHostClosed,
+          );
+        }
+        if (generation == _generation && mounted) {
+          setState(() => _status = _Status.ready);
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _updateInlineVisibility(),
+          );
+        }
+      }
     } on Object {
       if (generation == _generation) _stop(_Status.failed);
     }
@@ -641,6 +775,9 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
         ),
       );
     } else if (_video case final controller?) {
+      // Keep the inline Video mounted seamlessly while the floating PiP slides
+      // in or out: both reference the same single Flutter Texture(textureId),
+      // preventing any 1-2 frame blank/black flicker across the viewport boundary.
       content = Video(
         controller: controller,
         pauseUponEnteringBackgroundMode: false,

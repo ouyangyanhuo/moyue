@@ -35,6 +35,7 @@ import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
+import 'package:moyue_application/widgets/floating_media_overlay.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
@@ -1019,9 +1020,13 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         child: Scaffold(
           backgroundColor: readerSurface,
           resizeToAvoidBottomInset: false,
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
+          body: MoyueFloatingMediaHost(
+            onCaptureReturnAnchor: _captureFloatingMediaReturnAnchor,
+            onJumpToReturnAnchor: _jumpToFloatingMediaReturnAnchor,
+            onInteraction: _suppressChromeToggle,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
               if (inkBookLayout) ...[
                 Positioned.fill(
                   child: ColoredBox(color: readerSurface, child: readerContent),
@@ -1381,9 +1386,47 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               ),
             ],
           ),
+          ),
         ),
       ),
     );
+  }
+
+  Object? _captureFloatingMediaReturnAnchor() {
+    final chunked = _chunkedMarkdownKey.currentState?.captureAnchor();
+    if (chunked != null) return chunked;
+    if (_scrollController.hasClients) return _scrollController.offset;
+    return null;
+  }
+
+  Future<void> _jumpToFloatingMediaReturnAnchor(Object? anchor) async {
+    if (anchor is MarkdownReadingAnchor) {
+      _chunkedMarkdownKey.currentState?.jumpToSection(
+        anchor.sectionIndex,
+        sectionOffset: anchor.sectionOffset,
+      );
+      return;
+    }
+    if (anchor is double && _scrollController.hasClients) {
+      final position = _scrollController.position;
+      final target = anchor.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      final duration = moyueMotionDuration(
+        context,
+        const Duration(milliseconds: 340),
+      );
+      if (duration == Duration.zero) {
+        _scrollController.jumpTo(target);
+      } else {
+        await _scrollController.animateTo(
+          target,
+          duration: duration,
+          curve: Curves.easeOutCubic,
+        );
+      }
+    }
   }
 
   void _updateChromeBackdrop({bool? header, bool? toolbar}) {

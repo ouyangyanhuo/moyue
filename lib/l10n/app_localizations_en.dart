@@ -58,6 +58,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get forward10s => 'Forward 10 seconds';
 
   @override
+  String get playingInFloatingWindow => 'Playing in floating window';
+
+  @override
+  String get tuckFloatingPlayer => 'Tuck to edge';
+
+  @override
+  String get expandFloatingPlayer => 'Expand player';
+
+  @override
+  String get jumpToMediaPosition => 'Jump to position';
+
+  @override
+  String get closeFloatingPlayer => 'Close player';
+
+  @override
   String get mediaPlaybackFailed =>
       'Could not play. Check your connection or the file format.';
 

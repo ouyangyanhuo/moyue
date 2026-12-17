@@ -194,6 +194,36 @@ abstract class AppLocalizations {
   /// **'Forward 10 seconds'**
   String get forward10s;
 
+  /// No description provided for @playingInFloatingWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing in floating window'**
+  String get playingInFloatingWindow;
+
+  /// No description provided for @tuckFloatingPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Tuck to edge'**
+  String get tuckFloatingPlayer;
+
+  /// No description provided for @expandFloatingPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand player'**
+  String get expandFloatingPlayer;
+
+  /// No description provided for @jumpToMediaPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump to position'**
+  String get jumpToMediaPosition;
+
+  /// No description provided for @closeFloatingPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Close player'**
+  String get closeFloatingPlayer;
+
   /// No description provided for @mediaPlaybackFailed.
   ///
   /// In en, this message translates to:
