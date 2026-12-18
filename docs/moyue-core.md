@@ -1,6 +1,6 @@
 # 墨阅 C++ 核心库
 
-流式导入 ZIP 和 .moyue 时，后台 isolate 通过 Dart FFI 调用 C++ 处理 STORE 和 DEFLATE 条目。动态库按需加载，每个 isolate 独立缓存。导出、内存导入和 EPUB 阅读不受影响。
+本地文件导入和导出 ZIP、.moyue 时，后台 isolate 通过 Dart FFI 调用 C++ 处理 STORE 和 DEFLATE 条目。动态库按需加载，每个 isolate 独立缓存。纯内存编解码、Web 和 EPUB 阅读沿用现有实现。
 
 ## 解压流程
 
@@ -9,6 +9,22 @@
 3. `moyue_entry_close` 释放上下文。正常结束时返回长度、CRC32 和 32 字节 SHA-256，Dart 核对中央目录和本地头，再交给原有导入事务。异常时传空结果指针，临时目录仍由 Dart 清理。
 
 缺库、ABI 或符号不匹配时，STORE 和 DEFLATE 使用 Dart 回退。BZIP2 始终走 Dart。三种方法共用 archive 的限长解压，流式回退在文件写入时计算 CRC32 和 SHA-256。仅基准工具保留回读对照。原生解压报错后不会再解一次。
+
+## 导出流程
+
+1. `package_stream_io.dart` 在后台检查路径、重复名称、条目数、单文件和总大小，沿用原有媒体直存规则。磁盘文件只传路径和长度，`meta.json` 等内存条目复制到 FFI Arena。所有输入在工作线程退出后统一释放。
+2. `archive_writer.cpp` 按原顺序把连续的 DEFLATE 条目分批。每批按 zlib `deflateBound` 预留的压缩结果合计最多 16 MiB。这个上限不含输入、线程缓冲区、zlib 状态和目录。单个条目独占一批或超过预算时，按 64 KiB 流式写入并回填本地头。STORE 直接复制。
+3. 每个线程独立读取文件、计算 CRC32 和压缩。调用线程参与计算，等本批工作线程退出后按登记顺序写入，最后写中央目录。使用 ZIP32、UTF-8 文件名、裸 DEFLATE 级别 1。ZIP 条目日期固定为 1980-01-01，文档时间仍由 `meta.json` 保存。
+4. Windows 测试中单独调用 zlib 也出现过成功返回但解压内容错误的情况。因此 Windows 在压缩线程内同步解码输出块，核对长度和 CRC32。校验失败、文件长度变化、读写错误或最终 ZIP 超限都会终止导出。外层清理整个临时目录。只有库、ABI 或写入符号不可用时才走 Dart 回退。
+
+自动模式统计小于 16 MiB 的 DEFLATE 条目。按下表从上到下选择线程数，受硬件并发数、实际条目数和每批大小限制。最多创建三个额外线程，单个文件内部不拆流。少于 64 项且压缩上界之和低于 128 KiB 的小批次直接顺序执行。
+
+| 首个满足的条件 | 线程上限，含调用线程 |
+| --- | ---: |
+| 合计超过 16 MiB | 4 |
+| 合计超过 8 MiB 或至少 1024 项 | 3 |
+| 合计超过 2 MiB | 2 |
+| 其他 | 1 |
 
 ## 构建
 
@@ -28,7 +44,7 @@ cmake --build build/core-host --config Release
 Linux 下运行
 
 ```sh
-flutter test test/moyue_core_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
+flutter test test/moyue_core_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
 ```
 
 Windows PowerShell 下运行
@@ -36,7 +52,7 @@ Windows PowerShell 下运行
 ```powershell
 $dll = Get-ChildItem build/core-host -Recurse -Filter moyue_core.dll | Select-Object -First 1
 if (!$dll) { throw "找不到 moyue_core.dll" }
-flutter test test/moyue_core_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
+flutter test test/moyue_core_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
 ```
 
 不传测试路径时仍可测试 Dart 回退。发布工作流在 Linux 上验证真实 FFI 调用，并检查分包和通用 APK 的动态库。
@@ -45,7 +61,7 @@ flutter test test/moyue_core_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$(
 
 SHA-256 使用 [amosnier/sha-2](https://github.com/amosnier/sha-2) 的 C 实现，许可见 `native/moyue_core/third_party/sha256/LICENSE.md`。引入的 sha-256.c 和 sha-256.h 对应 Git blob 分别为 `51c491633571a2623bd3b2962a23d5ca44b56a02` 和 `18368e4d114499d0e9881b9a75df7aadc640dc8d`。
 
-### 首次基准结果
+### 导入基准结果
 
 在 Windows x64 上使用 Flutter 3.47.0 的测试进程与 MinGW Release 动态库，得到以下中位耗时（毫秒）。输入为合成数据，Dart 运行在测试环境中。手机端 Release 性能仍需单独测量。
 
@@ -57,8 +73,35 @@ SHA-256 使用 [amosnier/sha-2](https://github.com/amosnier/sha-2) 的 C 实现�
 | 64 MiB 文本和 64 MiB STORE | 2090 | 1911 | 942 |
 | 4096 个 128 字节文件 | 5608 | 2604 | 990 |
 
+### 导出基准
+
+沿用前面的构建方式和动态库路径，测试文件改成 `tool/archive_export_benchmark.dart`。例如在 PowerShell 中执行
+
+```powershell
+flutter test tool/archive_export_benchmark.dart -r expanded "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
+```
+
+每组用同一批磁盘文件并附加一份内存中的 `meta.json`。三轮轮换六种配置，记录中位毫秒和输出字节数。计时从导出预检到关闭 ZIP 文件，排除造数据、分享、CAS 检查和回读。每次计时后由 Dart 解压并逐项核对顺序、CRC32 与原文，校验失败将使测试失败。
+
+下表使用 Windows x64、Flutter 3.47.0 测试进程和 MinGW Release 动态库。为隔离本机 zlib 偶发校验失败的问题，六组测试进程均限定在 i9-14900HX 的逻辑处理器 16–31。应用不设置处理器亲和性。数据包含 Windows 压缩线程内的校验开销，手机端尚未实测。
+
+| 合成输入 | Dart | C++ 1 | 2 | 3 | 4 | 自动 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 单个 1 MiB | 14.0 | 15.9 | 14.8 | 16.1 | 16.3 | 14.2 |
+| 单个 32 MiB | 311.8 | 456.1 | 455.7 | 460.0 | 458.8 | 452.4 |
+| 32 × 1 MiB | 330.7 | 469.3 | 244.2 | 163.7 | 133.0 | 133.5 |
+| 128 × 512 KiB | 720.2 | 940.8 | 485.7 | 340.8 | 252.0 | 253.8 |
+| 64 MiB STORE | 105.0 | 114.0 | 117.4 | 117.8 | 112.8 | 117.2 |
+| 64 × 1 MiB 加 64 MiB STORE | 760.6 | 1050.1 | 588.5 | 432.8 | 363.4 | 357.6 |
+| 4095 × 128 字节加元数据 | 2178.1 | 1159.1 | 863.1 | 816.8 | 854.4 | 829.5 |
+| 16 × 1 MiB 高熵数据 | 430.2 | 439.0 | 246.8 | 171.1 | 142.1 | 139.5 |
+
+以 128 × 512 KiB 为例，自动模式吞吐量约 252 MiB/s，Dart 约 89 MiB/s。四线程相对 C++ 单线程加速 3.73 倍，并行效率约 93%。Dart 和自动模式的 ZIP 大小分别占输入的 33.38% 和 33.43%。单个大文件和纯 STORE 不受益于条目并行。
+
+本次另用 Windows `GetProcessTimes` 和每 5 ms 一次的 `ProcessInfo.currentRss` 采样。128 × 512 KiB 时 Dart 与自动模式的进程 CPU 时间中位数为 703 和 844 ms，进程 RSS 峰值中位数为 187 和 176 MiB。混合包分别为 781 和 953 ms、317 和 304 MiB。进程内存含测试框架和前一轮校验留存的堆空间，采样也可能漏掉瞬时峰值。多线程减少了等待时间，消耗的 CPU 时间可能增加。
+
 ## 扩展约定
 
-对外接口在 `native/moyue_core/include/moyue_core.h` 声明，Dart 绑定在 `lib/native/src/core_ffi.dart`。保持版本查询函数签名稳定。破坏兼容性时同步递增 C++ 版本返回值和 Dart 的 `supportedAbi`。新增可选函数须检查符号是否存在。
+对外接口在 `native/moyue_core/include/moyue_core.h` 声明。Dart 侧由 `lib/native/src/core_ffi.dart` 加载动态库，`archive.dart` 和 `archive_writer.dart` 分别绑定读写接口。保持版本查询函数签名稳定。破坏兼容性时同步递增 C++ 版本返回值和 Dart 的 `supportedAbi`。新增可选函数须检查符号是否存在。
 
 耗时调用放在后台 isolate 或原生工作线程。跨边界使用 C 类型，明确缓冲区长度、所有权和释放方式，避免 C++ 异常跨越 FFI。

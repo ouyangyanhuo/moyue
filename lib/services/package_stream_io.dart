@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/files/document_failure.dart';
 import '../native/archive.dart';
+import '../native/archive_writer.dart';
 import 'package_archive_codec.dart';
 import 'package_payload.dart';
 import 'storage/package_file_store_base.dart';
@@ -14,14 +15,15 @@ import 'storage/package_file_store_base.dart';
 const _limits = PackageArchiveLimits();
 
 class _ExportFile extends OutputFileStream {
-  _ExportFile(String path)
+  final int limit;
+  _ExportFile(String path, this.limit)
     : super.withFileHandle(
         FileHandle(path, mode: FileAccess.write),
         bufferSize: 64 * 1024,
       );
 
   void _check(int extra) {
-    if (length + extra <= _limits.compressedBytes) return;
+    if (length + extra <= limit) return;
     throw const DocumentFailure(
       DocumentFailureReason.exportTooLarge,
       '文档包超过安全大小限制',
@@ -267,41 +269,74 @@ String _export((Map<String, String>, Map<String, Uint8List>, String) request) {
   final folder = cache.createTempSync('share-');
   final target = p.join(folder.path, p.basename(name));
   try {
-    final output = _ExportFile(target);
-    try {
-      final encoder = ZipEncoder()..startEncode(output);
-      var size = 0, count = 0;
-      for (final key in [...paths.keys, ...bytes.keys]) {
-        final safe = PackageArchiveCodec.safePath(key);
-        final stream = paths.containsKey(key)
-            ? InputFileStream(paths[key]!)
-            : InputMemoryStream(bytes[key]!);
-        try {
-          size += stream.length;
-          if (++count > _limits.entries ||
-              stream.length > _limits.fileBytes ||
-              size > _limits.totalBytes) {
-            throw const DocumentFailure(
-              DocumentFailureReason.exportTooLarge,
-              '文档包超过安全大小限制',
-            );
-          }
-          final entry = ArchiveFile.stream(safe, stream);
-          if (PackageArchiveCodec.shouldStoreUncompressed(safe)) {
-            entry.compression = CompressionType.none;
-          }
-          encoder.add(entry, autoClose: false);
-        } finally {
-          stream.closeSync();
-        }
-      }
-      encoder.endEncode();
-    } finally {
-      output.closeSync();
-    }
+    writePackageArchive(target, paths, bytes);
     return target;
   } on Object {
     folder.deleteSync(recursive: true);
     rethrow;
+  }
+}
+
+// null 供基准工具强制使用 Dart，0 采用原生自动调度。
+void writePackageArchive(
+  String target,
+  Map<String, String> paths,
+  Map<String, Uint8List> bytes, {
+  int? threads = 0,
+  PackageArchiveLimits limits = _limits,
+}) {
+  var total = 0;
+  final entries = <ExportEntry>[];
+  final names = <String>{};
+  for (final key in [...paths.keys, ...bytes.keys]) {
+    final name = PackageArchiveCodec.safePath(key);
+    if (!names.add(name.toLowerCase())) {
+      throw FormatException('压缩包包含重复路径：$name');
+    }
+    final path = paths[key];
+    final size = path == null ? bytes[key]!.length : File(path).lengthSync();
+    total += size;
+    if (entries.length >= limits.entries ||
+        size > limits.fileBytes ||
+        total > limits.totalBytes) {
+      throw const DocumentFailure(
+        DocumentFailureReason.exportTooLarge,
+        '文档包超过安全大小限制',
+      );
+    }
+    entries.add((
+      name: name,
+      path: path,
+      bytes: bytes[key],
+      size: size,
+      store: PackageArchiveCodec.shouldStoreUncompressed(name),
+    ));
+  }
+  if (threads != null && nativeWriterAvailable) {
+    writeNativeArchive(target, entries, limits.compressedBytes, threads);
+    return;
+  }
+
+  final output = _ExportFile(target, limits.compressedBytes);
+  try {
+    final encoder = ZipEncoder()..startEncode(output);
+    for (final item in entries) {
+      final stream = item.path != null
+          ? InputFileStream(item.path!)
+          : InputMemoryStream(item.bytes!);
+      try {
+        if (stream.length != item.size) {
+          throw const FileSystemException('导出期间文件大小发生变化');
+        }
+        final entry = ArchiveFile.stream(item.name, stream);
+        if (item.store) entry.compression = CompressionType.none;
+        encoder.add(entry, autoClose: false);
+      } finally {
+        stream.closeSync();
+      }
+    }
+    encoder.endEncode();
+  } finally {
+    output.closeSync();
   }
 }

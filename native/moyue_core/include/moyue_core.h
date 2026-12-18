@@ -35,7 +35,7 @@ typedef wchar_t MoyuePathChar;
 typedef char MoyuePathChar;
 #endif
 
-enum { MOYUE_OK, MOYUE_INVALID, MOYUE_TOO_LARGE, MOYUE_IO_ERROR };
+enum MoyueStatus { MOYUE_OK, MOYUE_INVALID, MOYUE_TOO_LARGE, MOYUE_IO_ERROR };
 
 // path 由 Dart 在暂存目录中生成。method 取 0（STORE）或 8（DEFLATE）。
 // 打开失败返回空指针。打开成功后，即使中途写入失败也要调用一次 close。
@@ -48,6 +48,20 @@ MOYUE_API int moyue_entry_write(MoyueEntry* entry, const uint8_t* data, uint32_t
 // 正常结束时写入 result，中途取消时传空指针。两种情况都会释放上下文，
 // 暂存文件的清理由 Dart 统一负责。
 MOYUE_API int moyue_entry_close(MoyueEntry* entry, MoyueDigest* result);
+
+// 每次导出创建一个上下文。所有字符串和内存输入由调用方保留至 run 返回。
+// name 为 UTF-8 包内路径，source 为磁盘路径。size 用于分批及检测源文件变化。
+typedef struct MoyueWriter MoyueWriter;
+MOYUE_API MoyueWriter* moyue_writer_open(const MoyuePathChar* path, uint32_t limit);
+MOYUE_API int moyue_writer_add_file(MoyueWriter* writer, const char* name,
+                                    const MoyuePathChar* source, uint32_t size,
+                                    uint32_t method);
+MOYUE_API int moyue_writer_add_bytes(MoyueWriter* writer, const char* name,
+                                     const uint8_t* data, uint32_t size,
+                                     uint32_t method);
+// 登记完毕后仅执行一次。0 自动调度，1～4 指定压缩线程上限（含调用线程）。
+MOYUE_API int moyue_writer_run(MoyueWriter* writer, uint32_t threads);
+MOYUE_API void moyue_writer_close(MoyueWriter* writer);
 #endif
 
 #ifdef __cplusplus
