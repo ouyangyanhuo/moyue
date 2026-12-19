@@ -36,7 +36,7 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
   });
 
-  testWidgets('短提示弹窗在手机两侧留 18，操作按钮靠右，宽屏限制行宽', (tester) async {
+  testWidgets('短提示弹窗整体上移并水平居中，手机两侧留 18，宽屏限制行宽', (tester) async {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
@@ -46,7 +46,8 @@ void main() {
       (320.0, Brightness.light, true),
       (1024.0, Brightness.light, false),
     ]) {
-      tester.view.physicalSize = Size(width, 800);
+      final height = width == 320 ? 480.0 : 800.0;
+      tester.view.physicalSize = Size(width, height);
       await tester.pumpWidget(
         MaterialApp(
           theme: buildMoyueTheme(
@@ -71,20 +72,25 @@ void main() {
       );
       final bounds = tester.getRect(card);
       expect(bounds.center.dx, width / 2);
+      final lift = height / 2 - bounds.center.dy;
+      expect(lift, closeTo((height - 48 - bounds.height) * 0.06, 0.01));
+      expect(bounds.top, greaterThanOrEqualTo(24));
       if (width < 420) {
         expect(bounds.left, 18);
       } else {
         expect(bounds.width, lessThanOrEqualTo(560));
       }
-      expect(tester.getRect(find.byType(FilledButton)).right, bounds.right - 20);
+      final button = tester.getRect(find.byType(FilledButton));
+      expect(button.right, bounds.right - 20);
       final title = tester.getRect(find.text('提示'));
       final body = tester.getRect(find.text('确认删除？'));
-      expect(title.top - bounds.top, 28);
+      expect(title.top - bounds.top, 24);
       expect(title.left - bounds.left, 20);
       expect(body.top - title.bottom, 10);
       expect(body.left - bounds.left, 20);
       expect(bounds.right - body.right, 20);
-      expect(bounds.bottom - tester.getRect(find.byType(FilledButton)).bottom, 24);
+      expect(button.top - body.bottom, 24);
+      expect(bounds.bottom - button.bottom, 16);
     }
   });
 

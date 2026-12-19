@@ -10,9 +10,9 @@ AlertDialog moyueAlertDialog({
   bool scrollable = false,
 }) => AlertDialog(
   icon: icon,
-  iconPadding: EdgeInsets.fromLTRB(20, 28, 20, title == null ? 0 : 16),
+  iconPadding: EdgeInsets.fromLTRB(20, 24, 20, title == null ? 0 : 16),
   title: title,
-  titlePadding: EdgeInsets.fromLTRB(20, icon == null ? 28 : 0, 20, 0),
+  titlePadding: EdgeInsets.fromLTRB(20, icon == null ? 24 : 0, 20, 0),
   content: content,
   contentPadding: EdgeInsets.fromLTRB(20, title == null ? 16 : 10, 20, 24),
   actions: actions,

@@ -306,6 +306,8 @@ ThemeData buildMoyueTheme({
       ),
     ),
     dialogTheme: DialogThemeData(
+      // Lift the dialog less when the keyboard or long content leaves little room.
+      alignment: const Alignment(0, -0.12),
       insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
       // Keep short prompts wide on phones and cap long lines on larger screens.
       constraints: const BoxConstraints(minWidth: 420, maxWidth: 560),
@@ -343,7 +345,7 @@ ThemeData buildMoyueTheme({
             ? const Color(0xFFA6AEA5)
             : const Color(0xFF5D645D),
       ),
-      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
     ),
     bottomSheetTheme: inkMode
         ? BottomSheetThemeData(
