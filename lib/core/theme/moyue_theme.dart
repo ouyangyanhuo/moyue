@@ -305,16 +305,46 @@ ThemeData buildMoyueTheme({
         ),
       ),
     ),
-    dialogTheme: inkMode
-        ? DialogThemeData(
-            elevation: 0,
-            backgroundColor: scheme.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
-              side: BorderSide(color: scheme.onSurface, width: 1),
-            ),
-          )
-        : null,
+    dialogTheme: DialogThemeData(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      // Keep short prompts wide on phones and cap long lines on larger screens.
+      constraints: const BoxConstraints(minWidth: 420, maxWidth: 560),
+      backgroundColor: inkMode
+          ? scheme.surface
+          : dark
+          ? const Color(0xFF222622)
+          : const Color(0xFFF4F4EE),
+      surfaceTintColor: Colors.transparent,
+      elevation: inkMode ? 0 : 6,
+      shadowColor: Colors.black.withValues(alpha: 0.16),
+      barrierColor: inkMode
+          ? moyueInkGrayRamp.first.withValues(alpha: 0.28)
+          : dark
+          ? Colors.black.withValues(alpha: 0.56)
+          : const Color(0xFF141714).withValues(alpha: 0.34),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 22),
+        side: BorderSide(
+          color: inkMode
+              ? scheme.onSurface
+              : scheme.onSurface.withValues(alpha: dark ? 0.13 : 0.12),
+        ),
+      ),
+      titleTextStyle: textTheme.titleLarge?.copyWith(
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+        height: 1.32,
+      ),
+      contentTextStyle: textTheme.bodyMedium?.copyWith(
+        fontSize: 14.5,
+        color: inkMode
+            ? scheme.onSurfaceVariant
+            : dark
+            ? const Color(0xFFA6AEA5)
+            : const Color(0xFF5D645D),
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+    ),
     bottomSheetTheme: inkMode
         ? BottomSheetThemeData(
             elevation: 0,

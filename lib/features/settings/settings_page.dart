@@ -9,6 +9,7 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/settings/app_update_prompt.dart';
 import 'package:moyue_application/features/settings/network_policy_page.dart';
@@ -147,7 +148,7 @@ class SettingsPageState extends State<SettingsPage> {
     final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => moyueAlertDialog(
         icon: const Icon(Icons.water_drop_outlined),
         title: Text(dialogContext.l10n.restartRequired),
         content: Text(dialogContext.l10n.inkModeRestartDescription),
@@ -214,7 +215,7 @@ class SettingsPageState extends State<SettingsPage> {
     }
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => moyueAlertDialog(
         title: Text(dialogContext.l10n.restartRequired),
         content: Text(dialogContext.l10n.restartRequiredDescription),
         actions: [
@@ -565,7 +566,7 @@ class SettingsPageState extends State<SettingsPage> {
         context: context,
         builder: (dialogContext) {
           final colors = Theme.of(dialogContext).colorScheme;
-          return AlertDialog(
+          return moyueAlertDialog(
             icon: Icon(Icons.warning_amber_rounded, color: colors.error),
             title: Text(title, textAlign: TextAlign.center),
             content: Text(message),
@@ -631,7 +632,7 @@ class SettingsPageState extends State<SettingsPage> {
     context: context,
     builder: (dialogContext) {
       final colors = Theme.of(dialogContext).colorScheme;
-      return AlertDialog(
+      return moyueAlertDialog(
         icon: Icon(
           succeeded ? Icons.check_circle_outline_rounded : Icons.error_outline,
           color: succeeded ? colors.primary : colors.error,
@@ -1566,7 +1567,7 @@ class _ColorWheelDialogState extends State<_ColorWheelDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => moyueAlertDialog(
     title: Text(context.l10n.customAppColor),
     content: SizedBox(
       width: 292,

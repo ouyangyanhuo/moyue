@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/services/app_update_service.dart';
 import 'package:moyue_application/services/app_version_service.dart';
 
@@ -82,7 +83,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         final release = result?.release;
         return PopScope(
           canPop: !loading && !requiredUpdate,
-          child: AlertDialog(
+          child: moyueAlertDialog(
             scrollable: true,
             title: Text(
               requiredUpdate ? l10n.updateRequiredTitle : l10n.checkForUpdates,

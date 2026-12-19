@@ -19,6 +19,7 @@ import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
+import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
@@ -33,6 +34,58 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
+  });
+
+  testWidgets('短提示弹窗在手机两侧留 18，操作按钮靠右，宽屏限制行宽', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    for (final (width, brightness, ink) in [
+      (375.0, Brightness.light, false),
+      (390.0, Brightness.dark, false),
+      (320.0, Brightness.light, true),
+      (1024.0, Brightness.light, false),
+    ]) {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMoyueTheme(
+            inkMode: ink,
+            brightness: brightness,
+            seedColor: MoyuePalette.moss,
+            fontFamily: MoyueFontFamily.system,
+          ),
+          home: moyueAlertDialog(
+            title: const Text('提示'),
+            content: const Text('确认删除？'),
+            actions: [
+              TextButton(onPressed: () {}, child: const Text('取消')),
+              FilledButton(onPressed: () {}, child: const Text('删除')),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byWidgetPredicate(
+        (w) => w is Material && w.type == MaterialType.card,
+      );
+      final bounds = tester.getRect(card);
+      expect(bounds.center.dx, width / 2);
+      if (width < 420) {
+        expect(bounds.left, 18);
+      } else {
+        expect(bounds.width, lessThanOrEqualTo(560));
+      }
+      expect(tester.getRect(find.byType(FilledButton)).right, bounds.right - 20);
+      final title = tester.getRect(find.text('提示'));
+      final body = tester.getRect(find.text('确认删除？'));
+      expect(title.top - bounds.top, 28);
+      expect(title.left - bounds.left, 20);
+      expect(body.top - title.bottom, 10);
+      expect(body.left - bounds.left, 20);
+      expect(bounds.right - body.right, 20);
+      expect(bounds.bottom - tester.getRect(find.byType(FilledButton)).bottom, 24);
+    }
   });
 
   testWidgets('嵌套目录里创建和导入时间独立显示，按文档 ID 更新进度', (tester) async {

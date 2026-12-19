@@ -14,6 +14,7 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
@@ -1691,7 +1692,7 @@ class LibraryPageState extends State<LibraryPage>
     try {
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => moyueAlertDialog(
           title: Text(context.l10n.deleteItemsQuestion(actions.length)),
           content: Text(context.l10n.deleteItemsWarning),
           actions: [
@@ -3091,7 +3092,7 @@ class _FolderPageState extends State<_FolderPage>
     try {
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => moyueAlertDialog(
           title: Text(context.l10n.deleteProjectsQuestion(actions.length)),
           content: Text(
             includesFolders

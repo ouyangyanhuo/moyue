@@ -3,6 +3,7 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 enum MoyueCreateAction { markdown, folder, import }
@@ -18,7 +19,7 @@ Future<String?> showNewFolderDialog(BuildContext context) {
         if (value.isNotEmpty) Navigator.pop(context, value);
       }
 
-      return AlertDialog(
+      return moyueAlertDialog(
         title: Text(l10n.newFolder),
         content: TextField(
           autofocus: true,
@@ -274,7 +275,7 @@ class _CreateMenuItems extends StatelessWidget {
 
 Future<void> _showImportHelp(BuildContext context) => showDialog<void>(
   context: context,
-  builder: (dialogContext) => AlertDialog(
+  builder: (dialogContext) => moyueAlertDialog(
     title: Text(context.l10n.supportedFiles),
     content: Text(context.l10n.supportedFilesDescription),
     actions: [

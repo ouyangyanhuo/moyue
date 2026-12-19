@@ -7,6 +7,7 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
@@ -1222,7 +1223,7 @@ class RssPageState extends State<RssPage>
     try {
       final confirmed = await showDialog<bool>(
         context: hostContext,
-        builder: (context) => AlertDialog(
+        builder: (context) => moyueAlertDialog(
           title: Text(
             context.l10n.deleteSubscriptionsQuestion(targets.length),
           ),

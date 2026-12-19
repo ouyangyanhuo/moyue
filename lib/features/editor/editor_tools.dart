@@ -668,7 +668,7 @@ class _FieldsDialogState extends State<_FieldsDialog> {
     final l = context.l10n;
     void submit([String? action]) =>
         Navigator.pop(context, [for (final c in inputs) c.text, ?action]);
-    return AlertDialog(
+    return moyueAlertDialog(
       scrollable: true,
       title: Text(widget.title),
       content: SizedBox(
