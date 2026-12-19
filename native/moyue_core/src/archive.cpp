@@ -83,7 +83,8 @@ int moyue_entry_write(MoyueEntry* entry, const uint8_t* data, uint32_t size) {
     if (status == Z_STREAM_END) {
       // Dart 已按条目切分输入，流结束后不应再有多余的压缩数据。
       entry->finished = true;
-      return stream.avail_in ? MOYUE_INVALID : MOYUE_OK;
+      if (stream.avail_in) return MOYUE_INVALID;
+      return MOYUE_OK;
     }
   } while (stream.avail_in || !stream.avail_out);
   return MOYUE_OK;
@@ -94,8 +95,10 @@ int moyue_entry_close(MoyueEntry* entry, MoyueDigest* result) {
   const bool complete = !entry->stream.state || entry->finished;
   if (entry->stream.state) inflateEnd(&entry->stream);
   // fclose 会刷出剩余数据。关闭成功后才返回摘要，交给 Dart 核对 ZIP 头。
-  int status = std::fclose(entry->file) == 0 ? MOYUE_OK : MOYUE_IO_ERROR;
-  if (result && status == MOYUE_OK) {
+  int status = MOYUE_OK;
+  if (std::fclose(entry->file) != 0) {
+    status = MOYUE_IO_ERROR;
+  } else if (result) {
     if (complete && entry->digest.size == entry->expected) {
       sha_256_close(&entry->sha);
       *result = entry->digest;
