@@ -2153,35 +2153,44 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final display = DisplayPreferencesScope.maybeOf(context);
     final inkMode = display?.isInkMode ?? false;
     final inkDark = Theme.of(context).brightness == Brightness.dark;
-    for (final source in sources) {
-      final bytes = await MoyueStorageService.instance.readLinkedResource(
-        _document,
-        source,
-      );
-      if (bytes == null) continue;
-      if (inkMode) {
-        final image = await InkImageProcessor.process(
-          bytes,
-          dark: inkDark,
-          maximumDimension: 2048,
+    try {
+      for (final source in sources) {
+        final bytes = await MoyueStorageService.instance.readLinkedResource(
+          _document,
+          source,
         );
-        if (image != null) result[source] = image;
-        continue;
+        if (bytes == null) continue;
+        if (inkMode) {
+          final image = await InkImageProcessor.process(
+            bytes,
+            dark: inkDark,
+            maximumDimension: 2048,
+          );
+          if (image == null) throw StateError('墨模式图片转换失败');
+          result[source] = image;
+          continue;
+        }
+        ui.Codec? codec;
+        try {
+          // Freeze animated GIF/WebP images at their first frame. Otherwise the
+          // animation continuously dirties the RepaintBoundary during capture.
+          codec = await ui.instantiateImageCodec(bytes);
+          final frame = await codec.getNextFrame();
+          result[source] = frame.image;
+        } on Object {
+          // Broken images keep a stable placeholder in the shared layout.
+        } finally {
+          codec?.dispose();
+        }
       }
-      ui.Codec? codec;
-      try {
-        // Freeze animated GIF/WebP images at their first frame. Otherwise the
-        // animation continuously dirties the RepaintBoundary during capture.
-        codec = await ui.instantiateImageCodec(bytes);
-        final frame = await codec.getNextFrame();
-        result[source] = frame.image;
-      } on Object {
-        // Broken images keep a stable placeholder in the shared layout.
-      } finally {
-        codec?.dispose();
+      return result;
+    } on Object {
+      // 尚未交给截图画布，加载中断时由这里释放已生成的图片。
+      for (final image in result.values) {
+        image.dispose();
       }
+      rethrow;
     }
-    return result;
   }
 
   void _message(String message) {

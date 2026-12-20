@@ -531,9 +531,12 @@ class _ImageLightboxState extends State<ImageLightbox>
     return FutureBuilder<ui.Image?>(
       future: _inkFuture,
       builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator.adaptive());
+        }
         final image = snapshot.data;
         if (image == null) {
-          return const Center(child: CircularProgressIndicator.adaptive());
+          return Center(child: Text(context.l10n.rssImageLoadFailed));
         }
         return RawImage(image: image, fit: BoxFit.contain);
       },

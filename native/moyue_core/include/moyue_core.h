@@ -16,6 +16,13 @@ extern "C" {
 // Dart 加载动态库时检查此版本。只有旧接口不再兼容时才递增。
 MOYUE_API uint32_t moyue_core_abi_version(void);
 
+enum MoyueStatus { MOYUE_OK, MOYUE_INVALID, MOYUE_TOO_LARGE, MOYUE_IO_ERROR, MOYUE_NO_MEMORY };
+
+// pixels 是连续的 width × height × 4 字节 RGBA，ramp 为 16 个 0xRRGGBB 色值。
+// 原地替换 RGB，保留 Alpha。两个缓冲区都归调用方所有，只在本次调用内使用。
+MOYUE_API int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t height,
+                                 const uint32_t* ramp, uint8_t dark);
+
 #ifndef MOYUE_NO_ARCHIVE
 // 每个 ZIP 条目对应一个上下文，Dart 只持有它的指针。
 typedef struct MoyueEntry MoyueEntry;
@@ -34,8 +41,6 @@ typedef wchar_t MoyuePathChar;
 #else
 typedef char MoyuePathChar;
 #endif
-
-enum MoyueStatus { MOYUE_OK, MOYUE_INVALID, MOYUE_TOO_LARGE, MOYUE_IO_ERROR };
 
 // path 由 Dart 在暂存目录中生成。method 取 0（STORE）或 8（DEFLATE）。
 // 打开失败返回空指针。打开成功后，即使中途写入失败也要调用一次 close。

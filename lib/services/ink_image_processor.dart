@@ -4,13 +4,17 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:moyue_application/core/theme/moyue_theme.dart';
+import '../native/src/ink_image_stub.dart'
+    if (dart.library.ffi) '../native/src/ink_image_ffi.dart'
+    as ink;
 
 /// Converts the first frame of an image into a deterministic, 16-tone Carta
 /// e-paper rendering using S-curve contrast shaping and Floyd-Steinberg
 /// error-diffusion dithering on a single long-lived worker isolate.
 class InkImageProcessor {
   const InkImageProcessor._();
+
+  static bool get isAvailable => ink.inkImageAvailable;
 
   static const Duration _stepTimeout = Duration(seconds: 4);
   static Future<void> _serialTail = Future<void>.value();
@@ -22,13 +26,15 @@ class InkImageProcessor {
     int? targetPixelWidth,
     int? targetPixelHeight,
   }) {
+    if (!isAvailable) {
+      return Future.error(UnsupportedError('缺少墨模式图像处理接口 moyue_ink_quantize'));
+    }
     // Serialize GPU decode + toByteData readbacks one image at a time.
     // Concurrent ui.Image.toByteData calls on Android Impeller can stall or
     // deadlock the raster thread and cause large transient RGBA memory spikes
     // when switching from text-only to illustrated mode.
     final completer = Completer<ui.Image?>();
-    final previous = _serialTail;
-    final next = previous.catchError((Object _) {}).then((_) async {
+    _serialTail = _serialTail.then((_) async {
       try {
         final result = await _processSerial(
           encodedBytes,
@@ -37,14 +43,13 @@ class InkImageProcessor {
           targetPixelWidth: targetPixelWidth,
           targetPixelHeight: targetPixelHeight,
         );
-        if (!completer.isCompleted) completer.complete(result);
-      } on Object {
-        if (!completer.isCompleted) completer.complete(null);
+        completer.complete(result);
+      } on Object catch (error, stack) {
+        completer.completeError(error, stack);
       }
       // Yield back to the event loop between images so UI input/frames stay live.
       await Future<void>.delayed(Duration.zero);
     });
-    _serialTail = next;
     return completer.future;
   }
 
@@ -110,6 +115,7 @@ class InkImageProcessor {
             ]),
             dark: dark,
             width: sourceWidth,
+            height: sourceHeight,
           )
           .timeout(_stepTimeout);
       final rawBuffer = await ui.ImmutableBuffer.fromUint8List(transformed);
@@ -135,8 +141,6 @@ class InkImageProcessor {
       } finally {
         rawBuffer.dispose();
       }
-    } on Object {
-      return null;
     } finally {
       source?.dispose();
       codec?.dispose();
@@ -162,6 +166,7 @@ class _InkPixelWorker {
     required TransferableTypedData pixels,
     required bool dark,
     required int width,
+    required int height,
   }) async {
     try {
       await (_startup ??= _start());
@@ -176,7 +181,7 @@ class _InkPixelWorker {
     final id = _nextRequest++;
     final completer = Completer<Uint8List>();
     _requests[id] = completer;
-    port.send([id, pixels, dark, width]);
+    port.send([id, pixels, width, height, dark]);
     return completer.future.whenComplete(() => _requests.remove(id));
   }
 
@@ -216,7 +221,7 @@ class _InkPixelWorker {
       if (result is TransferableTypedData) {
         completer.complete(result.materialize().asUint8List());
       } else {
-        completer.completeError(StateError('Ink image worker failed'));
+        completer.completeError(StateError('$result'));
       }
     });
     exitPort.listen((_) {
@@ -239,106 +244,18 @@ void _inkPixelWorkerMain(SendPort output) {
   final input = ReceivePort();
   output.send(input.sendPort);
   input.listen((message) {
-    if (message is! List || message.length != 4) return;
+    if (message is! List || message.length != 5) return;
     final id = message[0] as int;
     try {
-      final transformed = _quantizeInkPixels(
-        _InkPixelPayload(
-          pixels: message[1] as TransferableTypedData,
-          dark: message[2] as bool,
-          width: message[3] as int,
-        ),
+      final result = ink.quantizeInkPixels(
+        (message[1] as TransferableTypedData).materialize().asUint8List(),
+        message[2] as int,
+        message[3] as int,
+        message[4] as bool,
       );
-      output.send([
-        id,
-        TransferableTypedData.fromList([transformed]),
-      ]);
-    } on Object {
-      output.send([id, null]);
+      output.send([id, result]);
+    } on Object catch (error) {
+      output.send([id, error.toString()]);
     }
   });
-}
-
-class _InkPixelPayload {
-  const _InkPixelPayload({
-    required this.pixels,
-    required this.dark,
-    required this.width,
-  });
-
-  final TransferableTypedData pixels;
-  final bool dark;
-  final int width;
-}
-
-double _boostedLuma(Uint8List pixels, int byteOffset, bool dark) {
-  final raw =
-      (pixels[byteOffset] * 0.2126 +
-          pixels[byteOffset + 1] * 0.7152 +
-          pixels[byteOffset + 2] * 0.0722) /
-      255.0;
-  // Gentle S-curve contrast lift for crisp e-ink print separation.
-  final centered = 2.0 * raw - 1.0;
-  final boosted = (raw + 0.14 * (raw - 0.5) * (1.0 - centered * centered))
-      .clamp(0.0, 1.0);
-  return (dark ? 1.0 - boosted : boosted) * 255.0;
-}
-
-Uint8List _quantizeInkPixels(_InkPixelPayload payload) {
-  final pixels = payload.pixels.materialize().asUint8List();
-  final width = payload.width;
-  if (width <= 0 || pixels.length < 4) return pixels;
-  final totalPixels = pixels.length ~/ 4;
-  final height = totalPixels ~/ width;
-  if (height <= 0) return pixels;
-
-  final ramp = <int>[
-    // 像素写回只取 RGB，去掉 Alpha 位以便与原始色值直接比较。
-    for (final color in moyueInkGrayRamp) color.toARGB32() & 0xFFFFFF,
-  ];
-  final dark = payload.dark;
-  // Two-row rolling buffer: mathematically identical to full-frame Floyd-
-  // Steinberg error diffusion while cutting scratch RAM from ~6.5MB to ~10KB.
-  var currRow = Float32List(width);
-  var nextRow = Float32List(width);
-  for (var x = 0; x < width; x++) {
-    currRow[x] = _boostedLuma(pixels, x * 4, dark);
-  }
-
-  const step = 255.0 / 15.0;
-  for (var y = 0; y < height; y++) {
-    final hasNextRow = y + 1 < height;
-    if (hasNextRow) {
-      final nextByteBase = (y + 1) * width * 4;
-      for (var x = 0; x < width; x++) {
-        nextRow[x] = _boostedLuma(pixels, nextByteBase + x * 4, dark);
-      }
-    }
-    final rowByteBase = y * width * 4;
-    for (var x = 0; x < width; x++) {
-      final oldVal = currRow[x].clamp(0.0, 255.0);
-      final level = (oldVal / step).round().clamp(0, 15);
-      final newVal = level * step;
-      final err = oldVal - newVal;
-
-      if (x + 1 < width) currRow[x + 1] += err * (7.0 / 16.0);
-      if (hasNextRow) {
-        if (x > 0) nextRow[x - 1] += err * (3.0 / 16.0);
-        nextRow[x] += err * (5.0 / 16.0);
-        if (x + 1 < width) nextRow[x + 1] += err * (1.0 / 16.0);
-      }
-
-      final color = ramp[level];
-      final offset = rowByteBase + x * 4;
-      pixels[offset] = (color >> 16) & 0xFF;
-      pixels[offset + 1] = (color >> 8) & 0xFF;
-      pixels[offset + 2] = color & 0xFF;
-    }
-    if (hasNextRow) {
-      final swap = currRow;
-      currRow = nextRow;
-      nextRow = swap;
-    }
-  }
-  return pixels;
 }

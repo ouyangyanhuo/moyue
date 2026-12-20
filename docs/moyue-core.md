@@ -26,10 +26,19 @@
 | 合计超过 2 MiB | 2 |
 | 其他 | 1 |
 
+## 墨模式图片
+
+阅读器、图片预览与长图导出共用 `InkImageProcessor.process`。Flutter 串行解码、缩放和回读首帧 RGBA，常驻后台 isolate 通过 `lib/native/src/ink_image_ffi.dart` 调用一次 `moyue_ink_quantize`，最后在主 isolate 重建图片。
+
+- 像素计算只有 `native/moyue_core/src/ink_image.cpp` 一份实现。调用方提供连续的 RGBA 缓冲区及主题中的 16 个 RGB 色值。C++ 原地写回 RGB，保留 Alpha。FFI 在释放原生内存前把结果复制进 `TransferableTypedData`。
+- 亮度、S 曲线、深色反转和扩散运算用双精度。两行滚动缓冲区保存单精度，每次更新后按原算法舍入。宽度为 2048 时两行合计 16 KiB，不含 RGBA 数据。Floyd–Steinberg 按从左到右、从上到下的顺序处理，禁止浮点乘加融合。
+- 库或符号不可用时返回明确错误。阅读器显示占位，灯箱显示加载失败，长图导出中断并释放已载入图片。没有 Dart 像素算法回退。
+- 原生接口采用 C ABI 和标准 C++17，不依赖 zlib 或平台图形 API。以后接入 iOS 需要把实现和版本查询编入 Xcode 目标，保留导出符号，设置相同浮点选项并补充 Dart 加载逻辑。
+
 ## 构建
 
 - Android 使用 Flutter 指定的 NDK 和 Android SDK CMake 3.22.1。正常运行 `flutter build apk` 即可，Gradle 负责按 ABI 编译和打包。缺少 CMake 时可在 Android Studio 的 SDK Manager 中安装对应版本。
-- Windows 和 Linux 使用 CMake 查找 zlib，未找到开发库时仅构建 ABI 查询接口。可用 `-DZLIB_ROOT=...` 指定安装目录。Windows 建议使用静态 zlib，动态链接时需同时部署 zlib DLL。Android 直接链接 NDK 提供的 zlib。
+- Windows 和 Linux 使用 CMake 查找 zlib，未找到开发库时仍构建 ABI 查询和墨模式图像接口。可用 `-DZLIB_ROOT=...` 指定安装目录。Windows 建议使用静态 zlib，动态链接时需同时部署 zlib DLL。Android 直接链接 NDK 提供的 zlib。
 - Web、iOS、macOS 暂时返回不可用。库缺失、找不到版本符号或版本不兼容时，`isAvailable` 也返回 `false`。
 
 ## 验证
@@ -44,7 +53,7 @@ cmake --build build/core-host --config Release
 Linux 下运行
 
 ```sh
-flutter test test/moyue_core_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
+flutter test test/moyue_core_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
 ```
 
 Windows PowerShell 下运行
@@ -52,14 +61,36 @@ Windows PowerShell 下运行
 ```powershell
 $dll = Get-ChildItem build/core-host -Recurse -Filter moyue_core.dll | Select-Object -First 1
 if (!$dll) { throw "找不到 moyue_core.dll" }
-flutter test test/moyue_core_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
+flutter test test/moyue_core_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
 ```
 
-不传测试路径时仍可测试 Dart 回退。发布工作流在 Linux 上验证真实 FFI 调用，并检查分包和通用 APK 的动态库。
+不传测试路径且宿主机没有原生库时，测试 ZIP 的 Dart 回退和墨模式图片的不可用处理。指定测试库时，缺少墨模式符号会使测试失败。发布工作流在 Linux 上验证真实 FFI 调用，并检查分包和通用 APK 的动态库。
 
 将上述测试文件替换为 `tool/archive_benchmark.dart` 可以比较 A（解压后回读）、B（Dart 写入时校验）与 C（C++ 写入时校验）。基准按 ABC、BCA、CAB 轮换，核对每个条目的长度、CRC 和摘要，输出三轮中位耗时。大小指未压缩内容，计时包含目录检查和临时文件写入，不包含造包、清理和数据库事务。
 
 SHA-256 使用 [amosnier/sha-2](https://github.com/amosnier/sha-2) 的 C 实现，许可见 `native/moyue_core/third_party/sha256/LICENSE.md`。引入的 sha-256.c 和 sha-256.h 对应 Git blob 分别为 `51c491633571a2623bd3b2962a23d5ca44b56a02` 和 `18368e4d114499d0e9881b9a75df7aadc640dc8d`。
+
+### 墨模式图片基准
+
+在 Windows PowerShell 中沿用前面的 `$dll`。运行基准时传入新编译的库即可。
+
+```powershell
+flutter test tool/ink_image_benchmark.dart -r expanded "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
+```
+
+下表记录迁移前后的 Windows x64 实测值，使用 Flutter 测试进程和 MinGW Release 动态库。两轮测试都限定在本机逻辑处理器 16–31，应用没有设置处理器亲和性。使用同一固定种子的合成 RGBA 图片，明暗交替，每组预热一次，单图测 7 次，连续组测 20 次。数值为毫秒，取排序后中间位置的样本。
+
+| 图片尺寸 | Dart 算法 | C++ 调用 | 进出原生缓冲区复制 | Dart 全流程 | C++ 全流程 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 256 × 256 | 5.57 | 1.37 | 0.12 | 9.01 | 4.40 |
+| 1024 × 1024 | 93.86 | 25.04 | 1.34 | 118.54 | 56.98 |
+| 1280 × 1280 | 152.32 | 37.21 | 2.25 | 203.93 | 84.23 |
+| 2048 × 2048 | 377.66 | 101.95 | 5.91 | 487.21 | 214.87 |
+| 连续 20 张 1024 × 1024，每张 | 93.96 | 25.94 | 1.47 | 123.97 | 56.17 |
+
+全流程从传入已编码 PNG 到返回 `ui.Image`，包括解码、回读、调度、转换和图片重建，不含生成输入 PNG 和页面绘制。复制列单独测量向原生内存写入及将结果装入 `TransferableTypedData`，不含内存分配和跨 isolate 调度。连续组在每张处理结束时采样，C++ 版进程 RSS 的起始、最高采样值和结束值分别为 176、188、167 MiB。该数值包含 Flutter 测试框架，可能漏掉瞬时峰值。手机端尚未实测。
+
+迁移时对 9 种尺寸的明暗模式共 18 组原始 RGBA 数据逐字节比较，全部一致。仓库保留小图的标准色阶序列和透明度测试，旧版计时数据仅作历史参考。
 
 ### 导入基准结果
 

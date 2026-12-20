@@ -63,6 +63,7 @@ jobs:
           cmake --build build/core-host
           flutter test test/moyue_core_test.dart test/performance_batches_test.dart \
             test/archive_writer_test.dart test/image_compression_and_cas_test.dart \
+            test/ink_mode_test.dart test/ink_image_native_test.dart \
             --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
 
       # 解析版本号：
