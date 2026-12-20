@@ -26,6 +26,16 @@
 | 合计超过 2 MiB | 2 |
 | 其他 | 1 |
 
+## 文件 SHA-256 与图片去重
+
+`MoyueHash` 统一返回 64 位小写十六进制摘要。旧数据库、CAS 路径和包格式保持不变。
+
+- 内存数据通过 `moyue_sha256_bytes` 计算。FFI 只复制传入的字节视图。达到 256 KiB 时在后台 isolate 中计算，已经在后台执行的解包和保存操作直接使用同步接口。
+- 导出时优先复用已有摘要。需要补算时，`moyue_sha256_file` 只接收本地路径和输出缓冲区，顺序读取 64 KiB 数据块。打开或读取失败会中止操作。Windows 路径使用 UTF-16，其他平台使用 UTF-8。
+- ZIP 内的原图沿用解包摘要。相同源摘要、扩展名和压缩设置的图片在一次导入中只处理一次。缓存只保存最终路径、摘要、大小、MIME 和压缩质量，每条逻辑引用仍独立入库。原图直接使用暂存文件，转码后按最终字节生成新地址。
+- `.moyue` 中实际存在的资源必须与 `blobs` 声明的摘要一致。已优化或本地已存在的图片最多读取 256 字节识别类型。写入失败时只清理本次新增的文件。
+- 原生库或哈希符号不可用时沿用 Dart 的 `crypto`。原生读盘失败不重试。Web 仅使用内存接口。以后接入 iOS 时需将 `hash.cpp` 与 `sha-256.c` 编入目标并接入符号加载。
+
 ## 墨模式图片
 
 阅读器、图片预览与长图导出共用 `InkImageProcessor.process`。Flutter 串行解码、缩放和回读首帧 RGBA，常驻后台 isolate 通过 `lib/native/src/ink_image_ffi.dart` 调用一次 `moyue_ink_quantize`，最后在主 isolate 重建图片。
@@ -38,7 +48,7 @@
 ## 构建
 
 - Android 使用 Flutter 指定的 NDK 和 Android SDK CMake 3.22.1。正常运行 `flutter build apk` 即可，Gradle 负责按 ABI 编译和打包。缺少 CMake 时可在 Android Studio 的 SDK Manager 中安装对应版本。
-- Windows 和 Linux 使用 CMake 查找 zlib，未找到开发库时仍构建 ABI 查询和墨模式图像接口。可用 `-DZLIB_ROOT=...` 指定安装目录。Windows 建议使用静态 zlib，动态链接时需同时部署 zlib DLL。Android 直接链接 NDK 提供的 zlib。
+- Windows 和 Linux 使用 CMake 查找 zlib，未找到开发库时仍构建 ABI 查询、SHA-256 和墨模式图像接口。可用 `-DZLIB_ROOT=...` 指定安装目录。Windows 建议使用静态 zlib，动态链接时需同时部署 zlib DLL。Android 直接链接 NDK 提供的 zlib。
 - Web、iOS、macOS 暂时返回不可用。库缺失、找不到版本符号或版本不兼容时，`isAvailable` 也返回 `false`。
 
 ## 验证
@@ -53,7 +63,7 @@ cmake --build build/core-host --config Release
 Linux 下运行
 
 ```sh
-flutter test test/moyue_core_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
+flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
 ```
 
 Windows PowerShell 下运行
@@ -61,10 +71,32 @@ Windows PowerShell 下运行
 ```powershell
 $dll = Get-ChildItem build/core-host -Recurse -Filter moyue_core.dll | Select-Object -First 1
 if (!$dll) { throw "找不到 moyue_core.dll" }
-flutter test test/moyue_core_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
+flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
 ```
 
-不传测试路径且宿主机没有原生库时，测试 ZIP 的 Dart 回退和墨模式图片的不可用处理。指定测试库时，缺少墨模式符号会使测试失败。发布工作流在 Linux 上验证真实 FFI 调用，并检查分包和通用 APK 的动态库。
+不传测试路径且宿主机没有原生库时，测试 ZIP 的 Dart 回退和墨模式图片的不可用处理。指定测试库时，缺少哈希或墨模式符号会使测试失败。发布工作流在 Linux 上验证真实 FFI 调用，并检查分包和通用 APK 的动态库。
+
+### 哈希与 CAS 基准
+
+将上述测试命令的文件列表替换为 `tool/hash_benchmark.dart`，保留动态库参数。输出中的 `native=true` 表示已加载原生哈希接口。
+
+Windows x64、MinGW Release 动态库、Flutter 测试宿主上的三轮中位数如下。文件测试包含打开文件的时间，原生文件接口还包含后台调度时间。重复读取可能命中系统文件缓存。
+
+| 输入 | Dart 内存 | 原生内存 | Dart 文件流 | 原生文件 |
+| --- | ---: | ---: | ---: | ---: |
+| 64 KiB | 0.82 ms | 0.36 ms | 1.97 ms | 0.82 ms |
+| 1 MiB | 12.61 ms | 6.03 ms | 15.56 ms | 6.08 ms |
+| 64 MiB | 803.61 ms | 373.85 ms | 942.73 ms | 358.16 ms |
+
+导入基准使用 100 个 120 KiB 的 STORE 条目、磁盘存储和 SQLite，压缩器固定生成 4 KiB 测试数据。下表记录改动前后的同一组测试。计时包含暂存、哈希、文件写入和入库，无法代表手机上真实 WebP 编码的耗时。
+
+| 不同内容数 | 旧压缩次数 | 新压缩次数 | 两版最终文件数 | 旧耗时 | 新耗时 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 100 | 100 | 100 | 727 ms | 702 ms |
+| 20 | 100 | 20 | 20 | 423 ms | 332 ms |
+| 1 | 100 | 1 | 1 | 337 ms | 249 ms |
+
+### 解包基准
 
 将上述测试文件替换为 `tool/archive_benchmark.dart` 可以比较 A（解压后回读）、B（Dart 写入时校验）与 C（C++ 写入时校验）。基准按 ABC、BCA、CAB 轮换，核对每个条目的长度、CRC 和摘要，输出三轮中位耗时。大小指未压缩内容，计时包含目录检查和临时文件写入，不包含造包、清理和数据库事务。
 

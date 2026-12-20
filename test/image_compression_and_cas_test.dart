@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -14,6 +15,17 @@ import 'package:moyue_application/services/webview_document_builder.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/package_stores.dart';
+
+/// 模拟写入新 blob 后发生磁盘错误。
+class _FailingBlobStore extends MemoryPackageStore {
+  @override
+  Future<void> writeFiles(Map<String, Uint8List> newFiles) async {
+    await super.writeFiles(newFiles);
+    if (newFiles.keys.any((path) => path.startsWith('blobs/'))) {
+      throw const FileSystemException('模拟写入失败');
+    }
+  }
+}
 
 class _LocalMediaStore extends DiskPackageStore {
   _LocalMediaStore(super.root);
@@ -154,16 +166,21 @@ void main() {
     late MemoryPackageStore store;
     late ImageCompressionService compressor;
     late DocumentPackageService service;
+    late int compressionCalls;
 
     setUp(() async {
       temp = await Directory.systemTemp.createTemp('moyue_cas_test_');
       store = MemoryPackageStore(temp);
+      compressionCalls = 0;
       compressor = ImageCompressionService(
         compressor: ({
           required Uint8List bytes,
           required int quality,
           required int maxDimension,
-        }) async => _fakeWebpBytes(quality, bytes[8]),
+        }) async {
+          compressionCalls++;
+          return _fakeWebpBytes(quality, bytes[8]);
+        },
       );
       service = DocumentPackageService(
         store: store,
@@ -341,6 +358,57 @@ void main() {
       }
     });
 
+    test('导入失败只清理本批新文件，已有 CAS 文件仍可读取', () async {
+      final disk = _FailingBlobStore();
+      final importer = DocumentPackageService(store: disk);
+      addTearDown(importer.close);
+      final existing = _fakeLargePng(1, size: 1024);
+      final added = _fakeLargePng(2, size: 1024);
+      final path = 'blobs/${sha256.convert(existing)}.png';
+      disk.files[path] = existing;
+      final zip = _zipBytes({
+        'doc.md': utf8.encode('# 回滚'),
+        'existing.png': existing,
+        'new.png': added,
+        'copy.png': added,
+      });
+      await expectLater(
+        importer.importFile('failed.zip', zip),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(disk.files, {path: existing});
+    });
+
+    test('同内容不同扩展名遵守各自压缩规则，改变预设后重新计算', () async {
+      final photo = _fakeLargePng(31);
+      final zip = _zipBytes({
+        'index.md': utf8.encode('# 图片'),
+        'a.png': photo,
+        'b.png': photo,
+        'c.gif': photo,
+      });
+      final first = await service.importArchive('a.zip', Stream.value(zip));
+      expect(compressionCalls, 1);
+      expect(await service.readLinkedResource(first, 'c.gif'), photo);
+      expect(
+        await service.readLinkedResource(first, 'b.png'),
+        _fakeWebpBytes(75, photo[8]),
+      );
+      expect(
+        await store.listFiles('blobs'),
+        contains('blobs/${sha256.convert(photo)}.png'),
+      );
+
+      compressor.updatePreset(MoyueImageCompressionPreset.compact);
+      final second = await service.importArchive('b.zip', Stream.value(zip));
+      expect(compressionCalls, 2);
+      expect(
+        await service.readLinkedResource(second, 'a.png'),
+        _fakeWebpBytes(60, photo[8]),
+      );
+      expect(await store.listFiles('blobs'), hasLength(3));
+    });
+
     test('.zip 与 .moyue 导入自动压缩并全局去重，且移动/导出/WebView 内联均正常', () async {
       final sharedPhoto = _fakeLargePng(99);
       final expectedWebp = _fakeWebpBytes(75, sharedPhoto[8]);
@@ -354,6 +422,11 @@ void main() {
       });
 
       final importedA = await service.importFile('article.zip', zipA);
+      expect(compressionCalls, 1);
+      expect(
+        await store.listFiles('blobs'),
+        contains('blobs/${sha256.convert(expectedWebp)}.webp'),
+      );
 
       // 同一压缩包内重复图片也去重，blobs/ 只有 1 份
       expect(await store.listFiles('blobs'), hasLength(1));

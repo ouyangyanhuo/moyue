@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../core/files/document_failure.dart';
 import '../native/archive.dart';
 import '../native/archive_writer.dart';
+import '../native/hash.dart';
 import 'package_archive_codec.dart';
 import 'package_payload.dart';
 import 'storage/package_file_store_base.dart';
@@ -179,7 +180,16 @@ Future<PackagePayload> openPackageStream(
     return PackagePayload.staged(
       index.sizes,
       index.hashes,
-      (name) => File(index.paths[name]!).readAsBytes(),
+      (name, limit) async {
+        final file = File(index.paths[name]!);
+        if (limit == null) return file.readAsBytes();
+        final input = await file.open();
+        try {
+          return await input.read(limit);
+        } finally {
+          await input.close();
+        }
+      },
       (target, bytes) async {
         final staged = p.join(root.path, 'image-${images.length}');
         await File(staged).writeAsBytes(bytes);
@@ -234,10 +244,8 @@ Future<({int size, Uint8List prefix, String hash})> inspectExport(
     }
     return (
       size: size,
-      prefix: await input.read(64),
-      hash: hash.isEmpty
-          ? (await sha256.bind(file.openRead()).single).toString()
-          : hash,
+      prefix: await input.read(256),
+      hash: hash.isEmpty ? await MoyueHash.file(path) : hash,
     );
   } finally {
     await input.close();

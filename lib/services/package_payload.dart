@@ -23,7 +23,7 @@ class PackagePayload {
   final Map<String, int> sizes;
   final Map<String, String> hashes;
   final Map<String, Uint8List> _contents;
-  Future<Uint8List> Function(String)? _read;
+  Future<Uint8List> Function(String, int?)? _read;
   Future<void> Function(String, Uint8List)? _write;
   Future<void> Function(PackageFileStore, Map<String, String>)? _commit;
   Future<void> Function()? _close;
@@ -32,8 +32,14 @@ class PackagePayload {
 
   Iterable<String> get keys => sizes.keys;
   bool containsKey(String path) => sizes.containsKey(path);
-  Future<Uint8List> read(String path) async =>
-      _contents[path] ?? await _read!(path);
+  /// 识别图片类型时只读取文件头，内存包直接返回视图。
+  Future<Uint8List> read(String path, {int? limit}) async {
+    final data = _contents[path];
+    if (data == null) return _read!(path, limit);
+    if (limit == null || data.length <= limit) return data;
+    return Uint8List.sublistView(data, 0, limit);
+  }
+
   void attach(String source, String destination) {
     if (_commit == null) {
       files[destination] = _contents[source]!;

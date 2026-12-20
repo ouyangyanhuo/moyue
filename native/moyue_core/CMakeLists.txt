@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.14)
 project(moyue_core LANGUAGES C CXX)
 
-add_library(moyue_core SHARED src/moyue_core.cpp src/ink_image.cpp)
-target_include_directories(moyue_core PUBLIC include)
+add_library(moyue_core SHARED src/moyue_core.cpp src/ink_image.cpp
+            src/hash.cpp third_party/sha256/sha-256.c)
+target_include_directories(moyue_core PUBLIC include PRIVATE third_party/sha256)
 target_compile_features(moyue_core PRIVATE cxx_std_17)
 # 误差会沿像素传播，禁止合并乘加改变舍入结果。
 if(MSVC)
@@ -17,9 +18,7 @@ endif()
 find_package(ZLIB)
 if(ZLIB_FOUND)
   find_package(Threads REQUIRED)
-  target_sources(moyue_core PRIVATE src/archive.cpp src/archive_writer.cpp
-                 third_party/sha256/sha-256.c)
-  target_include_directories(moyue_core PRIVATE third_party/sha256)
+  target_sources(moyue_core PRIVATE src/archive.cpp src/archive_writer.cpp)
   target_link_libraries(moyue_core PRIVATE ZLIB::ZLIB Threads::Threads)
   if(ANDROID)
     target_link_options(moyue_core PRIVATE "-Wl,--exclude-libs,ALL")

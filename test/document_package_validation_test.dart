@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -6,6 +7,38 @@ import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/models/library_folder.dart';
 
 void main() {
+  test('资源池声明的 SHA-256 与实际内容不符时拒绝导入', () async {
+    final hash = '0' * 64;
+    final path = 'blobs/$hash.png';
+    final meta = {
+      'format': 'moyue',
+      'format_version': 2,
+      'documents': [
+        {'archive_path': 'docs/d1.md', 'logical_path': 'index.md'},
+      ],
+      'blobs': {
+        hash: {'archive_path': path, 'optimized': true},
+      },
+    };
+    final archive = Archive()
+      ..addFile(ArchiveFile.string('meta.json', jsonEncode(meta)))
+      ..addFile(ArchiveFile.string('docs/d1.md', '# 标题'))
+      ..addFile(ArchiveFile.string(path, 'wrong content'));
+    await expectLater(
+      DocumentPackageService().importFile(
+        'bad.moyue',
+        ZipEncoder().encodeBytes(archive),
+      ),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('SHA-256'),
+        ),
+      ),
+    );
+  });
+
   test('ZIP 或 moyue 至少需要两个实际文件', () async {
     final archive = Archive()
       ..addFile(ArchiveFile.string('index.html', '<h1>Hello</h1>'));

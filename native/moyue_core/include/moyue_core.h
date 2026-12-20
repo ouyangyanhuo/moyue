@@ -18,6 +18,29 @@ MOYUE_API uint32_t moyue_core_abi_version(void);
 
 enum MoyueStatus { MOYUE_OK, MOYUE_INVALID, MOYUE_TOO_LARGE, MOYUE_IO_ERROR, MOYUE_NO_MEMORY };
 
+/* 本地路径编码由 Dart FFI 和原生文件接口共同约定。 */
+#ifdef _WIN32
+typedef wchar_t MoyuePathChar;
+#else
+typedef char MoyuePathChar;
+#endif
+
+/**
+ * @brief 计算内存数据的 SHA-256。
+ * @param data   输入字节的起始地址。
+ * @param size   输入长度，单位为字节。
+ * @param digest 调用方提供的 32 字节输出缓冲区。
+ */
+MOYUE_API void moyue_sha256_bytes(const uint8_t* data, size_t size, uint8_t* digest);
+
+/**
+ * @brief 分块读取本地文件并计算 SHA-256。
+ * @param path   以空字符结尾的本地文件路径。
+ * @param digest 调用方提供的 32 字节输出缓冲区。
+ * @return 成功返回 MOYUE_OK，打开或读取失败返回 MOYUE_IO_ERROR。
+ */
+MOYUE_API int moyue_sha256_file(const MoyuePathChar* path, uint8_t* digest);
+
 // pixels 是连续的 width × height × 4 字节 RGBA，ramp 为 16 个 0xRRGGBB 色值。
 // 原地替换 RGB，保留 Alpha。两个缓冲区都归调用方所有，只在本次调用内使用。
 MOYUE_API int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t height,
@@ -34,13 +57,6 @@ typedef struct {
   uint32_t crc32;
   uint8_t sha256[32];
 } MoyueDigest;
-
-// 与 Dart 传入的路径编码对应。Windows 使用 UTF-16，其他平台使用 UTF-8。
-#ifdef _WIN32
-typedef wchar_t MoyuePathChar;
-#else
-typedef char MoyuePathChar;
-#endif
 
 // path 由 Dart 在暂存目录中生成。method 取 0（STORE）或 8（DEFLATE）。
 // 打开失败返回空指针。打开成功后，即使中途写入失败也要调用一次 close。

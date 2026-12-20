@@ -1,8 +1,8 @@
 import 'package:archive/archive.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
+import 'package:moyue_application/native/hash.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
@@ -57,12 +57,6 @@ class PackageArchiveCodec {
     Map<String, Uint8List> files, {
     PackageArchiveLimits limits = const PackageArchiveLimits(),
   }) => compute(_encode, (files, limits), debugLabel: 'moyue-package-encode');
-
-  static Future<String> hash(Uint8List bytes) => bytes.length < 256 * 1024
-      ? Future.value(_hash(bytes))
-      : compute(_hash, bytes, debugLabel: 'moyue-file-hash');
-
-  static String _hash(Uint8List bytes) => sha256.convert(bytes).toString();
 
   static String safePath(String value) {
     final path = value.replaceAll('\\', '/');
@@ -232,7 +226,7 @@ class PackageArchiveCodec {
         throw FormatException('压缩包文件校验失败：$path');
       }
       files[path] = data;
-      hashes[path] = _hash(data);
+      hashes[path] = MoyueHash.bytesSync(data);
     }
     return DecodedPackageArchive(files, hashes);
   }

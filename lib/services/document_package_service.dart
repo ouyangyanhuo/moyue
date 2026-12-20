@@ -14,6 +14,7 @@ import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/native/hash.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/database/index_models.dart';
@@ -35,7 +36,7 @@ _MarkdownSavePayload _prepareMarkdownSave((String, bool) request) {
   final bytes = utf8.encode(content);
   return (
     bytes: bytes,
-    hash: sha256.convert(bytes).toString(),
+    hash: MoyueHash.bytesSync(bytes),
     importedContent: isNewDocument ? decodeImportedText(bytes) : null,
   );
 }
@@ -48,6 +49,15 @@ typedef _ImportEntry = ({
   DateTime? editedAt,
   DocumentOrigin? origin,
   String? sourceUrl,
+});
+
+/// 批次缓存只保留最终文件的元信息，避免持有整包图片。
+typedef _ResolvedImage = ({
+  String blobPath,
+  String hash,
+  String mimeType,
+  int sizeBytes,
+  int? compressionQuality,
 });
 
 class MoyueExport {
@@ -82,10 +92,14 @@ class MoyueExport {
 ) {
   final (content, encoding) = request;
   final bytes = encodeTxtBytes(content, encoding: encoding);
+  final hash = MoyueHash.bytesSync(bytes);
+  // 阅读指纹按 UTF-8 计算，其他编码的磁盘字节与阅读文本不同。
   return (
     bytes: bytes,
-    hash: sha256.convert(bytes).toString(),
-    fingerprint: readingContentFingerprint(content),
+    hash: hash,
+    fingerprint: encoding.trim().toLowerCase() == TxtEncodingOption.utf8Name
+        ? hash
+        : readingContentFingerprint(content),
   );
 }
 
@@ -178,6 +192,7 @@ class DocumentPackageService {
   _prepareImageBlob({
     required String fileName,
     required Uint8List bytes,
+    String? sourceHash,
     bool compress = true,
     int? precompressedQuality,
     Set<String>? pendingBlobWrites,
@@ -193,7 +208,10 @@ class DocumentPackageService {
             compressed: precompressedQuality != null,
             compressionQuality: precompressedQuality,
           );
-    final hash = await PackageArchiveCodec.hash(result.bytes);
+    // 原图沿用解包时的摘要，重新编码后按最终字节计算 CAS 地址。
+    final hash = sourceHash != null && identical(result.bytes, bytes)
+        ? sourceHash
+        : await MoyueHash.bytes(result.bytes);
     final blobExtension =
         ImageCompressionService.sniffImageExtension(result.bytes) ??
         result.extension;
@@ -212,6 +230,40 @@ class DocumentPackageService {
       needsWrite: needsWrite,
       compressed: result.compressed,
       compressionQuality: result.compressionQuality,
+    );
+  }
+
+  /// 暂存首次出现的图片。原图直接引用解包文件，只有重新编码才写新文件。
+  Future<_ResolvedImage> _stageImage({
+    required PackagePayload entries,
+    required String archivePath,
+    required String logicalPath,
+    required Set<String> newlyWrittenBlobs,
+    bool compress = true,
+    int? precompressedQuality,
+  }) async {
+    final bytes = await entries.read(archivePath);
+    final image = await _prepareImageBlob(
+      fileName: logicalPath,
+      bytes: bytes,
+      sourceHash: entries.hashes[archivePath],
+      compress: compress,
+      precompressedQuality: precompressedQuality,
+      pendingBlobWrites: newlyWrittenBlobs,
+    );
+    if (image.needsWrite) {
+      if (identical(image.bytes, bytes)) {
+        entries.attach(archivePath, image.blobPath);
+      } else {
+        await entries.addImage(image.blobPath, image.bytes);
+      }
+    }
+    return (
+      blobPath: image.blobPath,
+      hash: image.hash,
+      mimeType: image.mimeType,
+      sizeBytes: image.bytes.length,
+      compressionQuality: image.compressionQuality,
     );
   }
 
@@ -1112,7 +1164,7 @@ class DocumentPackageService {
       relativePath: relativePath,
       logicalPath: logicalPath,
       isPrimary: existing.isEmpty,
-      contentHash: sha256.convert(bytes).toString(),
+      contentHash: await MoyueHash.bytes(bytes),
       createdAt: now,
       updatedAt: now,
       origin: origin,
@@ -1382,7 +1434,7 @@ class DocumentPackageService {
         isPrimary: entry == primaryEntry,
         contentHash:
             contentHashes[entry.archivePath] ??
-            await PackageArchiveCodec.hash(
+            await MoyueHash.bytes(
               bytes ?? await entries.read(entry.archivePath),
             ),
         createdAt: entry.createdAt ?? now,
@@ -1642,6 +1694,14 @@ class DocumentPackageService {
         }
         // Validate archive_path even when the physical blob is missing.
         final archivePath = _safeArchivePath(rawArchive);
+        // 缺失的可选资源仍按原规则跳过，已存在的文件必须匹配清单。
+        final actualHash = contentHashes[archivePath];
+        if (actualHash != null && actualHash != hashKey) {
+          throw DocumentFailure(
+            DocumentFailureReason.invalidArchive,
+            '资源 SHA-256 与清单不一致：$archivePath',
+          );
+        }
         final rawQuality = value['compression_quality'];
         final optimized = value['optimized'] == true ||
             (rawQuality is int && rawQuality > 0);
@@ -1714,17 +1774,7 @@ class DocumentPackageService {
     );
 
     // 同一包内多个资源引用同一 blob 时，复用同一份解析/压缩结果，零重复计算。
-    final resolvedBlobs =
-        <
-          String,
-          ({
-            String blobPath,
-            String hash,
-            String mimeType,
-            int sizeBytes,
-            int? compressionQuality,
-          })
-        >{};
+    final resolvedBlobs = <String, _ResolvedImage>{};
 
     for (final entry in resourceEntries) {
       final blobInfo = declaredBlobs[entry.blobHash];
@@ -1750,12 +1800,11 @@ class DocumentPackageService {
       if (isImage) {
         var resolved = resolvedBlobs[entry.blobHash];
         if (resolved == null) {
-          final data = await entries.read(blobInfo.archivePath);
-          final actualHash =
-              contentHashes[blobInfo.archivePath] ??
-              await PackageArchiveCodec.hash(data);
+          final actualHash = contentHashes[blobInfo.archivePath]!;
+          // 已优化或本地已有的图片只需要文件头即可确定扩展名。
+          final prefix = await entries.read(blobInfo.archivePath, limit: 256);
           final sniffedExt =
-              ImageCompressionService.sniffImageExtension(data) ??
+              ImageCompressionService.sniffImageExtension(prefix) ??
               p.posix
                   .extension(blobInfo.archivePath)
                   .toLowerCase()
@@ -1775,24 +1824,15 @@ class DocumentPackageService {
               mimeType: sniffedExt.isEmpty
                   ? blobInfo.mimeType
                   : _mimeType('image.$sniffedExt'),
-              sizeBytes: data.length,
+              sizeBytes: entries.sizes[blobInfo.archivePath]!,
               compressionQuality: blobInfo.compressionQuality,
             );
           } else {
-            final prepared = await _prepareImageBlob(
-              fileName: entry.logicalPath,
-              bytes: data,
-              pendingBlobWrites: newlyWrittenBlobs,
-            );
-            if (prepared.needsWrite) {
-              await entries.addImage(prepared.blobPath, prepared.bytes);
-            }
-            resolved = (
-              blobPath: prepared.blobPath,
-              hash: prepared.hash,
-              mimeType: prepared.mimeType,
-              sizeBytes: prepared.bytes.length,
-              compressionQuality: prepared.compressionQuality,
+            resolved = await _stageImage(
+              entries: entries,
+              archivePath: blobInfo.archivePath,
+              logicalPath: entry.logicalPath,
+              newlyWrittenBlobs: newlyWrittenBlobs,
             );
           }
           resolvedBlobs[entry.blobHash] = resolved;
@@ -1924,6 +1964,8 @@ class DocumentPackageService {
                 documentId: primarySourceId,
               ),
         ];
+    // 扩展名影响能否压缩。仅同批次、同内容且处理条件一致时复用。
+    final resolvedImages = <(String?, String, String, int?), _ResolvedImage>{};
     for (final entry in resourceEntries) {
       final attachedDocument = entry.documentId == null
           ? null
@@ -1937,15 +1979,26 @@ class DocumentPackageService {
               ),
             );
       if (_isImageFileName(entry.logicalPath)) {
-        final data = await entries.read(entry.archivePath);
-        final prepared = await _prepareImageBlob(
-          fileName: entry.logicalPath,
-          bytes: data,
-          compress: compressImages,
-          precompressedQuality:
-              attachedImageCompressionQualities[entry.logicalPath],
-          pendingBlobWrites: newlyWrittenBlobs,
+        final hash = entries.hashes[entry.archivePath];
+        final quality = attachedImageCompressionQualities[entry.logicalPath];
+        final key = (
+          hash,
+          _extension(entry.logicalPath),
+          _imageCompressor.preset.name,
+          quality,
         );
+        var prepared = resolvedImages[key];
+        if (prepared == null) {
+          prepared = await _stageImage(
+            entries: entries,
+            archivePath: entry.archivePath,
+            logicalPath: entry.logicalPath,
+            newlyWrittenBlobs: newlyWrittenBlobs,
+            compress: compressImages,
+            precompressedQuality: quality,
+          );
+          if (hash != null) resolvedImages[key] = prepared;
+        }
         resources.add(
           ResourceRecord(
             id: '$folderId-res-${resources.length + 1}',
@@ -1955,14 +2008,11 @@ class DocumentPackageService {
             mimeType: prepared.mimeType,
             relativePath: relativePath,
             contentHash: prepared.hash,
-            sizeBytes: prepared.bytes.length,
+            sizeBytes: prepared.sizeBytes,
             blobPath: prepared.blobPath,
             compressionQuality: prepared.compressionQuality,
           ),
         );
-        if (prepared.needsWrite) {
-          await entries.addImage(prepared.blobPath, prepared.bytes);
-        }
       } else {
         resources.add(
           ResourceRecord(
@@ -1974,7 +2024,7 @@ class DocumentPackageService {
             relativePath: relativePath,
             contentHash:
                 contentHashes[entry.archivePath] ??
-                await PackageArchiveCodec.hash(await entries.read(entry.archivePath)),
+                await MoyueHash.bytes(await entries.read(entry.archivePath)),
             sizeBytes: entries.sizes[entry.archivePath]!,
           ),
         );
@@ -2127,7 +2177,7 @@ class DocumentPackageService {
             name: p.posix.basename(resourcePath),
             mimeType: _mimeType(resourcePath),
             relativePath: resourcePath,
-            contentHash: sha256.convert(entry.value).toString(),
+            contentHash: await MoyueHash.bytes(entry.value),
             sizeBytes: entry.value.length,
           ),
         );
@@ -2506,7 +2556,7 @@ class DocumentPackageService {
         } else {
           final bytes = await _files.readBytes(sourceResource);
           targetFiles[targetResource] = bytes;
-          hash = await PackageArchiveCodec.hash(bytes);
+          hash = await MoyueHash.bytes(bytes);
           length = bytes.length;
         }
         handledTargetResources.add(targetResource);
@@ -2539,7 +2589,7 @@ class DocumentPackageService {
       relativePath: targetPath,
       logicalPath: requestedLogicalPath,
       isPrimary: targetDocuments.isEmpty,
-      contentHash: await PackageArchiveCodec.hash(targetFiles[targetPath]!),
+      contentHash: await MoyueHash.bytes(targetFiles[targetPath]!),
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         currentRow['created_at']! as int,
       ),
@@ -3792,7 +3842,7 @@ class DocumentPackageService {
       final bytes = info?.prefix ?? await loadBytes();
       final effectiveHash = info?.hash ?? (hash.isNotEmpty
           ? hash
-          : await PackageArchiveCodec.hash(bytes));
+          : await MoyueHash.bytes(bytes));
       if (blobsMeta.containsKey(effectiveHash)) return effectiveHash;
       final sniffedExt = ImageCompressionService.sniffImageExtension(bytes);
       final nameExt = p.posix
@@ -4126,7 +4176,7 @@ class DocumentPackageService {
       relativePath: relativePath,
       logicalPath: 'feed.xml',
       isPrimary: true,
-      contentHash: sha256.convert(data).toString(),
+      contentHash: await MoyueHash.bytes(data),
       createdAt: now,
       updatedAt: now,
       sourceUrl: source.url.toString(),
