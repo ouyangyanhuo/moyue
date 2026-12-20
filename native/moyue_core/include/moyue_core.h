@@ -3,20 +3,34 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/* Windows 用 dllexport 导出接口，其他平台显式公开符号。 */
 #if defined(_WIN32)
 #define MOYUE_API __declspec(dllexport)
 #else
 #define MOYUE_API __attribute__((visibility("default")))
 #endif
 
+/* C++ 也使用 C 链接，Dart 可以按原始函数名查找符号。 */
 #ifdef __cplusplus
-extern "C" {
+extern "C"
+{
 #endif
 
-// Dart 加载动态库时检查此版本。只有旧接口不再兼容时才递增。
+/**
+ * @brief 查询 Dart FFI 使用的核心库 ABI 版本。
+ * @return 当前版本为 1。新增可选接口由 Dart 单独检查导出符号。
+ */
 MOYUE_API uint32_t moyue_core_abi_version(void);
 
-enum MoyueStatus { MOYUE_OK, MOYUE_INVALID, MOYUE_TOO_LARGE, MOYUE_IO_ERROR, MOYUE_NO_MEMORY };
+/* FFI 状态码按声明顺序从 0 编号，必须与 Dart 端保持一致。 */
+enum MoyueStatus
+{
+    MOYUE_OK,        // 操作成功
+    MOYUE_INVALID,   // 参数无效或条目损坏
+    MOYUE_TOO_LARGE, // 数据超出长度或容量限制
+    MOYUE_IO_ERROR,  // 读写失败或导出任务无法继续
+    MOYUE_NO_MEMORY  // 图像行缓冲区分配失败
+};
 
 /* 本地路径编码由 Dart FFI 和原生文件接口共同约定。 */
 #ifdef _WIN32
@@ -41,49 +55,109 @@ MOYUE_API void moyue_sha256_bytes(const uint8_t* data, size_t size, uint8_t* dig
  */
 MOYUE_API int moyue_sha256_file(const MoyuePathChar* path, uint8_t* digest);
 
-// pixels 是连续的 width × height × 4 字节 RGBA，ramp 为 16 个 0xRRGGBB 色值。
-// 原地替换 RGB，保留 Alpha。两个缓冲区都归调用方所有，只在本次调用内使用。
+/**
+ * @brief 按 16 级灰度量化图像，扩散亮度误差并原地替换 RGB，保留透明度。
+ * @param pixels 连续排列的 RGBA 字节，由调用方持有。
+ * @param width  图像宽度，单位为像素。
+ * @param height 图像高度，单位为像素。
+ * @param ramp   按亮度排列的 16 个 0xRRGGBB 色值。
+ * @param dark   非零时反转亮度。
+ * @return 成功返回 MOYUE_OK，失败返回参数、尺寸或内存错误码。
+ */
 MOYUE_API int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t height,
                                  const uint32_t* ramp, uint8_t dark);
 
+/* 缺少 zlib 的宿主只构建基础接口、哈希和墨模式。 */
 #ifndef MOYUE_NO_ARCHIVE
 // 每个 ZIP 条目对应一个上下文，Dart 只持有它的指针。
 typedef struct MoyueEntry MoyueEntry;
 
-// 字段顺序和宽度须与 lib/native/archive.dart 中的 _Digest 一致。
-// 长度和两种校验值均针对解压后的内容，SHA-256 返回原始字节。
-typedef struct {
-  uint64_t size;
-  uint32_t crc32;
-  uint8_t sha256[32];
+/* 解压后的原文信息。字段顺序和宽度须与 Dart 的 _Digest 一致。 */
+typedef struct
+{
+    uint64_t size;      // 实际写入的原文字节数
+    uint32_t crc32;     // 原文 CRC32
+    uint8_t sha256[32]; // 原文 SHA-256 的 32 个原始字节
 } MoyueDigest;
 
-// path 由 Dart 在暂存目录中生成。method 取 0（STORE）或 8（DEFLATE）。
-// 打开失败返回空指针。打开成功后，即使中途写入失败也要调用一次 close。
+/**
+ * @brief 打开单个 ZIP 条目的暂存文件并初始化校验状态。
+ * @param path          Dart 在暂存目录内生成的本地路径。
+ * @param method        ZIP 方法编号，0 为 STORE，8 为 DEFLATE。
+ * @param expected_size 中央目录声明的原文长度，单位为字节。
+ * @return 成功返回条目指针，失败返回空指针。成功后必须调用一次 moyue_entry_close。
+ */
 MOYUE_API MoyueEntry* moyue_entry_open(const MoyuePathChar* path, uint32_t method,
-                                      uint64_t expected_size);
+                                       uint64_t expected_size);
 
-// 输入为条目的原始数据块，不含 ZIP 文件头。返回后 Dart 即可复用输入缓冲区。
+/**
+ * @brief 处理一块 ZIP 条目数据，必要时解压后写入暂存文件。
+ * @param entry 当前条目的上下文。
+ * @param data  不含 ZIP 文件头的输入块，返回后调用方可复用。
+ * @param size  本次输入的字节数。
+ * @return 成功返回 MOYUE_OK，失败返回解压、长度或写入错误码。
+ */
 MOYUE_API int moyue_entry_write(MoyueEntry* entry, const uint8_t* data, uint32_t size);
 
-// 正常结束时写入 result，中途取消时传空指针。两种情况都会释放上下文，
-// 暂存文件的清理由 Dart 统一负责。
+/**
+ * @brief 结束条目写入并释放上下文，暂存文件由 Dart 统一清理。
+ * @param entry  打开成功的条目，返回后指针失效。
+ * @param result 接收原文长度和摘要，取消导入时传空指针。
+ * @return 成功返回 MOYUE_OK，关闭失败或条目不完整时返回相应错误码。
+ */
 MOYUE_API int moyue_entry_close(MoyueEntry* entry, MoyueDigest* result);
 
-// 每次导出创建一个上下文。所有字符串和内存输入由调用方保留至 run 返回。
-// name 为 UTF-8 包内路径，source 为磁盘路径。size 用于分批及检测源文件变化。
+/* 每个导出任务对应一个上下文，Dart 只持有指针。 */
 typedef struct MoyueWriter MoyueWriter;
+
+/**
+ * @brief 创建一个 ZIP 导出任务，文件在执行任务时打开。
+ * @param path  输出路径，调用方保留至任务执行结束。
+ * @param limit 整个 ZIP 文件允许写入的最大字节数。
+ * @return 成功返回任务指针，分配失败返回空指针。
+ */
 MOYUE_API MoyueWriter* moyue_writer_open(const MoyuePathChar* path, uint32_t limit);
+
+/**
+ * @brief 登记磁盘文件，执行任务时再读取文件内容。
+ * @param writer 当前导出任务。
+ * @param name   UTF-8 包内路径，保留至任务执行结束。
+ * @param source 本地源文件路径，保留至任务执行结束。
+ * @param size   源文件登记时的字节数。
+ * @param method ZIP 方法编号，0 为 STORE，8 为 DEFLATE。
+ * @return 登记成功返回 MOYUE_OK，失败返回对应的 MoyueStatus。
+ */
 MOYUE_API int moyue_writer_add_file(MoyueWriter* writer, const char* name,
                                     const MoyuePathChar* source, uint32_t size,
                                     uint32_t method);
+
+/**
+ * @brief 登记内存条目，调用方保留名称和数据至任务执行结束。
+ * @param writer 当前导出任务。
+ * @param name   UTF-8 包内路径。
+ * @param data   原文缓冲区。
+ * @param size   原文字节数。
+ * @param method ZIP 方法编号，0 为 STORE，8 为 DEFLATE。
+ * @return 登记成功返回 MOYUE_OK，失败返回对应的 MoyueStatus。
+ */
 MOYUE_API int moyue_writer_add_bytes(MoyueWriter* writer, const char* name,
                                      const uint8_t* data, uint32_t size,
                                      uint32_t method);
-// 登记完毕后仅执行一次。0 自动调度，1～4 指定压缩线程上限（含调用线程）。
+
+/**
+ * @brief 按登记顺序生成 ZIP 文件，每个任务只执行一次。
+ * @param writer  已登记完全部条目的导出任务。
+ * @param threads 0 表示自动调度，1 至 4 指定线程上限，包含调用线程。
+ * @return 成功返回 MOYUE_OK，失败返回对应的 MoyueStatus。
+ */
 MOYUE_API int moyue_writer_run(MoyueWriter* writer, uint32_t threads);
+
+/**
+ * @brief 释放导出任务及尚未写出的压缩结果。
+ * @param writer 待释放的任务，源路径和原文仍归调用方所有。
+ */
 MOYUE_API void moyue_writer_close(MoyueWriter* writer);
-#endif
+#endif // MOYUE_NO_ARCHIVE
 
 #ifdef __cplusplus
 }
