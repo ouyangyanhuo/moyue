@@ -8,6 +8,7 @@ import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
+import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/storage/storage_backend.dart';
@@ -349,29 +350,42 @@ class MoyueStorageService extends ChangeNotifier {
 
   Future<ReadingDocument> importArchive({
     required String fileName,
+    PackageImportTask? task,
     String? path,
     Stream<List<int>> input = const Stream.empty(),
     LibraryFolder? folder,
     String logicalDirectory = '',
   }) async {
-    final primary = await _packages.importArchive(fileName, input, path: path);
+    final primary = await _packages.importArchive(
+      fileName,
+      input,
+      path: path,
+      task: task,
+    );
     final document = folder == null
         ? primary
-        : (await _packages.moveImportedPackage(primary, folder, logicalDirectory)).first;
+        : (await _packages.moveImportedPackage(
+            primary,
+            folder,
+            logicalDirectory,
+            task: task,
+          )).first;
     notifyListeners();
     return document;
   }
 
   Future<ReadingDocument> importDocumentPackage({
     required String fileName,
+    PackageImportTask? task,
     required Uint8List bytes,
     LibraryFolder? folder,
     String logicalDirectory = '',
   }) async {
     final document = folder == null
-        ? await _packages.importFile(fileName, bytes)
+        ? await _packages.importFile(fileName, bytes, task: task)
         : (await _packages.importPackageIntoFolder(
             folder: folder,
+            task: task,
             fileName: fileName,
             bytes: bytes,
             logicalDirectory: logicalDirectory,

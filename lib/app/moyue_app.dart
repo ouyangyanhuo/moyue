@@ -73,7 +73,7 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _incomingFiles = IncomingFileService.instance;
   final _dynamicColorKey = GlobalKey<DynamicColorBuilderState>();
-  final Object _incomingImportToastOwner = Object();
+  VoidCallback? _hideIncomingProgress;
   int _seenIncomingRevision = 0;
   Timer? _appearanceRefreshTimer;
 
@@ -95,7 +95,7 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    dismissMoyueOverlayMessage(owner: _incomingImportToastOwner);
+    _hideIncomingProgress?.call();
     WidgetsBinding.instance.removeObserver(this);
     _incomingFiles.removeListener(_handleIncomingFile);
     _appearanceRefreshTimer?.cancel();
@@ -104,46 +104,35 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
   }
 
   void _handleIncomingFile() {
-    final importingPackage = _incomingFiles.importingPackageFileName;
-    if (importingPackage != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _incomingFiles.importingPackageFileName == null) return;
-        final messageContext = _messengerKey.currentContext;
-        final overlay = _navigatorKey.currentState?.overlay;
-        if (messageContext == null || overlay == null) return;
-        final l10n = AppLocalizations.of(messageContext);
-        showMoyueOverlayMessage(
-          overlay,
-          l10n.importingPackage,
-          autoDismiss: false,
-          owner: _incomingImportToastOwner,
-        );
-      });
+    _hideIncomingProgress?.call();
+    _hideIncomingProgress = null;
+    final overlay = _navigatorKey.currentState?.overlay;
+    final messageContext = _messengerKey.currentContext;
+    if (!mounted || overlay == null || messageContext == null) return;
+    final task = _incomingFiles.importTask;
+    if (task != null) {
+      _hideIncomingProgress = showPackageImportProgress(overlay, task);
       return;
     }
     final event = _incomingFiles.latestEvent;
-    if (event == null || event.revision <= _seenIncomingRevision) {
-      dismissMoyueOverlayMessage(owner: _incomingImportToastOwner);
+    if (event == null || event.revision <= _seenIncomingRevision) return;
+    _seenIncomingRevision = event.revision;
+    final l10n = AppLocalizations.of(messageContext);
+    final cancelled = event.cancelled;
+    if (cancelled != null) {
+      showMoyueOverlayMessage(
+        overlay,
+        cancelled.timedOut ? l10n.importTimedOut : l10n.importCancelled,
+      );
       return;
     }
-    _seenIncomingRevision = event.revision;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      dismissMoyueOverlayMessage(owner: _incomingImportToastOwner);
-      final messageContext = _messengerKey.currentContext;
-      if (messageContext == null) return;
-      final l10n = AppLocalizations.of(messageContext);
-      final text = event.succeeded
-          ? l10n.fileImported(event.fileName)
-          : l10n.fileImportFailed(
-              event.fileName,
-              documentFailureMessage(messageContext, event.error),
-            );
-      final overlay = _navigatorKey.currentState?.overlay;
-      if (overlay != null) {
-        showMoyueOverlayMessage(overlay, text);
-      }
-    });
+    final text = event.succeeded
+        ? l10n.fileImported(event.fileName)
+        : l10n.fileImportFailed(
+            event.fileName,
+            documentFailureMessage(messageContext, event.error),
+          );
+    showMoyueOverlayMessage(overlay, text);
   }
 
   @override

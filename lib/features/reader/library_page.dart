@@ -27,6 +27,7 @@ import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
+import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
@@ -42,6 +43,8 @@ import 'package:moyue_application/widgets/scrolling_title.dart';
 
 enum _FolderDropZone { before, inside, after }
 
+bool _selectingImport = false;
+
 Future<void> _pickAndImport(
   BuildContext context,
   Object toastOwner, {
@@ -49,6 +52,11 @@ Future<void> _pickAndImport(
   String logicalDirectory = '',
 }) async {
   final l10n = context.l10n;
+  if (_selectingImport) {
+    showMoyueSnackBar(context, l10n.importBusy);
+    return;
+  }
+  _selectingImport = true;
   try {
     // Android SAF can hide Markdown files when a MIME filter is applied.
     final files = await FilePicker.pickFiles(type: FileType.any);
@@ -60,6 +68,7 @@ Future<void> _pickAndImport(
     var showingProgress = false;
     var succeeded = 0;
     ReadingDocument? singleImported;
+    ImportCancelled? cancelled;
 
     try {
       for (var i = 0; i < total; i++) {
@@ -69,29 +78,38 @@ Future<void> _pickAndImport(
         final isPackage = DocumentImportPolicy.packageExtensions.contains(
           extension,
         );
-        final needProgress = isBatch || isPackage || extension == 'epub';
-        if (needProgress && context.mounted) {
-          showingProgress = true;
-          showMoyueSnackBar(
-            context,
-            isBatch
-                ? l10n.importingFilesProgress(i + 1, total)
-                : isPackage
-                ? l10n.importingPackage
-                : l10n.importingBook,
-            autoDismiss: false,
-            owner: toastOwner,
-          );
-          await Future<void>.delayed(Duration.zero);
-        }
+        if (!context.mounted) break;
+        final task = isPackage ? PackageImportTask() : null;
+        VoidCallback? hideProgress;
         try {
-          final length = await file.length();
+          if (task != null) {
+            hideProgress = showPackageImportProgress(
+              Overlay.of(context, rootOverlay: true),
+              task,
+              batch: isBatch ? l10n.importingFilesProgress(i + 1, total) : null,
+            );
+          } else if (isBatch || extension == 'epub') {
+            showingProgress = true;
+            showMoyueSnackBar(
+              context,
+              isBatch
+                  ? l10n.importingFilesProgress(i + 1, total)
+                  : l10n.importingBook,
+              autoDismiss: false,
+              owner: toastOwner,
+            );
+          }
+          final length = task == null
+              ? await file.length()
+              : await task.read(file.length());
+          task?.check();
           final ReadingDocument document;
           // Unknown or large archives use the bounded streaming path.
           if (isPackage && (length == null || length >= 64 * 1024)) {
             final path = kIsWeb ? null : file.path;
             document = await storage.importArchive(
               fileName: file.name,
+              task: task,
               path: path,
               input: path == null
                   ? file.readAsByteStream()
@@ -100,13 +118,19 @@ Future<void> _pickAndImport(
               logicalDirectory: logicalDirectory,
             );
           } else {
-            if (length != null) DocumentImportPolicy.checkSize(extension, length);
-            final bytes = await file.readAsBytes();
+            if (length != null) {
+              DocumentImportPolicy.checkSize(extension, length);
+            }
+            final bytes = task == null
+                ? await file.readAsBytes()
+                : await task.read(file.readAsBytes());
+            task?.check();
             if (length != bytes.length) {
               DocumentImportPolicy.checkSize(extension, bytes.length);
             }
             document = await storage.importDocumentPackage(
               fileName: file.name,
+              task: task,
               bytes: bytes,
               folder: folder,
               logicalDirectory: logicalDirectory,
@@ -114,8 +138,14 @@ Future<void> _pickAndImport(
           }
           succeeded++;
           if (!isBatch) singleImported = document;
+        } on ImportCancelled catch (reason) {
+          cancelled = reason;
+          break;
         } on Object catch (error, stack) {
           logMoyueFailure('Import document', error, stack);
+        } finally {
+          hideProgress?.call();
+          task?.dispose();
         }
       }
     } finally {
@@ -123,6 +153,14 @@ Future<void> _pickAndImport(
     }
 
     if (!context.mounted) return;
+    if (cancelled != null) {
+      showMoyueSnackBar(
+        context,
+        cancelled.timedOut ? l10n.importTimedOut : l10n.importCancelled,
+        title: succeeded > 0 ? l10n.importMultipleSucceeded(succeeded) : null,
+      );
+      return;
+    }
     final summary = switch (succeeded) {
       0 => l10n.importFailedPlain,
       _ when succeeded < total =>
@@ -135,16 +173,20 @@ Future<void> _pickAndImport(
     // Folder pages already reload from the storage notification; multi-file
     // imports stay on the list so the user sees all imported items and toast.
     if (folder != null || singleImported == null) return;
-    await Navigator.of(context).push(
-      singleImported.kind.usesBookReader
-          ? bookReaderRoute(context, singleImported)
-          : readerDetailRoute(context, singleImported),
+    unawaited(
+      Navigator.of(context).push<void>(
+        singleImported.kind.usesBookReader
+            ? bookReaderRoute(context, singleImported)
+            : readerDetailRoute(context, singleImported),
+      ),
     );
   } on Object catch (error, stack) {
     logMoyueFailure('Import document', error, stack);
     if (context.mounted) {
       showMoyueSnackBar(context, l10n.importFailedPlain);
     }
+  } finally {
+    _selectingImport = false;
   }
 }
 

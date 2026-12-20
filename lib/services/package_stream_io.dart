@@ -10,6 +10,8 @@ import '../native/archive.dart';
 import '../native/archive_writer.dart';
 import '../native/hash.dart';
 import 'package_archive_codec.dart';
+import 'package_import_task.dart';
+import 'package_import_worker.dart';
 import 'package_payload.dart';
 import 'storage/package_file_store_base.dart';
 
@@ -104,7 +106,10 @@ EntryDigest extractDartEntry(ZipFileHeader header, String path) {
   );
 }
 
-_Index _extract((String, String, bool) request) {
+Future<_Index> _extract(
+  (String, String, bool) request,
+  ArchiveProgress? progress,
+) async {
   final (archive, root, isMoyue) = request;
   final paths = <String, String>{};
   final sizes = <String, int>{};
@@ -117,10 +122,14 @@ _Index _extract((String, String, bool) request) {
       isMoyue: isMoyue,
     );
     for (final (name, header) in entries) {
+      if (progress != null) {
+        await progress.entry(paths.length + 1, entries.length);
+      }
       // Only generated names are used on disk, never paths from the archive.
       final path = p.join(root, 'entry-${paths.length}');
       final digest =
-          extractNativeEntry(header, path) ?? extractDartEntry(header, path);
+          await extractNativeEntry(header, path, onChunk: progress?.chunk) ??
+          extractDartEntry(header, path);
       if (digest.size != header.uncompressedSize ||
           digest.crc != header.crc32) {
         throw FormatException('压缩包文件校验失败：$name');
@@ -144,6 +153,7 @@ Future<PackagePayload> openPackageStream(
   Stream<List<int>> stream, {
   String? path,
   bool isMoyue = false,
+  PackageImportTask? task,
 }) async {
   final root = await Directory.systemTemp.createTemp('moyue-import-');
   Future<void> clean() async {
@@ -155,27 +165,31 @@ Future<PackagePayload> openPackageStream(
   }
 
   try {
+    task?.check();
     if (path == null) {
       path = p.join(root.path, 'incoming.zip');
       var length = 0;
-      await stream
-          .map((chunk) {
-            length += chunk.length;
-            if (length > _limits.compressedBytes) {
-              throw const DocumentFailure(
-                DocumentFailureReason.packageTooLarge,
-                '压缩包超过大小限制',
-              );
-            }
-            return chunk;
-          })
-          .pipe(File(path).openWrite());
+      final sink = await File(path).open(mode: FileMode.write);
+      try {
+        await for (final chunk in task?.chunks(stream) ?? stream) {
+          length += chunk.length;
+          if (length > _limits.compressedBytes) {
+            throw const DocumentFailure(
+              DocumentFailureReason.packageTooLarge,
+              '压缩包超过大小限制',
+            );
+          }
+          await sink.writeFrom(chunk);
+        }
+      } finally {
+        await sink.close();
+      }
     }
-    final index = await compute(_extract, (
+    final index = await runArchiveWorker(task, (
       path,
       root.path,
       isMoyue,
-    ), debugLabel: 'Stage package entries');
+    ), _extract);
     final images = <String, String>{};
     return PackagePayload.staged(
       index.sizes,
@@ -214,6 +228,9 @@ Future<PackagePayload> openPackageStream(
       },
       clean,
     );
+  } on ImportCancelled {
+    await clean();
+    rethrow;
   } on DocumentFailure {
     await clean();
     rethrow;

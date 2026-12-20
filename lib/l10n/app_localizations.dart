@@ -2867,8 +2867,86 @@ abstract class AppLocalizations {
   /// No description provided for @importingPackage.
   ///
   /// In en, this message translates to:
-  /// **'Importing document package…'**
+  /// **'Reading document package…'**
   String get importingPackage;
+
+  /// No description provided for @importInspecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking package…'**
+  String get importInspecting;
+
+  /// No description provided for @importExtracting.
+  ///
+  /// In en, this message translates to:
+  /// **'Extracting files'**
+  String get importExtracting;
+
+  /// No description provided for @importDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'Processing documents'**
+  String get importDocuments;
+
+  /// No description provided for @importResources.
+  ///
+  /// In en, this message translates to:
+  /// **'Processing resources'**
+  String get importResources;
+
+  /// No description provided for @importSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving documents…'**
+  String get importSaving;
+
+  /// No description provided for @importMoving.
+  ///
+  /// In en, this message translates to:
+  /// **'Moving into folder'**
+  String get importMoving;
+
+  /// No description provided for @importSlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Import is taking longer than usual'**
+  String get importSlow;
+
+  /// No description provided for @importStalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Import may have stopped responding'**
+  String get importStalled;
+
+  /// No description provided for @importCancelling.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelling import…'**
+  String get importCancelling;
+
+  /// No description provided for @importCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Import cancelled'**
+  String get importCancelled;
+
+  /// No description provided for @importTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Import timed out and was cancelled'**
+  String get importTimedOut;
+
+  /// No description provided for @importTimeoutStopping.
+  ///
+  /// In en, this message translates to:
+  /// **'Import timed out. Cancelling…'**
+  String get importTimeoutStopping;
+
+  /// No description provided for @importBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Another package is being imported'**
+  String get importBusy;
 
   /// No description provided for @hideKeyboard.
   ///

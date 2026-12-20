@@ -730,11 +730,41 @@ void main() {
   testWidgets('导入文档包时显示进度，读取失败后关闭', (tester) async {
     final file = _ImportFile('笔记集合.moyue');
     await startImport(tester, [file]);
-    expect(find.text('正在导入文档包…'), findsOneWidget);
+    expect(find.text('正在读取文档包…'), findsOneWidget);
     file.bytes.completeError(StateError('cancelled'));
     await tester.pumpAndSettle();
-    expect(find.text('正在导入文档包…'), findsNothing);
+    expect(find.text('正在读取文档包…'), findsNothing);
     expect(find.text('导入失败'), findsOneWidget);
+  });
+
+  testWidgets('取消正在读取的文档包会停止批次，迟到的读取结果不会触发导入', (tester) async {
+    final file = _ImportFile('同名.moyue');
+    final next = _ImportFile('下一篇.md');
+    await startImport(tester, [file, next]);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('正在读取文档包…'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('已取消导入'), findsOneWidget);
+    expect(next.reads, 0);
+    file.bytes.complete(Uint8List(0));
+    await tester.pump();
+    expect(find.text('导入失败'), findsNothing);
+    expect(next.reads, 0);
+  });
+
+  testWidgets('导入长时间未收到数据时显示提醒并自动取消', (tester) async {
+    final file = _ImportFile('等待.zip');
+    await startImport(tester, [file]);
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text('导入耗时较长，请耐心等待'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 20));
+    expect(find.text('导入可能已停止响应'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('导入超时，已取消'), findsOneWidget);
+    expect(find.text('正在读取文档包…'), findsNothing);
+    file.bytes.complete(Uint8List(0));
   });
 
   testWidgets('批量导入跳过不支持的文件，读取失败后继续下一项', (tester) async {

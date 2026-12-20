@@ -6,6 +6,7 @@ import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/core/moyue_error_log.dart';
 import 'package:moyue_application/services/incoming_file_reader.dart';
+import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 
 class IncomingFileEvent {
@@ -14,11 +15,13 @@ class IncomingFileEvent {
     required this.fileName,
     required this.succeeded,
     this.error,
+    this.cancelled,
   });
 
   final int revision;
   final String fileName;
   final bool succeeded;
+  final ImportCancelled? cancelled;
   final DocumentFailure? error;
 }
 
@@ -33,10 +36,10 @@ class IncomingFileService extends ChangeNotifier {
   bool _drainAgain = false;
   int _revision = 0;
   IncomingFileEvent? _latestEvent;
-  String? _importingPackageFileName;
+  PackageImportTask? _importTask;
 
   IncomingFileEvent? get latestEvent => _latestEvent;
-  String? get importingPackageFileName => _importingPackageFileName;
+  PackageImportTask? get importTask => _importTask;
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -57,10 +60,16 @@ class IncomingFileService extends ChangeNotifier {
       do {
         _drainAgain = false;
         final files = await _takePendingFiles();
+        var cancelled = false;
         for (final file in files) {
           if (file.path case final path?) {
+            if (cancelled) {
+              await deleteIncomingFile(path);
+              continue;
+            }
             await _import((name: file.name, path: path));
-          } else {
+            cancelled = _latestEvent?.cancelled != null;
+          } else if (!cancelled) {
             final reason = file.failure == 'unsupportedType'
                 ? DocumentFailureReason.unsupportedType
                 : DocumentFailureReason.unreadableFile;
@@ -107,8 +116,9 @@ class IncomingFileService extends ChangeNotifier {
     final isPackage = DocumentImportPolicy.packageExtensions.contains(
       extension,
     );
-    if (isPackage) {
-      _importingPackageFileName = file.name;
+    final task = isPackage ? PackageImportTask() : null;
+    if (task != null) {
+      _importTask = task;
       notifyListeners();
     }
     try {
@@ -121,6 +131,7 @@ class IncomingFileService extends ChangeNotifier {
       if (isPackage) {
         await MoyueStorageService.instance.importArchive(
           fileName: file.name,
+          task: task,
           path: file.path,
         );
       } else {
@@ -131,6 +142,8 @@ class IncomingFileService extends ChangeNotifier {
         );
       }
       _emit(fileName: file.name, succeeded: true);
+    } on ImportCancelled catch (reason) {
+      _emit(fileName: file.name, succeeded: false, cancelled: reason);
     } on Object catch (error, stack) {
       logMoyueFailure('Import incoming file', error, stack);
       _emit(
@@ -139,6 +152,7 @@ class IncomingFileService extends ChangeNotifier {
         error: error is DocumentFailure ? error : null,
       );
     } finally {
+      task?.dispose();
       await deleteIncomingFile(file.path);
     }
   }
@@ -147,13 +161,15 @@ class IncomingFileService extends ChangeNotifier {
     required String fileName,
     required bool succeeded,
     DocumentFailure? error,
+    ImportCancelled? cancelled,
   }) {
-    _importingPackageFileName = null;
+    _importTask = null;
     _latestEvent = IncomingFileEvent(
       revision: ++_revision,
       fileName: fileName,
       succeeded: succeeded,
       error: error,
+      cancelled: cancelled,
     );
     notifyListeners();
   }

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/services/package_import_task.dart';
 
 OverlayEntry? _activeFloatingToastEntry;
 Object? _activeFloatingToastOwner;
@@ -96,15 +98,78 @@ void dismissMoyueOverlayMessage({Object? owner}) {
   entry.dispose();
 }
 
+/// 导入独立于普通提示，其他短消息不会移除取消按钮。
+VoidCallback showPackageImportProgress(
+  OverlayState overlay,
+  PackageImportTask task, {
+  String? batch,
+}) {
+  dismissMoyueOverlayMessage();
+  final entry = OverlayEntry(
+    builder: (context) => _FloatingToastPill(
+      message: '',
+      duration: Duration.zero,
+      autoDismiss: false,
+      onFinished: () {},
+      content: ListenableBuilder(
+        listenable: task,
+        builder: (context, _) {
+          final strings = context.l10n;
+          var message = switch (task.stage) {
+            ImportStage.reading => strings.importingPackage,
+            ImportStage.inspecting => strings.importInspecting,
+            ImportStage.extracting => strings.importExtracting,
+            ImportStage.documents => strings.importDocuments,
+            ImportStage.resources => strings.importResources,
+            ImportStage.saving => strings.importSaving,
+            ImportStage.moving => strings.importMoving,
+          };
+          if (task.total > 0) message += ' (${task.current}/${task.total})';
+          String? title = batch;
+          if (task.cancelRequested) {
+            message = task.timedOut
+                ? strings.importTimeoutStopping
+                : strings.importCancelling;
+          } else if (task.slow) {
+            title = task.stalled ? strings.importStalled : strings.importSlow;
+          }
+          return MoyueFloatingPill(
+            title: title,
+            message: message,
+            action: task.canCancel
+                ? TextButton(
+                    onPressed: () => task.cancel(),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context)
+                          .colorScheme
+                          .inversePrimary,
+                    ),
+                    child: Text(strings.cancel),
+                  )
+                : null,
+          );
+        },
+      ),
+    ),
+  );
+  overlay.insert(entry);
+  return () {
+    entry.remove();
+    entry.dispose();
+  };
+}
+
 /// Shared floating status pill used by both transient overlay messages and the
 /// double-back exit confirmation toast so visual tone stays consistent.
 class MoyueFloatingPill extends StatelessWidget {
   const MoyueFloatingPill({
     required this.message,
     this.title,
+    this.action,
     super.key,
   });
 
+  final Widget? action;
   final String? title;
   final String message;
 
@@ -112,6 +177,44 @@ class MoyueFloatingPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final label = title == null
+        ? Text(
+            message,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.onInverseSurface,
+            ),
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title!,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onInverseSurface,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onInverseSurface.withValues(
+                    alpha: 0.9,
+                  ),
+                  height: 1.35,
+                ),
+              ),
+            ],
+          );
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 360),
       child: Material(
@@ -124,42 +227,13 @@ class MoyueFloatingPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(inkMode ? 4 : 22),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-          child: title == null
-              ? Text(
-                  message,
-                  textAlign: TextAlign.center,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.onInverseSurface,
-                  ),
-                )
-              : Column(
+          child: action == null
+              ? label
+              : Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      title!,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onInverseSurface,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onInverseSurface.withValues(
-                          alpha: 0.9,
-                        ),
-                        height: 1.35,
-                      ),
-                    ),
+                    Flexible(child: label),
+                    action!,
                   ],
                 ),
         ),
@@ -176,8 +250,10 @@ class _FloatingToastPill extends StatefulWidget {
     this.title,
     this.autoDismiss = true,
     this.messageListenable,
+    this.content,
   });
 
+  final Widget? content;
   final String? title;
   final String message;
   final ValueListenable<String>? messageListenable;
@@ -259,6 +335,7 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
       right: 20,
       bottom: bottomPadding + (inkMode ? 84 : 106),
       child: IgnorePointer(
+        ignoring: widget.content == null,
         child: Center(
           child: FadeTransition(
             opacity: _curved,
@@ -267,18 +344,21 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
                 begin: const Offset(0, 0.12),
                 end: Offset.zero,
               ).animate(_curved),
-              child: widget.messageListenable == null
-                  ? MoyueFloatingPill(
-                      title: widget.title,
-                      message: widget.message,
-                    )
-                  : ValueListenableBuilder<String>(
-                      valueListenable: widget.messageListenable!,
-                      builder: (context, liveMessage, _) => MoyueFloatingPill(
-                        title: widget.title,
-                        message: liveMessage,
-                      ),
-                    ),
+              child:
+                  widget.content ??
+                  (widget.messageListenable == null
+                      ? MoyueFloatingPill(
+                          title: widget.title,
+                          message: widget.message,
+                        )
+                      : ValueListenableBuilder<String>(
+                          valueListenable: widget.messageListenable!,
+                          builder: (context, liveMessage, _) =>
+                              MoyueFloatingPill(
+                                title: widget.title,
+                                message: liveMessage,
+                              ),
+                        )),
             ),
           ),
         ),

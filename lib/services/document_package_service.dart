@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/package_archive_codec.dart';
 import 'package:moyue_application/services/package_payload.dart';
 import 'package:moyue_application/services/package_stream.dart';
@@ -236,6 +237,7 @@ class DocumentPackageService {
   /// 暂存首次出现的图片。原图直接引用解包文件，只有重新编码才写新文件。
   Future<_ResolvedImage> _stageImage({
     required PackagePayload entries,
+    PackageImportTask? task,
     required String archivePath,
     required String logicalPath,
     required Set<String> newlyWrittenBlobs,
@@ -243,6 +245,7 @@ class DocumentPackageService {
     int? precompressedQuality,
   }) async {
     final bytes = await entries.read(archivePath);
+    task?.check();
     final image = await _prepareImageBlob(
       fileName: logicalPath,
       bytes: bytes,
@@ -251,6 +254,7 @@ class DocumentPackageService {
       precompressedQuality: precompressedQuality,
       pendingBlobWrites: newlyWrittenBlobs,
     );
+    task?.check();
     if (image.needsWrite) {
       if (identical(image.bytes, bytes)) {
         entries.attach(archivePath, image.blobPath);
@@ -1198,13 +1202,17 @@ class DocumentPackageService {
     );
   }
 
-  Future<ReadingDocument> importFile(String fileName, Uint8List bytes) =>
-      _importFile(fileName, bytes);
+  Future<ReadingDocument> importFile(
+    String fileName,
+    Uint8List bytes, {
+    PackageImportTask? task,
+  }) => _importFile(fileName, bytes, task: task);
 
   Future<ReadingDocument> importArchive(
     String fileName,
     Stream<List<int>> input, {
     String? path,
+    PackageImportTask? task,
   }) async {
     if (!DocumentImportPolicy.isPackageFileName(fileName)) {
       throw const DocumentFailure(
@@ -1213,11 +1221,12 @@ class DocumentPackageService {
     }
     final entries = await openPackageStream(
       input,
+      task: task,
       path: path,
       isMoyue: _extension(fileName) == 'moyue',
     );
     try {
-      return await _importPayload(fileName, entries);
+      return await _importPayload(fileName, entries, task);
     } finally {
       await entries.close();
     }
@@ -1226,6 +1235,7 @@ class DocumentPackageService {
   Future<ReadingDocument> _importFile(
     String fileName,
     Uint8List bytes, {
+    PackageImportTask? task,
     String? contentHash,
     String? decodedContent,
     DocumentOrigin? origin = DocumentOrigin.imported,
@@ -1263,22 +1273,31 @@ class DocumentPackageService {
       );
     }
     if (bytes.length >= 2 * 1024 * 1024 && _files is LocalPackageFileStore) {
-      return importArchive(fileName, Stream.value(bytes));
+      return importArchive(fileName, Stream.value(bytes), task: task);
     }
     final decoded = await PackageArchiveCodec.decode(
       bytes,
+      task: task,
       isMoyue: extension == 'moyue',
     );
-    return _importPayload(fileName, PackagePayload.memory(decoded.files, decoded.hashes));
+    return _importPayload(
+      fileName,
+      PackagePayload.memory(decoded.files, decoded.hashes),
+      task,
+    );
   }
 
   Future<ReadingDocument> _importPayload(
-    String fileName, PackagePayload entries,
+    String fileName,
+    PackagePayload entries,
+    PackageImportTask? task,
   ) async {
+    task?.check();
     final extension = _extension(fileName);
     if (extension == 'moyue') {
       return _importMoyueV2(
         sourceName: fileName,
+        task: task,
         entries: entries,
         contentHashes: entries.hashes,
       );
@@ -1286,6 +1305,7 @@ class DocumentPackageService {
     return _importEntries(
       sourceName: fileName,
       entries: entries,
+      task: task,
       contentHashes: entries.hashes,
       single: false,
     );
@@ -1296,6 +1316,7 @@ class DocumentPackageService {
   /// 与事务逻辑，并保留压缩包内的相对目录结构。
   Future<List<ReadingDocument>> importPackageIntoFolder({
     required LibraryFolder folder,
+    PackageImportTask? task,
     required String fileName,
     required Uint8List bytes,
     String logicalDirectory = '',
@@ -1310,12 +1331,17 @@ class DocumentPackageService {
         ),
       ];
     }
-    return moveImportedPackage(await importFile(fileName, bytes), folder, logicalDirectory);
+    final primary = await importFile(fileName, bytes, task: task);
+    return moveImportedPackage(primary, folder, logicalDirectory, task: task);
   }
 
   Future<List<ReadingDocument>> moveImportedPackage(
-    ReadingDocument importedPrimary, LibraryFolder folder, String logicalDirectory,
-  ) async {
+    ReadingDocument importedPrimary,
+    LibraryFolder folder,
+    String logicalDirectory, {
+    PackageImportTask? task,
+  }) async {
+    task?.progress(ImportStage.moving);
     final sourceFolderId = importedPrimary.folderId;
     if (sourceFolderId == null) {
       throw StateError('文档包已导入，但无法读取它的文件夹索引');
@@ -1359,6 +1385,11 @@ class DocumentPackageService {
     }
     final moved = <ReadingDocument>[];
     for (final document in sourceDocuments) {
+      task?.progress(
+        ImportStage.moving,
+        moved.length + 1,
+        sourceDocuments.length,
+      );
       final sourceLogicalPath =
           document.logicalPath ??
           '${document.title}.${document.kind.extension}';
@@ -1384,6 +1415,7 @@ class DocumentPackageService {
     })
   > _prepareDocuments({
     required PackagePayload entries,
+    PackageImportTask? task,
     required List<_ImportEntry> documentEntries,
     required _ImportEntry primaryEntry,
     required String folderId,
@@ -1397,6 +1429,11 @@ class DocumentPackageService {
     final books = <BookRecord>[];
     final bySource = <String, DocumentRecord>{};
     for (final entry in documentEntries) {
+      task?.progress(
+        ImportStage.documents,
+        documents.length + 1,
+        documentEntries.length,
+      );
       final documentId = '$folderId-doc-${documents.length + 1}';
       // In .moyue different documents may share a logical path.
       final relativePath = separateDirectories
@@ -1413,6 +1450,7 @@ class DocumentPackageService {
           : null;
       var entryName = p.posix.basenameWithoutExtension(entry.logicalPath);
       if (bytes != null) {
+        task?.check();
         final prepared = await _prepareBookRecord(
           documentId: documentId,
           kind: entryKind,
@@ -1453,6 +1491,7 @@ class DocumentPackageService {
 
   Future<ReadingDocument> _commitImport({
     required FolderRecord folder,
+    PackageImportTask? task,
     required PackagePayload entries,
     required List<DocumentRecord> documents,
     required List<ResourceRecord> resources,
@@ -1464,6 +1503,8 @@ class DocumentPackageService {
     String? decodedPrimaryContent,
   }) async {
     final db = await index;
+    // 从这里起由数据库事务完成写入或回滚，不再接受取消。
+    task?.progress(ImportStage.saving);
     await db.insertPackage(
       folder: folder,
       documents: documents,
@@ -1540,6 +1581,7 @@ class DocumentPackageService {
   /// - 完整恢复显式嵌套/空子目录以及每篇文档的创建/编辑时间与来源。
   Future<ReadingDocument> _importMoyueV2({
     required String sourceName,
+    PackageImportTask? task,
     required PackagePayload entries,
     required Map<String, String> contentHashes,
   }) async {
@@ -1763,6 +1805,7 @@ class DocumentPackageService {
     final newlyWrittenBlobs = <String>{};
     final (:documents, :books, :bySource) = await _prepareDocuments(
       entries: entries,
+      task: task,
       documentEntries: documentEntries,
       primaryEntry: primaryEntry,
       folderId: folderId,
@@ -1776,7 +1819,13 @@ class DocumentPackageService {
     // 同一包内多个资源引用同一 blob 时，复用同一份解析/压缩结果，零重复计算。
     final resolvedBlobs = <String, _ResolvedImage>{};
 
+    var resourceIndex = 0;
     for (final entry in resourceEntries) {
+      task?.progress(
+        ImportStage.resources,
+        ++resourceIndex,
+        resourceEntries.length,
+      );
       final blobInfo = declaredBlobs[entry.blobHash];
       if (blobInfo == null) continue;
       if (!entries.containsKey(blobInfo.archivePath)) continue;
@@ -1830,6 +1879,7 @@ class DocumentPackageService {
           } else {
             resolved = await _stageImage(
               entries: entries,
+              task: task,
               archivePath: blobInfo.archivePath,
               logicalPath: entry.logicalPath,
               newlyWrittenBlobs: newlyWrittenBlobs,
@@ -1882,6 +1932,7 @@ class DocumentPackageService {
     );
     return _commitImport(
       folder: folder,
+      task: task,
       entries: entries,
       documents: documents,
       resources: resources,
@@ -1896,6 +1947,7 @@ class DocumentPackageService {
   /// 导入普通 `.zip` 或单文件（`.md` / `.html` / `.epub` / `.txt` / RSS 离线保存）。
   Future<ReadingDocument> _importEntries({
     required String sourceName,
+    PackageImportTask? task,
     required PackagePayload entries,
     required bool single,
     bool attachResourcesToPrimary = false,
@@ -1938,6 +1990,7 @@ class DocumentPackageService {
     final newlyWrittenBlobs = <String>{};
     final (:documents, :books, :bySource) = await _prepareDocuments(
       entries: entries,
+      task: task,
       documentEntries: documentEntries,
       primaryEntry: primaryEntry,
       folderId: folderId,
@@ -1966,7 +2019,13 @@ class DocumentPackageService {
         ];
     // 扩展名影响能否压缩。仅同批次、同内容且处理条件一致时复用。
     final resolvedImages = <(String?, String, String, int?), _ResolvedImage>{};
+    var resourceIndex = 0;
     for (final entry in resourceEntries) {
+      task?.progress(
+        ImportStage.resources,
+        ++resourceIndex,
+        resourceEntries.length,
+      );
       final attachedDocument = entry.documentId == null
           ? null
           : bySource[entry.documentId];
@@ -1991,6 +2050,7 @@ class DocumentPackageService {
         if (prepared == null) {
           prepared = await _stageImage(
             entries: entries,
+            task: task,
             archivePath: entry.archivePath,
             logicalPath: entry.logicalPath,
             newlyWrittenBlobs: newlyWrittenBlobs,
@@ -2046,6 +2106,7 @@ class DocumentPackageService {
     );
     return _commitImport(
       folder: folder,
+      task: task,
       entries: entries,
       documents: documents,
       resources: resources,

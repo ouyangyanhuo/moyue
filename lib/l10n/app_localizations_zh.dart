@@ -1489,7 +1489,46 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get importingPackage => '正在导入文档包…';
+  String get importingPackage => '正在读取文档包…';
+
+  @override
+  String get importInspecting => '正在解析文档包…';
+
+  @override
+  String get importExtracting => '正在解压文件';
+
+  @override
+  String get importDocuments => '正在处理文档';
+
+  @override
+  String get importResources => '正在处理资源';
+
+  @override
+  String get importSaving => '正在保存文档…';
+
+  @override
+  String get importMoving => '正在移入文件夹';
+
+  @override
+  String get importSlow => '导入耗时较长，请耐心等待';
+
+  @override
+  String get importStalled => '导入可能已停止响应';
+
+  @override
+  String get importCancelling => '正在取消导入…';
+
+  @override
+  String get importCancelled => '已取消导入';
+
+  @override
+  String get importTimedOut => '导入超时，已取消';
+
+  @override
+  String get importTimeoutStopping => '导入超时，正在取消…';
+
+  @override
+  String get importBusy => '已有文档包正在导入';
 
   @override
   String get hideKeyboard => '收起键盘';

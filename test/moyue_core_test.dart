@@ -13,6 +13,7 @@ import 'package:moyue_application/native/archive.dart';
 import 'package:moyue_application/native/moyue_core.dart';
 import 'package:moyue_application/native/src/core_ffi.dart';
 import 'package:moyue_application/services/package_stream_io.dart';
+import 'package:moyue_application/services/package_import_task.dart';
 
 void main() {
   test('missing native library permits Dart fallback', () {
@@ -30,7 +31,7 @@ void main() {
       expect(nativeArchiveAvailable, isTrue);
     });
 
-    test('native output, CRC and SHA match across chunk boundaries', () {
+    test('native output, CRC and SHA match across chunk boundaries', () async {
       final dir = Directory.systemTemp.createTempSync('墨阅-');
       addTearDown(() => dir.deleteSync(recursive: true));
       final target = File('${dir.path}/校验.tmp');
@@ -42,7 +43,7 @@ void main() {
         for (final method in [CompressionType.none, CompressionType.deflate]) {
           final header = _header(bytes, method);
           expect(header.file!.compressionMethod, method);
-          final result = extractNativeEntry(header, target.path)!;
+          final result = (await extractNativeEntry(header, target.path))!;
           expect(result.size, n);
           expect(result.crc, getCrc32(bytes));
           expect(result.hash, sha256.convert(bytes).toString());
@@ -51,17 +52,43 @@ void main() {
       }
     });
 
+    test('原生分块写入时取消会关闭文件，可直接重新解压', () async {
+      final dir = await Directory.systemTemp.createTemp('moyue-cancel-');
+      addTearDown(() => dir.delete(recursive: true));
+      final target = File('${dir.path}/entry');
+      final bytes = Uint8List(4 * 65536);
+      var chunks = 0;
+      await expectLater(
+        extractNativeEntry(
+          _header(bytes, CompressionType.none),
+          target.path,
+          onChunk: () async {
+            if (++chunks == 2) throw const ImportCancelled(timedOut: false);
+          },
+        ),
+        throwsA(isA<ImportCancelled>()),
+      );
+      expect(chunks, 2);
+      expect(target.lengthSync(), 2 * 65536);
+      await target.delete();
+      final result = await extractNativeEntry(
+        _header(bytes, CompressionType.none),
+        target.path,
+      );
+      expect(result!.size, bytes.length);
+    });
+
     test(
       'invalid size, truncated data and write failures do not fall back',
-      () {
+      () async {
         final dir = Directory.systemTemp.createTempSync('moyue-invalid-');
         addTearDown(() => dir.deleteSync(recursive: true));
         final target = File('${dir.path}/out');
         final bytes = Uint8List(200000);
         final header = _header(bytes, CompressionType.deflate)
           ..uncompressedSize = 10;
-        expect(
-          () => extractNativeEntry(header, target.path),
+        await expectLater(
+          extractNativeEntry(header, target.path),
           throwsA(
             isA<DocumentFailure>().having(
               (e) => e.reason,
@@ -74,15 +101,12 @@ void main() {
         final bad = _header(bytes, CompressionType.deflate);
         final raw = bad.file!.getStream(decompress: false);
         raw.setPosition(raw.length - 1);
-        expect(
-          () => extractNativeEntry(bad, target.path),
+        await expectLater(
+          extractNativeEntry(bad, target.path),
           throwsFormatException,
         );
-        expect(
-          () => extractNativeEntry(
-            _header(bytes, CompressionType.none),
-            dir.path,
-          ),
+        await expectLater(
+          extractNativeEntry(_header(bytes, CompressionType.none), dir.path),
           throwsA(isA<FileSystemException>()),
         );
       },

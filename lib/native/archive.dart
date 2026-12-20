@@ -44,7 +44,11 @@ final _close = coreLibrary!
 typedef EntryDigest = ({int size, int crc, String hash});
 
 /// Null means no native implementation. Errors after opening must propagate.
-EntryDigest? extractNativeEntry(ZipFileHeader header, String path) {
+Future<EntryDigest?> extractNativeEntry(
+  ZipFileHeader header,
+  String path, {
+  Future<void> Function()? onChunk,
+}) async {
   if (!nativeArchiveAvailable) return null;
   final file = header.file!;
   final method = switch (file.compressionMethod) {
@@ -55,7 +59,7 @@ EntryDigest? extractNativeEntry(ZipFileHeader header, String path) {
   if (method == null) return null;
 
   final input = file.getStream(decompress: false);
-  return using((arena) {
+  return using((arena) async {
     final name = Platform.isWindows
         ? path.toNativeUtf16(allocator: arena).cast<Void>()
         : path.toNativeUtf8(allocator: arena).cast<Void>();
@@ -70,6 +74,8 @@ EntryDigest? extractNativeEntry(ZipFileHeader header, String path) {
         final n = input.readInto(bytes, 0, bytes.length);
         if (n <= 0) throw const FormatException('压缩数据意外结束');
         _check(_write(entry, buffer, n));
+        // 在两次 FFI 调用之间响应取消，沿用 finally 释放解压上下文。
+        if (onChunk != null) await onChunk();
       }
       complete = true;
     } finally {

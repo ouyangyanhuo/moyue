@@ -11,6 +11,7 @@ import 'package:moyue_application/services/database/database_connection.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
+import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -65,6 +66,7 @@ Uint8List _zipBytes(Map<String, List<int>> entries) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
@@ -356,6 +358,43 @@ void main() {
         expect(await service.linkedMedia(item, 'missing.mp3'), isNull);
         expect(await service.linkedMedia(item, 'notes.md'), isNull);
       }
+    });
+
+    test('压缩期间取消不提交暂存图片，也不会删除已有 CAS 文件', () async {
+      final task = PackageImportTask();
+      addTearDown(task.dispose);
+      final existing = _fakeLargePng(1, size: 1024);
+      final path = 'blobs/${sha256.convert(existing)}.png';
+      store.files[path] = existing;
+      final importer = DocumentPackageService(
+        store: store,
+        imageCompressor: ImageCompressionService(
+          compressor:
+              ({
+                required Uint8List bytes,
+                required int quality,
+                required int maxDimension,
+              }) async {
+                if (++compressionCalls == 2) task.cancel();
+                return _fakeWebpBytes(quality, bytes[8]);
+              },
+        ),
+      );
+      addTearDown(importer.close);
+      final zip = _zipBytes({
+        'doc.md': utf8.encode('# 取消'),
+        'existing.png': existing,
+        'a.png': _fakeLargePng(2),
+        'b.png': _fakeLargePng(3),
+        'c.png': _fakeLargePng(4),
+      });
+      await expectLater(
+        importer.importArchive('cancel.zip', Stream.value(zip), task: task),
+        throwsA(isA<ImportCancelled>()),
+      );
+      expect(compressionCalls, 2);
+      expect(store.files, {path: existing});
+      expect(await importer.loadFolders(), isEmpty);
     });
 
     test('导入失败只清理本批新文件，已有 CAS 文件仍可读取', () async {

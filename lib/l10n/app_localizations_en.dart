@@ -1574,7 +1574,46 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get importingPackage => 'Importing document package…';
+  String get importingPackage => 'Reading document package…';
+
+  @override
+  String get importInspecting => 'Checking package…';
+
+  @override
+  String get importExtracting => 'Extracting files';
+
+  @override
+  String get importDocuments => 'Processing documents';
+
+  @override
+  String get importResources => 'Processing resources';
+
+  @override
+  String get importSaving => 'Saving documents…';
+
+  @override
+  String get importMoving => 'Moving into folder';
+
+  @override
+  String get importSlow => 'Import is taking longer than usual';
+
+  @override
+  String get importStalled => 'Import may have stopped responding';
+
+  @override
+  String get importCancelling => 'Cancelling import…';
+
+  @override
+  String get importCancelled => 'Import cancelled';
+
+  @override
+  String get importTimedOut => 'Import timed out and was cancelled';
+
+  @override
+  String get importTimeoutStopping => 'Import timed out. Cancelling…';
+
+  @override
+  String get importBusy => 'Another package is being imported';
 
   @override
   String get hideKeyboard => 'Hide keyboard';

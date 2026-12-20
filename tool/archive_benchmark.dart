@@ -42,7 +42,7 @@ Future<List<EntryDigest>> _run(String mode, String root) async {
     )) {
       final path = '$root/entry-${results.length}';
       final result = switch (mode) {
-        'C' => extractNativeEntry(header, path)!,
+        'C' => (await extractNativeEntry(header, path))!,
         'B' => extractDartEntry(header, path),
         _ => await _baseline(header, path),
       };

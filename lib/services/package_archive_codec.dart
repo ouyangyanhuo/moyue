@@ -7,6 +7,9 @@ import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
 
+import 'package_import_task.dart';
+import 'package_import_worker.dart';
+
 class PackageArchiveLimits {
   const PackageArchiveLimits({
     this.compressedBytes = 128 * 1024 * 1024,
@@ -30,6 +33,7 @@ class PackageArchiveCodec {
     Uint8List bytes, {
     PackageArchiveLimits limits = const PackageArchiveLimits(),
     bool isMoyue = false,
+    PackageImportTask? task,
   }) async {
     if (bytes.length > limits.compressedBytes) {
       throw const DocumentFailure(
@@ -38,11 +42,9 @@ class PackageArchiveCodec {
       );
     }
     try {
-      return await compute(_decode, (
-        bytes,
-        limits,
-        isMoyue,
-      ), debugLabel: 'moyue-package-decode');
+      return await runArchiveWorker(task, (bytes, limits, isMoyue), _decode);
+    } on ImportCancelled {
+      rethrow;
     } on DocumentFailure {
       rethrow;
     } on Object catch (error, stack) {
@@ -210,14 +212,18 @@ class PackageArchiveCodec {
     }
   }
 
-  static DecodedPackageArchive _decode(
+  static Future<DecodedPackageArchive> _decode(
     (Uint8List, PackageArchiveLimits, bool) request,
-  ) {
+    ArchiveProgress? progress,
+  ) async {
     final (bytes, limits, isMoyue) = request;
     final pending = inspect(InputMemoryStream(bytes), limits, isMoyue: isMoyue);
     final files = <String, Uint8List>{};
     final hashes = <String, String>{};
     for (final (path, header) in pending) {
+      if (progress != null) {
+        await progress.entry(files.length + 1, pending.length);
+      }
       final output = OutputMemoryStream();
       extract(header, output);
       final data = output.getBytes();
