@@ -946,14 +946,21 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     }
     if (_hasActiveSelection) return;
     if (inkMode) {
+      final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
       final relX = viewport.width <= 0 ? 0.5 : position.dx / viewport.width;
       final relY = viewport.height <= 0 ? 0.5 : position.dy / viewport.height;
-      if (relX < 0.28 || relY < 0.22) {
+      final prevZone = leftHanded
+          ? (relX > 0.72 || relY < 0.22)
+          : (relX < 0.28 || relY < 0.22);
+      final nextZone = leftHanded
+          ? (relX < 0.28 || relY > 0.78)
+          : (relX > 0.72 || relY > 0.78);
+      if (prevZone) {
         _chromeVisible.value = false;
         _stepInkPage(-1);
         return;
       }
-      if (relX > 0.72 || relY > 0.78) {
+      if (nextZone) {
         _chromeVisible.value = false;
         _stepInkPage(1);
         return;
@@ -1048,10 +1055,13 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     final fallbackBrightness = ThemeData.estimateBrightnessForColor(
       palette.surface,
     );
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final viewportWidth = math.max(1.0, mediaQuery.size.width);
-    final topLeadingXRatio = ((16.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
-    final topActionXRatio = ((viewportWidth - 16.0 - 22.0) / viewportWidth)
+    final leftSlotXRatio = ((16.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final rightSlotXRatio = ((viewportWidth - 16.0 - 22.0) / viewportWidth)
         .clamp(0.65, 0.97);
+    final topLeadingXRatio = leftHanded ? rightSlotXRatio : leftSlotXRatio;
+    final topActionXRatio = leftHanded ? leftSlotXRatio : rightSlotXRatio;
     final topInset = mediaQuery.padding.top + (inkMode ? 22 : 76);
     final bottomInset = mediaQuery.padding.bottom + (inkMode ? 54 : 72);
     final visibleBlocks = <({int sourceIndex, RssContentBlock block})>[

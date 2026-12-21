@@ -943,6 +943,22 @@ class SettingsPageState extends State<SettingsPage> {
                     onTap: () => _chooseLocalePreference(display),
                   ),
                   const Divider(indent: 56),
+                  _SettingSwitchTile(
+                    value: display.leftHandedMode,
+                    onChanged: display.setLeftHandedMode,
+                    icon: Icons.front_hand_outlined,
+                    title: l10n.leftHandedMode,
+                    subtitle: l10n.leftHandedModeShort,
+                    onDetails: () => _showSwitchDetail(
+                      listenable: display,
+                      icon: Icons.front_hand_outlined,
+                      title: l10n.leftHandedMode,
+                      description: l10n.leftHandedModeDescription,
+                      value: () => display.leftHandedMode,
+                      onChanged: display.setLeftHandedMode,
+                    ),
+                  ),
+                  const Divider(indent: 56),
                   // 墨模式开启时由墨模式接管：强制减少动态效果。
                   if (display.isInkMode)
                     _SettingSummaryTile(

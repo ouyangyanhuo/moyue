@@ -802,10 +802,13 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       display?.effectiveMarkdownThemeId,
       display?.effectiveCodeThemeId,
     ].join(':');
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final viewportWidth = math.max(1.0, mediaSize.width);
-    final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
-    final topActionXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
+    final leftSlotXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final rightSlotXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
         .clamp(0.65, 0.97);
+    final topLeadingXRatio = leftHanded ? rightSlotXRatio : leftSlotXRatio;
+    final topActionXRatio = leftHanded ? leftSlotXRatio : rightSlotXRatio;
     final bottomSlotXRatios = useWebView
         ? <double>[
             ((12.0 + 4.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),
@@ -1498,14 +1501,27 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           return;
         }
         final size = MediaQuery.sizeOf(context);
-        if (position.dx < size.width * 0.22) {
-          _stepPage(-1);
-          return;
-        }
-        if (position.dx > size.width * 0.78 ||
-            position.dy > size.height * 0.75) {
-          _stepPage(1);
-          return;
+        final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+        if (leftHanded) {
+          if (position.dx > size.width * 0.78) {
+            _stepPage(-1);
+            return;
+          }
+          if (position.dx < size.width * 0.22 ||
+              position.dy > size.height * 0.75) {
+            _stepPage(1);
+            return;
+          }
+        } else {
+          if (position.dx < size.width * 0.22) {
+            _stepPage(-1);
+            return;
+          }
+          if (position.dx > size.width * 0.78 ||
+              position.dy > size.height * 0.75) {
+            _stepPage(1);
+            return;
+          }
         }
       }
       _toggleChrome();

@@ -613,5 +613,8 @@
   "guideEditorDockSwipeHint": "左右滑动",
   "guideEditorDockListNote": "处于列表行时，工具栏上方会自动弹出缩进调节浮窗。",
   "guideFolderRenameTitle": "点击标题重命名",
-  "guideFolderRenameBody": "点击顶部文件夹名称可随时修改，嵌套子文件夹同样适用。"
+  "guideFolderRenameBody": "点击顶部文件夹名称可随时修改，嵌套子文件夹同样适用。",
+  "leftHandedMode": "左手模式",
+  "leftHandedModeShort": "镜像常用操作按钮与点按翻页热区",
+  "leftHandedModeDescription": "将首页主操作按钮、搜索栏、二级页顶栏操作、编辑器顶栏与点按翻页热区调整为适合左手单手握持的布局，不影响正文排版方向。"
 }

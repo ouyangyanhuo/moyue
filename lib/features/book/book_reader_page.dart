@@ -2701,13 +2701,14 @@ class _BookReaderPageState extends State<BookReaderPage>
         return;
       }
 
+      final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
       final relX = x / math.max(1.0, viewportWidth);
       if (relX < _tapTurnZoneRatio) {
-        if (validTap) _requestPageTurn(-1);
+        if (validTap) _requestPageTurn(leftHanded ? 1 : -1);
         return;
       }
       if (relX > 1.0 - _tapTurnZoneRatio) {
-        if (validTap) _requestPageTurn(1);
+        if (validTap) _requestPageTurn(leftHanded ? -1 : 1);
         return;
       }
     }
@@ -3371,10 +3372,13 @@ class _BookReaderPageState extends State<BookReaderPage>
       ],
     );
 
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final viewportWidth = math.max(1.0, viewportSize.width);
-    final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
-    final topActionXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
+    final leftSlotXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final rightSlotXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
         .clamp(0.65, 0.97);
+    final topLeadingXRatio = leftHanded ? rightSlotXRatio : leftSlotXRatio;
+    final topActionXRatio = leftHanded ? leftSlotXRatio : rightSlotXRatio;
     final dockSampleY = (viewportSize.height - bottomInset - 14 - 28).clamp(
       0.0,
       viewportSize.height,
@@ -3387,7 +3391,8 @@ class _BookReaderPageState extends State<BookReaderPage>
     final sampleRevision =
         '$_chapterIndex:$_txtPageIndex:$_epubPageIndex:'
         '${_chapterFraction.toStringAsFixed(2)}:'
-        '${settings.readingMode.name}:${_loading ? 0 : 1}';
+        '${settings.readingMode.name}:${_loading ? 0 : 1}:'
+        '${leftHanded ? 1 : 0}';
 
     final Widget readerBackdrop = inkMode
         ? readerViewportStack
@@ -3401,7 +3406,9 @@ class _BookReaderPageState extends State<BookReaderPage>
             sampleRevision: sampleRevision,
             topLeadingXRatio: topLeadingXRatio,
             topActionXRatio: topActionXRatio,
-            bottomSlotXRatios: const [0.16, 0.39, 0.61, 0.84],
+            bottomSlotXRatios: leftHanded
+                ? const [0.84, 0.61, 0.39, 0.16]
+                : const [0.16, 0.39, 0.61, 0.84],
             onChanged: _updateOverlayTone,
             child: readerViewportStack,
           );
@@ -3833,6 +3840,47 @@ class _BookReaderPageState extends State<BookReaderPage>
                         builder: (_, _) {
                           final isBookmarked =
                               _matchingCurrentBookmark() != null;
+                          final dockActions = [
+                            MoyueGlassGroupAction(
+                              key: const ValueKey('book-dock-toc'),
+                              icon: const Icon(
+                                Icons.format_list_bulleted_rounded,
+                              ),
+                              label: zh ? '目录' : 'Contents',
+                              semanticLabel: zh ? '目录' : 'Contents',
+                              foregroundColor: dockSlotFg(0),
+                              onPressed: _openTocSheet,
+                            ),
+                            MoyueGlassGroupAction(
+                              key: const ValueKey('book-dock-typography'),
+                              icon: const Icon(Icons.text_fields_rounded),
+                              label: zh ? '排版' : 'Layout',
+                              semanticLabel: zh ? '排版' : 'Layout',
+                              foregroundColor: dockSlotFg(1),
+                              onPressed: _openTypographySheet,
+                            ),
+                            MoyueGlassGroupAction(
+                              key: const ValueKey('book-dock-bookmark'),
+                              icon: Icon(
+                                isBookmarked
+                                    ? Icons.bookmark_rounded
+                                    : Icons.bookmark_outline_rounded,
+                              ),
+                              label: zh ? '书签' : 'Bookmark',
+                              semanticLabel: zh ? '书签' : 'Bookmark',
+                              active: isBookmarked,
+                              foregroundColor: dockSlotFg(2),
+                              onPressed: _toggleBookmark,
+                            ),
+                            MoyueGlassGroupAction(
+                              key: const ValueKey('book-dock-more'),
+                              icon: const Icon(Icons.more_horiz_rounded),
+                              label: zh ? '更多' : 'More',
+                              semanticLabel: zh ? '更多' : 'More',
+                              foregroundColor: dockSlotFg(3),
+                              onPressed: _openBookDetails,
+                            ),
+                          ];
                           return MoyueGlassActionGroup(
                             key: const ValueKey('book-chrome-dock'),
                             expandSlots: true,
@@ -3841,47 +3889,9 @@ class _BookReaderPageState extends State<BookReaderPage>
                             horizontalPadding: 6,
                             borderRadius: 27,
                             useOwnLayer: true,
-                            actions: [
-                              MoyueGlassGroupAction(
-                                key: const ValueKey('book-dock-toc'),
-                                icon: const Icon(
-                                  Icons.format_list_bulleted_rounded,
-                                ),
-                                label: zh ? '目录' : 'Contents',
-                                semanticLabel: zh ? '目录' : 'Contents',
-                                foregroundColor: dockSlotFg(0),
-                                onPressed: _openTocSheet,
-                              ),
-                              MoyueGlassGroupAction(
-                                key: const ValueKey('book-dock-typography'),
-                                icon: const Icon(Icons.text_fields_rounded),
-                                label: zh ? '排版' : 'Layout',
-                                semanticLabel: zh ? '排版' : 'Layout',
-                                foregroundColor: dockSlotFg(1),
-                                onPressed: _openTypographySheet,
-                              ),
-                              MoyueGlassGroupAction(
-                                key: const ValueKey('book-dock-bookmark'),
-                                icon: Icon(
-                                  isBookmarked
-                                      ? Icons.bookmark_rounded
-                                      : Icons.bookmark_outline_rounded,
-                                ),
-                                label: zh ? '书签' : 'Bookmark',
-                                semanticLabel: zh ? '书签' : 'Bookmark',
-                                active: isBookmarked,
-                                foregroundColor: dockSlotFg(2),
-                                onPressed: _toggleBookmark,
-                              ),
-                              MoyueGlassGroupAction(
-                                key: const ValueKey('book-dock-more'),
-                                icon: const Icon(Icons.more_horiz_rounded),
-                                label: zh ? '更多' : 'More',
-                                semanticLabel: zh ? '更多' : 'More',
-                                foregroundColor: dockSlotFg(3),
-                                onPressed: _openBookDetails,
-                              ),
-                            ],
+                            actions: leftHanded
+                                ? dockActions.reversed.toList(growable: false)
+                                : dockActions,
                           );
                         },
                       ),

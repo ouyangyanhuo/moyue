@@ -1720,4 +1720,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get guideFolderRenameBody => '点击顶部文件夹名称可随时修改，嵌套子文件夹同样适用。';
+
+  @override
+  String get leftHandedMode => '左手模式';
+
+  @override
+  String get leftHandedModeShort => '镜像常用操作按钮与点按翻页热区';
+
+  @override
+  String get leftHandedModeDescription =>
+      '将首页主操作按钮、搜索栏、二级页顶栏操作、编辑器顶栏与点按翻页热区调整为适合左手单手握持的布局，不影响正文排版方向。';
 }

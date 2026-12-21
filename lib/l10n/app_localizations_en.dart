@@ -1815,4 +1815,15 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get guideFolderRenameBody =>
       'Tap the folder name at the top to rename it anytime, including subfolders.';
+
+  @override
+  String get leftHandedMode => 'Left-handed mode';
+
+  @override
+  String get leftHandedModeShort =>
+      'Mirror primary controls and tap page-turn zones';
+
+  @override
+  String get leftHandedModeDescription =>
+      'Repositions the home action button, search bar, top-bar actions, editor toolbar, and tap page-turn zones for comfortable left-handed one-hand use without changing text layout direction.';
 }

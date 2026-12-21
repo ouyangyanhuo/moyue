@@ -77,6 +77,8 @@ abstract interface class DisplayModeController implements Listenable {
 
   /// 生效值：墨模式强制减少动态效果，接管用户偏好。
   bool get effectiveReduceMotion;
+  bool get leftHandedMode;
+  ValueListenable<bool> get leftHandedModeChanges;
   double get glassOpacity;
   ValueListenable<double> get glassOpacityChanges;
   MoyuePaperStyle get paperStyle;
@@ -110,6 +112,7 @@ abstract interface class DisplayModeController implements Listenable {
   /// 由新的引擎在启动时通过 [load] 应用，避免运行时热切换。
   Future<void> saveModePreference(ReadingDisplayMode mode);
   void setReduceMotion(bool value);
+  void setLeftHandedMode(bool value);
   void setHtmlWebViewEnabled(bool value);
   void setSaveRssImagesLocally(bool value);
   void setImageCompressionPreset(MoyueImageCompressionPreset value);
@@ -137,6 +140,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   ReadingDisplayMode _mode = ReadingDisplayMode.paper;
   bool _reduceMotion = false;
+  final _leftHandedMode = ValueNotifier<bool>(false);
   bool _htmlWebViewEnabled = false;
   bool _saveRssImagesLocally = true;
   MoyueImageCompressionPreset _imageCompressionPreset =
@@ -171,6 +175,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const _imageCompressionPresetKey = 'storage.image_compression';
   static const _displayModeKey = 'display.reading_mode';
   static const _reduceMotionKey = 'display.reduce_motion';
+  static const _leftHandedModeKey = 'interaction.left_handed_mode';
   static const _appFontScaleKey = 'display.app_font_scale';
   static const _glassOpacityKey = 'display.glass_opacity';
   static const _paperStyleKey = 'display.paper_style';
@@ -191,6 +196,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _imageCompressionPresetKey,
     _displayModeKey,
     _reduceMotionKey,
+    _leftHandedModeKey,
     _appFontScaleKey,
     _glassOpacityKey,
     _paperStyleKey,
@@ -215,6 +221,10 @@ class MoyueDisplayPreferences extends ChangeNotifier
   bool get reduceMotion => _reduceMotion;
   @override
   bool get effectiveReduceMotion => _reduceMotion || isInkMode;
+  @override
+  bool get leftHandedMode => _leftHandedMode.value;
+  @override
+  ValueListenable<bool> get leftHandedModeChanges => _leftHandedMode;
   @override
   double get glassOpacity => _glassOpacity.value;
   @override
@@ -309,6 +319,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
         MoyueImageCompressionPreset.balanced,
       );
       final reduceMotionValue = read<bool>(_reduceMotionKey) ?? false;
+      final leftHandedModeValue = read<bool>(_leftHandedModeKey) ?? false;
       final fontValue = read<num>(_appFontScaleKey)?.toDouble() ?? 1.0;
       final storedOpacity = read<num>(_glassOpacityKey)?.toDouble() ?? 0.0;
       final paperStyleValue = _enumByName(
@@ -389,6 +400,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
           _saveRssImagesLocally != saveRssImagesValue ||
           _imageCompressionPreset != imageCompressionValue ||
           _reduceMotion != reduceMotionValue ||
+          _leftHandedMode.value != leftHandedModeValue ||
           _appFontScale != nextFont ||
           _themePreference != themeValue ||
           _localePreference != localeValue ||
@@ -421,6 +433,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _dynamicSeedArgb = nextDynamicSeed;
       _glassOpacity.value = nextOpacity;
       _paperAppearance.value = nextPaperAppearance;
+      _leftHandedMode.value = leftHandedModeValue;
       if (changed) notifyListeners();
     } on Object {
       // 测试环境或平台存储暂不可用时保留安全的原生 HTML 默认值。
@@ -465,6 +478,14 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _reduceMotion = value;
     notifyListeners();
     unawaited(_saveBool(_reduceMotionKey, value));
+  }
+
+  @override
+  void setLeftHandedMode(bool value) {
+    if (_leftHandedMode.value == value) return;
+    _leftHandedMode.value = value;
+    notifyListeners();
+    unawaited(_saveBool(_leftHandedModeKey, value));
   }
 
   @override
@@ -545,6 +566,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   @override
   void dispose() {
+    _leftHandedMode.dispose();
     _glassOpacity.dispose();
     _paperAppearance.dispose();
     super.dispose();
@@ -717,11 +739,14 @@ class DisplayPreferencesScope extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _DisplayPreferencesNotifier(
     notifier: controller,
-    child: _GlassOpacityNotifier(
-      notifier: controller.glassOpacityChanges,
-      child: _PaperAppearanceNotifier(
-        notifier: controller.paperAppearanceChanges,
-        child: child,
+    child: _LeftHandedModeNotifier(
+      notifier: controller.leftHandedModeChanges,
+      child: _GlassOpacityNotifier(
+        notifier: controller.glassOpacityChanges,
+        child: _PaperAppearanceNotifier(
+          notifier: controller.paperAppearanceChanges,
+          child: child,
+        ),
       ),
     ),
   );
@@ -735,6 +760,13 @@ class DisplayPreferencesScope extends StatelessWidget {
   static DisplayModeController? maybeOf(BuildContext context) => context
       .dependOnInheritedWidgetOfExactType<_DisplayPreferencesNotifier>()
       ?.notifier;
+
+  static bool isLeftHandedOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_LeftHandedModeNotifier>()
+          ?.notifier
+          ?.value ??
+      false;
 
   static double glassOpacityOf(BuildContext context) =>
       context
@@ -754,6 +786,13 @@ class DisplayPreferencesScope extends StatelessWidget {
 class _DisplayPreferencesNotifier
     extends InheritedNotifier<DisplayModeController> {
   const _DisplayPreferencesNotifier({
+    required super.notifier,
+    required super.child,
+  });
+}
+
+class _LeftHandedModeNotifier extends InheritedNotifier<ValueListenable<bool>> {
+  const _LeftHandedModeNotifier({
     required super.notifier,
     required super.child,
   });

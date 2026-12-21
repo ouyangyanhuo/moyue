@@ -941,37 +941,56 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    flex: 22,
-                    child: buildZone(
-                      icon: Icons.chevron_left_rounded,
-                      title: l10n.guideEpubPrevTitle,
-                      desc: l10n.guideEpubPrevDesc,
-                      background: sideTint,
-                    ),
-                  ),
-                  Expanded(
-                    flex: 56,
-                    child: buildZone(
-                      icon: Icons.tune_rounded,
-                      title: l10n.guideEpubMenuTitle,
-                      desc: l10n.guideEpubMenuDesc,
-                      background: midTint,
-                    ),
-                  ),
-                  Expanded(
-                    flex: 22,
-                    child: buildZone(
-                      icon: Icons.chevron_right_rounded,
-                      title: l10n.guideEpubNextTitle,
-                      desc: l10n.guideEpubNextDesc,
-                      background: sideTint,
-                    ),
-                  ),
-                ],
+              Builder(
+                builder: (context) {
+                  final leftHanded = DisplayPreferencesScope.isLeftHandedOf(
+                    context,
+                  );
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        flex: 22,
+                        child: buildZone(
+                          icon: leftHanded
+                              ? Icons.chevron_right_rounded
+                              : Icons.chevron_left_rounded,
+                          title: leftHanded
+                              ? l10n.guideEpubNextTitle
+                              : l10n.guideEpubPrevTitle,
+                          desc: leftHanded
+                              ? l10n.guideEpubNextDesc
+                              : l10n.guideEpubPrevDesc,
+                          background: sideTint,
+                        ),
+                      ),
+                      Expanded(
+                        flex: 56,
+                        child: buildZone(
+                          icon: Icons.tune_rounded,
+                          title: l10n.guideEpubMenuTitle,
+                          desc: l10n.guideEpubMenuDesc,
+                          background: midTint,
+                        ),
+                      ),
+                      Expanded(
+                        flex: 22,
+                        child: buildZone(
+                          icon: leftHanded
+                              ? Icons.chevron_left_rounded
+                              : Icons.chevron_right_rounded,
+                          title: leftHanded
+                              ? l10n.guideEpubPrevTitle
+                              : l10n.guideEpubNextTitle,
+                          desc: leftHanded
+                              ? l10n.guideEpubPrevDesc
+                              : l10n.guideEpubNextDesc,
+                          background: sideTint,
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
               IgnorePointer(
                 child: CustomPaint(

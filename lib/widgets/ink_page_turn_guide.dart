@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
 
 /// Calculated result for a single Ink Mode page turn.
 typedef InkPageTurnPlan = ({double targetPixels, double guideY, int direction});
@@ -111,6 +112,7 @@ class InkPageTurnGuideOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.onSurface;
+    final markerOnRight = DisplayPreferencesScope.isLeftHandedOf(context);
     return IgnorePointer(
       child: ValueListenableBuilder<InkPageTurnGuide?>(
         valueListenable: controller,
@@ -130,6 +132,7 @@ class InkPageTurnGuideOverlay extends StatelessWidget {
                     color: color,
                     horizontalInset: horizontalInset,
                     direction: guide.direction,
+                    markerOnRight: markerOnRight,
                   ),
                 ),
               ),
@@ -146,11 +149,13 @@ class _InkPageTurnGuidePainter extends CustomPainter {
     required this.color,
     required this.horizontalInset,
     required this.direction,
+    this.markerOnRight = false,
   });
 
   final Color color;
   final double horizontalInset;
   final int direction;
+  final bool markerOnRight;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -177,7 +182,9 @@ class _InkPageTurnGuidePainter extends CustomPainter {
     final markerPaint = Paint()
       ..color = color.withValues(alpha: 0.78)
       ..style = PaintingStyle.fill;
-    final tipX = math.max(6.0, startX - 9.0);
+    final tipX = markerOnRight
+        ? math.min(size.width - 6.0, endX + 9.0)
+        : math.max(6.0, startX - 9.0);
     final marker = Path();
     if (direction > 0) {
       marker
@@ -199,5 +206,6 @@ class _InkPageTurnGuidePainter extends CustomPainter {
   bool shouldRepaint(covariant _InkPageTurnGuidePainter oldDelegate) =>
       oldDelegate.color != color ||
       oldDelegate.horizontalInset != horizontalInset ||
-      oldDelegate.direction != direction;
+      oldDelegate.direction != direction ||
+      oldDelegate.markerOnRight != markerOnRight;
 }

@@ -615,5 +615,8 @@
   "guideEditorDockSwipeHint": "Scroll",
   "guideEditorDockListNote": "Inside a list, a floating indent control appears above the bar.",
   "guideFolderRenameTitle": "Tap title to rename",
-  "guideFolderRenameBody": "Tap the folder name at the top to rename it anytime, including subfolders."
+  "guideFolderRenameBody": "Tap the folder name at the top to rename it anytime, including subfolders.",
+  "leftHandedMode": "Left-handed mode",
+  "leftHandedModeShort": "Mirror primary controls and tap page-turn zones",
+  "leftHandedModeDescription": "Repositions the home action button, search bar, top-bar actions, editor toolbar, and tap page-turn zones for comfortable left-handed one-hand use without changing text layout direction."
 }

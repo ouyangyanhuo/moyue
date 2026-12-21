@@ -42,6 +42,12 @@ Widget buildDocumentInfoPage(
     ],
   );
   if (inkMode) {
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+    final backButton = IconButton(
+      icon: const Icon(Icons.chevron_left_rounded, size: 24),
+      tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+      onPressed: back,
+    );
     return Scaffold(
       backgroundColor: colors.surface,
       extendBodyBehindAppBar: true,
@@ -53,13 +59,13 @@ Widget buildDocumentInfoPage(
         scrolledUnderElevation: 0,
         toolbarHeight: 52,
         centerTitle: true,
+        automaticallyImplyLeading: false,
         shape: Border(bottom: BorderSide(color: colors.onSurface)),
         leadingWidth: 64,
-        leading: IconButton(
-          icon: const Icon(Icons.chevron_left_rounded, size: 24),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: back,
-        ),
+        leading: leftHanded ? null : backButton,
+        actions: leftHanded
+            ? [SizedBox(width: 64, child: Center(child: backButton))]
+            : null,
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         titleTextStyle: theme.textTheme.titleSmall?.copyWith(
           fontWeight: FontWeight.w700,
@@ -195,6 +201,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
     final hasTrailing = showSearch || showAction;
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final backTooltip =
         Localizations.of<MaterialLocalizations>(
           context,
@@ -215,10 +222,12 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
           final totalWidth = constraints.hasBoundedWidth
               ? constraints.maxWidth
               : math.max(0.0, MediaQuery.sizeOf(context).width - 24);
-          const availableStart = FloatingDocumentHeader._sideSlotWidth;
-          final availableEnd = hasTrailing
+          final availableStart = leftHanded
+              ? (hasTrailing ? FloatingDocumentHeader._sideSlotWidth : 0.0)
+              : FloatingDocumentHeader._sideSlotWidth;
+          final availableEnd = leftHanded
               ? FloatingDocumentHeader._sideSlotWidth
-              : 0.0;
+              : (hasTrailing ? FloatingDocumentHeader._sideSlotWidth : 0.0);
           final maxAvailableWidth = math.max(
             0.0,
             totalWidth - availableStart - availableEnd,
@@ -231,7 +240,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
           );
           final pillStart = centeredStart.clamp(availableStart, maxStart);
           final searchExpandedWidth = math.min(
-            math.max(0.0, totalWidth - availableStart),
+            math.max(0.0, totalWidth - FloatingDocumentHeader._sideSlotWidth),
             FloatingDocumentHeader._maxSearchExpandedWidth,
           );
 
@@ -273,7 +282,8 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
             clipBehavior: Clip.none,
             children: [
               PositionedDirectional(
-                start: 0,
+                start: leftHanded ? null : 0,
+                end: leftHanded ? 0 : null,
                 top: 0,
                 bottom: 0,
                 child: Center(
@@ -301,7 +311,8 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                 ),
               if (showAction)
                 PositionedDirectional(
-                  end: 0,
+                  start: leftHanded ? 0 : null,
+                  end: leftHanded ? null : 0,
                   top: 0,
                   bottom: 0,
                   child: Center(
@@ -320,7 +331,8 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                 ),
               if (showSearch)
                 PositionedDirectional(
-                  end: 0,
+                  start: leftHanded ? 0 : null,
+                  end: leftHanded ? null : 0,
                   top: 0,
                   bottom: 0,
                   child: Center(
@@ -332,6 +344,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                       triggerKey: widget.searchTriggerKey,
                       initialQuery: widget.initialSearchQuery,
                       useOwnLayer: widget.useOwnLayer,
+                      expandRight: leftHanded,
                     ),
                   ),
                 ),
@@ -408,6 +421,7 @@ class _InkDocumentHeaderState extends State<InkDocumentHeader> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final hasSearch = widget.onSearchChanged != null;
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final title = Text(
       widget.title,
       maxLines: 1,
@@ -418,6 +432,92 @@ class _InkDocumentHeaderState extends State<InkDocumentHeader> {
         color: colors.onSurface,
       ),
     );
+    final backButton = IconButton(
+      icon: const Icon(Icons.chevron_left_rounded, size: 24),
+      tooltip: widget.backTooltip ?? context.l10n.back,
+      color: colors.onSurface,
+      onPressed: widget.onBack,
+    );
+    final searchField = Expanded(
+      child: SizedBox(
+        height: 38,
+        child: TextField(
+          controller: _controller ??= TextEditingController(
+            text: widget.initialQuery?.trim(),
+          ),
+          focusNode: _focusNode ??= FocusNode(),
+          onChanged: (value) {
+            setState(() {});
+            widget.onSearchChanged?.call(value);
+          },
+          style: theme.textTheme.bodyMedium,
+          decoration: InputDecoration(
+            hintText: widget.searchHint,
+            isDense: true,
+            filled: true,
+            fillColor: colors.surface,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 8,
+            ),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 18,
+              color: colors.onSurfaceVariant,
+            ),
+            suffixIcon: _controller!.text.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.cancel_rounded, size: 18),
+                    onPressed: () {
+                      _controller!.clear();
+                      setState(() {});
+                      widget.onSearchChanged?.call('');
+                    },
+                  ),
+          ),
+        ),
+      ),
+    );
+    final closeSearchButton = IconButton(
+      icon: const Icon(Icons.close_rounded, size: 20),
+      tooltip: context.l10n.closeSearch,
+      color: colors.onSurface,
+      onPressed: _closeSearch,
+    );
+    final titleSlot = Expanded(
+      child: widget.onTitleTap == null
+          ? title
+          : InkWell(
+              onTap: widget.onTitleTap,
+              borderRadius: BorderRadius.circular(4),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 8,
+                  ),
+                  child: title,
+                ),
+              ),
+            ),
+    );
+    final actionSlot = hasSearch
+        ? IconButton(
+            key: widget.searchTriggerKey,
+            icon: const Icon(Icons.search_rounded, size: 20),
+            tooltip: context.l10n.search,
+            color: colors.onSurface,
+            onPressed: _openSearch,
+          )
+        : widget.trailing ?? const SizedBox(width: 48);
+    final rowChildren = hasSearch && _expanded
+        ? (leftHanded
+              ? [closeSearchButton, searchField, backButton]
+              : [backButton, searchField, closeSearchButton])
+        : (leftHanded
+              ? [actionSlot, titleSlot, backButton]
+              : [backButton, titleSlot, actionSlot]);
     return Material(
       color: colors.surface,
       elevation: 0,
@@ -431,96 +531,7 @@ class _InkDocumentHeaderState extends State<InkDocumentHeader> {
             height: 52,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.chevron_left_rounded, size: 24),
-                    tooltip: widget.backTooltip ?? context.l10n.back,
-                    color: colors.onSurface,
-                    onPressed: widget.onBack,
-                  ),
-                  if (hasSearch && _expanded) ...[
-                    Expanded(
-                      child: SizedBox(
-                        height: 38,
-                        child: TextField(
-                          controller: _controller ??= TextEditingController(
-                            text: widget.initialQuery?.trim(),
-                          ),
-                          focusNode: _focusNode ??= FocusNode(),
-                          onChanged: (value) {
-                            setState(() {});
-                            widget.onSearchChanged?.call(value);
-                          },
-                          style: theme.textTheme.bodyMedium,
-                          decoration: InputDecoration(
-                            hintText: widget.searchHint,
-                            isDense: true,
-                            filled: true,
-                            fillColor: colors.surface,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              size: 18,
-                              color: colors.onSurfaceVariant,
-                            ),
-                            suffixIcon: _controller!.text.isEmpty
-                                ? null
-                                : IconButton(
-                                    icon: const Icon(
-                                      Icons.cancel_rounded,
-                                      size: 18,
-                                    ),
-                                    onPressed: () {
-                                      _controller!.clear();
-                                      setState(() {});
-                                      widget.onSearchChanged?.call('');
-                                    },
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 20),
-                      tooltip: context.l10n.closeSearch,
-                      color: colors.onSurface,
-                      onPressed: _closeSearch,
-                    ),
-                  ] else ...[
-                    Expanded(
-                      child: widget.onTitleTap == null
-                          ? title
-                          : InkWell(
-                              onTap: widget.onTitleTap,
-                              borderRadius: BorderRadius.circular(4),
-                              child: Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 8,
-                                  ),
-                                  child: title,
-                                ),
-                              ),
-                            ),
-                    ),
-                    if (hasSearch)
-                      IconButton(
-                        key: widget.searchTriggerKey,
-                        icon: const Icon(Icons.search_rounded, size: 20),
-                        tooltip: context.l10n.search,
-                        color: colors.onSurface,
-                        onPressed: _openSearch,
-                      )
-                    else
-                      widget.trailing ?? const SizedBox(width: 48),
-                  ],
-                ],
-              ),
+              child: Row(children: rowChildren),
             ),
           ),
         ),

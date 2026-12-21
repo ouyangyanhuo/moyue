@@ -3313,6 +3313,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap the folder name at the top to rename it anytime, including subfolders.'**
   String get guideFolderRenameBody;
+
+  /// No description provided for @leftHandedMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Left-handed mode'**
+  String get leftHandedMode;
+
+  /// No description provided for @leftHandedModeShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Mirror primary controls and tap page-turn zones'**
+  String get leftHandedModeShort;
+
+  /// No description provided for @leftHandedModeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Repositions the home action button, search bar, top-bar actions, editor toolbar, and tap page-turn zones for comfortable left-handed one-hand use without changing text layout direction.'**
+  String get leftHandedModeDescription;
 }
 
 class _AppLocalizationsDelegate

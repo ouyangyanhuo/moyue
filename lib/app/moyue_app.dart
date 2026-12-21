@@ -571,6 +571,7 @@ class _MoyueShellState extends State<MoyueShell> {
     final l10n = AppLocalizations.of(context);
     final display = DisplayPreferencesScope.of(context);
     final inkMode = display.isInkMode;
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final useGuidePreview =
         _showingGuidePreview &&
         _documents.isEmpty &&
@@ -627,6 +628,7 @@ class _MoyueShellState extends State<MoyueShell> {
               onPrimaryLongPress:
                   _selectedIndex == 0 ? _invokePrimaryLongPress : null,
               primaryActionKey: _addButtonKey,
+              leftHanded: leftHanded,
             ),
           )
         : Material(
@@ -725,6 +727,9 @@ class _MoyueShellState extends State<MoyueShell> {
                         _ => l10n.aboutMoyue,
                       },
                       size: 64,
+                      placement: leftHanded
+                          ? GlassExtraButtonPlacement.left
+                          : GlassExtraButtonPlacement.right,
                       onTap: _invokePrimaryAction,
                     ),
                     barHeight: 64,
@@ -844,6 +849,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
     required this.onPrimaryAction,
     this.onPrimaryLongPress,
     this.primaryActionKey,
+    this.leftHanded = false,
     super.key,
   });
 
@@ -852,6 +858,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
   final VoidCallback onPrimaryAction;
   final VoidCallback? onPrimaryLongPress;
   final Key? primaryActionKey;
+  final bool leftHanded;
 
   @override
   Widget build(BuildContext context) {
@@ -881,6 +888,40 @@ class _InkBottomNavigationBar extends StatelessWidget {
       _ => l10n.aboutMoyue,
     };
 
+    final primaryAction = Padding(
+      padding: leftHanded
+          ? const EdgeInsets.only(left: 14, right: 6)
+          : const EdgeInsets.only(right: 14, left: 6),
+      child: Semantics(
+        button: true,
+        label: actionLabel,
+        child: Material(
+          color: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(4),
+            side: BorderSide(color: colors.onSurface, width: 1),
+          ),
+          child: InkWell(
+            onTap: onPrimaryAction,
+            onLongPress: onPrimaryLongPress,
+            borderRadius: BorderRadius.circular(4),
+            child: SizedBox(
+              key: primaryActionKey,
+              width: 42,
+              height: 42,
+              child: Icon(
+                selectedIndex == 2
+                    ? Icons.info_outline_rounded
+                    : Icons.add_rounded,
+                size: 22,
+                color: colors.onSurface,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
     return Material(
       color: colors.surface,
       elevation: 0,
@@ -894,6 +935,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
             height: 60,
             child: Row(
               children: [
+                if (leftHanded) primaryAction,
                 for (var i = 0; i < items.length; i++)
                   Expanded(
                     child: InkWell(
@@ -944,37 +986,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
                       ),
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 14, left: 6),
-                  child: Semantics(
-                    button: true,
-                    label: actionLabel,
-                    child: Material(
-                      color: colors.surface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(4),
-                        side: BorderSide(color: colors.onSurface, width: 1),
-                      ),
-                      child: InkWell(
-                        onTap: onPrimaryAction,
-                        onLongPress: onPrimaryLongPress,
-                        borderRadius: BorderRadius.circular(4),
-                        child: SizedBox(
-                          key: primaryActionKey,
-                          width: 42,
-                          height: 42,
-                          child: Icon(
-                            selectedIndex == 2
-                                ? Icons.info_outline_rounded
-                                : Icons.add_rounded,
-                            size: 22,
-                            color: colors.onSurface,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                if (!leftHanded) primaryAction,
               ],
             ),
           ),

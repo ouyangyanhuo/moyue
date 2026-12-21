@@ -69,35 +69,55 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
         (widget.showSearch && widget.onSearch != null);
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+    final hasSearch = widget.showSearch && widget.onSearch != null;
 
-    final actionsChild = Row(
-      key: ValueKey('${widget.trailing != null}-${widget.showSearch}'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (widget.trailing != null) ...[
-          widget.trailing!,
-          if (widget.showSearch && widget.onSearch != null)
-            const SizedBox(width: 8),
-        ],
-        if (widget.showSearch && widget.onSearch != null)
-          ExpandableGlassSearch(
+    final searchWidget = hasSearch
+        ? ExpandableGlassSearch(
             hintText: widget.searchHint ?? '',
             onChanged: widget.onSearch!,
             onProgressChanged: _handleSearchProgress,
-          ),
-      ],
+            expandRight: leftHanded,
+          )
+        : null;
+
+    final actionsChild = Row(
+      key: ValueKey(
+        '${widget.trailing != null}-${widget.showSearch}-$leftHanded',
+      ),
+      mainAxisSize: MainAxisSize.min,
+      children: leftHanded
+          ? [
+              ?searchWidget,
+              if (searchWidget != null && widget.trailing != null)
+                const SizedBox(width: 8),
+              ?widget.trailing,
+            ]
+          : [
+              if (widget.trailing != null) ...[
+                widget.trailing!,
+                if (searchWidget != null) const SizedBox(width: 8),
+              ],
+              ?searchWidget,
+            ],
     );
 
     final actionsOverlay = Positioned(
       top: 0,
-      right: 0,
+      left: leftHanded ? 0 : null,
+      right: leftHanded ? null : 0,
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(0, 16, 18, 0),
+          padding: leftHanded
+              ? const EdgeInsets.fromLTRB(18, 16, 0, 0)
+              : const EdgeInsets.fromLTRB(0, 16, 18, 0),
           child: _MaterializeGlassActionSwitcher(
             inkMode: inkMode,
             reduced: reduced,
+            alignment: leftHanded
+                ? Alignment.centerLeft
+                : Alignment.centerRight,
             child: actionsChild,
           ),
         ),
@@ -147,11 +167,13 @@ class _MaterializeGlassActionSwitcher extends StatefulWidget {
     required this.child,
     required this.inkMode,
     required this.reduced,
+    this.alignment = Alignment.centerRight,
   });
 
   final Widget child;
   final bool inkMode;
   final bool reduced;
+  final Alignment alignment;
 
   @override
   State<_MaterializeGlassActionSwitcher> createState() =>
@@ -204,7 +226,7 @@ class _MaterializeGlassActionSwitcherState
     if (widget.inkMode) return _displayed;
     return GlassMaterializeTransition(
       animation: _curved,
-      alignment: Alignment.centerRight,
+      alignment: widget.alignment,
       scaleFrom: widget.reduced ? 1.0 : 0.90,
       contentSigma: 0.0,
       child: _displayed,
@@ -233,6 +255,8 @@ class FloatingPageTitle extends StatelessWidget {
     final metrics = _FloatingShellMetricsScope.maybeOf(context);
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+    final mirrorTitle = leftHanded && reserveActions;
 
     Widget content({required double opacity, required double titleDy}) =>
         Padding(
@@ -241,9 +265,11 @@ class FloatingPageTitle extends StatelessWidget {
           // icons, while later content can scroll naturally behind the status
           // bar.
           padding: EdgeInsets.fromLTRB(
-            22,
+            mirrorTitle ? FloatingPageShell.actionsReserve : 22,
             MediaQuery.paddingOf(context).top + 20,
-            reserveActions ? FloatingPageShell.actionsReserve : 22,
+            !mirrorTitle && reserveActions
+                ? FloatingPageShell.actionsReserve
+                : 22,
             hasSubtitle ? 10 : 8,
           ),
           child: Opacity(
@@ -256,6 +282,7 @@ class FloatingPageTitle extends StatelessWidget {
                   Text(
                     title,
                     style: theme.textTheme.headlineLarge,
+                    textAlign: mirrorTitle ? TextAlign.end : TextAlign.start,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -263,6 +290,7 @@ class FloatingPageTitle extends StatelessWidget {
                     const SizedBox(height: 5),
                     Text(
                       subtitle!,
+                      textAlign: mirrorTitle ? TextAlign.end : TextAlign.start,
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 13.5,
                         color: theme.colorScheme.onSurfaceVariant,

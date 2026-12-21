@@ -728,25 +728,35 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                         padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                         child: SizedBox(
                           height: 44,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: MoyueGlassIconButton(
-                                  icon: const Icon(
-                                    Icons.chevron_left_rounded,
-                                    size: 22,
+                          child: Builder(
+                            builder: (context) {
+                              final leftHanded =
+                                  DisplayPreferencesScope.isLeftHandedOf(
+                                    context,
+                                  );
+                              return Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Align(
+                                    alignment: leftHanded
+                                        ? Alignment.centerRight
+                                        : Alignment.centerLeft,
+                                    child: MoyueGlassIconButton(
+                                      icon: const Icon(
+                                        Icons.chevron_left_rounded,
+                                        size: 22,
+                                      ),
+                                      onPressed: _exitWithSave,
+                                      semanticLabel: l10n.back,
+                                      size: 44,
+                                      useOwnLayer: true,
+                                      settings: moyueGlassSettings(context),
+                                    ),
                                   ),
-                                  onPressed: _exitWithSave,
-                                  semanticLabel: l10n.back,
-                                  size: 44,
-                                  useOwnLayer: true,
-                                  settings: moyueGlassSettings(context),
-                                ),
-                              ),
-                              Align(
-                                alignment: Alignment.centerRight,
+                                  Align(
+                                    alignment: leftHanded
+                                        ? Alignment.centerLeft
+                                        : Alignment.centerRight,
                                 child: KeyedSubtree(
                                   key: _topActionsGuideKey,
                                   child: ListenableBuilder(
@@ -911,6 +921,8 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                 ),
                               ),
                             ],
+                          );
+                            },
                           ),
                         ),
                       ),

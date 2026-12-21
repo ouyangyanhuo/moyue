@@ -17,6 +17,7 @@ class ExpandableGlassSearch extends StatefulWidget {
     this.triggerKey,
     this.initialQuery,
     this.useOwnLayer = true,
+    this.expandRight = false,
     super.key,
   });
 
@@ -33,6 +34,9 @@ class ExpandableGlassSearch extends StatefulWidget {
   /// 非空时初始化为已展开并预填该关键词（不自动弹出软键盘，便于直接浏览结果）。
   final String? initialQuery;
   final bool useOwnLayer;
+
+  /// 为 `true` 时锚定在左侧并向右展开（左手模式）。
+  final bool expandRight;
 
   @override
   State<ExpandableGlassSearch> createState() => ExpandableGlassSearchState();
@@ -167,14 +171,21 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
           );
         }
 
-        final fieldDx = reduced || inkMode ? 0.0 : (1.0 - t) * 32.0;
+        final expandRight = widget.expandRight;
+        final directionSign = expandRight ? -1.0 : 1.0;
+        final anchorAlignment = expandRight
+            ? Alignment.centerLeft
+            : Alignment.centerRight;
+        final fieldDx = reduced || inkMode
+            ? 0.0
+            : (1.0 - t) * 32.0 * directionSign;
         final fieldScale = reduced || inkMode ? 1.0 : 0.90 + 0.10 * t;
         final closeProgress = reduced || inkMode
             ? t.clamp(0.0, 1.0)
             : ((t - 0.45) / 0.55).clamp(0.0, 1.0);
         final closeDx = reduced || inkMode
             ? 0.0
-            : (1.0 - closeProgress) * 18.0;
+            : (1.0 - closeProgress) * 18.0 * directionSign;
         final triggerOpacity = (1.0 - t / 0.30).clamp(0.0, 1.0);
         final fieldAnimation = reduced ? _expandController : _fieldMaterialize;
         final closeAnimation = reduced ? _expandController : _closeMaterialize;
@@ -189,6 +200,34 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
           );
         }
 
+        final fieldSlot = Expanded(
+          child: wrapMotion(
+            fieldAnimation,
+            Transform.translate(
+              offset: Offset(fieldDx, 0),
+              child: Transform.scale(
+                scale: fieldScale,
+                alignment: anchorAlignment,
+                child: _buildField(theme, colors, inkMode),
+              ),
+            ),
+          ),
+        );
+        final closeSlot = wrapMotion(
+          closeAnimation,
+          Transform.translate(
+            offset: Offset(closeDx, 0),
+            child: MoyueGlassIconButton(
+              icon: const Icon(Icons.close_rounded, size: 20),
+              onPressed: _close,
+              semanticLabel: context.l10n.closeSearch,
+              size: 44,
+              useOwnLayer: widget.useOwnLayer,
+              settings: moyueGlassSettings(context),
+            ),
+          ),
+        );
+
         return CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.escape): _close,
@@ -198,7 +237,7 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
             width: expandedWidth,
             height: 46,
             child: Stack(
-              alignment: Alignment.centerRight,
+              alignment: anchorAlignment,
               clipBehavior: Clip.none,
               children: [
                 if (triggerOpacity > 0.01 && !inkMode)
@@ -220,36 +259,9 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
                 IgnorePointer(
                   ignoring: !_expanded,
                   child: Row(
-                    children: [
-                      Expanded(
-                        child: wrapMotion(
-                          fieldAnimation,
-                          Transform.translate(
-                            offset: Offset(fieldDx, 0),
-                            child: Transform.scale(
-                              scale: fieldScale,
-                              alignment: Alignment.centerRight,
-                              child: _buildField(theme, colors, inkMode),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      wrapMotion(
-                        closeAnimation,
-                        Transform.translate(
-                          offset: Offset(closeDx, 0),
-                          child: MoyueGlassIconButton(
-                            icon: const Icon(Icons.close_rounded, size: 20),
-                            onPressed: _close,
-                            semanticLabel: context.l10n.closeSearch,
-                            size: 44,
-                            useOwnLayer: widget.useOwnLayer,
-                            settings: moyueGlassSettings(context),
-                          ),
-                        ),
-                      ),
-                    ],
+                    children: expandRight
+                        ? [closeSlot, const SizedBox(width: 8), fieldSlot]
+                        : [fieldSlot, const SizedBox(width: 8), closeSlot],
                   ),
                 ),
               ],
