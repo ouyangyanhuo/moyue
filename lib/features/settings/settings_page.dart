@@ -576,10 +576,7 @@ class SettingsPageState extends State<SettingsPage> {
                 child: Text(dialogContext.l10n.cancel),
               ),
               FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.error,
-                  foregroundColor: colors.onError,
-                ),
+                style: moyueDestructiveButtonStyle(dialogContext),
                 onPressed: () => Navigator.pop(dialogContext, true),
                 child: Text(actionLabel),
               ),

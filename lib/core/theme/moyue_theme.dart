@@ -309,41 +309,47 @@ ThemeData buildMoyueTheme({
       // Lift the dialog less when the keyboard or long content leaves little room.
       alignment: const Alignment(0, -0.12),
       insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
-      // Keep short prompts wide on phones and cap long lines on larger screens.
+      // Keep prompts generous on phones without stretching awkwardly on tablets.
       constraints: const BoxConstraints(minWidth: 420, maxWidth: 560),
       backgroundColor: inkMode
           ? scheme.surface
           : dark
-          ? const Color(0xFF222622)
-          : const Color(0xFFF4F4EE),
+          ? const Color(0xFF262B26)
+          : const Color(0xFFFAF9F5),
       surfaceTintColor: Colors.transparent,
-      elevation: inkMode ? 0 : 6,
-      shadowColor: Colors.black.withValues(alpha: 0.16),
+      elevation: inkMode ? 0 : 12,
+      shadowColor: Colors.black.withValues(alpha: dark ? 0.72 : 0.44),
       barrierColor: inkMode
           ? moyueInkGrayRamp.first.withValues(alpha: 0.28)
           : dark
-          ? Colors.black.withValues(alpha: 0.56)
-          : const Color(0xFF141714).withValues(alpha: 0.34),
+          ? Colors.black.withValues(alpha: 0.58)
+          : const Color(0xFF141714).withValues(alpha: 0.36),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(inkMode ? 4 : 22),
         side: BorderSide(
           color: inkMode
               ? scheme.onSurface
-              : scheme.onSurface.withValues(alpha: dark ? 0.13 : 0.12),
+              : dark
+              ? Colors.white.withValues(alpha: 0.12)
+              : scheme.onSurface.withValues(alpha: 0.10),
+          width: inkMode ? 1.2 : 1,
         ),
       ),
       titleTextStyle: textTheme.titleLarge?.copyWith(
-        fontSize: 18,
-        fontWeight: FontWeight.w600,
+        fontSize: 18.5,
+        fontWeight: FontWeight.w700,
         height: 1.32,
+        letterSpacing: -0.2,
+        color: scheme.onSurface,
       ),
       contentTextStyle: textTheme.bodyMedium?.copyWith(
         fontSize: 14.5,
+        height: 1.62,
         color: inkMode
             ? scheme.onSurfaceVariant
             : dark
-            ? const Color(0xFFA6AEA5)
-            : const Color(0xFF5D645D),
+            ? const Color(0xFFB3BBB2)
+            : const Color(0xFF565E57),
       ),
       actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
     ),

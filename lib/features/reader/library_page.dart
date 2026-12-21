@@ -1743,6 +1743,7 @@ class LibraryPageState extends State<LibraryPage>
               child: Text(context.l10n.cancel),
             ),
             FilledButton(
+              style: moyueDestructiveButtonStyle(context),
               onPressed: () => Navigator.pop(context, true),
               child: Text(context.l10n.delete),
             ),
@@ -3147,6 +3148,7 @@ class _FolderPageState extends State<_FolderPage>
               child: Text(context.l10n.cancel),
             ),
             FilledButton(
+              style: moyueDestructiveButtonStyle(context),
               onPressed: () => Navigator.pop(context, true),
               child: Text(context.l10n.delete),
             ),

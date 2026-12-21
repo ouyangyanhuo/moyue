@@ -1234,6 +1234,7 @@ class RssPageState extends State<RssPage>
               child: Text(context.l10n.cancel),
             ),
             FilledButton(
+              style: moyueDestructiveButtonStyle(context),
               onPressed: () => Navigator.pop(context, true),
               child: Text(context.l10n.delete),
             ),
