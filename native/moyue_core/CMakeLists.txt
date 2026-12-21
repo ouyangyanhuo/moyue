@@ -6,31 +6,8 @@ add_library(moyue_core SHARED src/moyue_core.cpp src/ink_image.cpp src/html.cpp
 target_include_directories(moyue_core PUBLIC include PRIVATE third_party/sha256)
 target_compile_features(moyue_core PRIVATE cxx_std_17)
 
-# 离线构建 Lexbor，只编译 HTML 解析依赖的模块，避免引入 CSS 引擎。
-set(LEXBOR_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/lexbor-3.0.0")
-set(LEXBOR_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lexbor/lexbor-html-3.0.0.tar.gz")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LEXBOR_PACKAGE}")
-if(NOT EXISTS "${LEXBOR_SOURCE}/lexbor/html/html.h" OR
-   "${LEXBOR_PACKAGE}" IS_NEWER_THAN "${LEXBOR_SOURCE}/stamp")
-  file(MAKE_DIRECTORY "${LEXBOR_SOURCE}")
-  execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xzf "${LEXBOR_PACKAGE}"
-                  WORKING_DIRECTORY "${LEXBOR_SOURCE}" RESULT_VARIABLE result)
-  if(result)
-    message(FATAL_ERROR "Failed to extract Lexbor HTML sources")
-  endif()
-  file(TOUCH "${LEXBOR_SOURCE}/stamp")
-endif()
-if(WIN32)
-  set(LEXBOR_PORT windows_nt)
-else()
-  set(LEXBOR_PORT posix)
-endif()
-foreach(module core dom html ns tag ports/${LEXBOR_PORT})
-  file(GLOB_RECURSE sources "${LEXBOR_SOURCE}/lexbor/${module}/*.c")
-  target_sources(moyue_core PRIVATE ${sources})
-endforeach()
-target_compile_definitions(moyue_core PRIVATE LEXBOR_STATIC)
-target_include_directories(moyue_core PRIVATE "${LEXBOR_SOURCE}")
+add_subdirectory(third_party/lexbor)
+
 # 误差会沿像素传播，禁止合并乘加改变舍入结果。
 if(MSVC)
   set_source_files_properties(src/ink_image.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")

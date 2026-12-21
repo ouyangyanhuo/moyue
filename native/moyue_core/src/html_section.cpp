@@ -1,4 +1,6 @@
 #include "html_section.h"
+#include <lexbor/ns/const.h>
+#include <lexbor/tag/const.h>
 
 /**
  * @brief 标记阅读定位候选块，并保留 SVG 和数学公式的命名空间。

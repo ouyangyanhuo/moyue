@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -10,12 +9,6 @@ import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  LicenseRegistry.addLicense(() async* {
-    const dir = 'native/moyue_core/third_party/lexbor';
-    final notice = await rootBundle.loadString('$dir/NOTICE');
-    final license = await rootBundle.loadString('$dir/LICENSE');
-    yield LicenseEntryWithLineBreaks(['Lexbor'], '$notice\n$license');
-  });
   MoyueGuidePreferences.enabled = true;
   final display = MoyueDisplayPreferences();
   MoyueLibrarySnapshot? initialLibrary;

@@ -2,6 +2,8 @@
 #include "html_section.h"
 #include <lexbor/dom/interfaces/character_data.h>
 #include <lexbor/dom/interfaces/document_type.h>
+#include <lexbor/dom/interfaces/element.h>
+#include <lexbor/html/interfaces/document.h>
 
 #include <cstdlib>
 #include <cstring>
