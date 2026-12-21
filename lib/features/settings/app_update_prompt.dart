@@ -34,7 +34,7 @@ class AppUpdatePrompt {
     _dialogOpen = true;
     try {
       final pending = initialResult == null ? _check() : null;
-      await showDialog<void>(
+      await showMoyueDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _UpdateDialog(

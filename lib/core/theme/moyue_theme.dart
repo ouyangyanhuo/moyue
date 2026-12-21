@@ -335,6 +335,7 @@ ThemeData buildMoyueTheme({
           width: inkMode ? 1.2 : 1,
         ),
       ),
+      clipBehavior: Clip.antiAlias,
       titleTextStyle: textTheme.titleLarge?.copyWith(
         fontSize: 18.5,
         fontWeight: FontWeight.w700,

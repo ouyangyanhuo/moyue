@@ -1553,7 +1553,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (!mounted) return;
     if (hasRssLink) {
       final l10n = context.l10n;
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showMoyueDialog<bool>(
         context: context,
         builder: (dialogContext) => moyueAlertDialog(
           title: Text(l10n.rssEditWarningTitle),

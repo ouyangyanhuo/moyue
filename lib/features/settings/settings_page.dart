@@ -146,7 +146,7 @@ class SettingsPageState extends State<SettingsPage> {
     bool enabled,
   ) async {
     final l10n = context.l10n;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showMoyueDialog<bool>(
       context: context,
       builder: (dialogContext) => moyueAlertDialog(
         icon: const Icon(Icons.water_drop_outlined),
@@ -213,7 +213,7 @@ class SettingsPageState extends State<SettingsPage> {
     if (selected == null || selected == display.appFontScale || !mounted) {
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showMoyueDialog<bool>(
       context: context,
       builder: (dialogContext) => moyueAlertDialog(
         title: Text(dialogContext.l10n.restartRequired),
@@ -549,7 +549,7 @@ class SettingsPageState extends State<SettingsPage> {
       );
 
   Future<void> _chooseCustomColor(DisplayModeController display) async {
-    final selected = await showDialog<int>(
+    final selected = await showMoyueDialog<int>(
       context: context,
       builder: (context) =>
           _ColorWheelDialog(initialArgb: display.customSeedArgb),
@@ -562,7 +562,7 @@ class SettingsPageState extends State<SettingsPage> {
     required String message,
     required String actionLabel,
   }) async =>
-      await showDialog<bool>(
+      await showMoyueDialog<bool>(
         context: context,
         builder: (dialogContext) {
           final colors = Theme.of(dialogContext).colorScheme;
@@ -625,7 +625,7 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _showStorageResult({
     required bool succeeded,
     required String message,
-  }) => showDialog<void>(
+  }) => showMoyueDialog<void>(
     context: context,
     builder: (dialogContext) {
       final colors = Theme.of(dialogContext).colorScheme;

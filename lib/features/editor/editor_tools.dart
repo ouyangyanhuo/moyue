@@ -594,7 +594,7 @@ extension _EditorTools on _MarkdownEditorPageState {
 
   Future<void> _find() async {
     final l = context.l10n;
-    final values = await showDialog<List<String>>(
+    final values = await showMoyueDialog<List<String>>(
       context: context,
       builder: (ctx) => _FieldsDialog(
         title: l.editorFind,

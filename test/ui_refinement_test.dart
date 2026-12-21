@@ -89,8 +89,8 @@ void main() {
       expect(body.top - title.bottom, 10);
       expect(body.left - bounds.left, 20);
       expect(bounds.right - body.right, 20);
-      expect(button.top - body.bottom, 24);
-      expect(bounds.bottom - button.bottom, 16);
+      expect(button.top - body.bottom, 32);
+      expect(bounds.bottom - button.bottom, 12);
     }
   });
 

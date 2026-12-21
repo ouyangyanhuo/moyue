@@ -1221,7 +1221,7 @@ class RssPageState extends State<RssPage>
     _deleting = true;
     var deletedAny = false;
     try {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showMoyueDialog<bool>(
         context: hostContext,
         builder: (context) => moyueAlertDialog(
           title: Text(

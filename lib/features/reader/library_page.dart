@@ -1732,7 +1732,7 @@ class LibraryPageState extends State<LibraryPage>
     if (actions.isEmpty) return;
     _deleting = true;
     try {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showMoyueDialog<bool>(
         context: context,
         builder: (context) => moyueAlertDialog(
           title: Text(context.l10n.deleteItemsQuestion(actions.length)),
@@ -3133,7 +3133,7 @@ class _FolderPageState extends State<_FolderPage>
     if (actions.isEmpty) return;
     _deleting = true;
     try {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showMoyueDialog<bool>(
         context: context,
         builder: (context) => moyueAlertDialog(
           title: Text(context.l10n.deleteProjectsQuestion(actions.length)),

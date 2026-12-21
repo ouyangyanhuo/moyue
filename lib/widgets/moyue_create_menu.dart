@@ -11,7 +11,7 @@ enum MoyueCreateAction { markdown, folder, import }
 Future<String?> showNewFolderDialog(BuildContext context) {
   final l10n = context.l10n;
   var name = '';
-  return showDialog<String>(
+  return showMoyueDialog<String>(
     context: context,
     builder: (context) {
       void submit(String text) {
@@ -273,7 +273,7 @@ class _CreateMenuItems extends StatelessWidget {
   );
 }
 
-Future<void> _showImportHelp(BuildContext context) => showDialog<void>(
+Future<void> _showImportHelp(BuildContext context) => showMoyueDialog<void>(
   context: context,
   builder: (dialogContext) => moyueAlertDialog(
     title: Text(context.l10n.supportedFiles),

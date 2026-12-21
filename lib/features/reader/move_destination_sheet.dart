@@ -7,6 +7,7 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
+import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 
@@ -45,7 +46,7 @@ Future<MoveDestination?> showMoveDestinationSheet({
   final isDesktop = MoyueMotion.isDesktopLayout(context);
   if (isDesktop) {
     final inkMode = MoyueMotion.isInkModeOf(context);
-    return showDialog<MoveDestination>(
+    return showMoyueDialog<MoveDestination>(
       context: context,
       builder: (dialogContext) {
         final colors = Theme.of(dialogContext).colorScheme;
