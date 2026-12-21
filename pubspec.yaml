@@ -108,6 +108,8 @@ flutter:
     - assets/textures/paper_preview_scene.webp
     - assets/textures/glass_preview_backdrop.jpg
     - assets/scripts/readability.js
+    - native/moyue_core/third_party/lexbor/LICENSE
+    - native/moyue_core/third_party/lexbor/NOTICE
 
 # Android/iOS 使用 sqflite 平台原生 SQLite，不依赖 package:sqlite3 FFI；
 # Linux/macOS CI 与开发机使用系统 libsqlite3，跳过 GitHub 预编译库下载，避免网络失败与 APK 体积膨胀。

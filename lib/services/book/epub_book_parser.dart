@@ -7,11 +7,14 @@ import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/models/book_models.dart';
+import 'package:moyue_application/native/html.dart';
+import 'package:moyue_application/services/database/index_models.dart';
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
 class ParsedEpubBook {
   const ParsedEpubBook({
+    required this.entries,
     required this.title,
     this.author,
     this.description,
@@ -23,6 +26,7 @@ class ParsedEpubBook {
   });
 
   final String title;
+  final Map<String, EpubEntry> entries;
   final String? author;
   final String? description;
   final Uint8List? coverBytes;
@@ -130,11 +134,29 @@ String? _attrByLocal(XmlElement element, String local) {
   return null;
 }
 
+Map<String, EpubEntry> epubDirectory(Iterable<ZipFileHeader> headers) {
+  final entries = <String, EpubEntry>{};
+  for (final header in headers) {
+    if (header.filename.endsWith('/')) continue;
+    final path = normalizeEpubPath(header.filename);
+    if (path == null) continue;
+    entries[path] = (
+      offset: header.localHeaderOffset,
+      method: header.compressionMethod,
+      compressed: header.compressedSize,
+      size: header.uncompressedSize,
+      crc: header.crc32,
+    );
+  }
+  return entries;
+}
+
 ParsedEpubBook _parseEpubSync((Uint8List, String) request) {
   final (bytes, fallbackTitle) = request;
   final Archive archive;
+  final decoder = ZipDecoder();
   try {
-    archive = ZipDecoder().decodeBytes(bytes);
+    archive = decoder.decodeBytes(bytes);
   } on Object catch (error) {
     throw DocumentFailure(
       DocumentFailureReason.invalidArchive,
@@ -396,6 +418,7 @@ ParsedEpubBook _parseEpubSync((Uint8List, String) request) {
   }
 
   return ParsedEpubBook(
+    entries: epubDirectory(decoder.directory.fileHeaders),
     title: title,
     author: authors.isEmpty ? null : authors.join(' / '),
     description: description,
@@ -412,7 +435,7 @@ List<BookTocEntry> _parseEpub3Nav(
   String navDir,
   Map<String, int> hrefToSpineIndex,
 ) {
-  final doc = html_parser.parse(navHtml);
+  final doc = parseReaderHtml(navHtml);
   html_dom.Element? tocNav;
   for (final nav in doc.querySelectorAll('nav')) {
     final epubType = (nav.attributes['epub:type'] ?? nav.attributes['type'] ?? '')
@@ -637,7 +660,8 @@ BookChapterContent sanitizeEpubChapter({
   final baseDir = p.posix.dirname(chapterHref) == '.'
       ? ''
       : p.posix.dirname(chapterHref);
-  final doc = html_parser.parse(rawXhtml);
+  final blocks = nativeHtmlAvailable ? <html_dom.Element>{} : null;
+  final doc = parseReaderHtml(rawXhtml, blocks: blocks);
   final body = doc.body;
   if (body == null) {
     return BookChapterContent(
@@ -759,7 +783,7 @@ BookChapterContent sanitizeEpubChapter({
       el.attributes['style'] = cleaned;
     }
   }
-  final positionIds = _markEpubReadingBlocks(body);
+  final positionIds = _markEpubReadingBlocks(body, blocks);
   final sections = _epubSections(body);
   return BookChapterContent(
     chapterIndex: chapterIndex,
@@ -841,8 +865,12 @@ BookChapterContent sanitizeEpubChapter({
   return (html: html, anchors: anchors);
 }
 
-Set<String> _markEpubReadingBlocks(html_dom.Element body) {
-  const selector = 'p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,pre,figcaption,'
+Set<String> _markEpubReadingBlocks(
+  html_dom.Element body,
+  Set<html_dom.Element>? blocks,
+) {
+  const selector =
+      'p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,pre,figcaption,'
       'td,th,div,section,article,img';
   final ids = <String>{};
   for (final element in body.querySelectorAll('[id]')) {
@@ -862,15 +890,24 @@ Set<String> _markEpubReadingBlocks(html_dom.Element body) {
   }
 
   final mixed = <html_dom.Element>[];
-  for (final element in body.querySelectorAll(selector)) {
-    if (element.localName == 'p' &&
+  // 清洗后重新按文档顺序筛选，排除已移除的脚注，计入 SVG 转换出的新图片。
+  final candidates = blocks == null
+      ? body.querySelectorAll(selector)
+      : body
+            .querySelectorAll('*')
+            .where((e) => blocks.contains(e) || e.localName == 'img');
+  for (final element in candidates) {
+    final hasChildren = element.children.isNotEmpty;
+    if (hasChildren &&
+        element.localName == 'p' &&
         element.querySelector('img') != null &&
         element.text.trim().isNotEmpty) {
       mixed.add(element);
       continue;
     }
     if (element.localName != 'img' &&
-        (element.querySelector(selector) != null || element.text.trim().isEmpty)) {
+        ((hasChildren && element.querySelector(selector) != null) ||
+            element.text.trim().isEmpty)) {
       continue;
     }
     mark(element);

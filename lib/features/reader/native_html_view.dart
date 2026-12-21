@@ -9,6 +9,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:moyue_application/features/reader/document_media_bindings.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
+import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
@@ -25,6 +26,8 @@ class NativeHtmlView extends StatefulWidget {
     this.mediaLoader,
     this.onMediaInteraction,
     this.resourceCacheKey,
+    this.documentId,
+    this.fingerprint,
     this.imageCache,
     this.onContentAvailable,
     this.lazyLoading = true,
@@ -36,6 +39,8 @@ class NativeHtmlView extends StatefulWidget {
   final DocumentMediaLoader? mediaLoader;
   final VoidCallback? onMediaInteraction;
   final Object? resourceCacheKey;
+  final String? documentId;
+  final String? fingerprint;
   final ReaderImageSessionCache? imageCache;
   final VoidCallback? onContentAvailable;
   final bool lazyLoading;
@@ -128,6 +133,11 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
       _preparedSignature = signature;
       _selectAllExpanded = false;
       _preparedData = NativeHtmlPreprocessor.prepareDocument(
+        cache: widget.documentId == null
+            ? null
+            : MoyueStorageService.instance.readerCache,
+        documentId: widget.documentId,
+        fingerprint: widget.fingerprint,
         data: widget.data,
         viewportWidth: width,
         resourceLoader: widget.resourceLoader,
@@ -200,7 +210,8 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
                                   (width / 9).clamp(12, 120) *
                                   28 +
                               data.sections[index].images * 200 +
-                              40)
+                              // 每个段落都有自己的行高和上下间距。
+                              data.sections[index].blocks * 40)
                           .clamp(80, 6000),
                   builder: (context) => _htmlWidget(
                     context,

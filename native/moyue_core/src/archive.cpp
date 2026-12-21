@@ -1,7 +1,10 @@
 #include "moyue_core.h"
+#include "archive_reader.h"
 #include "sha-256.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <new>
 #include <zlib.h>
@@ -9,7 +12,8 @@
 /* 单个 ZIP 条目的写入状态。多次调用 write 共用解压器和增量校验状态。 */
 struct MoyueEntry
 {
-    FILE* file;                // 原文暂存文件
+    FILE* file = nullptr;       // 导入时写入的暂存文件
+    uint8_t* output = nullptr;  // 阅读时直接填充的原文缓冲区
     uint64_t expected;         // 声明的原文字节数
     MoyueDigest digest{};      // 已经写入的长度及校验结果
     Sha_256 sha;               // 跨数据块累积的 SHA-256 状态
@@ -18,7 +22,7 @@ struct MoyueEntry
     uint8_t buffer[64 * 1024]; // 每轮最多输出 64 KiB 原文
 
     /**
-     * @brief 将原文写入暂存文件，并用同一块数据更新 CRC32 和 SHA-256。
+     * @brief 将原文写到内存或文件，两者均校验 CRC32，只有导入需要 SHA-256。
      * @param data STORE 原文或 DEFLATE 解压后的数据。
      * @param size 本次写入的字节数。
      * @return 成功返回 MOYUE_OK，超长或写入失败时返回相应错误码。
@@ -31,15 +35,23 @@ struct MoyueEntry
             return MOYUE_TOO_LARGE;
         }
 
-        /* 写入不完整时不更新摘要，调用方会取消本次导入。 */
-        if (std::fwrite(data, 1, size, file) != size)
+        /* 阅读器直接取得原文，导入器则写入暂存文件并更新摘要。 */
+        if (output)
         {
-            return MOYUE_IO_ERROR;
+            std::memcpy(output + digest.size, data, size);
+        }
+        else
+        {
+            /* 文件写入失败时停止导入，不记录未落盘的摘要。 */
+            if (std::fwrite(data, 1, size, file) != size)
+            {
+                return MOYUE_IO_ERROR;
+            }
+            sha_256_write(&sha, data, size);
         }
 
         digest.size += size;
         digest.crc32 = crc32(digest.crc32, data, size);
-        sha_256_write(&sha, data, size);
         return MOYUE_OK;
     }
 };
@@ -103,7 +115,7 @@ int moyue_entry_write(MoyueEntry* entry, const uint8_t* data, uint32_t size)
 {
     auto& stream = entry->stream;
 
-    // STORE 没有初始化解压器，输入就是要写入文件的原文。
+    // STORE 没有初始化解压器，输入就是原文。
     if (!stream.state)
     {
         return entry->emit(data, size);
@@ -160,6 +172,67 @@ int moyue_entry_write(MoyueEntry* entry, const uint8_t* data, uint32_t size)
             return MOYUE_OK;
         }
     } while (stream.avail_in || !stream.avail_out);
+    return MOYUE_OK;
+}
+
+/**
+ * @brief 对已定位的条目分块解压，复用导入时的长度检查和 CRC32 计算。
+ * @param file 已定位到数据起点的文件，由调用方关闭。
+ * @param method ZIP 压缩方式。
+ * @param compressed 剩余压缩字节数。
+ * @param size 预期原文长度。
+ * @param crc 预期 CRC32。
+ * @param output 原文缓冲区。
+ * @return 成功返回 MOYUE_OK，读取或校验失败时返回对应错误码。
+ */
+int readArchiveEntry(FILE* file, uint32_t method, uint32_t compressed,
+                     uint32_t size, uint32_t crc, uint8_t* output)
+{
+    MoyueEntry entry;
+    entry.output = output;
+    entry.expected = size;
+
+    /* ZIP 使用无封装头的 DEFLATE 流。 */
+    if (method == 8 && inflateInit2(&entry.stream, -MAX_WBITS) != Z_OK)
+    {
+        return MOYUE_NO_MEMORY;
+    }
+
+    int status = MOYUE_OK;
+    uint8_t block[32 * 1024];
+
+    /* 最后一块只读取本条目的剩余数据，不能越过条目边界。 */
+    while (compressed && status == MOYUE_OK)
+    {
+        const auto count = std::min<size_t>(compressed, sizeof(block));
+        if (std::fread(block, 1, count, file) != count)
+        {
+            status = MOYUE_IO_ERROR;
+            break;
+        }
+        status = moyue_entry_write(&entry, block, count);
+        compressed -= count;
+    }
+
+    /* 截断的流即使恰好输出指定长度，也不能作为完整章节返回。 */
+    if (method == 8)
+    {
+        inflateEnd(&entry.stream);
+        if (!entry.finished && status == MOYUE_OK)
+        {
+            return MOYUE_INVALID;
+        }
+    }
+    if (status != MOYUE_OK)
+    {
+        return status;
+    }
+
+    /* 只有长度和校验值同时匹配，输出缓冲区才可交给 Dart。 */
+    if (entry.digest.size != size || entry.digest.crc32 != crc)
+    {
+        return MOYUE_INVALID;
+    }
     return MOYUE_OK;
 }
 

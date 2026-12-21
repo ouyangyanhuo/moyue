@@ -18,6 +18,7 @@ import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/native/hash.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
+import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
@@ -132,6 +133,7 @@ class DocumentPackageService {
   final ImageCompressionService _imageCompressor;
   http.Client? _ownedHttpClient;
   MoyueIndexDatabase? _index;
+  late final readerCache = ReaderCacheService(() => index);
   final _txtIndexRepairs = <String, Future<BookIndexData>>{};
 
   /// 编辑器插入图片允许的扩展名。
@@ -160,6 +162,8 @@ class DocumentPackageService {
       _index ??= MoyueIndexDatabase(await _files.databasePath());
 
   Future<void> close() async {
+    await readerCache.flush();
+    readerCache.clearMemory();
     await _index?.close();
     _index = null;
     _ownedHttpClient?.close();
@@ -610,6 +614,7 @@ class DocumentPackageService {
   // Opening the library initializes the index. Cache maintenance should not
   // create a new library/database when storage is unavailable.
   Future<void> clearBookCaches() async {
+    readerCache.clearMemory();
     await _index?.clearPageCache();
   }
 
@@ -651,6 +656,8 @@ class DocumentPackageService {
       toc: BookTocEntry.decodeList(row['toc_json'] as String?),
       spine: BookSpineItem.decodeList(row['spine_json'] as String?),
       hasTxtChapters: row['has_txt_chapters'] == 1,
+      contentHash: row['content_hash'] as String?,
+      indexedEpub: row['indexed_epub'] == 1,
     );
   }
 
@@ -844,6 +851,7 @@ class DocumentPackageService {
           description: parsed.description,
           coverBlobPath: coverBlobPath,
           coverPreview: coverPreview,
+          epubEntries: parsed.entries,
           encoding: null,
           chapterCount: parsed.spine.length,
           totalChars: parsed.totalChars,

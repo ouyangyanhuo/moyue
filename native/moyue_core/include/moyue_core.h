@@ -67,8 +67,37 @@ MOYUE_API int moyue_sha256_file(const MoyuePathChar* path, uint8_t* digest);
 MOYUE_API int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t height,
                                  const uint32_t* ramp, uint8_t dark);
 
-/* 缺少 zlib 的宿主只构建基础接口、哈希和墨模式。 */
+/**
+ * @brief 用 Lexbor 解析 UTF-8 文档，按 DOM 顺序输出节点与属性。
+ * @param data 输入 HTML 或 XHTML，不要求以零结尾。
+ * @param size 输入的字节数。
+ * @param result 返回的节点数据，由 moyue_html_free 释放。
+ * @return 节点数据的字节数，解析失败返回 0。
+ */
+MOYUE_API size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** result);
+
+/**
+ * @brief 释放解析结果。
+ * @param result moyue_html_parse 返回的数据。
+ */
+MOYUE_API void moyue_html_free(uint8_t* result);
+
+/* 只有 ZIP、EPUB 文件读取依赖 zlib。 */
 #ifndef MOYUE_NO_ARCHIVE
+/**
+ * @brief 根据中央目录记录读取 EPUB 章节或资源，不写临时文件。
+ * @param path 原书的本地路径。
+ * @param offset ZIP 本地文件头在原书内的字节偏移。
+ * @param method 压缩方式，0 为原文，8 为 DEFLATE。
+ * @param compressed 压缩数据长度，不含文件头。
+ * @param size 原文长度，也是 output 的容量。
+ * @param crc 中央目录中的原文 CRC32。
+ * @param output 由调用方分配和释放的原文缓冲区。
+ * @return 成功返回 MOYUE_OK，失败返回文件或格式错误码。
+ */
+MOYUE_API int moyue_epub_read(const MoyuePathChar* path, uint32_t offset, uint32_t method,
+                              uint32_t compressed, uint32_t size, uint32_t crc, uint8_t* output);
+
 // 每个 ZIP 条目对应一个上下文，Dart 只持有它的指针。
 typedef struct MoyueEntry MoyueEntry;
 

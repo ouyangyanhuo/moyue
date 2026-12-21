@@ -160,6 +160,15 @@ class ResourceRecord {
   };
 }
 
+/// EPUB 中央目录定位信息。只存原书内的相对路径和偏移。
+typedef EpubEntry = ({
+  int offset,
+  int method,
+  int compressed,
+  int size,
+  int crc,
+});
+
 class BookRecord {
   const BookRecord({
     required this.documentId,
@@ -174,6 +183,7 @@ class BookRecord {
     required this.spineJson,
     this.txtChapters = const [],
     this.coverPreview,
+    this.epubEntries = const {},
   });
 
   final String documentId;
@@ -188,6 +198,7 @@ class BookRecord {
   final String spineJson;
   final List<String> txtChapters;
   final Uint8List? coverPreview;
+  final Map<String, EpubEntry> epubEntries;
 
   Map<String, Object?> toMap() => {
     'document_id': documentId,

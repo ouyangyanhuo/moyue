@@ -952,6 +952,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               child: NativeHtmlView(
                 key: _htmlKey,
                 data: _document.content,
+                documentId: _document.folderId == null ? null : _document.id,
+                fingerprint: _contentHash,
                 resourceCacheKey: _document.id,
                 mediaLoader: (source) =>
                     MoyueStorageService.instance.linkedMedia(_document, source),

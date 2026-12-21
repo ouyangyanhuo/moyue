@@ -15,7 +15,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 13,
+      version: 14,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -25,6 +25,7 @@ class MoyueIndexDatabase {
   static Future<void> _create(Database db, int version) async {
     await _createCoreTablesV10(db);
     await _createBookTables(db);
+    await _createReaderTables(db);
     await _createFeedIndex(db);
     await _createCoreIndexes(db);
   }
@@ -319,6 +320,86 @@ class MoyueIndexDatabase {
     }
     if (oldVersion < 12) await _createPageCache(db);
     if (oldVersion < 13) await _createFeedIndex(db);
+    if (oldVersion < 14) await _createReaderTables(db);
+  }
+
+  static Future<void> _createReaderTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS reader_cache (
+        document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        signature TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        touched INTEGER NOT NULL,
+        PRIMARY KEY (document_id, signature)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS epub_entries (
+        document_id TEXT NOT NULL REFERENCES books(document_id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        offset INTEGER NOT NULL,
+        method INTEGER NOT NULL,
+        compressed INTEGER NOT NULL,
+        size INTEGER NOT NULL,
+        crc INTEGER NOT NULL,
+        PRIMARY KEY (document_id, path)
+      ) WITHOUT ROWID
+    ''');
+  }
+
+  Future<String?> readReaderCache(String id, String key) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      'SELECT payload FROM reader_cache WHERE document_id = ? AND signature = ?',
+      [id, key],
+    );
+    return rows.singleOrNull?['payload'] as String?;
+  }
+
+  Future<void> touchReaderCache(String id, String key) async {
+    await (await _db).rawUpdate(
+      'UPDATE reader_cache SET touched = ? WHERE document_id = ? AND signature = ?',
+      [DateTime.now().microsecondsSinceEpoch, id, key],
+    );
+  }
+
+  Future<void> writeReaderCache(
+    String id,
+    String key,
+    String payload,
+    int limit,
+  ) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.rawInsert(
+        '''
+        INSERT OR REPLACE INTO reader_cache
+          (document_id, signature, payload, bytes, touched)
+        SELECT id, ?, ?, length(CAST(? AS BLOB)), ? FROM documents WHERE id = ?
+      ''',
+        [key, payload, payload, DateTime.now().microsecondsSinceEpoch, id],
+      );
+      final total =
+          Sqflite.firstIntValue(
+            await txn.rawQuery('SELECT SUM(bytes) FROM reader_cache'),
+          ) ??
+          0;
+      if (total <= limit) return;
+      var remaining = total;
+      final oldest = await txn.rawQuery(
+        'SELECT rowid, bytes FROM reader_cache ORDER BY touched, rowid',
+      );
+      for (final row in oldest) {
+        await txn.delete(
+          'reader_cache',
+          where: 'rowid = ?',
+          whereArgs: [row['rowid']],
+        );
+        remaining -= row['bytes'] as int;
+        if (remaining <= limit) break;
+      }
+    });
   }
 
   Future<String?> readPageCache(
@@ -361,6 +442,7 @@ class MoyueIndexDatabase {
     if (database == null || !database.isOpen) return;
     await database.transaction((db) async {
       await db.delete('txt_page_cache');
+      await db.delete('reader_cache');
       await db.delete('book_cover_cache');
     });
   }
@@ -734,6 +816,9 @@ class MoyueIndexDatabase {
       book.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    if (book.epubEntries.isNotEmpty) {
+      await _writeEpubEntries(transaction, book.documentId, book.epubEntries);
+    }
     if (book.coverPreview case final preview?) {
       await transaction.insert('book_cover_cache', {
         'document_id': book.documentId,
@@ -754,10 +839,63 @@ class MoyueIndexDatabase {
     }
   }
 
+  static Future<void> _writeEpubEntries(
+    DatabaseExecutor txn,
+    String id,
+    Map<String, EpubEntry> entries,
+  ) async {
+    var batch = txn.batch();
+    for (final MapEntry(key: path, value: entry) in entries.entries) {
+      batch.rawInsert(
+        'INSERT OR REPLACE INTO epub_entries '
+        '(document_id, path, offset, method, compressed, size, crc) VALUES (?,?,?,?,?,?,?)',
+        [
+          id,
+          path,
+          entry.offset,
+          entry.method,
+          entry.compressed,
+          entry.size,
+          entry.crc,
+        ],
+      );
+      if (batch.length == 256) {
+        await batch.commit(noResult: true);
+        batch = txn.batch();
+      }
+    }
+    if (batch.length > 0) await batch.commit(noResult: true);
+  }
+
+  Future<void> saveEpubEntries(
+    String id,
+    Map<String, EpubEntry> entries,
+  ) async {
+    await (await _db).transaction((txn) => _writeEpubEntries(txn, id, entries));
+  }
+
+  Future<EpubEntry?> epubEntry(String id, String path) async {
+    final rows = await (await _db).rawQuery(
+      'SELECT offset,method,compressed,size,crc FROM epub_entries WHERE document_id = ? AND path = ?',
+      [id, path],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    return (
+      offset: row['offset'] as int,
+      method: row['method'] as int,
+      compressed: row['compressed'] as int,
+      size: row['size'] as int,
+      crc: row['crc'] as int,
+    );
+  }
+
   Future<Map<String, Object?>?> bookByDocumentId(String documentId) async {
     final db = await _db;
     final rows = await db.rawQuery('''
-      SELECT books.*, EXISTS (
+      SELECT books.*, (SELECT content_hash FROM documents WHERE id = books.document_id) AS content_hash,
+        EXISTS (SELECT 1 FROM epub_entries WHERE document_id = books.document_id) AS indexed_epub,
+        EXISTS (
         SELECT 1 FROM txt_chapters
         WHERE txt_chapters.document_id = books.document_id AND chapter_index = 0
       ) AS has_txt_chapters

@@ -1,0 +1,97 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/services/document_package_service.dart';
+import 'package:moyue_application/services/native_html_preprocessor.dart';
+import 'package:moyue_application/services/reader_cache_service.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'support/package_stores.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late DocumentPackageService service;
+  late String id;
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+  setUp(() async {
+    final root = await Directory.systemTemp.createTemp('moyue-reader-cache-');
+    addTearDown(() => root.delete(recursive: true));
+    service = DocumentPackageService(store: MemoryPackageStore(root));
+    addTearDown(service.close);
+    id = (await service.importFile('doc.html', utf8.encode('<p>文档</p>'))).id;
+  });
+
+  test('两级缓存遵守容量限制，清缓存后重新生成，损坏的记录不影响原文', () async {
+    final cache = ReaderCacheService(
+      () => service.index,
+      memoryLimit: 260,
+      diskLimit: 18,
+    );
+    var calls = 0;
+    Future<String> get(String key) => cache.load<String>(
+      id: id,
+      signature: key,
+      prepare: () async {
+        calls++;
+        return key;
+      },
+      encode: (s) => {'v': s},
+      decode: (data) => data['v'],
+      characters: (s) => s.length,
+    );
+    await get('A');
+    await get('B');
+    await cache.flush();
+    await get('A');
+    expect(calls, 2);
+    cache.clearMemory();
+    await get('A');
+    await get('C');
+    await cache.flush();
+    final db = await service.index;
+    expect(await db.readReaderCache(id, 'B'), isNull);
+    expect(await db.readReaderCache(id, 'A'), isNotNull);
+    await db.writeReaderCache(id, 'D', '{', 100);
+    expect(await get('D'), 'D');
+    await cache.flush();
+    await service.clearBookCaches();
+    expect(await db.readReaderCache(id, 'D'), isNull);
+  });
+
+  test('HTML 重新打开时复用分块，样式、宽度和正文变化均使旧结果失效', () async {
+    var color = 'red';
+    Future<PreparedNativeHtml> load({
+      double width = 360,
+      String title = '正文',
+    }) => NativeHtmlPreprocessor.prepareDocument(
+      data:
+          '<link rel="stylesheet" href="style.css"><h1>$title</h1><p>二</p><p id="last">三</p>',
+      viewportWidth: width,
+      documentId: id,
+      fingerprint: title,
+      cache: service.readerCache,
+      resourceLoader: (_) async => utf8.encode('h1{color:$color}'),
+    );
+    final first = await load();
+    expect(await load(), same(first));
+    await service.readerCache.flush();
+    service.readerCache.clearMemory();
+    final disk = await load();
+    expect(disk.html, first.html);
+    expect(disk.anchorSections, first.anchorSections);
+    expect(disk.headingSections, first.headingSections);
+    expect(disk.sections.length, 3);
+    color = 'blue';
+    final updated = await load();
+    expect(updated.html, contains('color:blue'));
+    expect(await load(width: 500), isNot(same(updated)));
+    expect((await load(title: '新正文')).html, contains('新正文'));
+    await service.clearBookCaches();
+    expect(await load(), isNot(same(updated)));
+  });
+}

@@ -167,6 +167,11 @@ const openSourceProjects = <OpenSourceProject>[
     source: 'https://github.com/brendan-duncan/archive',
   ),
   (
+    name: 'Lexbor',
+    license: 'Apache-2.0',
+    source: 'https://github.com/lexbor/lexbor',
+  ),
+  (
     name: 'zlib',
     license: 'Zlib',
     source: 'https://github.com/madler/zlib',

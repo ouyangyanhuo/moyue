@@ -11,6 +11,7 @@ import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
+import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/storage/storage_backend.dart';
 import 'package:moyue_application/services/storage/storage_backend_base.dart';
 
@@ -69,6 +70,7 @@ class MoyueStorageService extends ChangeNotifier {
       (await _packages.index).writePageCache(id, chapter, signature, pages);
 
   Future<void> clearBookCaches() => _packages.clearBookCaches();
+  ReaderCacheService get readerCache => _packages.readerCache;
 
   Future<String?> localBookPath(ReadingDocument document) =>
       _packages.localBookPath(document);

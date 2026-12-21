@@ -65,6 +65,8 @@ jobs:
             test/archive_writer_test.dart test/image_compression_and_cas_test.dart \
             test/native_hash_test.dart test/document_package_validation_test.dart \
             test/package_import_task_test.dart test/incoming_file_service_test.dart \
+            test/reader_cache_test.dart test/native_epub_test.dart test/native_html_parser_test.dart \
+            test/book_reader_test.dart test/native_html_view_test.dart \
             test/ink_mode_test.dart test/ink_image_native_test.dart \
             --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
 

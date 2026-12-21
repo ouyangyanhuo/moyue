@@ -163,6 +163,8 @@ class BookIndexData {
     required this.toc,
     required this.spine,
     this.hasTxtChapters = false,
+    this.contentHash,
+    this.indexedEpub = false,
   });
 
   final String documentId;
@@ -176,6 +178,8 @@ class BookIndexData {
   final List<BookTocEntry> toc;
   final List<BookSpineItem> spine;
   final bool hasTxtChapters;
+  final String? contentHash;
+  final bool indexedEpub;
 
   static final _prefixes = Expando<List<int>>();
 
@@ -296,6 +300,38 @@ class BookChapterContent {
   /// Map from footnote ID (without leading `#`) to resolved footnote entry.
   final Map<String, BookFootnote> footnotes;
   final Set<String> epubPositionIds;
+
+  // 已分块的章节只保存分块，避免同时存储拼接后的整章 HTML。
+  Map<String, Object?> toCache() => {
+    'index': chapterIndex,
+    'title': title,
+    'count': charCount,
+    'html': _html,
+    'sections': epubSections,
+    'anchors': epubAnchorSections,
+    'base': baseDir,
+    'positions': epubPositionIds.toList(),
+    'notes': [
+      for (final n in footnotes.values) [n.id, n.label, n.text],
+    ],
+  };
+
+  factory BookChapterContent.fromCache(Map<String, dynamic> data) {
+    return BookChapterContent(
+      chapterIndex: data['index'],
+      title: data['title'],
+      charCount: data['count'],
+      html: data['html'],
+      baseDir: data['base'],
+      epubSections: List<String>.from(data['sections']),
+      epubAnchorSections: Map<String, int>.from(data['anchors']),
+      epubPositionIds: Set<String>.from(data['positions']),
+      footnotes: {
+        for (final n in data['notes'])
+          n[0] as String: BookFootnote(id: n[0], label: n[1], text: n[2]),
+      },
+    );
+  }
 }
 
 @immutable

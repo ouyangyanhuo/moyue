@@ -713,7 +713,11 @@ class _BookReaderPageState extends State<BookReaderPage>
       ).wait;
       final storage = MoyueStorageService.instance;
       final engine = epubPath != null
-          ? BookReaderEngine.openLocalEpub(savedIndex!, epubPath)
+          ? BookReaderEngine.openLocalEpub(
+              savedIndex!,
+              epubPath,
+              cache: storage.readerCache,
+            )
           : bytes == null
           ? BookReaderEngine.openIndexedTxt(
               index: savedIndex!,

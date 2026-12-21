@@ -154,6 +154,8 @@ void main() {
       of: find.byType(OpenSourceLicensesPage),
       matching: find.byType(Scrollable),
     ).first;
+    await tester.scrollUntilVisible(find.text('Lexbor'), 220, scrollable: list);
+    expect(find.text('https://github.com/lexbor/lexbor'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('zlib'), 220, scrollable: list);
     await tester.pumpAndSettle();
     expect(find.text('https://github.com/madler/zlib'), findsOneWidget);

@@ -8,6 +8,7 @@ import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/book/epub_reader_source.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
+import 'package:moyue_application/services/reader_cache_service.dart';
 
 typedef _TxtChapters = ({List<BookSpineItem> spine, List<BookTocEntry> toc});
 typedef _PreparedTxt = ({String text, String encoding, _TxtChapters? chapters});
@@ -74,12 +75,15 @@ class BookReaderEngine {
   BookIndexData get index => _index;
   int get chapterCount => _index.spine.length;
 
-  static BookReaderEngine openLocalEpub(BookIndexData index, String path) =>
-      BookReaderEngine._(
-        DocumentKind.epub,
-        index,
-        epub: EpubReaderSource.file(path),
-      );
+  static BookReaderEngine openLocalEpub(
+    BookIndexData index,
+    String path, {
+    ReaderCacheService? cache,
+  }) => BookReaderEngine._(
+    DocumentKind.epub,
+    index,
+    epub: EpubReaderSource.file(path, book: index, cache: cache),
+  );
 
   static BookReaderEngine openIndexedTxt({
     required BookIndexData index,

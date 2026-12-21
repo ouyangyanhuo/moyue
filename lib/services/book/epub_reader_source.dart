@@ -6,13 +6,23 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:moyue_application/models/book_models.dart';
+import 'package:moyue_application/native/epub.dart';
+import 'package:moyue_application/services/database/index_models.dart';
+import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 
 class EpubReaderSource {
-  EpubReaderSource(Uint8List bytes) : _bytes = bytes, _path = null;
-  EpubReaderSource.file(String path) : _path = path;
+  EpubReaderSource(Uint8List bytes)
+    : _bytes = bytes,
+      _path = null,
+      _book = null,
+      _cache = null;
+  EpubReaderSource.file(String path, {this._book, this._cache}) : _path = path;
 
   final String? _path;
+  final BookIndexData? _book;
+  final ReaderCacheService? _cache;
+  Future<void>? _repair;
 
   Uint8List? _bytes;
   Map<String, ZipFileHeader>? _inlineFiles;
@@ -53,11 +63,51 @@ class EpubReaderSource {
     return worker;
   }
 
+  // 旧书仅在第一次真正读取条目时补索引。并发请求共用同一次目录扫描。
+  Future<void> _indexOldBook(_EpubWorker worker) async {
+    final entries = await worker.read(#directory) as Map<String, EpubEntry>;
+    await _cache!.saveEpubEntries(_book!.documentId, entries);
+  }
+
+  Future<Object?> _read(String? path, Object request) async {
+    final opening = _openWorker();
+    opening.ignore();
+    EpubEntry? entry;
+    if (_cache != null &&
+        _book != null &&
+        path != null &&
+        nativeEpubAvailable) {
+      if (!_book.indexedEpub) {
+        final worker = await opening;
+        await (_repair ??= _indexOldBook(worker));
+      }
+      entry = await _cache.epubEntry(_book.documentId, path);
+    }
+    return (await opening).read((request, entry));
+  }
+
   Future<BookChapterContent> chapter(BookSpineItem item, int index) async {
     if (_closed) throw StateError('EPUB reader is closed');
     final request = (item, index);
-    if (!_useWorker(item.href)) return _readChapter(_files, request);
-    return (await (await _openWorker()).read(request))! as BookChapterContent;
+    if (!_useWorker(item.href)) {
+      return _readChapter(_readEntry(_files, item.href), request);
+    }
+    Future<BookChapterContent> prepare() async =>
+        (await _read(item.href, request))! as BookChapterContent;
+    if (_cache == null || _book?.contentHash == null) return prepare();
+    return _cache.load(
+      id: _book!.documentId,
+      signature: 'epub:1:${_book.contentHash}:$index:${item.href}',
+      prepare: prepare,
+      encode: (chapter) => chapter.toCache(),
+      characters: (chapter) =>
+          chapter.htmlLength +
+          chapter.footnotes.values.fold<int>(
+            0,
+            (n, note) => n + note.text.length,
+          ),
+      decode: BookChapterContent.fromCache,
+    );
   }
 
   Future<Uint8List?> resource(String path) async {
@@ -67,7 +117,7 @@ class EpubReaderSource {
     if (!_useWorker(normalized)) {
       return _readEntry(_files, normalized);
     }
-    final data = await (await _openWorker()).read(normalized);
+    final data = await _read(normalized, normalized);
     return (data as TransferableTypedData?)?.materialize().asUint8List();
   }
 
@@ -118,11 +168,10 @@ Uint8List? _readEntry(Map<String, ZipFileHeader> entries, String? path) {
 }
 
 BookChapterContent _readChapter(
-  Map<String, ZipFileHeader> files,
+  Uint8List? bytes,
   (BookSpineItem, int) request,
 ) {
   final (item, index) = request;
-  final bytes = _readEntry(files, item.href);
   if (bytes == null) {
     throw FormatException('Missing EPUB chapter: ${item.href}');
   }
@@ -136,20 +185,22 @@ BookChapterContent _readChapter(
 
 void _serveEpub((SendPort, Object) startup) {
   final (reply, data) = startup;
-  final input = data is String
-      ? InputFileStream(data, bufferSize: 16384)
-      : null;
-  final Map<String, ZipFileHeader> files;
-  try {
-    files = _openArchive(
-      input ??
-          InputMemoryStream(
+  // 已有定位信息的本地 EPUB 不必打开 Dart 文件流或重新遍历中央目录。
+  InputFileStream? input;
+  late final files = _openArchive(
+    data is String
+        ? (input = InputFileStream(data, bufferSize: 16384))
+        : InputMemoryStream(
             (data as TransferableTypedData).materialize().asUint8List(),
           ),
-    );
-  } on Object {
-    input?.closeSync();
-    rethrow;
+  );
+  Uint8List? read(String? name, EpubEntry? entry) {
+    if (data is String &&
+        entry != null &&
+        (entry.method == 0 || entry.method == 8)) {
+      return readNativeEpub(data, entry);
+    }
+    return _readEntry(files, name);
   }
   final requests = ReceivePort();
   reply.send(requests.sendPort);
@@ -161,17 +212,23 @@ void _serveEpub((SendPort, Object) startup) {
     }
     final (int id, Object request) = message as (int, Object);
     try {
-      if (request is String) {
-        final data = _readEntry(files, request);
+      if (request == #directory) {
+        reply.send((id, epubDirectory(files.values), null));
+        return;
+      }
+      final (target, entry) = request as (Object, EpubEntry?);
+      if (target is String) {
+        final data = read(target, entry);
         reply.send((
           id,
           data == null ? null : TransferableTypedData.fromList([data]),
           null,
         ));
       } else {
+        final chapter = target as (BookSpineItem, int);
         reply.send((
           id,
-          _readChapter(files, request as (BookSpineItem, int)),
+          _readChapter(read(chapter.$1.href, entry), chapter),
           null,
         ));
       }

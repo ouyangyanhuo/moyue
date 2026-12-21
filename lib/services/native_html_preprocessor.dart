@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:html/dom.dart' as dom;
-import 'package:html/parser.dart' as html_parser;
+import 'package:moyue_application/native/html.dart';
+import 'package:moyue_application/native/hash.dart';
+import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 
 class PreparedNativeHtml {
@@ -15,16 +17,40 @@ class PreparedNativeHtml {
   final List<NativeHtmlSection> sections;
   final Map<int, int> headingSections;
   final Map<String, int> anchorSections;
+
+  Map<String, Object?> toCache() => {
+    'html': html,
+    'sections': [
+      for (final s in sections)
+        [s.html == html ? null : s.html, s.textLength, s.images, s.blocks],
+    ],
+    'headings': [
+      for (final h in headingSections.entries) [h.key, h.value],
+    ],
+    'anchors': anchorSections,
+  };
+
+  factory PreparedNativeHtml.fromCache(Map<String, dynamic> data) =>
+      PreparedNativeHtml(
+        data['html'],
+        [
+          for (final s in data['sections'])
+            NativeHtmlSection(s[0] ?? data['html'], s[1], s[2], s[3]),
+        ],
+        {for (final h in data['headings']) h[0] as int: h[1] as int},
+        Map<String, int>.from(data['anchors']),
+      );
 }
 
 class NativeHtmlSection {
-  const NativeHtmlSection(this.html, this.textLength, this.images);
+  const NativeHtmlSection(this.html, this.textLength, this.images, [this.blocks = 1]);
   final String html;
-  final int textLength, images;
+  final int textLength, images, blocks;
 }
 
 typedef _HtmlPreparation = ({
   String data,
+  dom.Document? parsed,
   double width,
   Map<String, Uint8List> styles,
   int period,
@@ -59,16 +85,41 @@ class NativeHtmlPreprocessor {
   static Future<PreparedNativeHtml> prepareDocument({
     required String data,
     required double viewportWidth,
+    ReaderCacheService? cache,
+    String? documentId,
+    String? fingerprint,
     Future<Uint8List?> Function(String source)? resourceLoader,
     int reportPeriod = 365,
     String reportWeightSet = 'spread',
     int reportAuthorIndex = 2,
   }) async {
     final styles = <String, Uint8List>{};
+    dom.Document? parsed;
+    final styleHashes = <String>[];
     if (resourceLoader != null && data.toLowerCase().contains('<link')) {
-      final links = data.length < 24000
-          ? _styleLinks(data)
-          : await compute(_styleLinks, data, debugLabel: 'moyue-html-links');
+      // 从同一棵 DOM 读取外部样式并应用级联。重开时复用样式路径列表。
+      Future<List<String>> findLinks() async {
+        parsed = data.length < 24000
+            ? parseReaderHtml(data)
+            : await compute(
+                _parseDocument,
+                data,
+                debugLabel: 'moyue-html-links',
+              );
+        return _styleLinks(parsed!);
+      }
+
+      final links = cache == null || documentId == null || fingerprint == null
+          ? await findLinks()
+          : await cache.load<List<String>>(
+              id: documentId,
+              signature: 'links:1:$fingerprint',
+              prepare: findLinks,
+              encode: (links) => {'links': links},
+              characters: (links) =>
+                  links.fold(0, (n, link) => n + link.length),
+              decode: (json) => List<String>.from(json['links']),
+            );
       for (var start = 0; start < links.length; start += 4) {
         await Future.wait(
           links.skip(start).take(4).map((href) async {
@@ -81,9 +132,16 @@ class NativeHtmlPreprocessor {
           }),
         );
       }
+      if (cache != null) {
+        for (final link in links) {
+          final bytes = styles[link];
+          styleHashes.add(bytes == null ? '-' : await MoyueHash.bytes(bytes));
+        }
+      }
     }
     final request = (
       data: data,
+      parsed: parsed,
       width: viewportWidth,
       styles: styles,
       period: reportPeriod,
@@ -94,13 +152,31 @@ class NativeHtmlPreprocessor {
         data.length +
         styles.values.fold<int>(0, (size, bytes) => size + bytes.length);
     // Avoid isolate startup cost for small snippets (including editor previews).
-    return size < 24000
+    Future<PreparedNativeHtml> prepare() async => size < 24000
         ? _prepareDocument(request)
         : compute(_prepareDocument, request, debugLabel: 'moyue-html-prepare');
+    if (cache == null || documentId == null || fingerprint == null) {
+      return prepare();
+    }
+    return cache.load<PreparedNativeHtml>(
+      id: documentId,
+      signature:
+          'html:1:$fingerprint:$viewportWidth:$reportPeriod:$reportWeightSet:$reportAuthorIndex:${styleHashes.join(",")}',
+      prepare: prepare,
+      encode: (value) => value.toCache(),
+      characters: (value) =>
+          value.html.length +
+          value.sections.fold<int>(
+            0,
+            (n, s) => n + (identical(s.html, value.html) ? 0 : s.html.length),
+          ),
+      decode: PreparedNativeHtml.fromCache,
+    );
   }
 
-  static List<String> _styleLinks(String data) => html_parser
-      .parse(data)
+  static dom.Document _parseDocument(String data) => parseReaderHtml(data);
+
+  static List<String> _styleLinks(dom.Document document) => document
       .querySelectorAll('link[rel~="stylesheet"][href]')
       .map((node) => node.attributes['href']!.trim())
       .where(
@@ -110,7 +186,7 @@ class NativeHtmlPreprocessor {
       .toList();
 
   static PreparedNativeHtml _prepareDocument(_HtmlPreparation request) {
-    final document = html_parser.parse(request.data);
+    final document = request.parsed ?? parseReaderHtml(request.data);
     for (final link in document.querySelectorAll(
       'link[rel~="stylesheet"][href]',
     )) {
@@ -210,15 +286,31 @@ class NativeHtmlPreprocessor {
         ),
       );
     } else {
-      for (final part in parts) {
-        index(part, sections.length);
-        final wrapper = body!.clone(false)..append(part.clone(true));
+      // 连续的普通段落共用一个延迟渲染组件。标题、表格、交互容器仍独立定位。
+      for (var i = 0; i < parts.length;) {
+        final wrapper = body!.clone(false);
+        final groupParagraphs = parts.length >= 36 && parts[i].localName == 'p';
+        var length = 0;
+        var images = 0;
+        final start = i;
+        do {
+          final part = parts[i++];
+          index(part, sections.length);
+          length += part.text.length;
+          images += part.querySelectorAll('img').length;
+          if (part.localName == 'img') images++;
+          wrapper.append(part.clone(true));
+        } while (groupParagraphs &&
+            i < parts.length &&
+            parts[i].localName == 'p' &&
+            i - start < 12 &&
+            length < 4500);
         sections.add(
           NativeHtmlSection(
             '<html>${wrapper.outerHtml}</html>',
-            part.text.length,
-            part.querySelectorAll('img').length +
-                (part.localName == 'img' ? 1 : 0),
+            length,
+            images,
+            i - start,
           ),
         );
       }
