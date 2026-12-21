@@ -303,6 +303,122 @@ class _DragHoverState {
 
 // Both lists use the same drag coordinates, hover state and edge scrolling.
 mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
+  // 首页用文件夹 ID，文件夹内用子目录路径，选中态和拖动快照各自独立。
+  final Set<String> _selectedIds = {};
+  final Set<String> _selectedFolderKeys = {};
+  final Set<String> _activeDragDocumentIds = {};
+  final Set<String> _activeDragFolderKeys = {};
+  final _progress = _DocumentListProgress();
+  bool _dragging = false;
+  bool get _selecting =>
+      _selectedIds.isNotEmpty || _selectedFolderKeys.isNotEmpty;
+  int get _selectionCount => _selectedIds.length + _selectedFolderKeys.length;
+
+  void _finishDrag();
+
+  void _toggleSelection(Set<String> selection, String key) {
+    if (_dragging) _finishDrag();
+    setState(() {
+      if (!selection.add(key)) selection.remove(key);
+    });
+  }
+
+  void _selectForDrag(Set<String> selection, String key) {
+    setState(() {
+      selection.add(key);
+      _activeDragDocumentIds
+        ..clear()
+        ..addAll(_selectedIds);
+      _activeDragFolderKeys
+        ..clear()
+        ..addAll(_selectedFolderKeys);
+      _dragging = true;
+    });
+  }
+
+  Widget _documentTile<P extends Object>(
+    BuildContext context, {
+    required ReadingDocument document,
+    required int docIndex,
+    required String docHeroTag,
+    required P Function() dragData,
+    required bool Function(P) canAcceptDoc,
+    required Future<void> Function(P, bool) reorder,
+  }) {
+    final selected = _selectedIds.contains(document.id);
+    final dimmed = _dragging && _activeDragDocumentIds.contains(document.id);
+    final draggableDoc = _DraggableDocumentTile<P>(
+      document: document,
+      titleHeroTag: docHeroTag,
+      progress: _progress.watch(document.id),
+      dragData: dragData,
+      selected: selected,
+      selecting: _selecting,
+      dimmed: dimmed,
+      feedbackCount: selected ? _selectionCount : _selectionCount + 1,
+      onDragStarted: () => _selectForDrag(_selectedIds, document.id),
+      onDragStartOffset: (offset) => _dragStartOffsetY = offset.dy,
+      onDragUpdate: _handleDragUpdate,
+      onDragEnd: _finishDrag,
+      onTap: () {
+        if (_selecting) {
+          _toggleSelection(_selectedIds, document.id);
+        } else {
+          Navigator.of(context).push(
+            document.kind.usesBookReader
+                ? bookReaderRoute(context, document, titleHeroTag: docHeroTag)
+                : readerDetailRoute(
+                    context,
+                    document,
+                    titleHeroTag: docHeroTag,
+                  ),
+          );
+        }
+      },
+    );
+    return Builder(
+      builder: (rowContext) => DragTarget<P>(
+        onWillAcceptWithDetails: (details) => canAcceptDoc(details.data),
+        onMove: (details) {
+          if (!canAcceptDoc(details.data)) return;
+          final insertAfter = _resolveInsertAfter(
+            rowContext,
+            details.offset.dy,
+          );
+          _setHoverDoc(document.id, insertAfter, docIndex);
+        },
+        onLeave: (_) => _clearHoverDoc(document.id),
+        onAcceptWithDetails: (details) {
+          final currentHover = _hoverState.value;
+          final insertAfter = currentHover.docId == document.id
+              ? currentHover.docAfter
+              : _resolveInsertAfter(rowContext, details.offset.dy);
+          _clearHoverState();
+          unawaited(reorder(details.data, insertAfter));
+        },
+        builder: (context, candidates, _) =>
+            ValueListenableBuilder<_DragHoverState>(
+              valueListenable: _hoverState,
+              builder: (context, hover, child) {
+                final hoveringThis =
+                    candidates.isNotEmpty && hover.docId == document.id;
+                final shiftY = dimmed
+                    ? 0.0
+                    : hover.gapShiftFor(rowPartition: 'doc', index: docIndex);
+                return _ReorderRowMotion(
+                  shiftY: shiftY,
+                  swell: false,
+                  showTopLine: hoveringThis && !hover.docAfter,
+                  showBottomLine: hoveringThis && hover.docAfter,
+                  child: child!,
+                );
+              },
+              child: draggableDoc,
+            ),
+      ),
+    );
+  }
+
   double get _dragBottomInset;
   double _dragStartOffsetY = 0;
   final ScrollController _scrollController = ScrollController();
@@ -719,11 +835,6 @@ class LibraryPage extends StatefulWidget {
 class LibraryPageState extends State<LibraryPage>
     with TickerProviderStateMixin, _LibraryDrag<LibraryPage> {
   String _query = '';
-  final Set<String> _selectedIds = {};
-  final Set<String> _selectedFolderIds = {};
-  final Set<String> _activeDragDocumentIds = {};
-  final Set<String> _activeDragFolderIds = {};
-  final _progress = _DocumentListProgress();
   final GlobalKey _guideFirstRowKey = GlobalKey();
   final GlobalKey _guideSecondRowKey = GlobalKey();
 
@@ -732,7 +843,6 @@ class LibraryPageState extends State<LibraryPage>
 
   bool _creatingSample = false;
   bool _deleting = false;
-  bool _dragging = false;
   List<LibraryFolder>? _optimisticFolders;
   List<ReadingDocument>? _optimisticDocuments;
   List<LibraryFolder>? _retiringPreviewFolders;
@@ -760,9 +870,6 @@ class LibraryPageState extends State<LibraryPage>
   bool _entranceReduced = false;
   bool _entranceSettled = false;
 
-  bool get _selecting =>
-      _selectedIds.isNotEmpty || _selectedFolderIds.isNotEmpty;
-  int get _selectionCount => _selectedIds.length + _selectedFolderIds.length;
   bool get _entranceActive =>
       !widget.loading && !widget.loadFailed && !_entranceSettled;
 
@@ -906,8 +1013,8 @@ class LibraryPageState extends State<LibraryPage>
       if (document != null && !_selectedIds.contains(document.id)) document,
     ],
     folders: [
-      ..._currentFolders.where((item) => _selectedFolderIds.contains(item.id)),
-      if (folder != null && !_selectedFolderIds.contains(folder.id)) folder,
+      ..._currentFolders.where((item) => _selectedFolderKeys.contains(item.id)),
+      if (folder != null && !_selectedFolderKeys.contains(folder.id)) folder,
     ],
   );
 
@@ -1037,7 +1144,7 @@ class LibraryPageState extends State<LibraryPage>
                 itemCount: filteredFolders.length + filtered.length,
                 separatorBuilder: (_, index) {
                   bool isSelectedAt(int i) => i < filteredFolders.length
-                      ? _selectedFolderIds.contains(filteredFolders[i].id)
+                      ? _selectedFolderKeys.contains(filteredFolders[i].id)
                       : _selectedIds.contains(
                           filtered[i - filteredFolders.length].id,
                         );
@@ -1069,9 +1176,9 @@ class LibraryPageState extends State<LibraryPage>
                   final canReorder = query.isEmpty;
                   if (index < filteredFolders.length) {
                     final folder = filteredFolders[index];
-                    final selected = _selectedFolderIds.contains(folder.id);
+                    final selected = _selectedFolderKeys.contains(folder.id);
                     final dimmed =
-                        _dragging && _activeDragFolderIds.contains(folder.id);
+                        _dragging && _activeDragFolderKeys.contains(folder.id);
                     final feedbackCount = selected
                         ? _selectionCount
                         : (_selecting ? _selectionCount + 1 : 1);
@@ -1162,14 +1269,20 @@ class LibraryPageState extends State<LibraryPage>
                                     feedbackCount: feedbackCount,
                                     dropTarget: dropInside,
                                     onDragStarted: () =>
-                                        _selectFolderForDrag(folder),
+                                        _selectForDrag(
+                                          _selectedFolderKeys,
+                                          folder.id,
+                                        ),
                                     onDragStartOffset: (offset) =>
                                         _dragStartOffsetY = offset.dy,
                                     onDragUpdate: _handleDragUpdate,
                                     onDragEnd: _finishDrag,
                                     onTap: () {
                                       if (_selecting) {
-                                        _toggleFolderSelection(folder);
+                                        _toggleSelection(
+                                          _selectedFolderKeys,
+                                          folder.id,
+                                        );
                                       } else {
                                         Navigator.of(context).push(
                                           moyuePageRoute<void>(
@@ -1215,105 +1328,23 @@ class LibraryPageState extends State<LibraryPage>
                   }
                   final docIndex = index - filteredFolders.length;
                   final document = filtered[docIndex];
-                  final selected = _selectedIds.contains(document.id);
-                  final dimmed =
-                      _dragging && _activeDragDocumentIds.contains(document.id);
-                  final feedbackCount = selected
-                      ? _selectionCount
-                      : (_selecting ? _selectionCount + 1 : 1);
-                  final docHeroTag = 'doc-title:root:${document.id}';
-                  final draggableDoc = _DraggableDocumentTile(
+                  final docTile = _documentTile<_LibraryMovePayload>(
+                    context,
                     document: document,
-                    titleHeroTag: docHeroTag,
-                    progress: _progress.watch(document.id),
+                    docIndex: docIndex,
+                    docHeroTag: 'doc-title:root:${document.id}',
                     dragData: () => _dragSelection(document: document),
-                    selected: selected,
-                    selecting: _selecting,
-                    dimmed: dimmed,
-                    feedbackCount: feedbackCount,
-                    onDragStarted: () => _selectForDrag(document),
-                    onDragStartOffset: (offset) =>
-                        _dragStartOffsetY = offset.dy,
-                    onDragUpdate: _handleDragUpdate,
-                    onDragEnd: _finishDrag,
-                    onTap: () {
-                      if (_selecting) {
-                        _toggleSelection(document);
-                      } else {
-                        Navigator.of(context).push(
-                          document.kind.usesBookReader
-                              ? bookReaderRoute(
-                                  context,
-                                  document,
-                                  titleHeroTag: docHeroTag,
-                                )
-                              : readerDetailRoute(
-                                  context,
-                                  document,
-                                  titleHeroTag: docHeroTag,
-                                ),
-                        );
-                      }
-                    },
-                  );
-                  bool canAcceptDoc(_LibraryMovePayload data) =>
-                      canReorder &&
-                      data.folders.isEmpty &&
-                      data.documents.isNotEmpty &&
-                      !data.documents.any((item) => item.id == document.id);
-                  final docTile = Builder(
-                    builder: (rowContext) => DragTarget<_LibraryMovePayload>(
-                      onWillAcceptWithDetails: (details) =>
-                          canAcceptDoc(details.data),
-                      onMove: (details) {
-                        if (!canAcceptDoc(details.data)) return;
-                        final insertAfter = _resolveInsertAfter(
-                          rowContext,
-                          details.offset.dy,
-                        );
-                        _setHoverDoc(document.id, insertAfter, docIndex);
-                      },
-                      onLeave: (_) => _clearHoverDoc(document.id),
-                      onAcceptWithDetails: (details) {
-                        final currentHover = _hoverState.value;
-                        final insertAfter = currentHover.docId == document.id
-                            ? currentHover.docAfter
-                            : _resolveInsertAfter(
-                                rowContext,
-                                details.offset.dy,
-                              );
-                        _clearHoverState();
-                        unawaited(
-                          _reorderDocuments(
-                            details.data.documents,
-                            document,
-                            insertAfter: insertAfter,
-                          ),
-                        );
-                      },
-                      builder: (context, candidates, _) =>
-                          ValueListenableBuilder<_DragHoverState>(
-                            valueListenable: _hoverState,
-                            builder: (context, hover, child) {
-                              final hoveringThis =
-                                  candidates.isNotEmpty &&
-                                  hover.docId == document.id;
-                              final shiftY = dimmed
-                                  ? 0.0
-                                  : hover.gapShiftFor(
-                                      rowPartition: 'doc',
-                                      index: docIndex,
-                                    );
-                              return _ReorderRowMotion(
-                                shiftY: shiftY,
-                                swell: false,
-                                showTopLine: hoveringThis && !hover.docAfter,
-                                showBottomLine: hoveringThis && hover.docAfter,
-                                child: child!,
-                              );
-                            },
-                            child: draggableDoc,
-                          ),
+                    canAcceptDoc: (data) =>
+                        canReorder &&
+                        data.folders.isEmpty &&
+                        data.documents.isNotEmpty &&
+                        !data.documents.any(
+                          (item) => item.id == document.id,
+                        ),
+                    reorder: (data, after) => _reorderDocuments(
+                      data.documents,
+                      document,
+                      insertAfter: after,
                     ),
                   );
                   final row = MoyueAnimatedListItem(
@@ -1410,48 +1441,7 @@ class LibraryPageState extends State<LibraryPage>
     return second == null ? first : first.expandToInclude(second);
   }
 
-  void _selectForDrag(ReadingDocument document) {
-    setState(() {
-      _selectedIds.add(document.id);
-      _activeDragDocumentIds
-        ..clear()
-        ..addAll(_selectedIds);
-      _activeDragFolderIds
-        ..clear()
-        ..addAll(_selectedFolderIds);
-      _dragging = true;
-    });
-  }
-
-  void _toggleSelection(ReadingDocument document) {
-    if (_dragging) _finishDrag();
-    setState(() {
-      if (!_selectedIds.add(document.id)) _selectedIds.remove(document.id);
-    });
-  }
-
-  void _toggleFolderSelection(LibraryFolder folder) {
-    if (_dragging) _finishDrag();
-    setState(() {
-      if (!_selectedFolderIds.add(folder.id)) {
-        _selectedFolderIds.remove(folder.id);
-      }
-    });
-  }
-
-  void _selectFolderForDrag(LibraryFolder folder) {
-    setState(() {
-      _selectedFolderIds.add(folder.id);
-      _activeDragDocumentIds
-        ..clear()
-        ..addAll(_selectedIds);
-      _activeDragFolderIds
-        ..clear()
-        ..addAll(_selectedFolderIds);
-      _dragging = true;
-    });
-  }
-
+  @override
   void _finishDrag() {
     _endDrag();
     if (!mounted) return;
@@ -1460,14 +1450,14 @@ class LibraryPageState extends State<LibraryPage>
         _initialReveal.status == AnimationStatus.completed;
     if (!_dragging &&
         _activeDragDocumentIds.isEmpty &&
-        _activeDragFolderIds.isEmpty &&
+        _activeDragFolderKeys.isEmpty &&
         !shouldSettleEntrance) {
       return;
     }
     setState(() {
       _dragging = false;
       _activeDragDocumentIds.clear();
-      _activeDragFolderIds.clear();
+      _activeDragFolderKeys.clear();
       if (shouldSettleEntrance) _entranceSettled = true;
     });
   }
@@ -1495,7 +1485,7 @@ class LibraryPageState extends State<LibraryPage>
       _optimisticFolders = withOrder;
       _visibleQuery = null;
       _selectedIds.clear();
-      _selectedFolderIds.clear();
+      _selectedFolderKeys.clear();
     });
     try {
       await MoyueStorageService.instance.reorderRootFolders([
@@ -1529,7 +1519,7 @@ class LibraryPageState extends State<LibraryPage>
       _optimisticDocuments = withOrder;
       _visibleQuery = null;
       _selectedIds.clear();
-      _selectedFolderIds.clear();
+      _selectedFolderKeys.clear();
     });
     try {
       await MoyueStorageService.instance.reorderDocuments([
@@ -1549,8 +1539,8 @@ class LibraryPageState extends State<LibraryPage>
   Future<void> _renameSelected() async {
     if (_selectionCount != 1) return;
     final zh = Localizations.localeOf(context).languageCode == 'zh';
-    if (_selectedFolderIds.length == 1) {
-      final folderId = _selectedFolderIds.first;
+    if (_selectedFolderKeys.length == 1) {
+      final folderId = _selectedFolderKeys.first;
       final folder = _currentFolders.where((f) => f.id == folderId).firstOrNull;
       if (folder == null) return;
       final nextName = await showRenameDocumentDialog(
@@ -1568,7 +1558,7 @@ class LibraryPageState extends State<LibraryPage>
         await MoyueStorageService.instance.renameFolder(folder, nextName);
         if (mounted) {
           setState(() {
-            _selectedFolderIds.clear();
+            _selectedFolderKeys.clear();
           });
         }
       } on Object catch (error, stack) {
@@ -1638,7 +1628,7 @@ class LibraryPageState extends State<LibraryPage>
         .where((document) => _selectedIds.contains(document.id))
         .toList(growable: false);
     final selectedFolders = widget.folders
-        .where((folder) => _selectedFolderIds.contains(folder.id))
+        .where((folder) => _selectedFolderKeys.contains(folder.id))
         .toList(growable: false);
     await _shareSelectedItems(selectedDocuments, selectedFolders);
   }
@@ -1658,7 +1648,7 @@ class LibraryPageState extends State<LibraryPage>
       if (mounted) {
         setState(() {
           _selectedIds.clear();
-          _selectedFolderIds.clear();
+          _selectedFolderKeys.clear();
         });
       }
     } on Object catch (error, stack) {
@@ -1707,7 +1697,7 @@ class LibraryPageState extends State<LibraryPage>
           .where((document) => _selectedIds.contains(document.id))
           .toList(growable: false),
       folders: widget.folders
-          .where((folder) => _selectedFolderIds.contains(folder.id))
+          .where((folder) => _selectedFolderKeys.contains(folder.id))
           .toList(growable: false),
     );
     await _deleteDragPayload(payload);
@@ -1726,7 +1716,7 @@ class LibraryPageState extends State<LibraryPage>
       for (final folder in payload.folders)
         (
           delete: () => storage.deleteFolder(folder),
-          deselect: () => _selectedFolderIds.remove(folder.id),
+          deselect: () => _selectedFolderKeys.remove(folder.id),
         ),
     ];
     if (actions.isEmpty) return;
@@ -2075,9 +2065,6 @@ class _FolderPageState extends State<_FolderPage>
     with SingleTickerProviderStateMixin, _LibraryDrag<_FolderPage> {
   late LibraryFolder _folder;
   late String _subPath = widget.subPath;
-  final _progress = _DocumentListProgress();
-  final GlobalKey _guideFirstRowKey = GlobalKey();
-  final GlobalKey _guideSecondRowKey = GlobalKey();
 
   @override
   double get _dragBottomInset => 96;
@@ -2085,15 +2072,8 @@ class _FolderPageState extends State<_FolderPage>
   int _reloadGeneration = 0;
   bool _indexReloading = false;
   bool _deleting = false;
-  final Set<String> _selectedIds = {};
-  final Set<String> _selectedDirectories = {};
-  final Set<String> _activeDragDocumentIds = {};
-  final Set<String> _activeDragDirectories = {};
-  bool _dragging = false;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
 
-  bool get _selecting =>
-      _selectedIds.isNotEmpty || _selectedDirectories.isNotEmpty;
   _FolderMovePayload _dragSelection({
     ReadingDocument? document,
     String? directory,
@@ -2104,12 +2084,11 @@ class _FolderPageState extends State<_FolderPage>
       if (document != null && !_selectedIds.contains(document.id)) document,
     ],
     directories: [
-      ..._selectedDirectories,
-      if (directory != null && !_selectedDirectories.contains(directory))
+      ..._selectedFolderKeys,
+      if (directory != null && !_selectedFolderKeys.contains(directory))
         directory,
     ],
   );
-  int get _selectionCount => _selectedIds.length + _selectedDirectories.length;
 
   String get _parentSubPath {
     final slash = _subPath.lastIndexOf('/');
@@ -2210,7 +2189,7 @@ class _FolderPageState extends State<_FolderPage>
                 if (i < children.dirs.length) {
                   final name = children.dirs[i];
                   final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
-                  return _selectedDirectories.contains(childPath);
+                  return _selectedFolderKeys.contains(childPath);
                 }
                 return _selectedIds.contains(
                   children.docs[i - children.dirs.length].id,
@@ -2233,9 +2212,9 @@ class _FolderPageState extends State<_FolderPage>
               if (index < children.dirs.length) {
                 final name = children.dirs[index];
                 final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
-                final selected = _selectedDirectories.contains(childPath);
+                final selected = _selectedFolderKeys.contains(childPath);
                 final dimmed =
-                    _dragging && _activeDragDirectories.contains(childPath);
+                    _dragging && _activeDragFolderKeys.contains(childPath);
                 final feedbackCount = selected
                     ? _selectionCount
                     : (_selecting ? _selectionCount + 1 : 1);
@@ -2346,14 +2325,20 @@ class _FolderPageState extends State<_FolderPage>
                                   dragData: () =>
                                       _dragSelection(directory: childPath),
                                   onDragStarted: () =>
-                                      _selectDirectoryForDrag(childPath),
+                                      _selectForDrag(
+                                        _selectedFolderKeys,
+                                        childPath,
+                                      ),
                                   onDragStartOffset: (offset) =>
                                       _dragStartOffsetY = offset.dy,
                                   onDragUpdate: _handleDragUpdate,
                                   onDragEnd: _finishDrag,
                                   onTap: () {
                                     if (_selecting) {
-                                      _toggleDirectorySelection(childPath);
+                                      _toggleSelection(
+                                        _selectedFolderKeys,
+                                        childPath,
+                                      );
                                     } else {
                                       Navigator.of(context).push(
                                         moyuePageRoute<void>(
@@ -2379,106 +2364,26 @@ class _FolderPageState extends State<_FolderPage>
               }
               final docIndex = index - children.dirs.length;
               final document = children.docs[docIndex];
-              final selected = _selectedIds.contains(document.id);
-              final dimmed =
-                  _dragging && _activeDragDocumentIds.contains(document.id);
-              final feedbackCount = selected
-                  ? _selectionCount
-                  : (_selecting ? _selectionCount + 1 : 1);
-              final docHeroTag =
-                  'doc-title:${_folder.id}:$_subPath:${document.id}';
-              final draggableDoc = _DraggableDocumentTile(
-                document: document,
-                progress: _progress.watch(document.id),
-                titleHeroTag: docHeroTag,
-                dragData: () => _dragSelection(document: document),
-                selected: selected,
-                selecting: _selecting,
-                dimmed: dimmed,
-                feedbackCount: feedbackCount,
-                onDragStarted: () => _selectForDrag(document),
-                onDragStartOffset: (offset) => _dragStartOffsetY = offset.dy,
-                onDragUpdate: _handleDragUpdate,
-                onDragEnd: _finishDrag,
-                onTap: () {
-                  if (_selecting) {
-                    _toggleSelection(document);
-                  } else {
-                    Navigator.of(context).push(
-                      document.kind.usesBookReader
-                          ? bookReaderRoute(
-                              context,
-                              document,
-                              titleHeroTag: docHeroTag,
-                            )
-                          : readerDetailRoute(
-                              context,
-                              document,
-                              titleHeroTag: docHeroTag,
-                            ),
-                    );
-                  }
-                },
-              );
-              bool canAcceptDoc(_FolderMovePayload data) =>
-                  data.directories.isEmpty &&
-                  data.documents.isNotEmpty &&
-                  !data.documents.any((item) => item.id == document.id);
               return MoyueAnimatedListItem(
                 key: ValueKey('folder-doc-row-${document.id}'),
                 itemId: 'doc:${document.id}',
                 tracker: _reorderTracker,
-                child: Builder(
-                  builder: (rowContext) => DragTarget<_FolderMovePayload>(
-                    onWillAcceptWithDetails: (details) =>
-                        canAcceptDoc(details.data),
-                    onMove: (details) {
-                      if (!canAcceptDoc(details.data)) return;
-                      final insertAfter = _resolveInsertAfter(
-                        rowContext,
-                        details.offset.dy,
-                      );
-                      _setHoverDoc(document.id, insertAfter, docIndex);
-                    },
-                    onLeave: (_) => _clearHoverDoc(document.id),
-                    onAcceptWithDetails: (details) {
-                      final currentHover = _hoverState.value;
-                      final insertAfter = currentHover.docId == document.id
-                          ? currentHover.docAfter
-                          : _resolveInsertAfter(rowContext, details.offset.dy);
-                      _clearHoverState();
-                      unawaited(
-                        _reorderFolderDocuments(
-                          children.docs,
-                          details.data.documents,
-                          document,
-                          insertAfter: insertAfter,
-                        ),
-                      );
-                    },
-                    builder: (context, candidates, _) =>
-                        ValueListenableBuilder<_DragHoverState>(
-                          valueListenable: _hoverState,
-                          builder: (context, hover, child) {
-                            final hoveringThis =
-                                candidates.isNotEmpty &&
-                                hover.docId == document.id;
-                            final shiftY = dimmed
-                                ? 0.0
-                                : hover.gapShiftFor(
-                                    rowPartition: 'doc',
-                                    index: docIndex,
-                                  );
-                            return _ReorderRowMotion(
-                              shiftY: shiftY,
-                              swell: false,
-                              showTopLine: hoveringThis && !hover.docAfter,
-                              showBottomLine: hoveringThis && hover.docAfter,
-                              child: child!,
-                            );
-                          },
-                          child: draggableDoc,
-                        ),
+                child: _documentTile<_FolderMovePayload>(
+                  context,
+                  document: document,
+                  docIndex: docIndex,
+                  docHeroTag:
+                      'doc-title:${_folder.id}:$_subPath:${document.id}',
+                  dragData: () => _dragSelection(document: document),
+                  canAcceptDoc: (data) =>
+                      data.directories.isEmpty &&
+                      data.documents.isNotEmpty &&
+                      !data.documents.any((item) => item.id == document.id),
+                  reorder: (data, after) => _reorderFolderDocuments(
+                    children.docs,
+                    data.documents,
+                    document,
+                    insertAfter: after,
                   ),
                 ),
               );
@@ -2712,80 +2617,19 @@ class _FolderPageState extends State<_FolderPage>
     return true;
   }
 
-  void _toggleSelection(ReadingDocument document) {
-    if (_dragging) _finishDrag();
-    setState(() {
-      if (!_selectedIds.add(document.id)) {
-        _selectedIds.remove(document.id);
-      }
-    });
-  }
-
-  void _toggleDirectorySelection(String logicalPath) {
-    if (_dragging) _finishDrag();
-    setState(() {
-      if (!_selectedDirectories.add(logicalPath)) {
-        _selectedDirectories.remove(logicalPath);
-      }
-    });
-  }
-
-  Rect? _rectOf(GlobalKey key, RenderObject? ancestor) {
-    final box = key.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize || !box.attached) return null;
-    final topLeft = box.localToGlobal(Offset.zero, ancestor: ancestor);
-    return topLeft & box.size;
-  }
-
-  Rect? guideFirstItemRect(RenderObject? ancestor) =>
-      _rectOf(_guideSecondRowKey, ancestor) ??
-      _rectOf(_guideFirstRowKey, ancestor);
-
-  Rect? guideListAreaRect(RenderObject? ancestor) {
-    final first = _rectOf(_guideFirstRowKey, ancestor);
-    if (first == null) return null;
-    final second = _rectOf(_guideSecondRowKey, ancestor);
-    return second == null ? first : first.expandToInclude(second);
-  }
-
-  void _selectForDrag(ReadingDocument document) {
-    setState(() {
-      _selectedIds.add(document.id);
-      _activeDragDocumentIds
-        ..clear()
-        ..addAll(_selectedIds);
-      _activeDragDirectories
-        ..clear()
-        ..addAll(_selectedDirectories);
-      _dragging = true;
-    });
-  }
-
-  void _selectDirectoryForDrag(String logicalPath) {
-    setState(() {
-      _selectedDirectories.add(logicalPath);
-      _activeDragDocumentIds
-        ..clear()
-        ..addAll(_selectedIds);
-      _activeDragDirectories
-        ..clear()
-        ..addAll(_selectedDirectories);
-      _dragging = true;
-    });
-  }
-
+  @override
   void _finishDrag() {
     _endDrag();
     if (!mounted) return;
     if (!_dragging &&
         _activeDragDocumentIds.isEmpty &&
-        _activeDragDirectories.isEmpty) {
+        _activeDragFolderKeys.isEmpty) {
       return;
     }
     setState(() {
       _dragging = false;
       _activeDragDocumentIds.clear();
-      _activeDragDirectories.clear();
+      _activeDragFolderKeys.clear();
     });
   }
 
@@ -2825,7 +2669,7 @@ class _FolderPageState extends State<_FolderPage>
         subfolderSortOrders: Map.unmodifiable(nextOrders),
       );
       _selectedIds.clear();
-      _selectedDirectories.clear();
+      _selectedFolderKeys.clear();
     });
     try {
       await MoyueStorageService.instance.reorderSubfolders(
@@ -2865,7 +2709,7 @@ class _FolderPageState extends State<_FolderPage>
     setState(() {
       _folder = _folder.copyWith(documents: updatedAllDocs);
       _selectedIds.clear();
-      _selectedDirectories.clear();
+      _selectedFolderKeys.clear();
     });
     try {
       await MoyueStorageService.instance.reorderDocuments([
@@ -2883,14 +2727,14 @@ class _FolderPageState extends State<_FolderPage>
     final selection = _FolderMovePayload(
       sourceRoot: _folder,
       documents: selected,
-      directories: _selectedDirectories.toList(growable: false),
+      directories: _selectedFolderKeys.toList(growable: false),
     );
     final singleSubfolder =
-        selected.isEmpty && _selectedDirectories.length == 1
-        ? _selectedDirectories.first
+        selected.isEmpty && _selectedFolderKeys.length == 1
+        ? _selectedFolderKeys.first
         : null;
     final singleDocument =
-        selected.length == 1 && _selectedDirectories.isEmpty
+        selected.length == 1 && _selectedFolderKeys.isEmpty
         ? selected.first
         : null;
     final zh = Localizations.localeOf(context).languageCode == 'zh';
@@ -2915,13 +2759,13 @@ class _FolderPageState extends State<_FolderPage>
           label: context.l10n.moveTo,
           icon: Icons.drive_file_move_outline,
         ),
-        if (selected.isNotEmpty || _selectedDirectories.isNotEmpty)
+        if (selected.isNotEmpty || _selectedFolderKeys.isNotEmpty)
           MoyueMenuAction(
             value: 'share',
             label: context.l10n.shareSelectedItems,
             icon: Icons.ios_share_rounded,
           ),
-        if (_selectedDirectories.isEmpty && selected.isNotEmpty)
+        if (_selectedFolderKeys.isEmpty && selected.isNotEmpty)
           MoyueMenuAction(
             value: 'share-folder',
             label: context.l10n.shareEntireFolder,
@@ -2945,7 +2789,7 @@ class _FolderPageState extends State<_FolderPage>
     } else if (action == 'share') {
       await _shareSelectedFolderItems(
         selected,
-        _selectedDirectories.toList(growable: false),
+        _selectedFolderKeys.toList(growable: false),
       );
     } else if (action == 'share-folder') {
       await _shareCurrentFolder();
@@ -3047,7 +2891,7 @@ class _FolderPageState extends State<_FolderPage>
       _finishDrag();
       setState(() {
         _selectedIds.clear();
-        _selectedDirectories.clear();
+        _selectedFolderKeys.clear();
       });
       final folders = await MoyueStorageService.instance.loadFolders();
       if (!mounted) return;
@@ -3106,7 +2950,7 @@ class _FolderPageState extends State<_FolderPage>
       documents: _folder.documents
           .where((document) => _selectedIds.contains(document.id))
           .toList(growable: false),
-      directories: _selectedDirectories.toList(growable: false),
+      directories: _selectedFolderKeys.toList(growable: false),
     );
     await _deleteDragPayload(payload);
   }
@@ -3127,7 +2971,7 @@ class _FolderPageState extends State<_FolderPage>
         (
           delete: () =>
               storage.deleteSubfolder(rootFolder: folder, logicalPath: path),
-          deselect: () => _selectedDirectories.remove(path),
+          deselect: () => _selectedFolderKeys.remove(path),
         ),
     ];
     if (actions.isEmpty) return;
@@ -3266,7 +3110,7 @@ class _FolderPageState extends State<_FolderPage>
         if (updateCurrentSubPath) {
           _subPath = nextPath;
         }
-        _selectedDirectories.remove(logicalPath);
+        _selectedFolderKeys.remove(logicalPath);
       });
       await _reloadFolder();
     } on Object catch (error, stack) {

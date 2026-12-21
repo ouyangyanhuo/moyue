@@ -15,50 +15,27 @@ Future<T?> showMoyueDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
-  Color? barrierColor,
-  String? barrierLabel,
-  bool useRootNavigator = true,
-  RouteSettings? routeSettings,
-  Offset? anchorPoint,
 }) {
   final inkMode = MoyueMotion.isInkModeOf(context);
   final reduced = moyueReduceMotionOf(context);
-  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
-  final themes = InheritedTheme.capture(
-    from: context,
-    to: navigator.context,
-  );
-  final resolvedBarrierColor =
-      barrierColor ??
-      DialogTheme.of(context).barrierColor ??
-      Colors.black54;
-  final resolvedBarrierLabel =
-      barrierLabel ??
-      MaterialLocalizations.of(context).modalBarrierDismissLabel;
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
 
-  final forwardDuration = inkMode
-      ? Duration.zero
-      : reduced
-      ? MoyueMotion.reducedFade
-      : MoyueMotion.duration(context, const Duration(milliseconds: 280));
-  final reverseDuration = inkMode
-      ? Duration.zero
-      : reduced
-      ? MoyueMotion.reducedFade
-      : MoyueMotion.duration(context, const Duration(milliseconds: 180));
+  Duration duration(int milliseconds) {
+    if (inkMode) return Duration.zero;
+    if (reduced) return MoyueMotion.reducedFade;
+    return MoyueMotion.duration(context, Duration(milliseconds: milliseconds));
+  }
 
   return navigator.push<T>(
     _MoyueDialogRoute<T>(
-      pageBuilder: (buildContext, _, _) => themes.wrap(
-        SafeArea(child: builder(buildContext)),
-      ),
+      pageBuilder: (buildContext, _, _) =>
+          themes.wrap(SafeArea(child: builder(buildContext))),
       barrierDismissible: barrierDismissible,
-      barrierColor: resolvedBarrierColor,
-      barrierLabel: resolvedBarrierLabel,
-      transitionDuration: forwardDuration,
-      reverseTransitionDuration: reverseDuration,
-      settings: routeSettings,
-      anchorPoint: anchorPoint,
+      barrierColor: DialogTheme.of(context).barrierColor ?? Colors.black54,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      transitionDuration: duration(280),
+      reverseTransitionDuration: duration(180),
       transitionBuilder: (dialogContext, animation, _, child) {
         if (inkMode) return child;
         if (reduced) {
@@ -114,8 +91,6 @@ class _MoyueDialogRoute<T> extends RawDialogRoute<T> {
     required super.transitionDuration,
     required this.reverseTransitionDuration,
     required super.transitionBuilder,
-    super.settings,
-    super.anchorPoint,
   });
 
   @override
@@ -128,17 +103,10 @@ ButtonStyle moyueDestructiveButtonStyle(BuildContext context) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
-  if (inkMode) {
-    return FilledButton.styleFrom(
-      elevation: 0,
-      backgroundColor: colors.onSurface,
-      foregroundColor: colors.surface,
-    );
-  }
   return FilledButton.styleFrom(
     elevation: 0,
-    backgroundColor: colors.error,
-    foregroundColor: colors.onError,
+    backgroundColor: inkMode ? colors.onSurface : colors.error,
+    foregroundColor: inkMode ? colors.surface : colors.onError,
   );
 }
 
@@ -190,9 +158,13 @@ class _MoyueDialogFooter extends StatelessWidget {
     final dividerColor = inkMode
         ? colors.onSurface
         : (dark
-            ? Colors.white.withValues(alpha: 0.08)
-            : colors.onSurface.withValues(alpha: 0.08));
+              ? Colors.white.withValues(alpha: 0.08)
+              : colors.onSurface.withValues(alpha: 0.08));
 
+    final labelStyle = theme.textTheme.labelLarge?.copyWith(
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+    );
     final secondaryStyle = TextButton.styleFrom(
       minimumSize: const Size(68, 38),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -201,10 +173,7 @@ class _MoyueDialogFooter extends StatelessWidget {
           ? colors.onSurface
           : (dark ? const Color(0xFFB8C0B7) : const Color(0xFF5D655E)),
       overlayColor: colors.onSurface.withValues(alpha: dark ? 0.08 : 0.06),
-      textStyle: theme.textTheme.labelLarge?.copyWith(
-        fontSize: 14,
-        fontWeight: FontWeight.w600,
-      ),
+      textStyle: labelStyle,
       shape: RoundedRectangleBorder(borderRadius: radius),
     );
 
@@ -213,10 +182,7 @@ class _MoyueDialogFooter extends StatelessWidget {
       minimumSize: const Size(78, 38),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-      textStyle: theme.textTheme.labelLarge?.copyWith(
-        fontSize: 14,
-        fontWeight: FontWeight.w600,
-      ),
+      textStyle: labelStyle,
       shape: RoundedRectangleBorder(
         borderRadius: radius,
         side: inkMode ? BorderSide(color: colors.onSurface) : BorderSide.none,

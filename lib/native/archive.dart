@@ -60,9 +60,7 @@ Future<EntryDigest?> extractNativeEntry(
 
   final input = file.getStream(decompress: false);
   return using((arena) async {
-    final name = Platform.isWindows
-        ? path.toNativeUtf16(allocator: arena).cast<Void>()
-        : path.toNativeUtf8(allocator: arena).cast<Void>();
+    final name = nativeFilePath(path, arena);
     final result = arena<_Digest>();
     final buffer = arena<Uint8>(64 * 1024);
     final bytes = buffer.asTypedList(64 * 1024);

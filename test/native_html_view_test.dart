@@ -156,7 +156,7 @@ void main() {
   });
 
   test('CSS 变量、响应式规则、Grid 和确定性脚本状态会被原生化', () async {
-    final prepared = await NativeHtmlPreprocessor.prepare(
+    final prepared = await NativeHtmlPreprocessor.prepareDocument(
       viewportWidth: 390,
       data: '''
         <style>
@@ -171,7 +171,7 @@ void main() {
         <script>throw new Error('Flutter 不应执行脚本')</script>
       ''',
     );
-    final document = html_parser.parse(prepared);
+    final document = html_parser.parse(prepared.html);
     final grid = document.querySelector('.grid')!;
     expect(grid.attributes['data-moyue-grid-columns'], '1');
     expect(grid.children.first.attributes['style'], contains('color:#d1410c'));
@@ -199,11 +199,11 @@ void main() {
 
   test('长 HTML 报告映射样式、包内背景和动态图表', () async {
     const grid = '<div class="grid"><div>甲</div><div>乙</div></div>';
-    final prepared = await NativeHtmlPreprocessor.prepare(
+    final prepared = await NativeHtmlPreprocessor.prepareDocument(
       data: report + grid * 600,
       viewportWidth: 390,
     );
-    final document = html_parser.parse(prepared);
+    final document = html_parser.parse(prepared.html);
     expect(document.querySelectorAll('script,style'), isEmpty);
     expect(
       document.querySelectorAll('[data-moyue-grid-columns]'),

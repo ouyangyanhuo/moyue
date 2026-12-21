@@ -137,7 +137,7 @@ void main() {
           Uint8List.fromList(utf8.encode('p {color: #123456}')),
     );
     expect(result.sections, hasLength(80));
-    expect(result.headingSections[79], 79);
+    expect(result.anchorSections['moyue-heading-79'], 79);
     expect(result.anchorSections['section-79'], 79);
     expect(result.anchorSections['root'], 0);
     expect(result.sections.last.html, contains('#123456'));

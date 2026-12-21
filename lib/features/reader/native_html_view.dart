@@ -58,9 +58,9 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
   List<GlobalKey<LazyHtmlSectionState>> _sectionKeys = const [];
   bool _selectAllExpanded = false;
   final Set<String> _engineAnchors = {};
-  int _period = 365;
-  String _weightSet = 'spread';
-  int _authorIndex = 2;
+  int _period = defaultReportPeriod;
+  String _weightSet = defaultReportWeights;
+  int _authorIndex = defaultReportAuthor;
 
   @override
   void didUpdateWidget(covariant NativeHtmlView oldWidget) {
@@ -71,9 +71,9 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
       _prepared = null;
       _selectAllExpanded = false;
       _resourceFutures.clear();
-      _period = 365;
-      _weightSet = 'spread';
-      _authorIndex = 2;
+      _period = defaultReportPeriod;
+      _weightSet = defaultReportWeights;
+      _authorIndex = defaultReportAuthor;
     }
   }
 
@@ -336,7 +336,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
         return Text('k = $_authorIndex');
       case 'multiplierValue':
         return Text(
-          _authorMultiplier(_authorIndex).toStringAsFixed(4),
+          reportAuthorMultiplier(_authorIndex).toStringAsFixed(4),
           style: TextStyle(
             color: Theme.of(context).colorScheme.primary,
             fontSize: 56,
@@ -354,11 +354,11 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
       case 'retweetBar':
         return const SizedBox.shrink();
       case 'replyCount':
-        return Text(_formatted(_stats.reply));
+        return Text(formatReportCount(_stats.reply));
       case 'creatorCount':
-        return Text(_formatted(_stats.creator));
+        return Text(formatReportCount(_stats.creator));
       case 'retweetCount':
-        return Text(_formatted(_stats.retweet));
+        return Text(formatReportCount(_stats.retweet));
       case 'replyPct':
         return Text(_percent(_stats.reply));
       case 'creatorPct':
@@ -454,7 +454,8 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
   }
 
   Widget _weightList(BuildContext context) {
-    final values = _weights;
+    final values =
+        reportWeightSets[_weightSet] ?? reportWeightSets[defaultReportWeights]!;
     final colors = Theme.of(context).colorScheme;
     final ink = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
     final maximum = values
@@ -522,7 +523,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
             children: [
               Text('k=$index', style: Theme.of(context).textTheme.labelSmall),
               Text(
-                _authorMultiplier(index).toStringAsFixed(3),
+                reportAuthorMultiplier(index).toStringAsFixed(3),
                 style: TextStyle(
                   color: index == _authorIndex
                       ? Theme.of(context).colorScheme.primary
@@ -744,62 +745,9 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
   }
 
   ({int total, int reply, int creator, int retweet}) get _stats =>
-      switch (_period) {
-        30 => (total: 525, reply: 476, creator: 47, retweet: 2),
-        90 => (total: 2482, reply: 2340, creator: 133, retweet: 9),
-        _ => (total: 8128, reply: 7871, creator: 232, retweet: 25),
-      };
+      reportPeriods[_period] ?? reportPeriods[defaultReportPeriod]!;
 
-  List<(String, double)> get _weights => switch (_weightSet) {
-    'positive' => const [
-      ('互关回复加成', 15),
-      ('回复', 5),
-      ('引用', 5),
-      ('关注作者', 4),
-      ('点赞', 0.5),
-      ('点击', 0.4),
-      ('打开链接', 0.2),
-      ('图片展开', 0.05),
-      ('视频观看', 0.05),
-    ],
-    'negative' => const [
-      ('举报', -234),
-      ('静音', -58.8),
-      ('不感兴趣', -43.2),
-      ('屏蔽', -31.2),
-      ('未停留', -0.02),
-    ],
-    _ => const [
-      ('复制链接', 20),
-      ('私信分享', 5),
-      ('引用', 5),
-      ('关注作者', 4),
-      ('分享', 2),
-      ('转帖', 1),
-      ('点赞', 0.5),
-    ],
-  };
-
-  static double _authorMultiplier(int index) {
-    var half = 1.0;
-    for (var count = 0; count < index; count++) {
-      half *= 0.5;
-    }
-    return 0.25 + 0.75 * half;
-  }
-
-  String _percent(int value) =>
-      '${(value / _stats.total * 100).toStringAsFixed(1)}%';
-
-  static String _formatted(int value) {
-    final source = value.toString();
-    final output = StringBuffer();
-    for (var index = 0; index < source.length; index++) {
-      if (index > 0 && (source.length - index) % 3 == 0) output.write(',');
-      output.write(source[index]);
-    }
-    return output.toString();
-  }
+  String _percent(int value) => reportPercent(value, _stats.total);
 }
 
 class _HtmlPlaceholder extends StatelessWidget {

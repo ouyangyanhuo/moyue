@@ -40,9 +40,7 @@ Future<String> hashFile(String path) async {
     return (await sha256.bind(File(path).openRead()).single).toString();
   }
   return using((arena) {
-    final name = Platform.isWindows
-        ? path.toNativeUtf16(allocator: arena).cast<Void>()
-        : path.toNativeUtf8(allocator: arena).cast<Void>();
+    final name = nativeFilePath(path, arena);
     final digest = arena<Uint8>(32);
     if (_file(name, digest) != 0) {
       throw FileSystemException('读取文件计算 SHA-256 失败', path);

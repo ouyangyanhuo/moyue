@@ -1,5 +1,4 @@
 import 'dart:ffi';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -36,9 +35,7 @@ Uint8List readNativeEpub(String path, EpubEntry entry) {
     throw const FormatException('EPUB 条目超出读取范围');
   }
   return using((arena) {
-    final name = Platform.isWindows
-        ? path.toNativeUtf16(allocator: arena).cast<Void>()
-        : path.toNativeUtf8(allocator: arena).cast<Void>();
+    final name = nativeFilePath(path, arena);
     final output = arena<Uint8>(entry.size + 1);
     final status = _read(
       name,

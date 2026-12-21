@@ -1705,6 +1705,91 @@ class _HsvColorWheelPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
+Widget _appearanceControls(
+  BuildContext context, {
+  required String title,
+  required double value,
+  required Key previewKey,
+  required List<Widget> preview,
+  required Widget presets,
+  required Key sliderKey,
+  required String sliderLabel,
+  required ValueChanged<double> onChanged,
+  required VoidCallback save,
+  Key? percentageKey,
+}) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  String percentage(double normalized) => '${(normalized * 100).round()}%';
+
+  return SingleChildScrollView(
+    physics: const ClampingScrollPhysics(),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 2, 20, 22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
+                Text(
+                  percentage(value),
+                  key: percentageKey,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          ClipRSuperellipse(
+            key: previewKey,
+            borderRadius: BorderRadius.circular(28),
+            child: SizedBox(
+              height: 148,
+              child: Stack(fit: StackFit.expand, children: preview),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Divider(
+            height: 1,
+            color: colors.outlineVariant.withValues(alpha: 0.35),
+          ),
+          const SizedBox(height: 18),
+          presets,
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: GlassSlider(
+              key: sliderKey,
+              value: value,
+              divisions: 100,
+              label: sliderLabel,
+              semanticFormatterCallback: percentage,
+              activeColor: colors.primary,
+              inactiveColor: colors.outlineVariant.withValues(alpha: 0.45),
+              thumbColor: Colors.white,
+              trackHeight: 6,
+              thumbRadius: 14,
+              useOwnLayer: true,
+              settings: moyueGlassSettings(context),
+              onChanged: onChanged,
+              onChangeEnd: (_) => save(),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class _GlassOpacitySheet extends StatelessWidget {
   const _GlassOpacitySheet({required this.display, super.key});
 
@@ -1729,7 +1814,6 @@ class _GlassOpacitySheet extends StatelessWidget {
     final level = (actualOpacity / _maxActualOpacity).clamp(0.0, 1.0);
     final isDark = theme.brightness == Brightness.dark;
     final activePreset = _nearestPresetIndex(level);
-    String percentage(double normalized) => '${(normalized * 100).round()}%';
 
     final previewSettings = LiquidGlassSettings(
       ambientRim: 1,
@@ -1774,114 +1858,46 @@ class _GlassOpacitySheet extends StatelessWidget {
       if (persist) unawaited(display.saveGlassOpacity());
     }
 
-    return SingleChildScrollView(
-      physics: const ClampingScrollPhysics(),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 2, 20, 22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Expanded(
-                    child: Text(
-                      l10n.glassOpacity,
-                      style: theme.textTheme.titleLarge,
-                    ),
-                  ),
-                  Text(
-                    percentage(level),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            ClipRSuperellipse(
-              key: const ValueKey('glass-opacity-preview'),
-              borderRadius: BorderRadius.circular(28),
-              child: SizedBox(
-                height: 148,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Image.asset(
-                      'assets/textures/glass_preview_backdrop.jpg',
-                      key: const ValueKey('glass-opacity-preview-image'),
-                      fit: BoxFit.cover,
-                      alignment: const Alignment(0, 0.25),
-                      filterQuality: FilterQuality.medium,
-                      gaplessPlayback: true,
-                    ),
-                    if (isDark)
-                      ColoredBox(
-                        color: Colors.black.withValues(alpha: 0.36),
-                      ),
-                    Center(
-                      child: IgnorePointer(
-                        child: GlassContainer(
-                          key: const ValueKey('glass-opacity-preview-glass'),
-                          width: 176,
-                          height: 60,
-                          shape: const LiquidRoundedSuperellipse(
-                            borderRadius: 28,
-                          ),
-                          useOwnLayer: true,
-                          quality: GlassQuality.premium,
-                          settings: previewSettings,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Divider(
-              height: 1,
-              color: colors.outlineVariant.withValues(alpha: 0.35),
-            ),
-            const SizedBox(height: 18),
-            _SegmentedPillControl(
-              items: [
-                for (final preset in presets)
-                  (key: preset.key, label: preset.label),
-              ],
-              selectedIndex: activePreset,
-              onSelected: (index) =>
-                  applyLevel(presets[index].level, persist: true),
-            ),
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: GlassSlider(
-                key: const ValueKey('glass-opacity-slider'),
-                value: level,
-                divisions: 100,
-                label: l10n.glassOpacity,
-                semanticFormatterCallback: percentage,
-                activeColor: colors.primary,
-                inactiveColor: colors.outlineVariant.withValues(alpha: 0.45),
-                thumbColor: Colors.white,
-                trackHeight: 6,
-                thumbRadius: 14,
-                useOwnLayer: true,
-                settings: moyueGlassSettings(context),
-                onChanged: (next) => applyLevel(next, persist: false),
-                onChangeEnd: (_) => unawaited(display.saveGlassOpacity()),
-              ),
-            ),
-          ],
+    return _appearanceControls(
+      context,
+      title: l10n.glassOpacity,
+      value: level,
+      previewKey: const ValueKey('glass-opacity-preview'),
+      preview: [
+        Image.asset(
+          'assets/textures/glass_preview_backdrop.jpg',
+          key: const ValueKey('glass-opacity-preview-image'),
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, 0.25),
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
         ),
+        if (isDark) ColoredBox(color: Colors.black.withValues(alpha: 0.36)),
+        Center(
+          child: IgnorePointer(
+            child: GlassContainer(
+              key: const ValueKey('glass-opacity-preview-glass'),
+              width: 176,
+              height: 60,
+              shape: const LiquidRoundedSuperellipse(borderRadius: 28),
+              useOwnLayer: true,
+              quality: GlassQuality.premium,
+              settings: previewSettings,
+            ),
+          ),
+        ),
+      ],
+      presets: _SegmentedPillControl(
+        items: [
+          for (final preset in presets) (key: preset.key, label: preset.label),
+        ],
+        selectedIndex: activePreset,
+        onSelected: (index) => applyLevel(presets[index].level, persist: true),
       ),
+      sliderKey: const ValueKey('glass-opacity-slider'),
+      sliderLabel: l10n.glassOpacity,
+      onChanged: (next) => applyLevel(next, persist: false),
+      save: () => unawaited(display.saveGlassOpacity()),
     );
   }
 }
@@ -1893,13 +1909,10 @@ class _PaperAppearanceSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final isDark = theme.brightness == Brightness.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final appearance = display.paperAppearanceChanges.value;
     final strength = appearance.strength.clamp(0.0, 1.0);
-    String percentage(double normalized) => '${(normalized * 100).round()}%';
 
     final styles = <({Key key, MoyuePaperStyle style, String label})>[
       (
@@ -1923,102 +1936,34 @@ class _PaperAppearanceSheet extends StatelessWidget {
       styles.indexWhere((item) => item.style == appearance.style),
     );
 
-    return SingleChildScrollView(
-      physics: const ClampingScrollPhysics(),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 2, 20, 22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Expanded(
-                    child: Text(
-                      l10n.paperAppearance,
-                      style: theme.textTheme.titleLarge,
-                    ),
-                  ),
-                  Text(
-                    percentage(strength),
-                    key: const ValueKey('paper-strength-percentage'),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            ClipRSuperellipse(
-              key: const ValueKey('paper-appearance-preview'),
-              borderRadius: BorderRadius.circular(28),
-              child: SizedBox(
-                height: 148,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    MoyueBackdrop(
-                      appearanceOverride: appearance,
-                      textureScale: 1.45,
-                    ),
-                    IgnorePointer(
-                      child: Image.asset(
-                        'assets/textures/paper_preview_scene.webp',
-                        key: const ValueKey('paper-appearance-preview-image'),
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.medium,
-                        gaplessPlayback: true,
-                        opacity: AlwaysStoppedAnimation<double>(
-                          isDark ? 0.45 : 1.0,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Divider(
-              height: 1,
-              color: colors.outlineVariant.withValues(alpha: 0.35),
-            ),
-            const SizedBox(height: 18),
-            _SegmentedPillControl(
-              items: [
-                for (final item in styles) (key: item.key, label: item.label),
-              ],
-              selectedIndex: selectedIndex,
-              onSelected: (index) => display.setPaperStyle(styles[index].style),
-            ),
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: GlassSlider(
-                key: const ValueKey('paper-strength-slider'),
-                value: strength,
-                divisions: 100,
-                label: l10n.paperTextureStrength,
-                semanticFormatterCallback: percentage,
-                activeColor: colors.primary,
-                inactiveColor: colors.outlineVariant.withValues(alpha: 0.45),
-                thumbColor: Colors.white,
-                trackHeight: 6,
-                thumbRadius: 14,
-                useOwnLayer: true,
-                settings: moyueGlassSettings(context),
-                onChanged: display.setPaperTextureStrength,
-                onChangeEnd: (_) => unawaited(display.savePaperTextureStrength()),
-              ),
-            ),
-          ],
+    return _appearanceControls(
+      context,
+      title: l10n.paperAppearance,
+      value: strength,
+      percentageKey: const ValueKey('paper-strength-percentage'),
+      previewKey: const ValueKey('paper-appearance-preview'),
+      preview: [
+        MoyueBackdrop(appearanceOverride: appearance, textureScale: 1.45),
+        IgnorePointer(
+          child: Image.asset(
+            'assets/textures/paper_preview_scene.webp',
+            key: const ValueKey('paper-appearance-preview-image'),
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+            gaplessPlayback: true,
+            opacity: AlwaysStoppedAnimation<double>(isDark ? 0.45 : 1.0),
+          ),
         ),
+      ],
+      presets: _SegmentedPillControl(
+        items: [for (final item in styles) (key: item.key, label: item.label)],
+        selectedIndex: selectedIndex,
+        onSelected: (index) => display.setPaperStyle(styles[index].style),
       ),
+      sliderKey: const ValueKey('paper-strength-slider'),
+      sliderLabel: l10n.paperTextureStrength,
+      onChanged: display.setPaperTextureStrength,
+      save: () => unawaited(display.savePaperTextureStrength()),
     );
   }
 }

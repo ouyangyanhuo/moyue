@@ -7,15 +7,9 @@ import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 
 class PreparedNativeHtml {
-  const PreparedNativeHtml(
-    this.html,
-    this.sections,
-    this.headingSections,
-    this.anchorSections,
-  );
+  const PreparedNativeHtml(this.html, this.sections, this.anchorSections);
   final String html;
   final List<NativeHtmlSection> sections;
-  final Map<int, int> headingSections;
   final Map<String, int> anchorSections;
 
   Map<String, Object?> toCache() => {
@@ -24,22 +18,14 @@ class PreparedNativeHtml {
       for (final s in sections)
         [s.html == html ? null : s.html, s.textLength, s.images, s.blocks],
     ],
-    'headings': [
-      for (final h in headingSections.entries) [h.key, h.value],
-    ],
     'anchors': anchorSections,
   };
 
   factory PreparedNativeHtml.fromCache(Map<String, dynamic> data) =>
-      PreparedNativeHtml(
-        data['html'],
-        [
-          for (final s in data['sections'])
-            NativeHtmlSection(s[0] ?? data['html'], s[1], s[2], s[3]),
-        ],
-        {for (final h in data['headings']) h[0] as int: h[1] as int},
-        Map<String, int>.from(data['anchors']),
-      );
+      PreparedNativeHtml(data['html'], [
+        for (final s in data['sections'])
+          NativeHtmlSection(s[0] ?? data['html'], s[1], s[2], s[3]),
+      ], Map<String, int>.from(data['anchors']));
 }
 
 class NativeHtmlSection {
@@ -53,9 +39,6 @@ typedef _HtmlPreparation = ({
   dom.Document? parsed,
   double width,
   Map<String, Uint8List> styles,
-  int period,
-  String weightSet,
-  int authorIndex,
 });
 
 /// 把文档内/外部样式表级联为渲染引擎能够消费的行内 CSS，并把静态
@@ -66,22 +49,6 @@ typedef _HtmlPreparation = ({
 class NativeHtmlPreprocessor {
   const NativeHtmlPreprocessor._();
 
-  static Future<String> prepare({
-    required String data,
-    required double viewportWidth,
-    Future<Uint8List?> Function(String source)? resourceLoader,
-    int reportPeriod = 365,
-    String reportWeightSet = 'spread',
-    int reportAuthorIndex = 2,
-  }) async => (await prepareDocument(
-    data: data,
-    viewportWidth: viewportWidth,
-    resourceLoader: resourceLoader,
-    reportPeriod: reportPeriod,
-    reportWeightSet: reportWeightSet,
-    reportAuthorIndex: reportAuthorIndex,
-  )).html;
-
   static Future<PreparedNativeHtml> prepareDocument({
     required String data,
     required double viewportWidth,
@@ -89,9 +56,6 @@ class NativeHtmlPreprocessor {
     String? documentId,
     String? fingerprint,
     Future<Uint8List?> Function(String source)? resourceLoader,
-    int reportPeriod = 365,
-    String reportWeightSet = 'spread',
-    int reportAuthorIndex = 2,
   }) async {
     final styles = <String, Uint8List>{};
     dom.Document? parsed;
@@ -144,9 +108,6 @@ class NativeHtmlPreprocessor {
       parsed: parsed,
       width: viewportWidth,
       styles: styles,
-      period: reportPeriod,
-      weightSet: reportWeightSet,
-      authorIndex: reportAuthorIndex,
     );
     final size =
         data.length +
@@ -161,7 +122,8 @@ class NativeHtmlPreprocessor {
     return cache.load<PreparedNativeHtml>(
       id: documentId,
       signature:
-          'html:1:$fingerprint:$viewportWidth:$reportPeriod:$reportWeightSet:$reportAuthorIndex:${styleHashes.join(",")}',
+          'html:1:$fingerprint:$viewportWidth:'
+          '$defaultReportPeriod:$defaultReportWeights:$defaultReportAuthor:${styleHashes.join(",")}',
       prepare: prepare,
       encode: (value) => value.toCache(),
       characters: (value) =>
@@ -197,12 +159,7 @@ class NativeHtmlPreprocessor {
         );
       }
     }
-    _materializeReportState(
-      document,
-      period: request.period,
-      weightSet: request.weightSet,
-      authorIndex: request.authorIndex,
-    );
+    _materializeReportState(document);
     _materializeKnownPseudoContent(document);
     _inlineStyleSheets(document, request.width);
     _addHeadingAnchors(document);
@@ -265,14 +222,11 @@ class NativeHtmlPreprocessor {
       }
     }
     final sections = <NativeHtmlSection>[];
-    final headings = <int, int>{};
     final anchors = <String, int>{};
     void index(dom.Element element, int section) {
       for (final node in [element, ...element.querySelectorAll('[id]')]) {
         if (node.id.isEmpty) continue;
         anchors.putIfAbsent(node.id, () => section);
-        final match = RegExp(r'^moyue-heading-(\d+)$').firstMatch(node.id);
-        if (match != null) headings[int.parse(match.group(1)!)] = section;
       }
     }
 
@@ -315,7 +269,7 @@ class NativeHtmlPreprocessor {
         );
       }
     }
-    return PreparedNativeHtml(html, sections, headings, anchors);
+    return PreparedNativeHtml(html, sections, anchors);
   }
 
   static void _addHeadingAnchors(dom.Document document) {
@@ -704,45 +658,21 @@ class NativeHtmlPreprocessor {
     }
   }
 
-  static void _materializeReportState(
-    dom.Document document, {
-    required int period,
-    required String weightSet,
-    required int authorIndex,
-  }) {
+  static void _materializeReportState(dom.Document document) {
     if (document.querySelector('#authorSlider') == null) return;
-    const periods = {
-      30: (total: 525, reply: 476, creator: 47, retweet: 2),
-      90: (total: 2482, reply: 2340, creator: 133, retweet: 9),
-      365: (total: 8128, reply: 7871, creator: 232, retweet: 25),
-    };
-    final selectedPeriod = periods.containsKey(period) ? period : 365;
-    final stats = periods[selectedPeriod]!;
+    final stats = reportPeriods[defaultReportPeriod]!;
     for (final button in document.querySelectorAll('[data-period]')) {
       button.attributes['aria-selected'] =
-          '${button.attributes['data-period'] == '$selectedPeriod'}';
+          '${button.attributes['data-period'] == '$defaultReportPeriod'}';
     }
     void setText(String id, String value) {
       document.querySelector('#$id')?.text = value;
     }
 
-    String formatted(int value) {
-      final source = value.toString();
-      final output = StringBuffer();
-      for (var index = 0; index < source.length; index++) {
-        if (index > 0 && (source.length - index) % 3 == 0) {
-          output.write(',');
-        }
-        output.write(source[index]);
-      }
-      return output.toString();
-    }
-
-    String percent(int value) =>
-        '${(value / stats.total * 100).toStringAsFixed(1)}%';
-    setText('replyCount', formatted(stats.reply));
-    setText('creatorCount', formatted(stats.creator));
-    setText('retweetCount', formatted(stats.retweet));
+    String percent(int value) => reportPercent(value, stats.total);
+    setText('replyCount', formatReportCount(stats.reply));
+    setText('creatorCount', formatReportCount(stats.creator));
+    setText('retweetCount', formatReportCount(stats.retweet));
     setText('replyPct', percent(stats.reply));
     setText('creatorPct', percent(stats.creator));
     setText('retweetPct', percent(stats.retweet));
@@ -759,43 +689,11 @@ class NativeHtmlPreprocessor {
       'width:${percent(stats.retweet)}',
     );
 
-    const weightSets = {
-      'spread': [
-        ('复制链接', 20.0),
-        ('私信分享', 5.0),
-        ('引用', 5.0),
-        ('关注作者', 4.0),
-        ('分享', 2.0),
-        ('转帖', 1.0),
-        ('点赞', 0.5),
-      ],
-      'positive': [
-        ('互关回复加成', 15.0),
-        ('回复', 5.0),
-        ('引用', 5.0),
-        ('关注作者', 4.0),
-        ('点赞', 0.5),
-        ('点击', 0.4),
-        ('打开链接', 0.2),
-        ('图片展开', 0.05),
-        ('视频观看', 0.05),
-      ],
-      'negative': [
-        ('举报', -234.0),
-        ('静音', -58.8),
-        ('不感兴趣', -43.2),
-        ('屏蔽', -31.2),
-        ('未停留', -0.02),
-      ],
-    };
-    final selectedWeights = weightSets.containsKey(weightSet)
-        ? weightSet
-        : 'spread';
     for (final button in document.querySelectorAll('[data-weight-tab]')) {
       button.attributes['aria-selected'] =
-          '${button.attributes['data-weight-tab'] == selectedWeights}';
+          '${button.attributes['data-weight-tab'] == defaultReportWeights}';
     }
-    final values = weightSets[selectedWeights]!;
+    final values = reportWeightSets[defaultReportWeights]!;
     final maxWeight = values
         .map((entry) => entry.$2.abs())
         .reduce((a, b) => a > b ? a : b);
@@ -818,20 +716,20 @@ class NativeHtmlPreprocessor {
       weightList?.append(row);
     }
 
-    final safeIndex = authorIndex.clamp(0, 5);
-    final multiplier = 0.25 + 0.75 * _powHalf(safeIndex);
-    setText('kLabel', 'k = $safeIndex');
+    final multiplier = reportAuthorMultiplier(defaultReportAuthor);
+    setText('kLabel', 'k = $defaultReportAuthor');
     setText('multiplierValue', multiplier.toStringAsFixed(4));
-    document.querySelector('#authorSlider')?.attributes['value'] = '$safeIndex';
+    document.querySelector('#authorSlider')?.attributes['value'] =
+        '$defaultReportAuthor';
     final sequence = document.querySelector('#sequence');
     sequence?.nodes.clear();
     for (var index = 0; index < 5; index++) {
       final item = dom.Element.tag('div')..classes.add('seq-item');
-      if (index == safeIndex) item.classes.add('active');
+      if (index == defaultReportAuthor) item.classes.add('active');
       item.append(dom.Element.tag('span')..text = 'k=$index');
       item.append(
         dom.Element.tag('b')
-          ..text = (0.25 + 0.75 * _powHalf(index)).toStringAsFixed(3),
+          ..text = reportAuthorMultiplier(index).toStringAsFixed(3),
       );
       sequence?.append(item);
     }
@@ -849,14 +747,6 @@ class NativeHtmlPreprocessor {
     }
   }
 
-  static double _powHalf(int exponent) {
-    var result = 1.0;
-    for (var index = 0; index < exponent; index++) {
-      result *= 0.5;
-    }
-    return result;
-  }
-
   static void _appendStyle(dom.Element? element, String style) {
     if (element == null) return;
     final previous = element.attributes['style'];
@@ -865,6 +755,68 @@ class NativeHtmlPreprocessor {
         : '$previous;$style';
   }
 }
+
+// 静态 HTML 和交互控件共用同一组报告数据。
+const defaultReportPeriod = 365;
+const defaultReportWeights = 'spread';
+const defaultReportAuthor = 2;
+
+const reportPeriods = {
+  30: (total: 525, reply: 476, creator: 47, retweet: 2),
+  90: (total: 2482, reply: 2340, creator: 133, retweet: 9),
+  365: (total: 8128, reply: 7871, creator: 232, retweet: 25),
+};
+
+const reportWeightSets = {
+  'spread': [
+    ('复制链接', 20.0),
+    ('私信分享', 5.0),
+    ('引用', 5.0),
+    ('关注作者', 4.0),
+    ('分享', 2.0),
+    ('转帖', 1.0),
+    ('点赞', 0.5),
+  ],
+  'positive': [
+    ('互关回复加成', 15.0),
+    ('回复', 5.0),
+    ('引用', 5.0),
+    ('关注作者', 4.0),
+    ('点赞', 0.5),
+    ('点击', 0.4),
+    ('打开链接', 0.2),
+    ('图片展开', 0.05),
+    ('视频观看', 0.05),
+  ],
+  'negative': [
+    ('举报', -234.0),
+    ('静音', -58.8),
+    ('不感兴趣', -43.2),
+    ('屏蔽', -31.2),
+    ('未停留', -0.02),
+  ],
+};
+
+double reportAuthorMultiplier(int index) {
+  var half = 1.0;
+  for (var count = 0; count < index; count++) {
+    half *= 0.5;
+  }
+  return 0.25 + 0.75 * half;
+}
+
+String formatReportCount(int value) {
+  final source = value.toString();
+  final output = StringBuffer();
+  for (var index = 0; index < source.length; index++) {
+    if (index > 0 && (source.length - index) % 3 == 0) output.write(',');
+    output.write(source[index]);
+  }
+  return output.toString();
+}
+
+String reportPercent(int value, int total) =>
+    '${(value / total * 100).toStringAsFixed(1)}%';
 
 class _CssRule {
   const _CssRule({

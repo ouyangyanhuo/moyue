@@ -53,6 +53,21 @@ typedef _ImportEntry = ({
   String? sourceUrl,
 });
 
+// 导入过程中共享同一批索引记录和待写入的图片路径。
+typedef _PreparedImport = ({
+  PackagePayload entries,
+  String folderId,
+  String folderPath,
+  String category,
+  DateTime now,
+  String primaryPath,
+  List<DocumentRecord> documents,
+  List<BookRecord> books,
+  Map<String, DocumentRecord> bySource,
+  List<ResourceRecord> resources,
+  Set<String> newlyWrittenBlobs,
+});
+
 /// 批次缓存只保留最终文件的元信息，避免持有整包图片。
 typedef _ResolvedImage = ({
   String blobPath,
@@ -190,7 +205,6 @@ class DocumentPackageService {
       String hash,
       String blobPath,
       bool needsWrite,
-      bool compressed,
       int? compressionQuality,
     })
   >
@@ -210,7 +224,6 @@ class DocumentPackageService {
         : CompressedImageResult(
             bytes: bytes,
             extension: originalExt,
-            compressed: precompressedQuality != null,
             compressionQuality: precompressedQuality,
           );
     // 原图沿用解包时的摘要，重新编码后按最终字节计算 CAS 地址。
@@ -233,7 +246,6 @@ class DocumentPackageService {
       hash: hash,
       blobPath: blobPath,
       needsWrite: needsWrite,
-      compressed: result.compressed,
       compressionQuality: result.compressionQuality,
     );
   }
@@ -1263,14 +1275,13 @@ class DocumentPackageService {
       }
       return _importEntries(
         sourceName: fileName,
-        entries: PackagePayload.memory(entries),
+        entries: PackagePayload.memory(entries, {path: ?contentHash}),
         single: true,
         attachResourcesToPrimary: attachedImages.isNotEmpty,
         compressImages: compressImages,
         attachedImageCompressionQualities: attachedImageCompressionQualities,
         origin: origin,
         editedAt: editedAt,
-        contentHashes: contentHash == null ? const {} : {path: contentHash},
         decodedPrimaryContent: decodedContent,
       );
     }
@@ -1303,18 +1314,12 @@ class DocumentPackageService {
     task?.check();
     final extension = _extension(fileName);
     if (extension == 'moyue') {
-      return _importMoyueV2(
-        sourceName: fileName,
-        task: task,
-        entries: entries,
-        contentHashes: entries.hashes,
-      );
+      return _importMoyueV2(sourceName: fileName, task: task, entries: entries);
     }
     return _importEntries(
       sourceName: fileName,
       entries: entries,
       task: task,
-      contentHashes: entries.hashes,
       single: false,
     );
   }
@@ -1415,24 +1420,21 @@ class DocumentPackageService {
     return moved;
   }
 
-  Future<
-    ({
-      List<DocumentRecord> documents,
-      List<BookRecord> books,
-      Map<String, DocumentRecord> bySource,
-    })
-  > _prepareDocuments({
+  Future<_PreparedImport> _prepareImport({
+    required String sourceName,
     required PackagePayload entries,
     PackageImportTask? task,
     required List<_ImportEntry> documentEntries,
     required _ImportEntry primaryEntry,
-    required String folderId,
-    required String folderPath,
-    required DateTime now,
-    required Map<String, String> contentHashes,
-    required Set<String> newlyWrittenBlobs,
     required bool separateDirectories,
   }) async {
+    final now = DateTime.now();
+    final folderId =
+        '${now.microsecondsSinceEpoch}-${sha256.convert(bytesForId(sourceName, entries)).toString().substring(0, 10)}';
+    final kind = _kindFor(primaryEntry.logicalPath);
+    final category = _categoryFor(kind);
+    final folderPath = '$category/$folderId';
+    final newlyWrittenBlobs = <String>{};
     final documents = <DocumentRecord>[];
     final books = <BookRecord>[];
     final bySource = <String, DocumentRecord>{};
@@ -1479,7 +1481,7 @@ class DocumentPackageService {
         logicalPath: entry.logicalPath,
         isPrimary: entry == primaryEntry,
         contentHash:
-            contentHashes[entry.archivePath] ??
+            entries.hashes[entry.archivePath] ??
             await MoyueHash.bytes(
               bytes ?? await entries.read(entry.archivePath),
             ),
@@ -1494,36 +1496,88 @@ class DocumentPackageService {
       entries.attach(entry.archivePath, relativePath);
       if (documents.length % 64 == 0) await Future<void>.delayed(Duration.zero);
     }
-    return (documents: documents, books: books, bySource: bySource);
+    return (
+      entries: entries,
+      folderId: folderId,
+      folderPath: folderPath,
+      category: category,
+      now: now,
+      primaryPath: primaryEntry.archivePath,
+      documents: documents,
+      books: books,
+      bySource: bySource,
+      resources: <ResourceRecord>[],
+      newlyWrittenBlobs: newlyWrittenBlobs,
+    );
   }
 
-  Future<ReadingDocument> _commitImport({
-    required FolderRecord folder,
+  void _addImportResource(
+    _PreparedImport batch, {
+    required String? documentId,
+    required String logicalPath,
+    required String archivePath,
+    required String mimeType,
+    required String hash,
+    required _ResolvedImage? image,
+  }) {
+    final document = batch.bySource[documentId];
+    final relativePath = document == null
+        ? p.posix.join(batch.folderPath, logicalPath)
+        : p.posix.normalize(
+            p.posix.join(p.posix.dirname(document.relativePath), logicalPath),
+          );
+    batch.resources.add(
+      ResourceRecord(
+        id: '${batch.folderId}-res-${batch.resources.length + 1}',
+        folderId: batch.folderId,
+        documentId: document?.id,
+        name: p.posix.basename(logicalPath),
+        mimeType: mimeType,
+        relativePath: relativePath,
+        contentHash: hash,
+        sizeBytes: image?.sizeBytes ?? batch.entries.sizes[archivePath]!,
+        blobPath: image?.blobPath,
+        compressionQuality: image?.compressionQuality,
+      ),
+    );
+    if (image == null) batch.entries.attach(archivePath, relativePath);
+  }
+
+  Future<ReadingDocument> _commitImport(
+    _PreparedImport batch, {
     PackageImportTask? task,
-    required PackagePayload entries,
-    required List<DocumentRecord> documents,
-    required List<ResourceRecord> resources,
-    required List<BookRecord> books,
-    required Set<String> newlyWrittenBlobs,
-    required String primaryPath,
+    required String folderName,
+    required bool single,
+    String marker = 'imported',
     required String sourceLabel,
     List<String> declaredFolders = const [],
     String? decodedPrimaryContent,
   }) async {
+    final folder = FolderRecord(
+      id: batch.folderId,
+      category: batch.category,
+      name: folderName,
+      single: single,
+      marker: marker,
+      relativePath: batch.folderPath,
+      entryCount: batch.documents.length + batch.resources.length,
+      createdAt: batch.now,
+      updatedAt: batch.now,
+    );
     final db = await index;
     // 从这里起由数据库事务完成写入或回滚，不再接受取消。
     task?.progress(ImportStage.saving);
     await db.insertPackage(
       folder: folder,
-      documents: documents,
-      resources: resources,
-      books: books,
+      documents: batch.documents,
+      resources: batch.resources,
+      books: batch.books,
       writeFiles: () async {
         try {
-          await entries.commit(_files);
+          await batch.entries.commit(_files);
         } on Object {
           await _files.deleteFolder(folder.relativePath);
-          for (final blobPath in newlyWrittenBlobs) {
+          for (final blobPath in batch.newlyWrittenBlobs) {
             try {
               await _files.deleteFile(blobPath);
             } on Object {
@@ -1548,8 +1602,8 @@ class DocumentPackageService {
       }
     }
 
-    final primary = documents.firstWhere((item) => item.isPrimary);
-    final primaryBook = books
+    final primary = batch.documents.firstWhere((item) => item.isPrimary);
+    final primaryBook = batch.books
         .where((book) => book.documentId == primary.id)
         .firstOrNull;
     final kind = _kindFor(primary.logicalPath);
@@ -1559,7 +1613,9 @@ class DocumentPackageService {
       content: kind.isBook
           ? ''
           : (decodedPrimaryContent ??
-                decodeImportedText(await entries.read(primaryPath))),
+                decodeImportedText(
+                  await batch.entries.read(batch.primaryPath),
+                )),
       contentLoaded: !kind.isBook,
       kind: kind,
       updatedAt: primary.updatedAt,
@@ -1591,7 +1647,6 @@ class DocumentPackageService {
     required String sourceName,
     PackageImportTask? task,
     required PackagePayload entries,
-    required Map<String, String> contentHashes,
   }) async {
     final metaBytes = entries.containsKey('meta.json') ? await entries.read('meta.json') : null;
     if (metaBytes == null) {
@@ -1745,7 +1800,7 @@ class DocumentPackageService {
         // Validate archive_path even when the physical blob is missing.
         final archivePath = _safeArchivePath(rawArchive);
         // 缺失的可选资源仍按原规则跳过，已存在的文件必须匹配清单。
-        final actualHash = contentHashes[archivePath];
+        final actualHash = entries.hashes[archivePath];
         if (actualHash != null && actualHash != hashKey) {
           throw DocumentFailure(
             DocumentFailureReason.invalidArchive,
@@ -1796,33 +1851,25 @@ class DocumentPackageService {
       }
     }
 
-    final now = DateTime.now();
-    final folderId =
-        '${now.microsecondsSinceEpoch}-${sha256.convert(bytesForId(sourceName, entries)).toString().substring(0, 10)}';
-    final kind = _kindFor(primaryEntry.logicalPath);
-    final category = _categoryFor(kind);
-    final folderPath = '$category/$folderId';
     final displayName = (meta['display_name'] as String?)?.trim();
     final folderName = displayName == null || displayName.isEmpty
         ? p.posix.basenameWithoutExtension(sourceName)
         : displayName;
     final marker = (meta['marker'] as String?) ?? 'imported';
-    final singleFlag = meta['single'] == true;
-
-    final resources = <ResourceRecord>[];
-    final newlyWrittenBlobs = <String>{};
-    final (:documents, :books, :bySource) = await _prepareDocuments(
+    final single =
+        meta['single'] == true ||
+        (marker != 'user-folder' &&
+            documentEntries.length <= 2 &&
+            declaredFolders.isEmpty);
+    final batch = await _prepareImport(
+      sourceName: sourceName,
       entries: entries,
       task: task,
       documentEntries: documentEntries,
       primaryEntry: primaryEntry,
-      folderId: folderId,
-      folderPath: folderPath,
-      now: now,
-      contentHashes: contentHashes,
-      newlyWrittenBlobs: newlyWrittenBlobs,
       separateDirectories: true,
     );
+    final newlyWrittenBlobs = batch.newlyWrittenBlobs;
 
     // 同一包内多个资源引用同一 blob 时，复用同一份解析/压缩结果，零重复计算。
     final resolvedBlobs = <String, _ResolvedImage>{};
@@ -1838,26 +1885,16 @@ class DocumentPackageService {
       if (blobInfo == null) continue;
       if (!entries.containsKey(blobInfo.archivePath)) continue;
 
-      final attachedDocument = entry.documentId == null
-          ? null
-          : bySource[entry.documentId];
-      final relativePath = attachedDocument == null
-          ? p.posix.join(folderPath, entry.logicalPath)
-          : p.posix.normalize(
-              p.posix.join(
-                p.posix.dirname(attachedDocument.relativePath),
-                entry.logicalPath,
-              ),
-            );
       final isImage =
           _isImageFileName(entry.logicalPath) ||
           _isImageFileName(blobInfo.archivePath) ||
           blobInfo.mimeType.startsWith('image/');
 
+      _ResolvedImage? resolved;
       if (isImage) {
-        var resolved = resolvedBlobs[entry.blobHash];
+        resolved = resolvedBlobs[entry.blobHash];
         if (resolved == null) {
-          final actualHash = contentHashes[blobInfo.archivePath]!;
+          final actualHash = entries.hashes[blobInfo.archivePath]!;
           // 已优化或本地已有的图片只需要文件头即可确定扩展名。
           final prefix = await entries.read(blobInfo.archivePath, limit: 256);
           final sniffedExt =
@@ -1895,59 +1932,28 @@ class DocumentPackageService {
           }
           resolvedBlobs[entry.blobHash] = resolved;
         }
-        resources.add(
-          ResourceRecord(
-            id: '$folderId-res-${resources.length + 1}',
-            folderId: folderId,
-            documentId: attachedDocument?.id,
-            name: p.posix.basename(entry.logicalPath),
-            mimeType: resolved.mimeType,
-            relativePath: relativePath,
-            contentHash: resolved.hash,
-            sizeBytes: resolved.sizeBytes,
-            blobPath: resolved.blobPath,
-            compressionQuality: resolved.compressionQuality,
-          ),
-        );
-      } else {
-        resources.add(
-          ResourceRecord(
-            id: '$folderId-res-${resources.length + 1}',
-            folderId: folderId,
-            documentId: attachedDocument?.id,
-            name: p.posix.basename(entry.logicalPath),
-            mimeType: blobInfo.mimeType,
-            relativePath: relativePath,
-            contentHash: contentHashes[blobInfo.archivePath]!,
-            sizeBytes: entries.sizes[blobInfo.archivePath]!,
-          ),
-        );
-        entries.attach(blobInfo.archivePath, relativePath);
       }
-      if (resources.length % 64 == 0) await Future<void>.delayed(Duration.zero);
+      _addImportResource(
+        batch,
+        documentId: entry.documentId,
+        logicalPath: entry.logicalPath,
+        archivePath: blobInfo.archivePath,
+        mimeType: resolved?.mimeType ?? blobInfo.mimeType,
+        hash: resolved?.hash ?? entries.hashes[blobInfo.archivePath]!,
+        image: resolved,
+      );
+      if (batch.resources.length % 64 == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
     }
 
-    final folder = FolderRecord(
-      id: folderId,
-      category: category,
-      name: folderName,
-      single: singleFlag || (marker != 'user-folder' && documentEntries.length <= 2 && declaredFolders.isEmpty),
-      marker: declaredFolders.isNotEmpty ? 'user-folder' : marker,
-      relativePath: folderPath,
-      entryCount: documents.length + resources.length,
-      createdAt: now,
-      updatedAt: now,
-    );
     return _commitImport(
-      folder: folder,
+      batch,
       task: task,
-      entries: entries,
-      documents: documents,
-      resources: resources,
-      books: books,
-      newlyWrittenBlobs: newlyWrittenBlobs,
-      primaryPath: primaryEntry.archivePath,
-      sourceLabel: folder.single ? '文档包' : '文件夹',
+      folderName: folderName,
+      single: single,
+      marker: declaredFolders.isNotEmpty ? 'user-folder' : marker,
+      sourceLabel: single ? '文档包' : '文件夹',
       declaredFolders: declaredFolders,
     );
   }
@@ -1961,7 +1967,6 @@ class DocumentPackageService {
     bool attachResourcesToPrimary = false,
     bool compressImages = true,
     Map<String, int?> attachedImageCompressionQualities = const {},
-    Map<String, String> contentHashes = const {},
     String? decodedPrimaryContent,
     DocumentOrigin? origin = DocumentOrigin.imported,
     DateTime? editedAt,
@@ -1987,27 +1992,15 @@ class DocumentPackageService {
     }
     final primaryEntry = documentEntries.first;
 
-    final now = DateTime.now();
-    final folderId =
-        '${now.microsecondsSinceEpoch}-${sha256.convert(bytesForId(sourceName, entries)).toString().substring(0, 10)}';
-    final kind = _kindFor(primaryEntry.logicalPath);
-    final category = _categoryFor(kind);
-    final folderPath = '$category/$folderId';
-    final folderName = p.posix.basenameWithoutExtension(sourceName);
-    final resources = <ResourceRecord>[];
-    final newlyWrittenBlobs = <String>{};
-    final (:documents, :books, :bySource) = await _prepareDocuments(
+    final batch = await _prepareImport(
+      sourceName: sourceName,
       entries: entries,
       task: task,
       documentEntries: documentEntries,
       primaryEntry: primaryEntry,
-      folderId: folderId,
-      folderPath: folderPath,
-      now: now,
-      contentHashes: contentHashes,
-      newlyWrittenBlobs: newlyWrittenBlobs,
       separateDirectories: false,
     );
+    final newlyWrittenBlobs = batch.newlyWrittenBlobs;
 
     final documentArchivePaths = documentEntries
         .map((entry) => entry.archivePath)
@@ -2034,17 +2027,7 @@ class DocumentPackageService {
         ++resourceIndex,
         resourceEntries.length,
       );
-      final attachedDocument = entry.documentId == null
-          ? null
-          : bySource[entry.documentId];
-      final relativePath = attachedDocument == null
-          ? p.posix.join(folderPath, entry.logicalPath)
-          : p.posix.normalize(
-              p.posix.join(
-                p.posix.dirname(attachedDocument.relativePath),
-                entry.logicalPath,
-              ),
-            );
+      _ResolvedImage? prepared;
       if (_isImageFileName(entry.logicalPath)) {
         final hash = entries.hashes[entry.archivePath];
         final quality = attachedImageCompressionQualities[entry.logicalPath];
@@ -2054,7 +2037,7 @@ class DocumentPackageService {
           _imageCompressor.preset.name,
           quality,
         );
-        var prepared = resolvedImages[key];
+        prepared = resolvedImages[key];
         if (prepared == null) {
           prepared = await _stageImage(
             entries: entries,
@@ -2067,60 +2050,29 @@ class DocumentPackageService {
           );
           if (hash != null) resolvedImages[key] = prepared;
         }
-        resources.add(
-          ResourceRecord(
-            id: '$folderId-res-${resources.length + 1}',
-            folderId: folderId,
-            documentId: attachedDocument?.id,
-            name: p.posix.basename(entry.logicalPath),
-            mimeType: prepared.mimeType,
-            relativePath: relativePath,
-            contentHash: prepared.hash,
-            sizeBytes: prepared.sizeBytes,
-            blobPath: prepared.blobPath,
-            compressionQuality: prepared.compressionQuality,
-          ),
-        );
-      } else {
-        resources.add(
-          ResourceRecord(
-            id: '$folderId-res-${resources.length + 1}',
-            folderId: folderId,
-            documentId: attachedDocument?.id,
-            name: p.posix.basename(entry.logicalPath),
-            mimeType: _mimeType(entry.logicalPath),
-            relativePath: relativePath,
-            contentHash:
-                contentHashes[entry.archivePath] ??
-                await MoyueHash.bytes(await entries.read(entry.archivePath)),
-            sizeBytes: entries.sizes[entry.archivePath]!,
-          ),
-        );
-        entries.attach(entry.archivePath, relativePath);
       }
-      if (resources.length % 64 == 0) await Future<void>.delayed(Duration.zero);
+      _addImportResource(
+        batch,
+        documentId: entry.documentId,
+        logicalPath: entry.logicalPath,
+        archivePath: entry.archivePath,
+        mimeType: prepared?.mimeType ?? _mimeType(entry.logicalPath),
+        hash:
+            prepared?.hash ??
+            entries.hashes[entry.archivePath] ??
+            await MoyueHash.bytes(await entries.read(entry.archivePath)),
+        image: prepared,
+      );
+      if (batch.resources.length % 64 == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
     }
 
-    final folder = FolderRecord(
-      id: folderId,
-      category: category,
-      name: folderName,
-      single: single || documentEntries.length <= 2,
-      marker: 'imported',
-      relativePath: folderPath,
-      entryCount: documents.length + resources.length,
-      createdAt: now,
-      updatedAt: now,
-    );
     return _commitImport(
-      folder: folder,
+      batch,
       task: task,
-      entries: entries,
-      documents: documents,
-      resources: resources,
-      books: books,
-      newlyWrittenBlobs: newlyWrittenBlobs,
-      primaryPath: primaryEntry.archivePath,
+      folderName: p.posix.basenameWithoutExtension(sourceName),
+      single: single || documentEntries.length <= 2,
       sourceLabel: single ? '本地文件' : '文档包',
       decodedPrimaryContent: decodedPrimaryContent,
     );
@@ -2407,6 +2359,74 @@ class DocumentPackageService {
     );
   }
 
+  Future<void> _moveFolderDocument(
+    Map<String, Object?> row, {
+    required String sourceFolderId,
+    required String logicalPath,
+    required LibraryFolder target,
+    required String targetLogicalPath,
+  }) async {
+    final relativePath = row['relative_path']! as String;
+    final kind = DocumentKind.fromStorage(row['kind']);
+    await moveDocument(
+      document: ReadingDocument(
+        id: row['id']! as String,
+        title: row['name']! as String,
+        content: kind.isBook
+            ? ''
+            : decodeImportedText(await _files.readBytes(relativePath)),
+        contentLoaded: !kind.isBook,
+        kind: kind,
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(
+          row['updated_at']! as int,
+        ),
+        sourceLabel: '文件夹',
+        filePath: relativePath,
+        folderId: sourceFolderId,
+        relativePath: relativePath,
+        logicalPath: logicalPath,
+      ),
+      target: target,
+      targetLogicalPath: targetLogicalPath,
+      preserveSourceFolder: true,
+    );
+  }
+
+  Future<void> _moveFolderResource(
+    MoyueIndexDatabase db,
+    Map<String, Object?> row, {
+    required String sourceFolderId,
+    required String targetFolderId,
+    required String targetPath,
+    required Uint8List? bytes,
+  }) async {
+    await db.moveResource(
+      resource: ResourceRecord(
+        id: row['id']! as String,
+        folderId: targetFolderId,
+        documentId: null,
+        name: row['name']! as String,
+        mimeType: row['mime_type']! as String,
+        relativePath: targetPath,
+        contentHash: row['content_hash']! as String,
+        sizeBytes: row['size_bytes']! as int,
+        blobPath: row['blob_path'] as String?,
+        compressionQuality: row['compression_quality'] as int?,
+      ),
+      sourceFolderId: sourceFolderId,
+      writeFile: () async {
+        if (bytes != null) await _files.writeFiles({targetPath: bytes});
+      },
+    );
+    // CAS 资源只移动索引，普通文件在提交后才清理旧副本。
+    if (bytes == null) return;
+    try {
+      await _files.deleteFile(row['relative_path']! as String);
+    } on Object {
+      // 新资源与索引已提交，旧副本由后续存储审计回收。
+    }
+  }
+
   /// 把单个文档移动到另一个用户文件夹。目标中的同名文档不会被覆盖，
   /// 因为实际文件始终存放在 `.documents/<document-id>/` 下。
   Future<ReadingDocument> moveDocument({
@@ -2527,47 +2547,39 @@ class DocumentPackageService {
           !p.posix.isWithin(targetBase, targetResource)) {
         continue;
       }
-      if (blobPath != null && blobPath.isNotEmpty) {
+      final isBlob = blobPath != null && blobPath.isNotEmpty;
+      if (isBlob) {
         if (!await _files.exists(blobPath)) continue;
-        handledTargetResources.add(targetResource);
-        resources.add(
-          ResourceRecord(
-            id: row['id']! as String,
-            folderId: target.id,
-            documentId: document.id,
-            name: row['name']! as String,
-            mimeType: row['mime_type']! as String,
-            relativePath: targetResource,
-            contentHash: row['content_hash']! as String,
-            sizeBytes: row['size_bytes']! as int,
-            blobPath: blobPath,
-            compressionQuality: row['compression_quality'] as int?,
-          ),
-        );
-        continue;
+      } else {
+        try {
+          if (!await stageAttachment(sourceResource, targetResource)) continue;
+        } on Object {
+          // 缺失的资源保持为正文中的断裂链接，不阻断文档本身移动。
+          continue;
+        }
       }
-      try {
-        if (!await stageAttachment(sourceResource, targetResource)) continue;
-        handledTargetResources.add(targetResource);
-        resources.add(
-          ResourceRecord(
-            id: row['id']! as String,
-            folderId: target.id,
-            documentId: document.id,
-            name: row['name']! as String,
-            mimeType: row['mime_type']! as String,
-            relativePath: targetResource,
-            contentHash: row['content_hash']! as String,
-            sizeBytes: row['size_bytes']! as int,
-          ),
-        );
-      } on Object {
-        // 缺失的资源保持为正文中的断裂链接，不阻断文档本身移动。
-      }
+      handledTargetResources.add(targetResource);
+      resources.add(
+        ResourceRecord(
+          id: row['id']! as String,
+          folderId: target.id,
+          documentId: document.id,
+          name: row['name']! as String,
+          mimeType: row['mime_type']! as String,
+          relativePath: targetResource,
+          contentHash: row['content_hash']! as String,
+          sizeBytes: row['size_bytes']! as int,
+          blobPath: isBlob ? blobPath : null,
+          compressionQuality: isBlob
+              ? row['compression_quality'] as int?
+              : null,
+        ),
+      );
     }
-    for (final link in document.kind.isBook
-        ? const <String>{}
-        : _localAssetReferences(document.content)) {
+    for (final link
+        in document.kind.isBook
+            ? const <String>{}
+            : _localAssetReferences(document.content)) {
       final sourceResource = p.posix.normalize(
         p.posix.join(p.posix.dirname(sourcePath), link),
       );
@@ -2590,36 +2602,17 @@ class DocumentPackageService {
       }
       final sourceRow = indexedByRelativePath[sourceResource];
       final sourceBlobPath = sourceRow?['blob_path'] as String?;
-      if (sourceBlobPath != null && sourceBlobPath.isNotEmpty) {
-        if (!await _files.exists(sourceBlobPath)) continue;
-        handledTargetResources.add(targetResource);
-        final resourceKey = sha256
-            .convert(utf8.encode(targetResource))
-            .toString()
-            .substring(0, 12);
-        resources.add(
-          ResourceRecord(
-            id: '${document.id}-res-$resourceKey',
-            folderId: target.id,
-            documentId: document.id,
-            name: p.posix.basename(targetResource),
-            mimeType:
-                (sourceRow?['mime_type'] as String?) ??
-                _mimeType(targetResource),
-            relativePath: targetResource,
-            contentHash: sourceRow!['content_hash']! as String,
-            sizeBytes: sourceRow['size_bytes']! as int,
-            blobPath: sourceBlobPath,
-            compressionQuality: sourceRow['compression_quality'] as int?,
-          ),
-        );
-        continue;
-      }
+      final isBlob = sourceBlobPath != null && sourceBlobPath.isNotEmpty;
+      if (isBlob && !await _files.exists(sourceBlobPath)) continue;
+      final blobRow = isBlob ? sourceRow : null;
+      final String hash;
+      final int length;
       try {
-        final String hash;
-        final int length;
         if (sourceRow != null) {
-          if (!await stageAttachment(sourceResource, targetResource)) continue;
+          if (!isBlob &&
+              !await stageAttachment(sourceResource, targetResource)) {
+            continue;
+          }
           hash = sourceRow['content_hash']! as String;
           length = sourceRow['size_bytes']! as int;
         } else {
@@ -2628,26 +2621,30 @@ class DocumentPackageService {
           hash = await MoyueHash.bytes(bytes);
           length = bytes.length;
         }
-        handledTargetResources.add(targetResource);
-        final resourceKey = sha256
-            .convert(utf8.encode(targetResource))
-            .toString()
-            .substring(0, 12);
-        resources.add(
-          ResourceRecord(
-            id: '${document.id}-res-$resourceKey',
-            folderId: target.id,
-            documentId: document.id,
-            name: p.posix.basename(targetResource),
-            mimeType: _mimeType(targetResource),
-            relativePath: targetResource,
-            contentHash: hash,
-            sizeBytes: length,
-          ),
-        );
       } on Object {
         // 断裂的相对链接保留在正文中，不阻止用户移动文档。
+        continue;
       }
+      handledTargetResources.add(targetResource);
+      final resourceKey = sha256
+          .convert(utf8.encode(targetResource))
+          .toString()
+          .substring(0, 12);
+      resources.add(
+        ResourceRecord(
+          id: '${document.id}-res-$resourceKey',
+          folderId: target.id,
+          documentId: document.id,
+          name: p.posix.basename(targetResource),
+          mimeType:
+              (blobRow?['mime_type'] as String?) ?? _mimeType(targetResource),
+          relativePath: targetResource,
+          contentHash: hash,
+          sizeBytes: length,
+          blobPath: isBlob ? sourceBlobPath : null,
+          compressionQuality: blobRow?['compression_quality'] as int?,
+        ),
+      );
     }
     final targetDocuments = await db.packageDocuments(target.id);
     final record = DocumentRecord(
@@ -2898,71 +2895,32 @@ class DocumentPackageService {
     }
 
     for (final row in descendantRows) {
-      final relativePath = row['relative_path']! as String;
-      final kind = DocumentKind.fromStorage(row['kind']);
       final oldLogicalPath = _logicalPath(
         row,
         folderPath: sourceRootRow['relative_path']! as String,
       );
-      await moveDocument(
-        document: ReadingDocument(
-          id: row['id']! as String,
-          title: row['name']! as String,
-          content: kind.isBook
-              ? ''
-              : decodeImportedText(await _files.readBytes(relativePath)),
-          contentLoaded: !kind.isBook,
-          kind: kind,
-          updatedAt: DateTime.fromMillisecondsSinceEpoch(
-            row['updated_at']! as int,
-          ),
-          sourceLabel: '文件夹',
-          filePath: relativePath,
-          folderId: sourceRoot.id,
-          relativePath: relativePath,
-          logicalPath: oldLogicalPath,
-        ),
+      await _moveFolderDocument(
+        row,
+        sourceFolderId: sourceRoot.id,
+        logicalPath: oldLogicalPath,
         target: targetRoot,
         targetLogicalPath: _replacePathPrefix(
           oldLogicalPath,
           sourcePath,
           movedPath,
         ),
-        preserveSourceFolder: true,
       );
     }
 
     for (final resource in detachedResources) {
-      final row = resource.row;
-      final oldPath = row['relative_path']! as String;
-      final blobPath = row['blob_path'] as String?;
-      await db.moveResource(
-        resource: ResourceRecord(
-          id: row['id']! as String,
-          folderId: targetRoot.id,
-          documentId: null,
-          name: row['name']! as String,
-          mimeType: row['mime_type']! as String,
-          relativePath: resource.targetPath,
-          contentHash: row['content_hash']! as String,
-          sizeBytes: row['size_bytes']! as int,
-          blobPath: blobPath,
-          compressionQuality: row['compression_quality'] as int?,
-        ),
+      await _moveFolderResource(
+        db,
+        resource.row,
         sourceFolderId: sourceRoot.id,
-        writeFile: () async {
-          if (resource.bytes case final bytes?) {
-            await _files.writeFiles({resource.targetPath: bytes});
-          }
-        },
+        targetFolderId: targetRoot.id,
+        targetPath: resource.targetPath,
+        bytes: resource.bytes,
       );
-      if (blobPath == null || blobPath.isEmpty) {
-        try {
-          await _files.deleteFile(oldPath);
-        } on Object {
-          // 新资源与索引已经提交；旧资源由后续存储审计回收。
-        }
-      }
     }
 
     final explicitDescendants = sourceNestedRows
@@ -3184,70 +3142,31 @@ class DocumentPackageService {
     var migratedAny = false;
     try {
       for (final row in descendantRows) {
-        final relativePath = row['relative_path']! as String;
-        final kind = DocumentKind.fromStorage(row['kind']);
         final oldLogicalPath = _logicalPath(row, folderPath: sourceBase);
         final newLogicalPath = p.posix.relative(
           oldLogicalPath,
           from: sourcePath,
         );
-        await moveDocument(
-          document: ReadingDocument(
-            id: row['id']! as String,
-            title: row['name']! as String,
-            content: kind.isBook
-                ? ''
-                : decodeImportedText(await _files.readBytes(relativePath)),
-            contentLoaded: !kind.isBook,
-            kind: kind,
-            updatedAt: DateTime.fromMillisecondsSinceEpoch(
-              row['updated_at']! as int,
-            ),
-            sourceLabel: '文件夹',
-            filePath: relativePath,
-            folderId: sourceRoot.id,
-            relativePath: relativePath,
-            logicalPath: oldLogicalPath,
-          ),
+        await _moveFolderDocument(
+          row,
+          sourceFolderId: sourceRoot.id,
+          logicalPath: oldLogicalPath,
           target: newRootFolder,
           targetLogicalPath: newLogicalPath,
-          preserveSourceFolder: true,
         );
         migratedAny = true;
       }
 
       for (final resource in detachedResources) {
-        final row = resource.row;
-        final oldPath = row['relative_path']! as String;
-        final blobPath = row['blob_path'] as String?;
-        await db.moveResource(
-          resource: ResourceRecord(
-            id: row['id']! as String,
-            folderId: newFolderId,
-            documentId: null,
-            name: row['name']! as String,
-            mimeType: row['mime_type']! as String,
-            relativePath: resource.targetPath,
-            contentHash: row['content_hash']! as String,
-            sizeBytes: row['size_bytes']! as int,
-            blobPath: blobPath,
-            compressionQuality: row['compression_quality'] as int?,
-          ),
+        await _moveFolderResource(
+          db,
+          resource.row,
           sourceFolderId: sourceRoot.id,
-          writeFile: () async {
-            if (resource.bytes case final bytes?) {
-              await _files.writeFiles({resource.targetPath: bytes});
-            }
-          },
+          targetFolderId: newFolderId,
+          targetPath: resource.targetPath,
+          bytes: resource.bytes,
         );
         migratedAny = true;
-        if (blobPath == null || blobPath.isEmpty) {
-          try {
-            await _files.deleteFile(oldPath);
-          } on Object {
-            // 新资源与索引已提交；旧副本可由后续存储审计回收。
-          }
-        }
       }
 
       final explicitDescendants = sourceNestedRows
@@ -3440,31 +3359,14 @@ class DocumentPackageService {
 
     final sourceBase = sourceRow['relative_path']! as String;
     for (final row in await db.packageDocuments(sourceRoot.id)) {
-      final relativePath = row['relative_path']! as String;
-      final kind = DocumentKind.fromStorage(row['kind']);
       final logicalPath = _logicalPath(row, folderPath: sourceBase);
       final visibleName = p.posix.basename(logicalPath);
-      await moveDocument(
-        document: ReadingDocument(
-          id: row['id']! as String,
-          title: row['name']! as String,
-          content: kind.isBook
-              ? ''
-              : decodeImportedText(await _files.readBytes(relativePath)),
-          contentLoaded: !kind.isBook,
-          kind: kind,
-          updatedAt: DateTime.fromMillisecondsSinceEpoch(
-            row['updated_at']! as int,
-          ),
-          sourceLabel: '文件夹',
-          filePath: relativePath,
-          folderId: sourceRoot.id,
-          relativePath: relativePath,
-          logicalPath: logicalPath,
-        ),
+      await _moveFolderDocument(
+        row,
+        sourceFolderId: sourceRoot.id,
+        logicalPath: logicalPath,
         target: targetRoot,
         targetLogicalPath: p.posix.join(movedPath, visibleName),
-        preserveSourceFolder: true,
       );
     }
 
@@ -3476,33 +3378,14 @@ class DocumentPackageService {
       final targetPath = p.posix.join(targetBase, movedPath, logicalPath);
       final isCas = blobPath != null && blobPath.isNotEmpty;
       final bytes = isCas ? null : await _files.readBytes(oldPath);
-      await db.moveResource(
-        resource: ResourceRecord(
-          id: row['id']! as String,
-          folderId: targetRoot.id,
-          documentId: null,
-          name: row['name']! as String,
-          mimeType: row['mime_type']! as String,
-          relativePath: targetPath,
-          contentHash: row['content_hash']! as String,
-          sizeBytes: row['size_bytes']! as int,
-          blobPath: blobPath,
-          compressionQuality: row['compression_quality'] as int?,
-        ),
+      await _moveFolderResource(
+        db,
+        row,
         sourceFolderId: sourceRoot.id,
-        writeFile: () async {
-          if (bytes != null) {
-            await _files.writeFiles({targetPath: bytes});
-          }
-        },
+        targetFolderId: targetRoot.id,
+        targetPath: targetPath,
+        bytes: bytes,
       );
-      if (!isCas) {
-        try {
-          await _files.deleteFile(oldPath);
-        } on Object {
-          // 新文件与索引已提交，旧副本可由后续存储审计清理。
-        }
-      }
     }
 
     await db.deleteFolder(sourceRoot.id);

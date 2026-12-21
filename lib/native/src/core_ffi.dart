@@ -1,6 +1,12 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
+
+Pointer<Void> nativeFilePath(String path, Arena arena) => Platform.isWindows
+    ? path.toNativeUtf16(allocator: arena).cast<Void>()
+    : path.toNativeUtf8(allocator: arena).cast<Void>();
+
 final DynamicLibrary? coreLibrary = _load();
 
 DynamicLibrary? _load() {

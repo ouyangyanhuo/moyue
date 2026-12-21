@@ -84,7 +84,7 @@ void main() {
     final disk = await load();
     expect(disk.html, first.html);
     expect(disk.anchorSections, first.anchorSections);
-    expect(disk.headingSections, first.headingSections);
+    expect(disk.anchorSections['moyue-heading-0'], 0);
     expect(disk.sections.length, 3);
     color = 'blue';
     final updated = await load();

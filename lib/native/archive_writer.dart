@@ -55,11 +55,7 @@ void writeNativeArchive(
   int threads,
 ) {
   using((arena) {
-    _Ptr pathOf(String path) => Platform.isWindows
-        ? path.toNativeUtf16(allocator: arena).cast<Void>()
-        : path.toNativeUtf8(allocator: arena).cast<Void>();
-
-    final writer = _open(pathOf(target), limit);
+    final writer = _open(nativeFilePath(target, arena), limit);
     if (writer == nullptr) throw const FileSystemException('无法创建 ZIP 写入器');
     // C++ 借用路径和数据指针，所有工作线程退出后再统一释放。
     try {
@@ -68,7 +64,13 @@ void writeNativeArchive(
         final method = entry.store ? 0 : 8;
         if (entry.path != null) {
           _check(
-            _addFile(writer, name, pathOf(entry.path!), entry.size, method),
+            _addFile(
+              writer,
+              name,
+              nativeFilePath(entry.path!, arena),
+              entry.size,
+              method,
+            ),
           );
         } else {
           final bytes = entry.bytes!;

@@ -29,7 +29,7 @@ void main() {
       resourceLoader: (path) async => utf8.encode('h1 { color: red; }'),
     );
     expect(result.html, contains('color:red'));
-    expect(result.headingSections[0], 0);
+    expect(result.anchorSections['moyue-heading-0'], 0);
     expect(result.sections.length, lessThan(300));
     expect(result.anchorSections['tail'], result.sections.length - 1);
   });

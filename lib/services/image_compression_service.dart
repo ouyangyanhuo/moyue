@@ -14,13 +14,12 @@ class CompressedImageResult {
   const CompressedImageResult({
     required this.bytes,
     required this.extension,
-    required this.compressed,
     this.compressionQuality,
   });
 
   final Uint8List bytes;
   final String extension;
-  final bool compressed;
+  bool get compressed => compressionQuality != null;
 
   /// 实际执行有损压缩时使用的质量档位（90 / 75 / 60）；未压缩或原样回退时为 null。
   final int? compressionQuality;
@@ -78,7 +77,6 @@ class ImageCompressionService {
     final passthrough = CompressedImageResult(
       bytes: bytes,
       extension: normalizedExt,
-      compressed: false,
     );
 
     if (!activePreset.enabled ||
@@ -111,7 +109,6 @@ class ImageCompressionService {
     return CompressedImageResult(
       bytes: encoded,
       extension: 'webp',
-      compressed: true,
       compressionQuality: activePreset.quality,
     );
   }
