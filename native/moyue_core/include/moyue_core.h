@@ -77,6 +77,17 @@ MOYUE_API int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t heigh
 MOYUE_API size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** result);
 
 /**
+ * @brief 将普通长文编为可独立读取的 HTML 块，复杂文档返回完整节点流。
+ * @param data UTF-8 正文。
+ * @param size 输入字节数。
+ * @param epub 非零表示需要 EPUB 阅读位置标记。
+ * @param result 首字节 R 表示分块，其余沿用 moyue_html_parse 格式。
+ * @return 结果字节数，调用方通过 moyue_html_free 释放结果。
+ */
+MOYUE_API size_t moyue_html_prepare(const uint8_t* data, size_t size, uint8_t epub,
+                                    uint8_t** result);
+
+/**
  * @brief 释放解析结果。
  * @param result moyue_html_parse 返回的数据。
  */

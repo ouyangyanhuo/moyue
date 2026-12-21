@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/native/epub.dart';
 import 'package:moyue_application/native/html.dart';
 import 'package:moyue_application/services/book/book_reader_engine.dart';
+import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -43,6 +44,23 @@ void main() {
     final book = await store.importFile('sample.epub', epub);
     final path = (await store.localBookPath(book))!;
     final html = sampleHtml(500);
+    final longHtml = '<h1>长文</h1>${'<p>长文中文 &amp; 📖 <b>段落</b></p>' * 5000}';
+    await measure('HTML 5000 paragraphs + first section', () async {
+      final prepared = await NativeHtmlPreprocessor.prepareDocument(
+        data: longHtml,
+        viewportWidth: 400,
+      );
+      expect(prepared.sections.first.html, contains('长文'));
+    });
+    await measure('XHTML 5000 paragraphs + last section', () async {
+      final chapter = sanitizeEpubChapter(
+        chapterIndex: 0,
+        title: '长文',
+        chapterHref: 'a.xhtml',
+        rawXhtml: longHtml,
+      );
+      expect(chapter.epubSections.last, contains('段落'));
+    });
     final cache = store.readerCache;
     // ignore: avoid_print
     print('native EPUB=$nativeEpubAvailable HTML=$nativeHtmlAvailable');

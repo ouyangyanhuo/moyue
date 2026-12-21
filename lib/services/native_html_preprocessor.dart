@@ -1,22 +1,46 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:html/dom.dart' as dom;
-import 'package:moyue_application/native/html.dart';
 import 'package:moyue_application/native/hash.dart';
+import 'package:moyue_application/native/html.dart';
+import 'package:moyue_application/native/html_sections.dart';
 import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 
 class PreparedNativeHtml {
-  const PreparedNativeHtml(this.html, this.sections, this.anchorSections);
-  final String html;
+  const PreparedNativeHtml(this._html, this.sections, this.anchorSections);
+  final String? _html;
+  String get html =>
+      _html ??
+      '<html><head></head><body>${sections.map((s) => s.content).join()}</body></html>';
   final List<NativeHtmlSection> sections;
   final Map<String, int> anchorSections;
 
+  int get cacheCharacters {
+    var size = _html?.length ?? 0;
+    for (final section in sections) {
+      final bytes = section._bytes;
+      if (bytes != null) {
+        size += (bytes.length + 1) ~/ 2;
+      } else if (!identical(section._html, _html)) {
+        size += section._html!.length;
+      }
+    }
+    return size;
+  }
+
   Map<String, Object?> toCache() => {
-    'html': html,
+    'html': _html,
     'sections': [
       for (final s in sections)
-        [s.html == html ? null : s.html, s.textLength, s.images, s.blocks],
+        [
+          sections.length == 1 ? null : s._html ?? s,
+          s.textLength,
+          s.images,
+          s.blocks,
+        ],
     ],
     'anchors': anchorSections,
   };
@@ -24,13 +48,38 @@ class PreparedNativeHtml {
   factory PreparedNativeHtml.fromCache(Map<String, dynamic> data) =>
       PreparedNativeHtml(data['html'], [
         for (final s in data['sections'])
-          NativeHtmlSection(s[0] ?? data['html'], s[1], s[2], s[3]),
+          NativeHtmlSection(
+            s[0] ?? data['html'],
+            s[1],
+            s[2],
+            s[3],
+            fragment: data['html'] == null,
+          ),
       ], Map<String, int>.from(data['anchors']));
 }
 
 class NativeHtmlSection {
-  const NativeHtmlSection(this.html, this.textLength, this.images, [this.blocks = 1]);
-  final String html;
+  const NativeHtmlSection(
+    this._html,
+    this.textLength,
+    this.images,
+    this.blocks, {
+    this.fragment = false,
+  }) : _bytes = null;
+  NativeHtmlSection.indexed(HtmlSection part)
+    : _html = null,
+      _bytes = part.bytes,
+      fragment = true,
+      textLength = part.textLength,
+      images = part.images,
+      blocks = part.blocks;
+  final String? _html;
+  final Uint8List? _bytes;
+  final bool fragment;
+  String get content => _html ?? utf8.decode(_bytes!);
+  String get html => fragment ? '<html><body>$content</body></html>' : content;
+  // jsonEncode 在缓存写入的后台 isolate 中执行。
+  String toJson() => content;
   final int textLength, images, blocks;
 }
 
@@ -122,16 +171,11 @@ class NativeHtmlPreprocessor {
     return cache.load<PreparedNativeHtml>(
       id: documentId,
       signature:
-          'html:1:$fingerprint:$viewportWidth:'
+          'html:2:$fingerprint:$viewportWidth:'
           '$defaultReportPeriod:$defaultReportWeights:$defaultReportAuthor:${styleHashes.join(",")}',
       prepare: prepare,
       encode: (value) => value.toCache(),
-      characters: (value) =>
-          value.html.length +
-          value.sections.fold<int>(
-            0,
-            (n, s) => n + (identical(s.html, value.html) ? 0 : s.html.length),
-          ),
+      characters: (value) => value.cacheCharacters,
       decode: PreparedNativeHtml.fromCache,
     );
   }
@@ -148,7 +192,16 @@ class NativeHtmlPreprocessor {
       .toList();
 
   static PreparedNativeHtml _prepareDocument(_HtmlPreparation request) {
-    final document = request.parsed ?? parseReaderHtml(request.data);
+    final parsed = request.parsed == null
+        ? prepareReaderHtml(request.data)
+        : null;
+    final indexed = parsed?.sections;
+    if (indexed != null) {
+      return PreparedNativeHtml(null, [
+        for (final part in indexed.parts) NativeHtmlSection.indexed(part),
+      ], indexed.anchors);
+    }
+    final document = request.parsed ?? parsed!.document!;
     for (final link in document.querySelectorAll(
       'link[rel~="stylesheet"][href]',
     )) {
@@ -237,6 +290,7 @@ class NativeHtmlPreprocessor {
           html,
           body?.text.length ?? 0,
           body?.querySelectorAll('img').length ?? 0,
+          1,
         ),
       );
     } else {

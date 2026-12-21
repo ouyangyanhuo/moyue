@@ -661,8 +661,20 @@ BookChapterContent sanitizeEpubChapter({
       ? ''
       : p.posix.dirname(chapterHref);
   final blocks = nativeHtmlAvailable ? <html_dom.Element>{} : null;
-  final doc = parseReaderHtml(rawXhtml, blocks: blocks);
-  final body = doc.body;
+  final parsed = prepareReaderHtml(rawXhtml, epubBlocks: blocks);
+  final indexed = parsed.sections;
+  if (indexed != null) {
+    return BookChapterContent(
+      chapterIndex: chapterIndex,
+      title: title,
+      charCount: indexed.charCount,
+      epubSections: indexed,
+      epubAnchorSections: indexed.anchors,
+      epubPositionIds: indexed.anchors.keys.toSet(),
+      baseDir: baseDir,
+    );
+  }
+  final body = parsed.document!.body;
   if (body == null) {
     return BookChapterContent(
       chapterIndex: chapterIndex,

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:moyue_application/native/html_sections.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum BookReadingMode { paged, scroll }
@@ -287,8 +288,12 @@ class BookChapterContent {
   final Map<String, int> epubAnchorSections;
   String? get html =>
       _html ?? (epubSections.isEmpty ? null : epubSections.join());
-  int get htmlLength =>
-      _html?.length ?? epubSections.fold(0, (n, s) => n + s.length);
+  // 缓存计费只读取连续缓冲区大小，避免为了统计长度提前解码整章。
+  int get htmlLength {
+    final sections = epubSections;
+    if (sections is HtmlSections) return (sections.byteLength + 1) ~/ 2;
+    return _html?.length ?? sections.fold(0, (n, s) => n + s.length);
+  }
 
   /// Normalized TXT paragraphs. EPUB excerpts come from mounted text.
   final List<String> paragraphs;

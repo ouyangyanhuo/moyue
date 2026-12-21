@@ -97,7 +97,7 @@ class EpubReaderSource {
     if (_cache == null || _book?.contentHash == null) return prepare();
     return _cache.load(
       id: _book!.documentId,
-      signature: 'epub:1:${_book.contentHash}:$index:${item.href}',
+      signature: 'epub:2:${_book.contentHash}:$index:${item.href}',
       prepare: prepare,
       encode: (chapter) => chapter.toCache(),
       characters: (chapter) =>

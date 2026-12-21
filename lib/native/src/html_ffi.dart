@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:html/dom.dart' as dom;
 
+import '../html_sections.dart';
 import '../moyue_core.dart';
 import 'core_ffi.dart';
 
@@ -18,21 +19,41 @@ final _parse = coreLibrary!
       Size Function(Pointer<Uint8>, Size, Pointer<Pointer<Uint8>>),
       int Function(Pointer<Uint8>, int, Pointer<Pointer<Uint8>>)
     >('moyue_html_parse');
+final _canPrepare = coreLibrary!.providesSymbol('moyue_html_prepare');
+final _prepare = coreLibrary!
+    .lookupFunction<
+      Size Function(Pointer<Uint8>, Size, Uint8, Pointer<Pointer<Uint8>>),
+      int Function(Pointer<Uint8>, int, int, Pointer<Pointer<Uint8>>)
+    >('moyue_html_prepare');
 final _free = coreLibrary!
     .lookupFunction<
       Void Function(Pointer<Uint8>),
       void Function(Pointer<Uint8>)
     >('moyue_html_free');
 
-dom.Document parse(String html, Set<dom.Element>? blocks) => using((arena) {
+({dom.Document? document, HtmlSections? sections}) parse(
+  String html,
+  Set<dom.Element>? blocks, {
+  bool prepare = false,
+}) => using((arena) {
   final bytes = utf8.encode(html);
   final input = arena<Uint8>(bytes.length + 1);
   input.asTypedList(bytes.length).setAll(0, bytes);
   final output = arena<Pointer<Uint8>>();
-  final size = _parse(input, bytes.length, output);
+  final size = prepare && _canPrepare
+      ? _prepare(input, bytes.length, blocks == null ? 0 : 1, output)
+      : _parse(input, bytes.length, output);
   if (size == 0) throw const FormatException('HTML 解析失败');
   try {
-    return _document(output.value.asTypedList(size), blocks);
+    final result = output.value.asTypedList(size);
+    // 只复制一次连续数据，释放原生内存后仍可按下标读取。
+    if (result.first == 'R'.codeUnitAt(0)) {
+      return (
+        document: null,
+        sections: HtmlSections(Uint8List.fromList(result)),
+      );
+    }
+    return (document: _document(result, blocks), sections: null);
   } finally {
     _free(output.value);
   }

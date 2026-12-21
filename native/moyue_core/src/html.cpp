@@ -137,9 +137,12 @@ namespace
  * @param data 输入 HTML 或 XHTML，不要求以零结尾。
  * @param size 输入的字节数。
  * @param result 返回的节点数据，由 moyue_html_free 释放。
+ * @param prepare 阅读器请求分块。目录和样式表分析始终使用完整 DOM。
+ * @param epub 是否按 EPUB 规则生成定位标记。
  * @return 节点数据的字节数，解析失败返回 0。
  */
-size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** result)
+static size_t parseHtml(const uint8_t* data, size_t size, uint8_t** result,
+                        bool prepare, bool epub)
 {
     auto* doc = lxb_html_document_create();
     if (!doc)
@@ -152,7 +155,11 @@ size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** result)
     if (lxb_html_document_parse(doc, data, size) == LXB_STATUS_OK)
     {
         out.reserve(size);
-        writeDocument(out, lxb_dom_interface_node(doc));
+        /* 同一次解析中选择分块或节点流，避免复杂文档重新解析。 */
+        if (!prepare || !writeHtmlSections(out, doc, epub))
+        {
+            writeDocument(out, lxb_dom_interface_node(doc));
+        }
     }
     lxb_html_document_destroy(doc);
 
@@ -168,6 +175,18 @@ size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** result)
     }
     std::memcpy(*result, out.data(), out.size());
     return out.size();
+}
+
+/** @brief 保持原有完整 DOM 接口供目录解析等调用方使用。 */
+size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** result)
+{
+    return parseHtml(data, size, result, false, false);
+}
+
+/** @brief 阅读器入口，优先输出可以逐块读取的正文。 */
+size_t moyue_html_prepare(const uint8_t* data, size_t size, uint8_t epub, uint8_t** result)
+{
+    return parseHtml(data, size, result, true, epub != 0);
 }
 
 /**

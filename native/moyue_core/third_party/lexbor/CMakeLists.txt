@@ -36,6 +36,7 @@ target_sources(moyue_core PRIVATE
   html/element_steps.c
   html/interface.c
   html/parser.c
+  html/serialize.c
   html/tag.c
   html/token_attr.c
   html/token.c

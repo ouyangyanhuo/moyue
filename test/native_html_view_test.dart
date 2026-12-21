@@ -11,6 +11,35 @@ import 'package:moyue_application/services/native_html_preprocessor.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
 
 void main() {
+  testWidgets('长正文首屏不构建末块，目录可以直接展开末尾标题', (tester) async {
+    final key = GlobalKey<NativeHtmlViewState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: NativeHtmlView(
+              key: key,
+              data: '<h1>开始</h1>${'<p>中文段落</p>' * 360}<h2 id="last">末尾标题</h2>',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // 原 id 的空 span 会在 RichText 中产生一个内嵌占位符。
+    final tail = find.textContaining('末尾标题', findRichText: true);
+    expect(tail, findsNothing);
+    expect(find.byType(HtmlWidget).evaluate().length, lessThan(10));
+    final jump = key.currentState!.scrollToHeading(1);
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(await jump, isTrue);
+    expect(tail, findsOneWidget);
+    expect(tester.getCenter(tail).dy, inInclusiveRange(0, 600));
+    expect(find.byType(HtmlWidget).evaluate().length, lessThan(15));
+  });
+
   for (final source in [
     'missing.png',
     'file:///missing.png',

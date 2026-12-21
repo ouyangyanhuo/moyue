@@ -63,6 +63,27 @@ void main() {
     expect(await db.readReaderCache(id, 'D'), isNull);
   });
 
+  test('长文的分块和锚点可以从磁盘恢复', () async {
+    Future<PreparedNativeHtml> load(String body) =>
+        NativeHtmlPreprocessor.prepareDocument(
+          data: body,
+          viewportWidth: 360,
+          documentId: id,
+          fingerprint: 'long',
+          cache: service.readerCache,
+        );
+    final first = await load(
+      '<article><h1>第一章</h1>${'<p>段落</p>' * 90}<p id="tail">末尾</p></article>',
+    );
+    await service.readerCache.flush();
+    service.readerCache.clearMemory();
+    final restored = await load('');
+    expect(restored.sections.last.html, first.sections.last.html);
+    expect(restored.sections.last.html, contains('</article>'));
+    expect(restored.anchorSections['tail'], restored.sections.length - 1);
+    expect(restored.html, first.html);
+  });
+
   test('HTML 重新打开时复用分块，样式、宽度和正文变化均使旧结果失效', () async {
     var color = 'red';
     Future<PreparedNativeHtml> load({
