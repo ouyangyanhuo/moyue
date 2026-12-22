@@ -326,6 +326,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
   Duration _exitDuration = const Duration(milliseconds: 240);
 
   bool _dockRight = true;
+  bool _userMovedDock = false;
   bool _tucked = false;
   double? _restingTop;
   double? _dragLeft;
@@ -351,6 +352,10 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+    if (!_userMovedDock) {
+      _dockRight = !leftHanded;
+    }
     _enterDuration = MoyueMotion.duration(
       context,
       const Duration(milliseconds: 300),
@@ -695,6 +700,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
                   setState(() {
                     _dragging = false;
                     _dockRight = nextRight;
+                    _userMovedDock = true;
                     _restingTop = top;
                     _tucked = pushedOut ? true : (pulledIn ? false : _tucked);
                     _dragLeft = null;

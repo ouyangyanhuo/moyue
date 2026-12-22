@@ -1821,9 +1821,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get leftHandedModeShort =>
-      'Mirror primary controls and tap page-turn zones';
+      'Cluster primary actions left and widen left page-turn zone';
 
   @override
   String get leftHandedModeDescription =>
-      'Repositions the home action button, search bar, top-bar actions, editor toolbar, and tap page-turn zones for comfortable left-handed one-hand use without changing text layout direction.';
+      'Moves the bottom primary action to the lower-left, gathers top-bar actions and search on the left, widens the left tap zone for turning pages forward, and docks floating media and lightbox close controls on the left while preserving left-aligned reading order.';
 }

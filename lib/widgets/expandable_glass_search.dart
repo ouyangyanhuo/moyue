@@ -286,15 +286,17 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
             isDense: true,
             filled: true,
             fillColor: colors.surface,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: widget.expandRight ? 14 : 10,
               vertical: 10,
             ),
-            prefixIcon: Icon(
-              Icons.search_rounded,
-              size: 19,
-              color: colors.onSurfaceVariant,
-            ),
+            prefixIcon: widget.expandRight
+                ? null
+                : Icon(
+                    Icons.search_rounded,
+                    size: 19,
+                    color: colors.onSurfaceVariant,
+                  ),
             suffixIcon: _controller.text.isEmpty
                 ? null
                 : IconButton(
@@ -309,7 +311,9 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
       controller: _controller,
       focusNode: _focusNode,
       placeholder: widget.hintText,
-      prefixIcon: const Icon(Icons.search_rounded, size: 19),
+      prefixIcon: widget.expandRight
+          ? null
+          : const Icon(Icons.search_rounded, size: 19),
       onChanged: _handleChanged,
       suffixIcon: _controller.text.isEmpty
           ? null

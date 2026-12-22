@@ -42,12 +42,6 @@ Widget buildDocumentInfoPage(
     ],
   );
   if (inkMode) {
-    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
-    final backButton = IconButton(
-      icon: const Icon(Icons.chevron_left_rounded, size: 24),
-      tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-      onPressed: back,
-    );
     return Scaffold(
       backgroundColor: colors.surface,
       extendBodyBehindAppBar: true,
@@ -59,13 +53,13 @@ Widget buildDocumentInfoPage(
         scrolledUnderElevation: 0,
         toolbarHeight: 52,
         centerTitle: true,
-        automaticallyImplyLeading: false,
         shape: Border(bottom: BorderSide(color: colors.onSurface)),
         leadingWidth: 64,
-        leading: leftHanded ? null : backButton,
-        actions: leftHanded
-            ? [SizedBox(width: 64, child: Center(child: backButton))]
-            : null,
+        leading: IconButton(
+          icon: const Icon(Icons.chevron_left_rounded, size: 24),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: back,
+        ),
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         titleTextStyle: theme.textTheme.titleSmall?.copyWith(
           fontWeight: FontWeight.w700,
@@ -223,10 +217,12 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
               ? constraints.maxWidth
               : math.max(0.0, MediaQuery.sizeOf(context).width - 24);
           final availableStart = leftHanded
-              ? (hasTrailing ? FloatingDocumentHeader._sideSlotWidth : 0.0)
+              ? (hasTrailing
+                    ? FloatingDocumentHeader._sideSlotWidth * 2
+                    : FloatingDocumentHeader._sideSlotWidth)
               : FloatingDocumentHeader._sideSlotWidth;
           final availableEnd = leftHanded
-              ? FloatingDocumentHeader._sideSlotWidth
+              ? 0.0
               : (hasTrailing ? FloatingDocumentHeader._sideSlotWidth : 0.0);
           final maxAvailableWidth = math.max(
             0.0,
@@ -282,8 +278,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
             clipBehavior: Clip.none,
             children: [
               PositionedDirectional(
-                start: leftHanded ? null : 0,
-                end: leftHanded ? 0 : null,
+                start: 0,
                 top: 0,
                 bottom: 0,
                 child: Center(
@@ -311,7 +306,9 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                 ),
               if (showAction)
                 PositionedDirectional(
-                  start: leftHanded ? 0 : null,
+                  start: leftHanded
+                      ? FloatingDocumentHeader._sideSlotWidth
+                      : null,
                   end: leftHanded ? null : 0,
                   top: 0,
                   bottom: 0,
@@ -331,7 +328,9 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                 ),
               if (showSearch)
                 PositionedDirectional(
-                  start: leftHanded ? 0 : null,
+                  start: leftHanded
+                      ? FloatingDocumentHeader._sideSlotWidth
+                      : null,
                   end: leftHanded ? null : 0,
                   top: 0,
                   bottom: 0,
@@ -502,6 +501,7 @@ class _InkDocumentHeaderState extends State<InkDocumentHeader> {
               ),
             ),
     );
+    final hasTrailingAction = hasSearch || widget.trailing != null;
     final actionSlot = hasSearch
         ? IconButton(
             key: widget.searchTriggerKey,
@@ -513,10 +513,10 @@ class _InkDocumentHeaderState extends State<InkDocumentHeader> {
         : widget.trailing ?? const SizedBox(width: 48);
     final rowChildren = hasSearch && _expanded
         ? (leftHanded
-              ? [closeSearchButton, searchField, backButton]
+              ? [backButton, closeSearchButton, searchField]
               : [backButton, searchField, closeSearchButton])
-        : (leftHanded
-              ? [actionSlot, titleSlot, backButton]
+        : (leftHanded && hasTrailingAction
+              ? [backButton, actionSlot, titleSlot, const SizedBox(width: 12)]
               : [backButton, titleSlot, actionSlot]);
     return Material(
       color: colors.surface,

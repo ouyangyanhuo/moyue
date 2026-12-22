@@ -1057,11 +1057,10 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     );
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final viewportWidth = math.max(1.0, mediaQuery.size.width);
-    final leftSlotXRatio = ((16.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
-    final rightSlotXRatio = ((viewportWidth - 16.0 - 22.0) / viewportWidth)
-        .clamp(0.65, 0.97);
-    final topLeadingXRatio = leftHanded ? rightSlotXRatio : leftSlotXRatio;
-    final topActionXRatio = leftHanded ? leftSlotXRatio : rightSlotXRatio;
+    final topLeadingXRatio = ((16.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final topActionXRatio = leftHanded
+        ? ((16.0 + 52.0 + 22.0) / viewportWidth).clamp(0.08, 0.50)
+        : ((viewportWidth - 16.0 - 22.0) / viewportWidth).clamp(0.65, 0.97);
     final topInset = mediaQuery.padding.top + (inkMode ? 22 : 76);
     final bottomInset = mediaQuery.padding.bottom + (inkMode ? 54 : 72);
     final visibleBlocks = <({int sourceIndex, RssContentBlock block})>[

@@ -12,10 +12,16 @@ import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
+import 'package:moyue_application/widgets/image_lightbox.dart';
+import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'support/settings.dart';
+
+final Uint8List _tinyPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+);
 
 Widget _wrapWithDisplay(
   MoyueDisplayPreferences display,
@@ -63,7 +69,7 @@ void main() {
     expect(restored.leftHandedMode, isTrue);
   });
 
-  testWidgets('设置页交互与语言分组提供左手模式开关并可切换', (tester) async {
+  testWidgets('设置页交互与语言分组提供左手模式开关与详情示意图', (tester) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     final display = await pumpSettingsPage(tester);
@@ -73,12 +79,24 @@ void main() {
     expect(titleFinder, findsOneWidget);
     expect(display.leftHandedMode, isFalse);
 
-    await tester.tap(find.byKey(const ValueKey('左手模式-switch-touch-area')));
+    // 点开详情弹层应展示迷你布局示意图
+    await tester.tap(titleFinder);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('left-handed-layout-preview')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('左手模式-detail-switch-touch-area')),
+    );
     await tester.pumpAndSettle();
     expect(display.leftHandedMode, isTrue);
   });
 
-  testWidgets('FloatingPageShell 与搜索框在左手模式下镜像到左上并向右展开', (tester) async {
+  testWidgets('FloatingPageShell 在左手模式下保留大标题左对齐秩序，搜索去重前缀，多选不撞标题', (
+    tester,
+  ) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
 
@@ -103,35 +121,83 @@ void main() {
     await tester.pumpAndSettle();
 
     final screenWidth = tester.getSize(find.byType(Scaffold)).width;
-    final rightModeSearchCenter = tester.getCenter(
-      find.byKey(const ValueKey('round-search-button')),
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('round-search-button'))).dx,
+      greaterThan(screenWidth / 2),
     );
-    expect(rightModeSearchCenter.dx, greaterThan(screenWidth / 2));
 
     display.setLeftHandedMode(true);
     await tester.pumpAndSettle();
 
-    final leftModeSearchCenter = tester.getCenter(
+    final searchRect = tester.getRect(
       find.byKey(const ValueKey('round-search-button')),
     );
-    expect(leftModeSearchCenter.dx, lessThan(screenWidth / 2));
+    final titleRect = tester.getRect(find.text('墨阅'));
+    expect(searchRect.center.dx, lessThan(screenWidth / 2));
+    // 标题保持左对齐并紧跟在搜索按钮右侧
+    expect(titleRect.left, greaterThan(searchRect.right));
+    expect(tester.widget<Text>(find.text('墨阅')).textAlign, isNull);
 
-    final titleWidget = tester.widget<Text>(find.text('墨阅'));
-    expect(titleWidget.textAlign, TextAlign.end);
-
+    // 展开搜索后关闭按钮留在左侧原位，且输入框内部不重复显示放大镜图标
     await tester.tap(find.byKey(const ValueKey('round-search-button')));
     await tester.pumpAndSettle();
-
     final closeCenter = tester.getCenter(find.byIcon(Icons.close_rounded));
     final searchBoxCenter = tester.getCenter(
       find.byKey(const ValueKey('expanded-search')),
     );
     expect(closeCenter.dx, lessThan(searchBoxCenter.dx));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('expanded-search')),
+        matching: find.byIcon(Icons.search_rounded),
+      ),
+      findsNothing,
+    );
+
+    // 多选态（4 按钮）时标题自然落到按钮下方一行，避免碰撞
+    await tester.pumpWidget(
+      _wrapWithDisplay(
+        display,
+        Scaffold(
+          body: FloatingPageShell(
+            showSearch: false,
+            trailingActionCount: 4,
+            trailing: Row(
+              key: const ValueKey('multi-select-actions'),
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(
+                4,
+                (i) => Padding(
+                  padding: EdgeInsets.only(left: i == 0 ? 0 : 8),
+                  child: MoyueGlassIconButton(
+                    icon: const Icon(Icons.check_rounded),
+                    semanticLabel: 'a$i',
+                    size: 44,
+                    onPressed: () {},
+                  ),
+                ),
+              ),
+            ),
+            child: const CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: FloatingPageTitle(title: '已选 1 项'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final actionsRect = tester.getRect(
+      find.byKey(const ValueKey('multi-select-actions')),
+    );
+    final selectTitleRect = tester.getRect(find.text('已选 1 项'));
+    expect(selectTitleRect.top, greaterThanOrEqualTo(actionsRect.bottom));
   });
 
-  testWidgets('FloatingDocumentHeader 与 InkDocumentHeader 在左手模式下镜像左右槽位', (
-    tester,
-  ) async {
+  testWidgets('二级页顶栏左手模式采用左上双键收拢：返回稳坐左上，操作紧随其右', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
 
@@ -149,6 +215,10 @@ void main() {
                 onAction: () {},
                 actionKey: const ValueKey('header-edit-action'),
               ),
+              FloatingDocumentHeader(
+                title: '只读文档',
+                onBack: () {},
+              ),
               InkDocumentHeader(
                 title: '墨模式标题',
                 onBack: () {},
@@ -165,41 +235,43 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final screenWidth = tester.getSize(find.byType(Scaffold)).width;
     expect(
-      tester.getCenter(find.byIcon(Icons.chevron_left_rounded).first).dx,
-      lessThan(
-        tester.getCenter(find.byKey(const ValueKey('header-edit-action'))).dx,
-      ),
+      tester.getCenter(find.byKey(const ValueKey('header-edit-action'))).dx,
+      greaterThan(screenWidth / 2),
     );
     expect(
-      tester.getCenter(find.byIcon(Icons.chevron_left_rounded).last).dx,
-      lessThan(
-        tester
-            .getCenter(find.byKey(const ValueKey('ink-header-edit-action')))
-            .dx,
-      ),
+      tester
+          .getCenter(find.byKey(const ValueKey('ink-header-edit-action')))
+          .dx,
+      greaterThan(screenWidth / 2),
     );
 
     display.setLeftHandedMode(true);
     await tester.pumpAndSettle();
 
-    expect(
-      tester.getCenter(find.byIcon(Icons.chevron_left_rounded).first).dx,
-      greaterThan(
-        tester.getCenter(find.byKey(const ValueKey('header-edit-action'))).dx,
-      ),
-    );
-    expect(
-      tester.getCenter(find.byIcon(Icons.chevron_left_rounded).last).dx,
-      greaterThan(
-        tester
-            .getCenter(find.byKey(const ValueKey('ink-header-edit-action')))
-            .dx,
-      ),
-    );
+    final backButtons = find.byIcon(Icons.chevron_left_rounded);
+    // 所有返回按钮依然在左上角，操作按钮收拢至返回按钮右侧（均在左半屏）
+    final firstBackX = tester.getCenter(backButtons.at(0)).dx;
+    final editX = tester
+        .getCenter(find.byKey(const ValueKey('header-edit-action')))
+        .dx;
+    expect(firstBackX, lessThan(editX));
+    expect(editX, lessThan(screenWidth / 2));
+
+    // 单按钮只读页返回按钮保持在左半屏
+    expect(tester.getCenter(backButtons.at(1)).dx, lessThan(screenWidth / 2));
+
+    // 墨模式顶栏同样是左上双键收拢
+    final inkBackX = tester.getCenter(backButtons.at(2)).dx;
+    final inkEditX = tester
+        .getCenter(find.byKey(const ValueKey('ink-header-edit-action')))
+        .dx;
+    expect(inkBackX, lessThan(inkEditX));
+    expect(inkEditX, lessThan(screenWidth / 2));
   });
 
-  testWidgets('首页底部栏主操作按钮在玻璃态与墨模式下均随左手模式镜像', (tester) async {
+  testWidgets('首页底部栏主操作按钮在玻璃态与墨模式下均随左手模式移至左侧', (tester) async {
     tester.view.physicalSize =
         const Size(412, 915) * tester.view.devicePixelRatio;
     addTearDown(tester.view.resetPhysicalSize);
@@ -234,7 +306,9 @@ void main() {
     expect(tester.getCenter(glassAddFinder).dx, greaterThan(screenWidth / 2));
   });
 
-  testWidgets('书籍阅读页在左手模式下反转点按翻页热区并镜像底部工具栏顺序', (tester) async {
+  testWidgets('书籍阅读页在左手模式下保持底栏自然顺序，并将左侧下一页热区放宽至 32%', (
+    tester,
+  ) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.withData({'guide.epub_seen': true});
     await BookReaderPreferences.instance.update(const BookReaderSettings());
@@ -243,7 +317,7 @@ void main() {
 
     final buf = StringBuffer('第一章 开始\n\n');
     for (var i = 0; i < 120; i++) {
-      buf.writeln('这是用于测试左手模式点按翻页与工具栏镜像的正文段落第 $i 行内容。');
+      buf.writeln('这是用于测试左手模式点按翻页与工具栏自然顺序的正文段落第 $i 行内容。');
     }
     final doc = ReadingDocument(
       id: 'left-handed-txt-book',
@@ -264,11 +338,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 底部四个快捷按钮在左手模式下从左到右镜像为：更多、书签、排版、目录
+    // 底部四个快捷按钮维持自然顺序：目录在左，更多收尾在右
     expect(
-      tester.getCenter(find.byKey(const ValueKey('book-dock-more'))).dx,
+      tester.getCenter(find.byKey(const ValueKey('book-dock-toc'))).dx,
       lessThan(
-        tester.getCenter(find.byKey(const ValueKey('book-dock-toc'))).dx,
+        tester.getCenter(find.byKey(const ValueKey('book-dock-more'))).dx,
       ),
     );
 
@@ -276,14 +350,41 @@ void main() {
     expect(tester.widget<Text>(pageIndicator).data!.startsWith('1 / '), isTrue);
 
     final viewportSize = tester.getSize(find.byType(BookReaderPage));
-    // 左手模式：轻点左侧区域（<22%）翻到下一页
-    await tester.tapAt(Offset(viewportSize.width * 0.12, viewportSize.height * 0.5));
+    // 左手模式：左侧放宽到 32%，轻点 28% 处直接翻到下一页（不再误触发菜单）
+    await tester.tapAt(
+      Offset(viewportSize.width * 0.28, viewportSize.height * 0.5),
+    );
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(pageIndicator).data!.startsWith('2 / '), isTrue);
 
-    // 左手模式：轻点右侧区域（>78%）返回上一页
-    await tester.tapAt(Offset(viewportSize.width * 0.88, viewportSize.height * 0.5));
+    // 轻点右侧区域（>78%）返回上一页
+    await tester.tapAt(
+      Offset(viewportSize.width * 0.88, viewportSize.height * 0.5),
+    );
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(pageIndicator).data!.startsWith('1 / '), isTrue);
+  });
+
+  testWidgets('图片灯箱关闭按钮在左手模式下移至左上角', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    await tester.pumpWidget(
+      _wrapWithDisplay(display, ImageLightbox(bytes: _tinyPng)),
+    );
+    await tester.pumpAndSettle();
+
+    final screenWidth = tester.getSize(find.byType(ImageLightbox)).width;
+    expect(
+      tester.getCenter(find.byIcon(Icons.close_rounded)).dx,
+      greaterThan(screenWidth / 2),
+    );
+
+    display.setLeftHandedMode(true);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.byIcon(Icons.close_rounded)).dx,
+      lessThan(screenWidth / 2),
+    );
   });
 }

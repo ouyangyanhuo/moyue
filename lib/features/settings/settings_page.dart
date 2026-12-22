@@ -104,28 +104,39 @@ class SettingsPageState extends State<SettingsPage> {
     required String description,
     required bool Function() value,
     required ValueChanged<bool>? onChanged,
+    Widget Function(BuildContext context, bool current)? previewBuilder,
   }) => _showSettingDetail(
     listenable: listenable,
     contentBuilder: (context) {
       final current = value();
+      final switchRow = Row(
+        children: [
+          Expanded(
+            child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+          ),
+          _PaperSwitchControl(
+            touchAreaKey: ValueKey('$title-detail-switch-touch-area'),
+            value: current,
+            onChanged: onChanged,
+            semanticLabel: title,
+          ),
+        ],
+      );
       return _SettingDetailSheet(
         key: ValueKey('$title-setting-detail'),
         icon: icon,
         title: title,
         description: description,
-        control: Row(
-          children: [
-            Expanded(
-              child: Text(title, style: Theme.of(context).textTheme.titleSmall),
-            ),
-            _PaperSwitchControl(
-              touchAreaKey: ValueKey('$title-detail-switch-touch-area'),
-              value: current,
-              onChanged: onChanged,
-              semanticLabel: title,
-            ),
-          ],
-        ),
+        control: previewBuilder == null
+            ? switchRow
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  previewBuilder(context, current),
+                  const SizedBox(height: 14),
+                  switchRow,
+                ],
+              ),
       );
     },
   );
@@ -956,6 +967,8 @@ class SettingsPageState extends State<SettingsPage> {
                       description: l10n.leftHandedModeDescription,
                       value: () => display.leftHandedMode,
                       onChanged: display.setLeftHandedMode,
+                      previewBuilder: (context, enabled) =>
+                          _LeftHandedLayoutPreview(leftHanded: enabled),
                     ),
                   ),
                   const Divider(indent: 56),
@@ -2287,4 +2300,222 @@ class _SettingsCard extends StatelessWidget {
       child: Column(children: children),
     ),
   );
+}
+
+/// 左手模式设置详情页的迷你布局示意图（首页布局 + 阅读翻页热区）。
+class _LeftHandedLayoutPreview extends StatelessWidget {
+  const _LeftHandedLayoutPreview({required this.leftHanded});
+
+  final bool leftHanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final borderColor = inkMode
+        ? colors.onSurface
+        : colors.outlineVariant.withValues(alpha: 0.7);
+    final frameBg = inkMode ? colors.surface : colors.surfaceContainerLowest;
+    final accentFill = inkMode
+        ? colors.onSurface.withValues(alpha: 0.14)
+        : colors.primary.withValues(alpha: 0.16);
+    final accentBorder = inkMode
+        ? colors.onSurface
+        : colors.primary.withValues(alpha: 0.55);
+    final mutedFill = colors.onSurface.withValues(alpha: inkMode ? 0.12 : 0.08);
+
+    Widget miniPhone({required String caption, required Widget body}) =>
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                height: 112,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: frameBg,
+                  borderRadius: BorderRadius.circular(inkMode ? 6 : 14),
+                  border: Border.all(color: borderColor, width: 1),
+                ),
+                child: body,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                caption,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    Widget dot({bool accent = false, double size = 14}) => Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: accent ? accentFill : mutedFill,
+        border: accent ? Border.all(color: accentBorder, width: 1) : null,
+      ),
+    );
+
+    Widget line({double width = double.infinity, double height = 6}) =>
+        Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: mutedFill,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        );
+
+    final homeTopRow = leftHanded
+        ? Row(
+            children: [
+              dot(accent: true),
+              const SizedBox(width: 6),
+              line(width: 34, height: 8),
+            ],
+          )
+        : Row(
+            children: [
+              line(width: 34, height: 8),
+              const Spacer(),
+              dot(accent: true),
+            ],
+          );
+
+    final homeBottomRow = leftHanded
+        ? Row(
+            children: [
+              dot(accent: true, size: 16),
+              const SizedBox(width: 6),
+              Expanded(child: line(height: 16)),
+            ],
+          )
+        : Row(
+            children: [
+              Expanded(child: line(height: 16)),
+              const SizedBox(width: 6),
+              dot(accent: true, size: 16),
+            ],
+          );
+
+    final readerTopRow = leftHanded
+        ? Row(
+            children: [
+              dot(size: 12),
+              const SizedBox(width: 4),
+              dot(accent: true, size: 12),
+              const SizedBox(width: 6),
+              Expanded(child: line(height: 7)),
+            ],
+          )
+        : Row(
+            children: [
+              dot(size: 12),
+              const SizedBox(width: 6),
+              Expanded(child: line(height: 7)),
+              const SizedBox(width: 6),
+              dot(accent: true, size: 12),
+            ],
+          );
+
+    final leftZoneFlex = leftHanded ? 32 : 22;
+    final midZoneFlex = leftHanded ? 46 : 56;
+    const rightZoneFlex = 22;
+
+    Widget zoneBox({
+      required int flex,
+      required String label,
+      required bool isNext,
+    }) => Expanded(
+      flex: flex,
+      child: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isNext ? accentFill : mutedFill.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(4),
+          border: isNext ? Border.all(color: accentBorder, width: 1) : null,
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.clip,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: 9.5,
+            fontWeight: isNext ? FontWeight.w700 : FontWeight.w500,
+            color: isNext
+                ? (inkMode ? colors.onSurface : colors.primary)
+                : colors.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+
+    return KeyedSubtree(
+      key: const ValueKey('left-handed-layout-preview'),
+      child: Row(
+        children: [
+          miniPhone(
+            caption: zh ? '首页与底部栏' : 'Home & dock',
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                homeTopRow,
+                const SizedBox(height: 8),
+                line(width: 56),
+                const SizedBox(height: 5),
+                line(width: 78),
+                const SizedBox(height: 5),
+                line(width: 64),
+                const Spacer(),
+                homeBottomRow,
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          miniPhone(
+            caption: zh ? '阅读页与翻页区' : 'Reader & tap zones',
+            body: Column(
+              children: [
+                readerTopRow,
+                const SizedBox(height: 8),
+                Expanded(
+                  child: Row(
+                    children: [
+                      zoneBox(
+                        flex: leftZoneFlex,
+                        label: leftHanded
+                            ? (zh ? '下页' : 'Next')
+                            : (zh ? '上页' : 'Prev'),
+                        isNext: leftHanded,
+                      ),
+                      const SizedBox(width: 3),
+                      zoneBox(
+                        flex: midZoneFlex,
+                        label: zh ? '菜单' : 'Menu',
+                        isNext: false,
+                      ),
+                      const SizedBox(width: 3),
+                      zoneBox(
+                        flex: rightZoneFlex,
+                        label: leftHanded
+                            ? (zh ? '上页' : 'Prev')
+                            : (zh ? '下页' : 'Next'),
+                        isNext: !leftHanded,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

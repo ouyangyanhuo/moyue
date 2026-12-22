@@ -804,11 +804,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     ].join(':');
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final viewportWidth = math.max(1.0, mediaSize.width);
-    final leftSlotXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
-    final rightSlotXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
-        .clamp(0.65, 0.97);
-    final topLeadingXRatio = leftHanded ? rightSlotXRatio : leftSlotXRatio;
-    final topActionXRatio = leftHanded ? leftSlotXRatio : rightSlotXRatio;
+    final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final topActionXRatio = leftHanded
+        ? ((12.0 + 52.0 + 22.0) / viewportWidth).clamp(0.08, 0.50)
+        : ((viewportWidth - 12.0 - 22.0) / viewportWidth).clamp(0.65, 0.97);
     final bottomSlotXRatios = useWebView
         ? <double>[
             ((12.0 + 4.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),

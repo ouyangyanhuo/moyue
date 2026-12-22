@@ -281,6 +281,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   static const double _dragCommitMinVelocityDx = 36.0;
   static const double _tapEdgeDeadZoneX = 14.0;
   static const double _tapTurnZoneRatio = 0.22;
+  static const double _leftHandedNextZoneRatio = 0.32;
   static const Duration _tapMaxDuration = Duration(milliseconds: 260);
   static const double _tapMaxDrift = 10.0;
   final _epubTurns = Queue<int>();
@@ -2702,8 +2703,11 @@ class _BookReaderPageState extends State<BookReaderPage>
       }
 
       final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+      final leftZoneRatio = leftHanded
+          ? _leftHandedNextZoneRatio
+          : _tapTurnZoneRatio;
       final relX = x / math.max(1.0, viewportWidth);
-      if (relX < _tapTurnZoneRatio) {
+      if (relX < leftZoneRatio) {
         if (validTap) _requestPageTurn(leftHanded ? 1 : -1);
         return;
       }
@@ -3374,11 +3378,9 @@ class _BookReaderPageState extends State<BookReaderPage>
 
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final viewportWidth = math.max(1.0, viewportSize.width);
-    final leftSlotXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
-    final rightSlotXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
+    final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final topActionXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
         .clamp(0.65, 0.97);
-    final topLeadingXRatio = leftHanded ? rightSlotXRatio : leftSlotXRatio;
-    final topActionXRatio = leftHanded ? leftSlotXRatio : rightSlotXRatio;
     final dockSampleY = (viewportSize.height - bottomInset - 14 - 28).clamp(
       0.0,
       viewportSize.height,
@@ -3391,8 +3393,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     final sampleRevision =
         '$_chapterIndex:$_txtPageIndex:$_epubPageIndex:'
         '${_chapterFraction.toStringAsFixed(2)}:'
-        '${settings.readingMode.name}:${_loading ? 0 : 1}:'
-        '${leftHanded ? 1 : 0}';
+        '${settings.readingMode.name}:${_loading ? 0 : 1}';
 
     final Widget readerBackdrop = inkMode
         ? readerViewportStack
@@ -3406,9 +3407,7 @@ class _BookReaderPageState extends State<BookReaderPage>
             sampleRevision: sampleRevision,
             topLeadingXRatio: topLeadingXRatio,
             topActionXRatio: topActionXRatio,
-            bottomSlotXRatios: leftHanded
-                ? const [0.84, 0.61, 0.39, 0.16]
-                : const [0.16, 0.39, 0.61, 0.84],
+            bottomSlotXRatios: const [0.16, 0.39, 0.61, 0.84],
             onChanged: _updateOverlayTone,
             child: readerViewportStack,
           );
@@ -3506,105 +3505,120 @@ class _BookReaderPageState extends State<BookReaderPage>
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: ListenableBuilder(
-                                    listenable: _toolbarTitle,
-                                    builder: (_, _) {
-                                      final displayChapterTitle =
-                                          _sliderPreviewFraction == null
-                                          ? _currentChapterTitle()
-                                          : _chapterTitleForFraction(
-                                              _sliderPreviewFraction!,
-                                            );
-                                      return Text(
-                                        displayChapterTitle,
-                                        key: const ValueKey(
-                                          'book-toolbar-chapter-title',
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.labelMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                              color: progressFg,
-                                              shadows: progressShadows,
+                            Builder(
+                              builder: (_) {
+                                final undoJumpPill =
+                                    ValueListenableBuilder<bool>(
+                                      valueListenable: _hasUndoJump,
+                                      builder: (_, hasUndo, _) {
+                                        if (!hasUndo) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return Padding(
+                                          padding: leftHanded
+                                              ? const EdgeInsets.only(right: 8)
+                                              : const EdgeInsets.only(left: 8),
+                                          child: InkWell(
+                                            key: const ValueKey(
+                                              'book-undo-jump-button',
                                             ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                ListenableBuilder(
-                                  listenable: _toolbarPercent,
-                                  builder: (_, _) {
-                                    final displayFraction =
-                                        _sliderPreviewFraction ?? _bookFraction;
-                                    return Text(
-                                      '${(displayFraction * 100).toStringAsFixed(1)}%',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: progressMuted,
-                                            shadows: progressShadows,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    );
-                                  },
-                                ),
-                                ValueListenableBuilder<bool>(
-                                  valueListenable: _hasUndoJump,
-                                  builder: (_, hasUndo, _) {
-                                    if (!hasUndo) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return Padding(
-                                      padding: const EdgeInsets.only(left: 8),
-                                      child: InkWell(
-                                        key: const ValueKey(
-                                          'book-undo-jump-button',
-                                        ),
-                                        onTap: _undoLastJump,
-                                        borderRadius: BorderRadius.circular(
-                                          inkMode ? 2 : 999,
-                                        ),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 2.5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: inkMode
-                                                ? colors.surface
-                                                : progressFg.withValues(
-                                                    alpha: 0.14,
-                                                  ),
+                                            onTap: _undoLastJump,
                                             borderRadius: BorderRadius.circular(
                                               inkMode ? 2 : 999,
                                             ),
-                                            border: inkMode
-                                                ? Border.all(
-                                                    color: colors.onSurface,
-                                                  )
-                                                : null,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 2.5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: inkMode
+                                                    ? colors.surface
+                                                    : progressFg.withValues(
+                                                        alpha: 0.14,
+                                                      ),
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      inkMode ? 2 : 999,
+                                                    ),
+                                                border: inkMode
+                                                    ? Border.all(
+                                                        color: colors.onSurface,
+                                                      )
+                                                    : null,
+                                              ),
+                                              child: Text(
+                                                zh ? '返回原处' : 'Undo jump',
+                                                style: theme
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      color: progressFg,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      shadows: progressShadows,
+                                                    ),
+                                              ),
+                                            ),
                                           ),
-                                          child: Text(
-                                            zh ? '返回原处' : 'Undo jump',
-                                            style: theme.textTheme.labelSmall
+                                        );
+                                      },
+                                    );
+                                return Row(
+                                  children: [
+                                    if (leftHanded) undoJumpPill,
+                                    Expanded(
+                                      child: ListenableBuilder(
+                                        listenable: _toolbarTitle,
+                                        builder: (_, _) {
+                                          final displayChapterTitle =
+                                              _sliderPreviewFraction == null
+                                              ? _currentChapterTitle()
+                                              : _chapterTitleForFraction(
+                                                  _sliderPreviewFraction!,
+                                                );
+                                          return Text(
+                                            displayChapterTitle,
+                                            key: const ValueKey(
+                                              'book-toolbar-chapter-title',
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelMedium
                                                 ?.copyWith(
-                                                  color: progressFg,
                                                   fontWeight: FontWeight.w600,
+                                                  color: progressFg,
                                                   shadows: progressShadows,
                                                 ),
-                                          ),
-                                        ),
+                                          );
+                                        },
                                       ),
-                                    );
-                                  },
-                                ),
-                              ],
+                                    ),
+                                    const SizedBox(width: 8),
+                                    ListenableBuilder(
+                                      listenable: _toolbarPercent,
+                                      builder: (_, _) {
+                                        final displayFraction =
+                                            _sliderPreviewFraction ??
+                                            _bookFraction;
+                                        return Text(
+                                          '${(displayFraction * 100).toStringAsFixed(1)}%',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: progressMuted,
+                                                shadows: progressShadows,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                        );
+                                      },
+                                    ),
+                                    if (!leftHanded) undoJumpPill,
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(height: 4),
                             Row(
@@ -3889,9 +3903,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                             horizontalPadding: 6,
                             borderRadius: 27,
                             useOwnLayer: true,
-                            actions: leftHanded
-                                ? dockActions.reversed.toList(growable: false)
-                                : dockActions,
+                            actions: dockActions,
                           );
                         },
                       ),

@@ -1162,7 +1162,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get emptyLibraryNote => '新建一篇 Markdown、导入本地文档，或先翻开示例文档看看排版效果。';
 
   @override
-  String get emptySourcesNote => '点击右下角添加 HTTPS 订阅源，拉取后的原始订阅会缓存在本地。';
+  String get emptySourcesNote => '点击底部「+」按钮添加 HTTPS 订阅源，拉取后的原始订阅会缓存在本地。';
 
   @override
   String get justNow => '刚刚';
@@ -1725,9 +1725,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get leftHandedMode => '左手模式';
 
   @override
-  String get leftHandedModeShort => '镜像常用操作按钮与点按翻页热区';
+  String get leftHandedModeShort => '高频按钮靠左，放宽左侧翻页热区';
 
   @override
   String get leftHandedModeDescription =>
-      '将首页主操作按钮、搜索栏、二级页顶栏操作、编辑器顶栏与点按翻页热区调整为适合左手单手握持的布局，不影响正文排版方向。';
+      '将底部主操作按钮移至左下角，顶栏搜索与常用操作收拢至左侧，放宽电子书左侧下一页点按热区，并同步调整悬浮播放器与图片灯箱，同时保留大标题与正文的左对齐秩序。';
 }

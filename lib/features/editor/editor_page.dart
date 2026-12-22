@@ -738,9 +738,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                 alignment: Alignment.center,
                                 children: [
                                   Align(
-                                    alignment: leftHanded
-                                        ? Alignment.centerRight
-                                        : Alignment.centerLeft,
+                                    alignment: Alignment.centerLeft,
                                     child: MoyueGlassIconButton(
                                       icon: const Icon(
                                         Icons.chevron_left_rounded,
@@ -757,8 +755,12 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                     alignment: leftHanded
                                         ? Alignment.centerLeft
                                         : Alignment.centerRight,
-                                child: KeyedSubtree(
-                                  key: _topActionsGuideKey,
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                        left: leftHanded ? 52 : 0,
+                                      ),
+                                      child: KeyedSubtree(
+                                        key: _topActionsGuideKey,
                                   child: ListenableBuilder(
                                   listenable: Listenable.merge([
                                     _titleFocus,
@@ -917,6 +919,7 @@ class _MarkdownEditorPageState extends State<MarkdownEditorPage>
                                       ],
                                     );
                                   },
+                                ),
                                 ),
                                 ),
                               ),

@@ -617,6 +617,6 @@
   "guideFolderRenameTitle": "Tap title to rename",
   "guideFolderRenameBody": "Tap the folder name at the top to rename it anytime, including subfolders.",
   "leftHandedMode": "Left-handed mode",
-  "leftHandedModeShort": "Mirror primary controls and tap page-turn zones",
-  "leftHandedModeDescription": "Repositions the home action button, search bar, top-bar actions, editor toolbar, and tap page-turn zones for comfortable left-handed one-hand use without changing text layout direction."
+  "leftHandedModeShort": "Cluster primary actions left and widen left page-turn zone",
+  "leftHandedModeDescription": "Moves the bottom primary action to the lower-left, gathers top-bar actions and search on the left, widens the left tap zone for turning pages forward, and docks floating media and lightbox close controls on the left while preserving left-aligned reading order."
 }

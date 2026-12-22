@@ -483,7 +483,9 @@ class _ImageLightboxState extends State<ImageLightbox>
               ),
               SafeArea(
                 child: Align(
-                  alignment: Alignment.topRight,
+                  alignment: DisplayPreferencesScope.isLeftHandedOf(context)
+                      ? Alignment.topLeft
+                      : Alignment.topRight,
                   child: Opacity(
                     opacity: chromeOpacity,
                     alwaysIncludeSemantics: true,

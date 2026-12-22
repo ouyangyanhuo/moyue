@@ -890,7 +890,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
 
     final primaryAction = Padding(
       padding: leftHanded
-          ? const EdgeInsets.only(left: 14, right: 6)
+          ? const EdgeInsets.only(left: 14, right: 10)
           : const EdgeInsets.only(right: 14, left: 6),
       child: Semantics(
         button: true,
@@ -935,7 +935,14 @@ class _InkBottomNavigationBar extends StatelessWidget {
             height: 60,
             child: Row(
               children: [
-                if (leftHanded) primaryAction,
+                if (leftHanded) ...[
+                  primaryAction,
+                  Container(
+                    width: 1,
+                    height: 26,
+                    color: colors.onSurface.withValues(alpha: 0.22),
+                  ),
+                ],
                 for (var i = 0; i < items.length; i++)
                   Expanded(
                     child: InkWell(

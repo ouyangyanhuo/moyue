@@ -938,19 +938,21 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
     final content = Column(
       children: [
         Expanded(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Builder(
-                builder: (context) {
-                  final leftHanded = DisplayPreferencesScope.isLeftHandedOf(
-                    context,
-                  );
-                  return Row(
+          child: Builder(
+            builder: (context) {
+              final leftHanded = DisplayPreferencesScope.isLeftHandedOf(
+                context,
+              );
+              final leftFlex = leftHanded ? 32 : 22;
+              final midFlex = leftHanded ? 46 : 56;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(
-                        flex: 22,
+                        flex: leftFlex,
                         child: buildZone(
                           icon: leftHanded
                               ? Icons.chevron_right_rounded
@@ -965,7 +967,7 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
                         ),
                       ),
                       Expanded(
-                        flex: 56,
+                        flex: midFlex,
                         child: buildZone(
                           icon: Icons.tune_rounded,
                           title: l10n.guideEpubMenuTitle,
@@ -989,15 +991,18 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
                         ),
                       ),
                     ],
-                  );
-                },
-              ),
-              IgnorePointer(
-                child: CustomPaint(
-                  painter: _EpubZoneDividerPainter(color: lineColor),
-                ),
-              ),
-            ],
+                  ),
+                  IgnorePointer(
+                    child: CustomPaint(
+                      painter: _EpubZoneDividerPainter(
+                        color: lineColor,
+                        leftRatio: leftFlex / 100,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
         DecoratedBox(
@@ -1653,9 +1658,13 @@ class _SpotlightScrimPainter extends CustomPainter {
 }
 
 class _EpubZoneDividerPainter extends CustomPainter {
-  const _EpubZoneDividerPainter({required this.color});
+  const _EpubZoneDividerPainter({
+    required this.color,
+    this.leftRatio = 0.22,
+  });
 
   final Color color;
+  final double leftRatio;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1663,7 +1672,7 @@ class _EpubZoneDividerPainter extends CustomPainter {
       ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0;
-    for (final x in [size.width * 0.22, size.width * 0.78]) {
+    for (final x in [size.width * leftRatio, size.width * 0.78]) {
       final path = Path()
         ..moveTo(x, 0)
         ..lineTo(x, size.height);
@@ -1672,7 +1681,8 @@ class _EpubZoneDividerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_EpubZoneDividerPainter old) => old.color != color;
+  bool shouldRepaint(_EpubZoneDividerPainter old) =>
+      old.color != color || old.leftRatio != leftRatio;
 }
 
 class _TopDashedRulePainter extends CustomPainter {

@@ -418,6 +418,9 @@ class RssPageState extends State<RssPage>
       searchHint: l10n.searchSubscriptions,
       onSearch: (value) => setState(() => _query = value),
       showSearch: !_selecting,
+      trailingActionCount: _selecting
+          ? (singleSelectedSource != null ? 2 : 1)
+          : 0,
       trailing: _selecting
           ? Builder(
               builder: (context) => Row(

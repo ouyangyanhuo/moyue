@@ -17,11 +17,15 @@ class FloatingPageShell extends StatefulWidget {
     this.onSearch,
     this.showSearch = true,
     this.trailing,
+    this.trailingActionCount = 0,
     super.key,
   });
 
-  /// 固定在右上角的操作按钮（如新建/删除）。
+  /// 固定在操作区浮层上的按钮组（如多选操作）。
   final Widget? trailing;
+
+  /// [trailing] 中包含的操作按钮个数，用于在左手模式下精确计算标题避让宽度。
+  final int trailingActionCount;
 
   final String? searchHint;
   final ValueChanged<String>? onSearch;
@@ -136,8 +140,20 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
             ],
           );
 
+    final activeActionCount =
+        (widget.trailing != null
+            ? (widget.trailingActionCount > 0 ? widget.trailingActionCount : 1)
+            : 0) +
+        (hasSearch ? 1 : 0);
+    final stackTitleBelowActions = leftHanded && activeActionCount >= 3;
+    final leftTitleInset = leftHanded && activeActionCount > 0 && !stackTitleBelowActions
+        ? 18.0 + activeActionCount * 44.0 + (activeActionCount - 1) * 8.0 + 14.0
+        : null;
+
     return _FloatingShellMetricsScope(
       searchProgress: _searchProgress,
+      leftTitleInset: leftTitleInset,
+      stackTitleBelowActions: stackTitleBelowActions,
       child: content,
     );
   }
@@ -146,17 +162,23 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
 class _FloatingShellMetricsScope extends InheritedWidget {
   const _FloatingShellMetricsScope({
     required this.searchProgress,
+    required this.leftTitleInset,
+    required this.stackTitleBelowActions,
     required super.child,
   });
 
   final ValueListenable<double> searchProgress;
+  final double? leftTitleInset;
+  final bool stackTitleBelowActions;
 
   static _FloatingShellMetricsScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_FloatingShellMetricsScope>();
 
   @override
   bool updateShouldNotify(covariant _FloatingShellMetricsScope oldWidget) =>
-      oldWidget.searchProgress != searchProgress;
+      oldWidget.searchProgress != searchProgress ||
+      oldWidget.leftTitleInset != leftTitleInset ||
+      oldWidget.stackTitleBelowActions != stackTitleBelowActions;
 }
 
 /// Replaces floating glass action rows without overlapping old and new
@@ -256,7 +278,15 @@ class FloatingPageTitle extends StatelessWidget {
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
-    final mirrorTitle = leftHanded && reserveActions;
+    final stackBelow = leftHanded && reserveActions && (metrics?.stackTitleBelowActions ?? false);
+    final leftInset = !leftHanded || !reserveActions || stackBelow
+        ? 22.0
+        : (metrics?.leftTitleInset ?? 76.0);
+    final topInset =
+        MediaQuery.paddingOf(context).top + (stackBelow ? 72.0 : 20.0);
+    final rightInset = !leftHanded && reserveActions
+        ? FloatingPageShell.actionsReserve
+        : 22.0;
 
     Widget content({required double opacity, required double titleDy}) =>
         Padding(
@@ -265,11 +295,9 @@ class FloatingPageTitle extends StatelessWidget {
           // icons, while later content can scroll naturally behind the status
           // bar.
           padding: EdgeInsets.fromLTRB(
-            mirrorTitle ? FloatingPageShell.actionsReserve : 22,
-            MediaQuery.paddingOf(context).top + 20,
-            !mirrorTitle && reserveActions
-                ? FloatingPageShell.actionsReserve
-                : 22,
+            leftInset,
+            topInset,
+            rightInset,
             hasSubtitle ? 10 : 8,
           ),
           child: Opacity(
@@ -282,7 +310,6 @@ class FloatingPageTitle extends StatelessWidget {
                   Text(
                     title,
                     style: theme.textTheme.headlineLarge,
-                    textAlign: mirrorTitle ? TextAlign.end : TextAlign.start,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -290,7 +317,6 @@ class FloatingPageTitle extends StatelessWidget {
                     const SizedBox(height: 5),
                     Text(
                       subtitle!,
-                      textAlign: mirrorTitle ? TextAlign.end : TextAlign.start,
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 13.5,
                         color: theme.colorScheme.onSurfaceVariant,

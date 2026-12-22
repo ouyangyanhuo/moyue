@@ -400,7 +400,7 @@
   "storageOperationFailed": "操作失败，请稍后重试",
   "createSampleDocument": "打开示例文档",
   "emptyLibraryNote": "新建一篇 Markdown、导入本地文档，或先翻开示例文档看看排版效果。",
-  "emptySourcesNote": "点击右下角添加 HTTPS 订阅源，拉取后的原始订阅会缓存在本地。",
+  "emptySourcesNote": "点击底部「+」按钮添加 HTTPS 订阅源，拉取后的原始订阅会缓存在本地。",
   "justNow": "刚刚",
   "todayAt": "今天 {time}",
   "@todayAt": {"placeholders": {"time": {"type": "String"}}},
@@ -615,6 +615,6 @@
   "guideFolderRenameTitle": "点击标题重命名",
   "guideFolderRenameBody": "点击顶部文件夹名称可随时修改，嵌套子文件夹同样适用。",
   "leftHandedMode": "左手模式",
-  "leftHandedModeShort": "镜像常用操作按钮与点按翻页热区",
-  "leftHandedModeDescription": "将首页主操作按钮、搜索栏、二级页顶栏操作、编辑器顶栏与点按翻页热区调整为适合左手单手握持的布局，不影响正文排版方向。"
+  "leftHandedModeShort": "高频按钮靠左，放宽左侧翻页热区",
+  "leftHandedModeDescription": "将底部主操作按钮移至左下角，顶栏搜索与常用操作收拢至左侧，放宽电子书左侧下一页点按热区，并同步调整悬浮播放器与图片灯箱，同时保留大标题与正文的左对齐秩序。"
 }

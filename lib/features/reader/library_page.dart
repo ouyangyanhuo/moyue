@@ -1039,6 +1039,9 @@ class LibraryPageState extends State<LibraryPage>
           searchHint: l10n.searchDocuments,
           onSearch: (value) => setState(() => _query = value),
           showSearch: !_selecting,
+          trailingActionCount: _selecting
+              ? (_selectionCount == 1 ? 4 : 3)
+              : 0,
           trailing: _selecting
               ? Builder(
                   builder: (context) => Row(
