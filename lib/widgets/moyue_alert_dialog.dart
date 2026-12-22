@@ -150,6 +150,7 @@ class _MoyueDialogFooter extends StatelessWidget {
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final radius = BorderRadius.circular(inkMode ? 4 : 11);
 
     final footerBg = inkMode
@@ -203,10 +204,16 @@ class _MoyueDialogFooter extends StatelessWidget {
             child: FilledButtonTheme(
               data: FilledButtonThemeData(style: primaryStyle),
               child: OverflowBar(
-                alignment: alignment ?? MainAxisAlignment.end,
+                alignment:
+                    alignment ??
+                    (leftHanded
+                        ? MainAxisAlignment.start
+                        : MainAxisAlignment.end),
                 spacing: 8,
                 overflowSpacing: 8,
-                overflowAlignment: OverflowBarAlignment.end,
+                overflowAlignment: leftHanded
+                    ? OverflowBarAlignment.start
+                    : OverflowBarAlignment.end,
                 children: actions,
               ),
             ),

@@ -13,6 +13,7 @@ import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
+import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -386,6 +387,67 @@ void main() {
     expect(
       tester.getCenter(find.byIcon(Icons.close_rounded)).dx,
       lessThan(screenWidth / 2),
+    );
+  });
+
+  testWidgets('常规弹窗底栏在左手模式下左对齐并保持「取消 → 确认」自然顺序', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    Widget buildDialog({bool singleAction = false}) => _wrapWithDisplay(
+      display,
+      Scaffold(
+        body: Center(
+          child: moyueAlertDialog(
+            title: const Text('确认删除'),
+            content: const Text('此操作无法撤销。'),
+            actions: singleAction
+                ? [
+                    FilledButton(
+                      onPressed: () {},
+                      child: const Text('知道了'),
+                    ),
+                  ]
+                : [
+                    TextButton(
+                      onPressed: () {},
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      onPressed: () {},
+                      child: const Text('确认'),
+                    ),
+                  ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildDialog());
+    await tester.pumpAndSettle();
+
+    final dialogRect = tester.getRect(find.byType(AlertDialog));
+    final rightCancelX = tester.getCenter(find.text('取消')).dx;
+    final rightConfirmX = tester.getCenter(find.text('确认')).dx;
+    expect(rightCancelX, lessThan(rightConfirmX));
+    expect(rightConfirmX, greaterThan(dialogRect.center.dx));
+
+    display.setLeftHandedMode(true);
+    await tester.pumpAndSettle();
+
+    final leftCancelX = tester.getCenter(find.text('取消')).dx;
+    final leftConfirmX = tester.getCenter(find.text('确认')).dx;
+    expect(leftCancelX, lessThan(leftConfirmX));
+    expect(leftCancelX, lessThan(dialogRect.center.dx));
+    expect(leftConfirmX, lessThan(rightConfirmX));
+
+    // 单按钮弹窗同样靠左对齐
+    await tester.pumpWidget(buildDialog(singleAction: true));
+    await tester.pumpAndSettle();
+    final singleDialogRect = tester.getRect(find.byType(AlertDialog));
+    expect(
+      tester.getCenter(find.text('知道了')).dx,
+      lessThan(singleDialogRect.center.dx),
     );
   });
 }
