@@ -1,17 +1,11 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
-import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/settings/info_page_layout.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
-import 'package:moyue_application/widgets/moyue_backdrop.dart';
-import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
 class BundledPackageLicenses {
@@ -25,7 +19,7 @@ class BundledPackageLicenses {
 }
 
 /// Converts a package's [LicenseRegistry] entries into clean readable Markdown
-/// for [ReaderDetailPage].
+/// for [DocumentReaderPage].
 String formatBundledLicenseMarkdown(BundledPackageLicenses bundle) {
   final buffer = StringBuffer()
     ..writeln('# ${bundle.packageName}')
@@ -67,7 +61,7 @@ String _escapeMarkdownHeading(String raw) =>
 /// Liquid Glass browser for Flutter's [LicenseRegistry] notices.
 ///
 /// Selecting any package opens its full license text inside Moyue's native
-/// [ReaderDetailPage] in read-only mode.
+/// [DocumentReaderPage] in read-only mode.
 class BundledLicensesPage extends StatefulWidget {
   const BundledLicensesPage({super.key});
 
@@ -108,7 +102,7 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
       updatedAt: DateTime(2026),
     );
     Navigator.of(context).push(
-      readerDetailRoute(
+      documentReaderRoute(
         context,
         document,
         titleHeroTag: heroTag,
@@ -128,13 +122,8 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final inkMode =
-        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
-        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
-    final mediaQuery = MediaQuery.of(context);
-    final horizontalPadding = math.max(16.0, (mediaQuery.size.width - 680.0) / 2);
-    final topInset = mediaQuery.padding.top + (inkMode ? 62.0 : 68.0);
-    final bottomInset = mediaQuery.padding.bottom + 28.0;
+    final layout = InfoPageLayout(context, searchable: true);
+    final inkMode = layout.inkMode;
     final backTooltip = MaterialLocalizations.of(context).backButtonTooltip;
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
 
@@ -144,7 +133,7 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
         if (snapshot.connectionState != ConnectionState.done) {
           return Center(
             child: Padding(
-              padding: EdgeInsets.only(top: topInset),
+              padding: EdgeInsets.only(top: layout.topInset),
               child: const SizedBox(
                 width: 24,
                 height: 24,
@@ -163,17 +152,13 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
               ];
 
         return CustomScrollView(
-          physics: inkMode
-              ? const ClampingScrollPhysics()
-              : const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
+          physics: layout.physics,
           slivers: [
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
-                horizontalPadding,
-                topInset,
-                horizontalPadding,
+                layout.horizontalPadding,
+                layout.topInset,
+                layout.horizontalPadding,
                 0,
               ),
               sliver: SliverToBoxAdapter(
@@ -192,10 +177,10 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
             if (packages.isEmpty)
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
-                  horizontalPadding + 6,
+                  layout.horizontalPadding + 6,
                   24,
-                  horizontalPadding + 6,
-                  bottomInset,
+                  layout.horizontalPadding + 6,
+                  layout.bottomInset,
                 ),
                 sliver: SliverToBoxAdapter(
                   child: Text(
@@ -209,22 +194,14 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
             else
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
-                  horizontalPadding,
+                  layout.horizontalPadding,
                   0,
-                  horizontalPadding,
-                  bottomInset,
+                  layout.horizontalPadding,
+                  layout.bottomInset,
                 ),
                 sliver: SliverList.separated(
                   itemCount: packages.length,
-                  separatorBuilder: (context, _) => Divider(
-                    height: 1,
-                    thickness: 0.6,
-                    indent: 8,
-                    endIndent: 8,
-                    color: colors.outlineVariant.withValues(
-                      alpha: inkMode ? 0.75 : 0.45,
-                    ),
-                  ),
+                  separatorBuilder: (context, _) => layout.divider(indent: 8),
                   itemBuilder: (context, index) {
                     final pkg = packages[index];
                     final heroTag = 'bundled-license-title:${pkg.packageName}';
@@ -285,76 +262,32 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
       },
     );
 
-    if (inkMode) {
-      return Scaffold(
-        backgroundColor: colors.surface,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            const Positioned.fill(child: MoyueBackdrop()),
-            Positioned.fill(child: scrollBody),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: InkDocumentHeader(
-                key: const ValueKey('ink-bundled-licenses-header'),
-                title: l10n.bundledLicenseNotices,
-                backTooltip: backTooltip,
-                searchHint: l10n.search,
-                searchTriggerKey: const ValueKey('bundled-licenses-search-toggle'),
-                onBack: () => Navigator.of(context).maybePop(),
-                onSearchChanged: (value) => setState(() => _query = value),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    const searchKey = ValueKey('bundled-licenses-search-toggle');
+    void search(String value) => setState(() => _query = value);
+    void back() => Navigator.of(context).maybePop();
 
-    return Scaffold(
-      backgroundColor: colors.surface,
-      body: GlassBackdropGroup.hoisted(
-        key: const ValueKey('bundled-licenses-backdrop-group'),
-        backdrop: Positioned.fill(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              const Positioned.fill(child: MoyueBackdrop()),
-              Positioned.fill(child: scrollBody),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: ReaderTopEdgeScrim(
-                  surfaceColor: colors.surface,
-                  topPadding: mediaQuery.padding.top,
-                ),
-              ),
-            ],
-          ),
-        ),
-        overlay: Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: FloatingDocumentHeader(
-                title: l10n.bundledLicenseNotices,
-                onBack: () => Navigator.of(context).maybePop(),
-                searchHint: l10n.search,
-                searchTriggerKey: const ValueKey(
-                  'bundled-licenses-search-toggle',
-                ),
-                onSearchChanged: (value) => setState(() => _query = value),
-              ),
+    return buildSecondaryPage(
+      context,
+      inkMode: inkMode,
+      scrollBody: scrollBody,
+      backdropKey: const ValueKey('bundled-licenses-backdrop-group'),
+      header: inkMode
+          ? InkDocumentHeader(
+              key: const ValueKey('ink-bundled-licenses-header'),
+              title: l10n.bundledLicenseNotices,
+              backTooltip: backTooltip,
+              searchHint: l10n.search,
+              searchTriggerKey: searchKey,
+              onBack: back,
+              onSearchChanged: search,
+            )
+          : FloatingDocumentHeader(
+              title: l10n.bundledLicenseNotices,
+              onBack: back,
+              searchHint: l10n.search,
+              searchTriggerKey: searchKey,
+              onSearchChanged: search,
             ),
-          ),
-        ),
-      ),
     );
   }
 }

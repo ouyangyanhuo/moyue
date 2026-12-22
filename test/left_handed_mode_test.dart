@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/book/book_reader_page.dart';
+import 'package:moyue_application/features/reader/epub/epub_reader_page.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -313,7 +313,7 @@ void main() {
   ) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.withData({'guide.epub_seen': true});
-    await BookReaderPreferences.instance.update(const BookReaderSettings());
+    await EpubReaderPreferences.instance.update(const EpubReaderSettings());
     final display = MoyueDisplayPreferences()..setLeftHandedMode(true);
     addTearDown(display.dispose);
 
@@ -332,7 +332,7 @@ void main() {
     await tester.pumpWidget(
       _wrapWithDisplay(
         display,
-        BookReaderPage(
+        EpubReaderPage(
           document: doc,
           initialBytes: textEpub([buf.toString()]),
         ),
@@ -351,7 +351,7 @@ void main() {
     final pageIndicator = find.byKey(const ValueKey('book-page-indicator'));
     expect(tester.widget<Text>(pageIndicator).data!.startsWith('1 / '), isTrue);
 
-    final viewportSize = tester.getSize(find.byType(BookReaderPage));
+    final viewportSize = tester.getSize(find.byType(EpubReaderPage));
     // 左手模式：左侧放宽到 32%，轻点 28% 处直接翻到下一页（不再误触发菜单）
     await tester.tapAt(
       Offset(viewportSize.width * 0.28, viewportSize.height * 0.5),

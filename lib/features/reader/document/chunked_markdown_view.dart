@@ -3,12 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
-import 'package:moyue_application/features/reader/markdown_chunker.dart';
-import 'package:moyue_application/features/reader/reader_scroll_controller.dart';
+import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
+import 'package:moyue_application/features/reader/document/reader_scroll_controller.dart';
 
-import 'chunked_reader_viewport.dart';
+import 'reader_chunk_viewport.dart';
 
-export 'chunked_reader_viewport.dart' show MarkdownReadingAnchor;
+export 'reader_chunk_viewport.dart' show ReaderChunkAnchor;
 
 /// Lazily-parsed, bidirectional Markdown reader backed by
 /// `CustomScrollView(center: ...)`.
@@ -100,7 +100,7 @@ class ChunkedMarkdownViewState extends State<ChunkedMarkdownView> {
     });
   }
 
-  MarkdownReadingAnchor? captureAnchor() => _viewport.captureAnchor(
+  ReaderChunkAnchor? captureAnchor() => _viewport.captureAnchor(
     controller: widget.controller,
     topInset: widget.topInset,
     anchor: _clampIndex(_anchorIndex),

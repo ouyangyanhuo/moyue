@@ -64,6 +64,35 @@ Brightness readerSurfaceBrightness(double luminance, {Brightness? previous}) {
   return luminance >= threshold ? Brightness.light : Brightness.dark;
 }
 
+/// 取色变化只通知浮层，避免重新排版正文。
+mixin ReaderOverlayToneState<T extends StatefulWidget> on State<T> {
+  final overlayTone = ValueNotifier<ReaderOverlayTone?>(null);
+
+  void updateOverlayTone(ReaderOverlayTone tone) {
+    if (mounted) overlayTone.value = tone;
+  }
+
+  @override
+  void dispose() {
+    overlayTone.dispose();
+    super.dispose();
+  }
+}
+
+/// 顶栏和工具栏都退出动画后才可停止绘制玻璃背景。
+class ReaderBackdrop extends ValueNotifier<bool> {
+  ReaderBackdrop() : super(true);
+
+  bool _header = true;
+  bool _toolbar = true;
+
+  void update({bool? header, bool? toolbar}) {
+    _header = header ?? _header;
+    _toolbar = toolbar ?? _toolbar;
+    value = _header || _toolbar;
+  }
+}
+
 /// Samples the already-painted native Flutter reader viewport independently
 /// behind each floating header control (back button, title pill, action button)
 /// and each bottom toolbar button so every icon and label renders with its own

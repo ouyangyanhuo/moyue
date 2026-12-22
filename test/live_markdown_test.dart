@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/rendering.dart' show RenderEditable;
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:moyue_application/features/editor/editor_intelligence.dart';
 import 'package:moyue_application/features/editor/live_markdown.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -121,7 +121,7 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    await tester.pumpWidget(const MaterialApp(home: DocumentEditorPage()));
     final field = find.byType(TextField).last;
     await tester.showKeyboard(field);
     final e =
@@ -172,7 +172,7 @@ void main() {
   });
 
   testWidgets('表格后空行支持点击、退格、中文组词和复制，不向文档写入定位字符', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    await tester.pumpWidget(const MaterialApp(home: DocumentEditorPage()));
     final field = find.byType(TextField).last;
     await tester.showKeyboard(field);
     final e =
@@ -226,7 +226,7 @@ void main() {
   });
 
   testWidgets('工具栏创建列表后通过输入法连续换行和退出', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    await tester.pumpWidget(const MaterialApp(home: DocumentEditorPage()));
     final field = find.byType(TextField).last;
     await tester.showKeyboard(field);
     await tester.pump();
@@ -257,7 +257,7 @@ void main() {
   });
 
   testWidgets('创建列表后实体键盘回车继续下一项', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    await tester.pumpWidget(const MaterialApp(home: DocumentEditorPage()));
     final field = find.byType(TextField).last;
     await tester.showKeyboard(field);
     final e =
@@ -433,7 +433,7 @@ void main() {
   });
 
   testWidgets('常驻工具栏标题按钮循环切换 H1/H2/H3，不将标记留在正文', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    await tester.pumpWidget(const MaterialApp(home: DocumentEditorPage()));
     final body = find.byType(TextField).last;
     await tester.tap(body);
     await tester.pump();
@@ -453,7 +453,7 @@ void main() {
   });
 
   testWidgets('即时编辑器展示交互块，点击待办可切换和撤销', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    await tester.pumpWidget(const MaterialApp(home: DocumentEditorPage()));
     await tester.pump();
     final body = find.byType(TextField).last;
     await tester.enterText(
@@ -490,7 +490,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets('常驻工具栏插入待办，源码模式显示完整标记', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    await tester.pumpWidget(const MaterialApp(home: DocumentEditorPage()));
     final body = find.byType(TextField).last;
     await tester.tap(body);
     await tester.pump();
@@ -532,7 +532,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const MaterialApp(home: MarkdownEditorPage()));
+    await tester.pumpWidget(const MaterialApp(home: DocumentEditorPage()));
     final field = find.byType(TextField).last;
     const raw =
         '# 标题\n前文\n| A | B |\n| --- | --- |\n| 第一行<br>第二行 | 这里是一段很长的文字用来验证窄屏下表格中的段落可以自动折行 |\n后文';
@@ -611,7 +611,7 @@ void main() {
       await tester.pumpWidget(
         DisplayPreferencesScope(
           controller: display,
-          child: const MaterialApp(home: MarkdownEditorPage()),
+          child: const MaterialApp(home: DocumentEditorPage()),
         ),
       );
       await tester.tap(find.bySemanticsLabel('更多编辑操作'));
@@ -641,7 +641,7 @@ void main() {
         DisplayPreferencesScope(
           controller: display,
           child: MaterialApp(
-            home: ReaderDetailPage(
+            home: DocumentReaderPage(
               key: ValueKey(kind),
               document: doc,
               readOnly: true,

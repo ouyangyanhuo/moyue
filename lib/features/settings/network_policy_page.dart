@@ -1,9 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/features/settings/info_page_layout.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
@@ -24,19 +23,8 @@ class NetworkPolicyPage extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final inkMode =
-        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
-        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
-    final mediaQuery = MediaQuery.of(context);
-    final horizontalPadding = math.max(
-      16.0,
-      (mediaQuery.size.width - 680.0) / 2,
-    );
-    final topInset = mediaQuery.padding.top + (inkMode ? 68.0 : 76.0);
-    final bottomInset = mediaQuery.padding.bottom + 28.0;
-    final dividerColor = colors.outlineVariant.withValues(
-      alpha: inkMode ? 0.75 : 0.45,
-    );
+    final layout = InfoPageLayout(context);
+    final inkMode = layout.inkMode;
 
     final builtInEndpoints = <_NetworkEndpointEntry>[
       (
@@ -81,17 +69,13 @@ class NetworkPolicyPage extends StatelessWidget {
     ];
 
     final scrollBody = CustomScrollView(
-      physics: inkMode
-          ? const ClampingScrollPhysics()
-          : const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
+      physics: layout.physics,
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
-            topInset,
-            horizontalPadding,
+            layout.horizontalPadding,
+            layout.topInset,
+            layout.horizontalPadding,
             0,
           ),
           sliver: SliverToBoxAdapter(
@@ -121,7 +105,7 @@ class NetworkPolicyPage extends StatelessWidget {
                     ],
                   ),
                 ),
-                Divider(height: 1, thickness: 0.6, color: dividerColor),
+                Divider(height: 1, thickness: 0.6, color: layout.dividerColor),
                 const SizedBox(height: 6),
               ],
             ),
@@ -129,7 +113,7 @@ class NetworkPolicyPage extends StatelessWidget {
         ),
         SliverPadding(
           padding: EdgeInsets.symmetric(
-            horizontal: math.max(0.0, horizontalPadding - 16.0),
+            horizontal: math.max(0.0, layout.horizontalPadding - 16.0),
           ),
           sliver: SliverToBoxAdapter(
             child: SectionLabel(
@@ -145,25 +129,19 @@ class NetworkPolicyPage extends StatelessWidget {
           ),
         ),
         SliverPadding(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          padding: EdgeInsets.symmetric(horizontal: layout.horizontalPadding),
           sliver: SliverList.separated(
             itemCount: builtInEndpoints.length,
-            separatorBuilder: (context, _) => Divider(
-              height: 1,
-              thickness: 0.6,
-              indent: 6,
-              endIndent: 6,
-              color: dividerColor,
-            ),
+            separatorBuilder: (context, _) => layout.divider(),
             itemBuilder: (context, index) =>
                 _NetworkEndpointRow(entry: builtInEndpoints[index]),
           ),
         ),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
-            math.max(0.0, horizontalPadding - 16.0),
+            math.max(0.0, layout.horizontalPadding - 16.0),
             6,
-            math.max(0.0, horizontalPadding - 16.0),
+            math.max(0.0, layout.horizontalPadding - 16.0),
             0,
           ),
           sliver: SliverToBoxAdapter(
@@ -181,20 +159,14 @@ class NetworkPolicyPage extends StatelessWidget {
         ),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
+            layout.horizontalPadding,
             0,
-            horizontalPadding,
-            bottomInset,
+            layout.horizontalPadding,
+            layout.bottomInset,
           ),
           sliver: SliverList.separated(
             itemCount: userTriggeredEndpoints.length,
-            separatorBuilder: (context, _) => Divider(
-              height: 1,
-              thickness: 0.6,
-              indent: 6,
-              endIndent: 6,
-              color: dividerColor,
-            ),
+            separatorBuilder: (context, _) => layout.divider(),
             itemBuilder: (context, index) =>
                 _NetworkEndpointRow(entry: userTriggeredEndpoints[index]),
           ),

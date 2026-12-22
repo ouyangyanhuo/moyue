@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const dart = fs.readFileSync(path.join(__dirname,
-  '../lib/features/reader/webview_reading_progress.dart'), 'utf8');
+  '../lib/features/reader/document/webview_reading_progress.dart'), 'utf8').replaceAll('\r\n', '\n');
 const template = dart.slice(dart.indexOf("'''\n") + 4, dart.lastIndexOf("'''"));
 
 function page(initial, layout = 'same') {
@@ -25,6 +25,8 @@ function page(initial, layout = 'same') {
     addEventListener: on, removeEventListener: off,
     setTimeout(fn, delay) {const id = ++serial; timers.set(id, {fn, at: now + delay}); return id;},
     clearTimeout(id) {timers.delete(id);},
+    requestAnimationFrame(fn) {return env.setTimeout(() => fn(now), 16);},
+    cancelAnimationFrame(id) {env.clearTimeout(id);},
     channel: {postMessage(message) {messages.push(JSON.parse(message));}},
   };
   env.window = env;
@@ -56,7 +58,10 @@ assert.equal(p.messages.length, 0, 'Restoration must not save transient position
 assert.equal(p.timers.size, 0, 'Restoration must stop scheduling work');
 
 p = page(initial);
-p.fire('touchstart'); p.env.scrollY = 250; p.fire('scroll');
+p.fire('touchstart');
+assert.equal(p.timers.size, 0, 'Touch cancels pending height correction');
+p.env.document.documentElement.scrollHeight = 2500;
+p.env.scrollY = 250; p.fire('scroll');
 p.advance(2000);
 assert.equal(p.env.scrollY, 250, 'User scroll cancels restoration');
 assert.equal(p.messages.at(-1).offset, 250);
@@ -67,6 +72,8 @@ p.env.document.documentElement.scrollHeight = 2500;
 p.env.document.body.scrollHeight = 2500;
 p.advance(120);
 assert.equal(p.env.scrollY, 600, 'Delayed document height is considered');
+assert.equal(p.timers.size, 0, 'Height correction is limited to one frame');
+assert.equal(p.messages.length, 0, 'Height correction must not save progress');
 
 p = page(null);
 for (let i = 0; i < 60; i++) {p.env.scrollY = i; p.fire('scroll');}

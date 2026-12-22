@@ -7,6 +7,7 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/empty_collection.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -492,7 +493,7 @@ class RssPageState extends State<RssPage>
             if (_sources.isEmpty && !isSearching && !_storedFeedsFailed)
               SliverFillRemaining(
                 hasScrollBody: false,
-                child: _EmptySources(hasQuery: false, onAdd: showAddSource),
+                child: _emptySources(false),
               )
             else if (!_storedFeedsFailed || _sources.isNotEmpty) ...[
               // 最近更新 / 搜索匹配文章区块：长按多选订阅源时保持原位占位仅轻微降不透明度，
@@ -658,10 +659,7 @@ class RssPageState extends State<RssPage>
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 118),
                 sliver: sources.isEmpty
                     ? SliverToBoxAdapter(
-                        child: _EmptySources(
-                          hasQuery: isSearching,
-                          onAdd: showAddSource,
-                        ),
+                        child: _emptySources(isSearching),
                       )
                     : SliverList.separated(
                         itemCount: sources.length,
@@ -1279,6 +1277,34 @@ class RssPageState extends State<RssPage>
       }
     }
   }
+
+  Widget _emptySources(bool hasQuery) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    if (hasQuery) {
+      final separator = Localizations.localeOf(context).languageCode == 'zh'
+          ? '，'
+          : ', ';
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(6, 12, 6, 18),
+        child: Text(
+          '${l10n.noMatchingSubscriptions}$separator${l10n.subscriptionsTryAnotherKeyword}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    return buildEmptyCollection(
+      context,
+      title: l10n.noSubscriptions,
+      description: l10n.emptySourcesNote,
+      icon: const Icon(Icons.add_rounded, size: 18),
+      label: l10n.addRssSubscription,
+      onPressed: showAddSource,
+    );
+  }
 }
 
 class _FeedFormResult {
@@ -1603,74 +1629,6 @@ class _FeedSourceTile extends StatelessWidget {
               color: colors.onSurfaceVariant,
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _EmptySources extends StatelessWidget {
-  const _EmptySources({required this.hasQuery, required this.onAdd});
-  final bool hasQuery;
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final l10n = context.l10n;
-    if (hasQuery) {
-      final separator = Localizations.localeOf(context).languageCode == 'zh'
-          ? '，'
-          : ', ';
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(6, 12, 6, 18),
-        child: Text(
-          '${l10n.noMatchingSubscriptions}$separator${l10n.subscriptionsTryAnotherKeyword}',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 28, 22, 120),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 2,
-            decoration: BoxDecoration(
-              color: colors.outlineVariant,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(l10n.noSubscriptions, style: theme.textTheme.titleLarge),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 320),
-            child: Text(
-              l10n.emptySourcesNote,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-          ),
-          const SizedBox(height: 22),
-          OutlinedButton.icon(
-            onPressed: onAdd,
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: Text(l10n.addRssSubscription),
-          ),
         ],
       ),
     );

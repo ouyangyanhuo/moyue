@@ -1,0 +1,45 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
+
+/// 协议和许可页面共用排版，带搜索框的页面保留较紧凑的顶距。
+class InfoPageLayout {
+  InfoPageLayout(BuildContext context, {bool searchable = false}) {
+    final theme = Theme.of(context);
+    final media = MediaQuery.of(context);
+    inkMode =
+        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
+        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
+    horizontalPadding = math.max(16.0, (media.size.width - 680) / 2);
+    final headerHeight = switch ((searchable, inkMode)) {
+      (true, true) => 62,
+      (false, false) => 76,
+      _ => 68,
+    };
+    topInset = media.padding.top + headerHeight;
+    bottomInset = media.padding.bottom + 28;
+    dividerColor = theme.colorScheme.outlineVariant.withValues(
+      alpha: inkMode ? 0.75 : 0.45,
+    );
+  }
+
+  late final bool inkMode;
+  late final double horizontalPadding;
+  late final double topInset;
+  late final double bottomInset;
+  late final Color dividerColor;
+
+  ScrollPhysics get physics => inkMode
+      ? const ClampingScrollPhysics()
+      : const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+
+  Divider divider({double indent = 6}) => Divider(
+    height: 1,
+    thickness: 0.6,
+    indent: indent,
+    endIndent: indent,
+    color: dividerColor,
+  );
+}

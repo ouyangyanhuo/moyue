@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
-import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
+import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -22,7 +22,7 @@ void main() {
   testWidgets('背景取色仅更新浮动控件，不重建 Markdown 正文', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: ReaderDetailPage(
+        home: DocumentReaderPage(
           document: ReadingDocument(
             id: 'tone-rebuild-regression',
             title: 'Document',

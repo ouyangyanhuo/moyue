@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/native/epub.dart';
 import 'package:moyue_application/native/html.dart';
-import 'package:moyue_application/services/book/book_reader_engine.dart';
+import 'package:moyue_application/services/book/epub_reader_engine.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
@@ -66,7 +66,7 @@ void main() {
     print('native EPUB=$nativeEpubAvailable HTML=$nativeHtmlAvailable');
     Future<void> openBook() async {
       final index = (await store.loadBookIndex(book))!;
-      final engine = BookReaderEngine.openLocalEpub(index, path, cache: cache);
+      final engine = EpubReaderEngine.openLocalEpub(index, path, cache: cache);
       final chapter = await engine.loadChapter(0);
       engine.dispose();
       expect(chapter.epubSections, isNotEmpty);

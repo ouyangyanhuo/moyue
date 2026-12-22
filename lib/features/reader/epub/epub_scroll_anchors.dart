@@ -16,8 +16,8 @@ typedef EpubPageBreak = ({
 typedef EpubEdgeCrossing = ({double top, double bottom, bool isImage});
 
 /// Tracks only the text and image blocks that are currently mounted in the viewport.
-class BookScrollAnchors {
-  BookScrollAnchors(this.onLayout);
+class EpubScrollAnchors {
+  EpubScrollAnchors(this.onLayout);
 
   static const _readingInset = 6.0;
   final VoidCallback onLayout;
@@ -121,8 +121,8 @@ class BookScrollAnchors {
   }
 }
 
-class BookScrollMarker extends SingleChildRenderObjectWidget {
-  const BookScrollMarker({
+class EpubScrollMarker extends SingleChildRenderObjectWidget {
+  const EpubScrollMarker({
     required this.anchors,
     required this.blockId,
     this.isImage = false,
@@ -130,7 +130,7 @@ class BookScrollMarker extends SingleChildRenderObjectWidget {
     super.key,
   });
 
-  final BookScrollAnchors anchors;
+  final EpubScrollAnchors anchors;
   final String blockId;
   final bool isImage;
 
@@ -147,11 +147,11 @@ class BookScrollMarker extends SingleChildRenderObjectWidget {
 class _AnchorBox extends RenderProxyBox {
   _AnchorBox(this._anchors, this.blockId, this.isImage);
 
-  BookScrollAnchors _anchors;
+  EpubScrollAnchors _anchors;
   String blockId;
   bool isImage;
 
-  void update(BookScrollAnchors anchors, String id, bool image) {
+  void update(EpubScrollAnchors anchors, String id, bool image) {
     if (_anchors != anchors || blockId != id) {
       if (attached) _unregister();
       _anchors = anchors;
@@ -255,10 +255,10 @@ class _AnchorBox extends RenderProxyBox {
   }
 }
 
-class BookEpubPositionFactory extends WidgetFactory {
-  BookEpubPositionFactory(this.anchors, this.isReadingBlock);
+class EpubPositionFactory extends WidgetFactory {
+  EpubPositionFactory(this.anchors, this.isReadingBlock);
 
-  final BookScrollAnchors anchors;
+  final EpubScrollAnchors anchors;
   final bool Function(String) isReadingBlock;
 
   @override
@@ -266,7 +266,7 @@ class BookEpubPositionFactory extends WidgetFactory {
     final image = super.buildImage(tree, data);
     final id = tree.element.id;
     if (image == null || !isReadingBlock(id)) return image;
-    return BookScrollMarker(
+    return EpubScrollMarker(
       anchors: anchors,
       blockId: id,
       isImage: true,
@@ -280,7 +280,7 @@ class BookEpubPositionFactory extends WidgetFactory {
     final id = tree.element.id;
     if (!isReadingBlock(id) || tree.element.localName == 'img') return;
     Widget marker(Widget child) =>
-        BookScrollMarker(anchors: anchors, blockId: id, child: child);
+        EpubScrollMarker(anchors: anchors, blockId: id, child: child);
     tree.register(
       BuildOp(
         onRenderBlock: (_, placeholder) =>

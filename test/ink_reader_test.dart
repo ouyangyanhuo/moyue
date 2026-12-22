@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 
@@ -44,7 +44,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(wrap(ReaderDetailPage(document: longDocument())));
+    await tester.pumpWidget(wrap(DocumentReaderPage(document: longDocument())));
     await tester.pumpAndSettle();
 
     // 墨模式默认展示极简书页页脚，不遮挡正文；同时支持连续滚动与点按整屏翻页。

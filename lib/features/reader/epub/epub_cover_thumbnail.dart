@@ -102,8 +102,8 @@ String formatBookFileSize(int bytes) {
 /// Renders the extracted cover image when available, or a restrained paper-only
 /// typographic cover (first character inside a thin hairline frame) when the
 /// EPUB does not bundle cover artwork.
-class BookCoverThumbnail extends StatefulWidget {
-  const BookCoverThumbnail({
+class EpubCoverThumbnail extends StatefulWidget {
+  const EpubCoverThumbnail({
     required this.title,
     this.coverBlobPath,
     this.width = 42,
@@ -117,10 +117,10 @@ class BookCoverThumbnail extends StatefulWidget {
   final double height;
 
   @override
-  State<BookCoverThumbnail> createState() => _BookCoverThumbnailState();
+  State<EpubCoverThumbnail> createState() => _EpubCoverThumbnailState();
 }
 
-class _BookCoverThumbnailState extends State<BookCoverThumbnail> {
+class _EpubCoverThumbnailState extends State<EpubCoverThumbnail> {
   _Cover? _cover;
   String? _loadedPath;
 
@@ -131,7 +131,7 @@ class _BookCoverThumbnailState extends State<BookCoverThumbnail> {
   }
 
   @override
-  void didUpdateWidget(covariant BookCoverThumbnail oldWidget) {
+  void didUpdateWidget(covariant EpubCoverThumbnail oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.coverBlobPath != widget.coverBlobPath) {
       _syncCover();

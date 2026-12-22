@@ -1,4 +1,4 @@
-part of 'editor_page.dart';
+part of 'document_editor_page.dart';
 
 typedef _Action = (MdStyle, IconData, String);
 
@@ -31,7 +31,7 @@ List<List<_Action>> _toolbarGroups(BuildContext context) {
   ];
 }
 
-extension _EditorTools on _MarkdownEditorPageState {
+extension _EditorTools on _DocumentEditorPageState {
   Future<int?> _choose(String title, List<(IconData, String)> options) =>
       showModalBottomSheet<int>(
         context: context,

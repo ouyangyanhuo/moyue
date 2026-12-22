@@ -1,11 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/features/settings/info_page_layout.dart';
 import 'package:moyue_application/features/settings/bundled_licenses_page.dart';
 import 'package:moyue_application/features/settings/open_source_projects.dart';
 import 'package:moyue_application/services/app_version_service.dart';
@@ -25,32 +24,17 @@ class OpenSourceLicensesPage extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final inkMode =
-        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
-        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
-    final mediaQuery = MediaQuery.of(context);
-    final horizontalPadding = math.max(
-      16.0,
-      (mediaQuery.size.width - 680.0) / 2,
-    );
-    final topInset = mediaQuery.padding.top + (inkMode ? 68.0 : 76.0);
-    final bottomInset = mediaQuery.padding.bottom + 28.0;
-    final dividerColor = colors.outlineVariant.withValues(
-      alpha: inkMode ? 0.75 : 0.45,
-    );
+    final layout = InfoPageLayout(context);
+    final inkMode = layout.inkMode;
 
     final scrollBody = CustomScrollView(
-      physics: inkMode
-          ? const ClampingScrollPhysics()
-          : const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
+      physics: layout.physics,
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
-            topInset,
-            horizontalPadding,
+            layout.horizontalPadding,
+            layout.topInset,
+            layout.horizontalPadding,
             0,
           ),
           sliver: SliverToBoxAdapter(
@@ -107,7 +91,7 @@ class OpenSourceLicensesPage extends StatelessWidget {
                     ],
                   ),
                 ),
-                Divider(height: 1, thickness: 0.6, color: dividerColor),
+                Divider(height: 1, thickness: 0.6, color: layout.dividerColor),
                 FutureBuilder<AppBuildVersion>(
                   future: version,
                   builder: (context, snapshot) {
@@ -133,7 +117,7 @@ class OpenSourceLicensesPage extends StatelessWidget {
                           thickness: 0.6,
                           indent: 6,
                           endIndent: 6,
-                          color: dividerColor,
+                          color: layout.dividerColor,
                         ),
                         _MetadataRow(
                           label: l10n.internalBuildVersion,
@@ -150,7 +134,7 @@ class OpenSourceLicensesPage extends StatelessWidget {
                   thickness: 0.6,
                   indent: 6,
                   endIndent: 6,
-                  color: dividerColor,
+                  color: layout.dividerColor,
                 ),
                 _OpenSourceLinkRow(
                   name: l10n.projectSource,
@@ -163,7 +147,7 @@ class OpenSourceLicensesPage extends StatelessWidget {
                   thickness: 0.6,
                   indent: 6,
                   endIndent: 6,
-                  color: dividerColor,
+                  color: layout.dividerColor,
                 ),
                 Material(
                   type: MaterialType.transparency,
@@ -223,7 +207,7 @@ class OpenSourceLicensesPage extends StatelessWidget {
         ),
         SliverPadding(
           padding: EdgeInsets.symmetric(
-            horizontal: math.max(0.0, horizontalPadding - 16.0),
+            horizontal: math.max(0.0, layout.horizontalPadding - 16.0),
           ),
           sliver: SliverToBoxAdapter(
             child: SectionLabel(
@@ -240,20 +224,14 @@ class OpenSourceLicensesPage extends StatelessWidget {
         ),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
+            layout.horizontalPadding,
             0,
-            horizontalPadding,
-            bottomInset,
+            layout.horizontalPadding,
+            layout.bottomInset,
           ),
           sliver: SliverList.separated(
             itemCount: openSourceProjects.length,
-            separatorBuilder: (context, _) => Divider(
-              height: 1,
-              thickness: 0.6,
-              indent: 6,
-              endIndent: 6,
-              color: dividerColor,
-            ),
+            separatorBuilder: (context, _) => layout.divider(),
             itemBuilder: (context, index) {
               final project = openSourceProjects[index];
               return _OpenSourceLinkRow(

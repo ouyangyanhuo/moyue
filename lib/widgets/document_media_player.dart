@@ -13,6 +13,7 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
+import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:moyue_application/widgets/floating_media_overlay.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
@@ -42,190 +43,23 @@ Future<double?> _showPlaybackSpeedSheet(
   BuildContext context, {
   required double currentRate,
 }) {
-  var initialIndex = 0;
-  var bestDiff = double.infinity;
-  for (var i = 0; i < _playbackRates.length; i++) {
-    final diff = (_playbackRates[i] - currentRate).abs();
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      initialIndex = i;
-    }
-  }
   return showModalBottomSheet<double>(
     context: context,
     showDragHandle: true,
     useSafeArea: true,
     sheetAnimationStyle: moyueSheetAnimationStyle(context),
-    builder: (_) => _PlaybackSpeedWheelSheet(initialIndex: initialIndex),
+    builder: (context) => MoyueWheelSheet<double>(
+      title: context.l10n.playbackSpeed,
+      wheelKey: const ValueKey('playback-speed-wheel'),
+      initialIndex: nearestWheelIndex(_playbackRates, currentRate),
+      tapToSelect: true,
+      tabularFigures: true,
+      options: [
+        for (final rate in _playbackRates)
+          (value: rate, title: _formatPlaybackRate(rate), description: null),
+      ],
+    ),
   );
-}
-
-class _PlaybackSpeedWheelSheet extends StatefulWidget {
-  const _PlaybackSpeedWheelSheet({required this.initialIndex});
-
-  final int initialIndex;
-
-  @override
-  State<_PlaybackSpeedWheelSheet> createState() =>
-      _PlaybackSpeedWheelSheetState();
-}
-
-class _PlaybackSpeedWheelSheetState extends State<_PlaybackSpeedWheelSheet> {
-  late final FixedExtentScrollController _controller;
-  late final ValueNotifier<int> _selectedIndex;
-
-  @override
-  void initState() {
-    super.initState();
-    final initial = widget.initialIndex.clamp(0, _playbackRates.length - 1);
-    _controller = FixedExtentScrollController(initialItem: initial);
-    _selectedIndex = ValueNotifier(initial);
-  }
-
-  @override
-  void dispose() {
-    _selectedIndex.dispose();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
-    final jumpDuration = MoyueMotion.duration(
-      context,
-      const Duration(milliseconds: 200),
-    );
-
-    return SizedBox(
-      height: 360,
-      child: Column(
-        children: [
-          Text(context.l10n.playbackSpeed, style: theme.textTheme.titleLarge),
-          const SizedBox(height: 8),
-          Expanded(
-            child: ListWheelScrollView.useDelegate(
-              key: const ValueKey('playback-speed-wheel'),
-              controller: _controller,
-              itemExtent: 56,
-              physics: const FixedExtentScrollPhysics(),
-              diameterRatio: 1.55,
-              onSelectedItemChanged: (index) {
-                if (_selectedIndex.value != index) {
-                  HapticFeedback.selectionClick();
-                  _selectedIndex.value = index;
-                }
-              },
-              childDelegate: ListWheelChildBuilderDelegate(
-                childCount: _playbackRates.length,
-                builder: (context, index) => ValueListenableBuilder<int>(
-                  valueListenable: _selectedIndex,
-                  builder: (_, current, _) {
-                    final selected = current == index;
-                    final label = _formatPlaybackRate(_playbackRates[index]);
-                    return Center(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: selected
-                            ? null
-                            : () {
-                                if (jumpDuration == Duration.zero) {
-                                  _controller.jumpToItem(index);
-                                } else {
-                                  unawaited(
-                                    _controller.animateToItem(
-                                      index,
-                                      duration: jumpDuration,
-                                      curve: Curves.easeOutCubic,
-                                    ),
-                                  );
-                                }
-                              },
-                        child: Semantics(
-                          selected: selected,
-                          child: Container(
-                            width: 216,
-                            height: 46,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            decoration: selected
-                                ? BoxDecoration(
-                                    color: inkMode
-                                        ? colors.surface
-                                        : colors.secondaryContainer,
-                                    borderRadius: BorderRadius.circular(
-                                      inkMode ? 4 : 18,
-                                    ),
-                                    border: inkMode
-                                        ? Border.all(color: colors.onSurface)
-                                        : null,
-                                  )
-                                : null,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleMedium
-                                        ?.copyWith(
-                                          color: selected
-                                              ? (inkMode
-                                                    ? colors.onSurface
-                                                    : colors
-                                                          .onSecondaryContainer)
-                                              : colors.onSurfaceVariant
-                                                    .withValues(alpha: 0.44),
-                                          fontWeight: selected
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                  ),
-                                ),
-                                if (selected) ...[
-                                  const SizedBox(width: 8),
-                                  Icon(
-                                    Icons.check_rounded,
-                                    size: 18,
-                                    color: inkMode
-                                        ? colors.onSurface
-                                        : colors.onSecondaryContainer,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(
-                  context,
-                  _playbackRates[_controller.selectedItem],
-                ),
-                child: Text(context.l10n.apply),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 LiquidGlassSettings _videoGlassSettings(BuildContext context) {

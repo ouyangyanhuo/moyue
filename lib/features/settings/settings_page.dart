@@ -9,6 +9,8 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/moyue_switch.dart';
+import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/settings/app_update_prompt.dart';
@@ -114,7 +116,7 @@ class SettingsPageState extends State<SettingsPage> {
           Expanded(
             child: Text(title, style: Theme.of(context).textTheme.titleSmall),
           ),
-          _PaperSwitchControl(
+          MoyueSwitch(
             touchAreaKey: ValueKey('$title-detail-switch-touch-area'),
             value: current,
             onChanged: onChanged,
@@ -205,15 +207,15 @@ class SettingsPageState extends State<SettingsPage> {
 
   Future<void> _chooseFontSize(DisplayModeController display) async {
     final l10n = context.l10n;
-    final initialIndex = _nearestFontScaleIndex(display.appFontScale);
+    final initialIndex = nearestWheelIndex(_fontScales, display.appFontScale);
     final selected = await _showPicker<double>(
-      builder: (sheetContext) => _WheelPickerSheet<double>(
+      builder: (sheetContext) => MoyueWheelSheet<double>(
         title: l10n.softwareFontSize,
         wheelKey: const ValueKey('app-font-size-wheel'),
         initialIndex: initialIndex,
         options: [
           for (final scale in _fontScales)
-            _WheelPickerOption(
+            (
               value: scale,
               title: '${(scale * 100).round()}%',
               description: l10n.fontSizeDescription((scale * 100).round()),
@@ -405,52 +407,46 @@ class SettingsPageState extends State<SettingsPage> {
     if (selected != null) display.setMarkdownEditorMode(selected);
   }
 
-  Future<void> _chooseMarkdownStyle(DisplayModeController display) async {
+  Future<void> _chooseReaderTheme(
+    DisplayModeController display, {
+    required bool code,
+  }) async {
     final l10n = context.l10n;
-    final themes = MoyueMarkdownThemeRegistry.themes;
+    final current = code ? display.codeThemeId : display.markdownThemeId;
     final selected = await _showPicker<String>(
-      builder: (sheetContext) => _WheelPickerSheet<String>(
-        title: l10n.markdownRenderingStyle,
-        wheelKey: const ValueKey('markdown-theme-wheel'),
-        initialIndex: math.max(
-          0,
-          themes.indexWhere((theme) => theme.id == display.markdownThemeId),
-        ),
-        options: [
-          for (final theme in themes)
-            _WheelPickerOption(
-              value: theme.id,
-              title: theme.label(sheetContext),
-              description: theme.description(sheetContext),
-            ),
-        ],
-      ),
+      builder: (context) {
+        final options = <WheelOption<String>>[
+          if (code)
+            for (final theme in MoyueCodeThemeRegistry.themes)
+              (
+                value: theme.id,
+                title: theme.label(context),
+                description: theme.description(context),
+              )
+          else
+            for (final theme in MoyueMarkdownThemeRegistry.themes)
+              (
+                value: theme.id,
+                title: theme.label(context),
+                description: theme.description(context),
+              ),
+        ];
+        return MoyueWheelSheet<String>(
+          title: code ? l10n.codeBlockAppearance : l10n.markdownRenderingStyle,
+          wheelKey: ValueKey(
+            code ? 'code-highlight-theme-wheel' : 'markdown-theme-wheel',
+          ),
+          initialIndex: options.indexWhere((option) => option.value == current),
+          options: options,
+        );
+      },
     );
-    if (selected != null) display.setMarkdownThemeId(selected);
-  }
-
-  Future<void> _chooseCodeBlockStyle(DisplayModeController display) async {
-    final l10n = context.l10n;
-    final themes = MoyueCodeThemeRegistry.themes;
-    final selected = await _showPicker<String>(
-      builder: (sheetContext) => _WheelPickerSheet<String>(
-        title: l10n.codeBlockAppearance,
-        wheelKey: const ValueKey('code-highlight-theme-wheel'),
-        initialIndex: math.max(
-          0,
-          themes.indexWhere((theme) => theme.id == display.codeThemeId),
-        ),
-        options: [
-          for (final theme in themes)
-            _WheelPickerOption(
-              value: theme.id,
-              title: theme.label(sheetContext),
-              description: theme.description(sheetContext),
-            ),
-        ],
-      ),
-    );
-    if (selected != null) display.setCodeThemeId(selected);
+    if (selected == null) return;
+    if (code) {
+      display.setCodeThemeId(selected);
+    } else {
+      display.setMarkdownThemeId(selected);
+    }
   }
 
   Future<void> _showGlassOpacitySheet(DisplayModeController display) =>
@@ -488,7 +484,7 @@ class SettingsPageState extends State<SettingsPage> {
                 Row(
                   children: [
                     Expanded(child: Text(l10n.useSystemMonet)),
-                    _PaperSwitchControl(
+                    MoyueSwitch(
                       touchAreaKey: const ValueKey(
                         'dynamic-color-switch-touch-area',
                       ),
@@ -681,19 +677,6 @@ class SettingsPageState extends State<SettingsPage> {
   String _codeThemeLabel(BuildContext context, String id) =>
       MoyueCodeThemeRegistry.resolve(id).label(context);
 
-  int _nearestFontScaleIndex(double value) {
-    var result = 0;
-    var distance = double.infinity;
-    for (var index = 0; index < _fontScales.length; index++) {
-      final next = (_fontScales[index] - value).abs();
-      if (next < distance) {
-        result = index;
-        distance = next;
-      }
-    }
-    return result;
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -849,7 +832,7 @@ class SettingsPageState extends State<SettingsPage> {
                             icon: Icons.auto_stories_rounded,
                             title: l10n.markdownRenderingStyle,
                           )
-                        : _chooseMarkdownStyle(display),
+                        : _chooseReaderTheme(display, code: false),
                   ),
                   const Divider(indent: 56),
                   _SettingSummaryTile(
@@ -864,7 +847,7 @@ class SettingsPageState extends State<SettingsPage> {
                             icon: Icons.code_rounded,
                             title: l10n.codeBlockAppearance,
                           )
-                        : _chooseCodeBlockStyle(display),
+                        : _chooseReaderTheme(display, code: true),
                   ),
                   const Divider(indent: 56),
                   _SettingSummaryTile(
@@ -1186,166 +1169,6 @@ class _PickerOption<T> {
   final IconData icon;
   final String title;
   final String subtitle;
-}
-
-class _WheelPickerOption<T> {
-  const _WheelPickerOption({
-    required this.value,
-    required this.title,
-    required this.description,
-  });
-
-  final T value;
-  final String title;
-  final String description;
-}
-
-class _WheelPickerSheet<T> extends StatefulWidget {
-  const _WheelPickerSheet({
-    required this.title,
-    required this.wheelKey,
-    required this.initialIndex,
-    required this.options,
-  });
-
-  final String title;
-  final Key wheelKey;
-  final int initialIndex;
-  final List<_WheelPickerOption<T>> options;
-
-  @override
-  State<_WheelPickerSheet<T>> createState() => _WheelPickerSheetState<T>();
-}
-
-class _WheelPickerSheetState<T> extends State<_WheelPickerSheet<T>> {
-  late final FixedExtentScrollController _controller;
-  late final ValueNotifier<int> _selectedIndex;
-
-  @override
-  void initState() {
-    super.initState();
-    final initial = widget.initialIndex.clamp(0, widget.options.length - 1);
-    _controller = FixedExtentScrollController(initialItem: initial);
-    _selectedIndex = ValueNotifier(initial);
-  }
-
-  @override
-  void dispose() {
-    _selectedIndex.dispose();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return SizedBox(
-      height: 400,
-      child: Column(
-        children: [
-          Text(widget.title, style: theme.textTheme.titleLarge),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: ValueListenableBuilder<int>(
-              valueListenable: _selectedIndex,
-              builder: (_, index, _) => Text(
-                widget.options[index].description,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  height: 1.35,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Expanded(
-            child: ListWheelScrollView.useDelegate(
-              key: widget.wheelKey,
-              controller: _controller,
-              itemExtent: 56,
-              physics: const FixedExtentScrollPhysics(),
-              diameterRatio: 1.55,
-              // Keep the scroll view and its delegate stable during a fling.
-              onSelectedItemChanged: (index) => _selectedIndex.value = index,
-              childDelegate: ListWheelChildBuilderDelegate(
-                childCount: widget.options.length,
-                builder: (context, index) => ValueListenableBuilder<int>(
-                  valueListenable: _selectedIndex,
-                  builder: (_, current, _) {
-                    final selected = current == index;
-                    return Center(
-                      child: Semantics(
-                        selected: selected,
-                        child: Container(
-                          width: 216,
-                          height: 46,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: selected
-                              ? BoxDecoration(
-                                  color: colors.secondaryContainer,
-                                  borderRadius: BorderRadius.circular(18),
-                                )
-                              : null,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  widget.options[index].title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    // Dim the text directly instead of painting
-                                    // the wheel twice through an opacity layer.
-                                    color: selected
-                                        ? colors.onSecondaryContainer
-                                        : colors.onSurfaceVariant.withValues(alpha: 0.44),
-                                    fontWeight: selected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                              if (selected) ...[
-                                const SizedBox(width: 8),
-                                Icon(
-                                  Icons.check_rounded,
-                                  size: 18,
-                                  color: colors.onSecondaryContainer,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(
-                  context,
-                  widget.options[_controller.selectedItem].value,
-                ),
-                child: Text(context.l10n.apply),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _OptionPickerSheet<T> extends StatelessWidget {
@@ -2184,61 +2007,13 @@ class _SettingSwitchTile extends StatelessWidget {
           color: colors.onSurfaceVariant,
         ),
       ),
-      trailing: _PaperSwitchControl(
+      trailing: MoyueSwitch(
         touchAreaKey: ValueKey('$title-switch-touch-area'),
         value: value,
         onChanged: onChanged,
         semanticLabel: title,
       ),
       onTap: onDetails ?? (onChanged == null ? null : () => onChanged!(!value)),
-    );
-  }
-}
-
-class _PaperSwitchControl extends StatelessWidget {
-  const _PaperSwitchControl({
-    required this.touchAreaKey,
-    required this.value,
-    required this.onChanged,
-    required this.semanticLabel,
-  });
-
-  final Key touchAreaKey;
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-  final String semanticLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
-    return Semantics(
-      enabled: onChanged != null,
-      toggled: value,
-      label: semanticLabel,
-      child: SizedBox(
-        key: touchAreaKey,
-        width: 56,
-        height: 44,
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: ExcludeSemantics(
-            child: GlassSwitch(
-              value: value,
-              onChanged: onChanged,
-              width: 56,
-              height: 25,
-              activeColor: inkMode ? colors.onSurface : colors.primary,
-              inactiveColor: inkMode
-                  ? colors.outlineVariant
-                  : colors.outlineVariant.withValues(alpha: 0.55),
-              thumbColor: inkMode ? colors.surface : Colors.white,
-              useOwnLayer: true,
-              settings: moyueGlassSettings(context),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

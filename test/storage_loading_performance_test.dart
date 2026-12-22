@@ -6,8 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
-import 'package:moyue_application/features/reader/library_page.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
+import 'package:moyue_application/features/library/library_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -180,7 +180,7 @@ void main() {
       DisplayPreferencesScope(
         controller: display,
         child: MaterialApp(
-          home: MarkdownEditorPage(
+          home: DocumentEditorPage(
             document: packages.document,
             storage: storage,
           ),
@@ -376,7 +376,7 @@ void main() {
       DisplayPreferencesScope(
         controller: display,
         child: MaterialApp(
-          home: MarkdownEditorPage(
+          home: DocumentEditorPage(
             document: packages.document,
             storage: service,
           ),

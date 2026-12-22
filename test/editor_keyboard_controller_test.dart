@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/editor_keyboard_controller.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
 
 const _system = MethodChannel('com.moyue.application/system');
 const _events = MethodChannel('com.moyue.application/editor_keyboard');
@@ -105,7 +105,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: const MaterialApp(home: MarkdownEditorPage()),
+        child: const MaterialApp(home: DocumentEditorPage()),
       ),
     );
     await tester.pump();
@@ -205,7 +205,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: const MaterialApp(home: MarkdownEditorPage()),
+        child: const MaterialApp(home: DocumentEditorPage()),
       ),
     );
     await tester.pump();
@@ -226,7 +226,7 @@ void main() {
             seedColor: MoyuePalette.moss,
             fontFamily: MoyueFontFamily.ink,
           ),
-          home: const MarkdownEditorPage(),
+          home: const DocumentEditorPage(),
         ),
       ),
     );

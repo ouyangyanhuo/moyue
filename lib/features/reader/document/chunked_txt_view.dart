@@ -3,7 +3,7 @@ import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/book/txt_reader_source.dart';
 
-import 'chunked_reader_viewport.dart';
+import 'reader_chunk_viewport.dart';
 
 /// 从上次阅读的块向前、向后滚动，正文仅在进入视口附近时构建。
 class ChunkedTxtView extends StatefulWidget {
@@ -33,7 +33,7 @@ class ChunkedTxtView extends StatefulWidget {
 class ChunkedTxtViewState extends State<ChunkedTxtView> {
   final _viewport = ReaderChunkViewport();
 
-  MarkdownReadingAnchor? captureAnchor() => _viewport.captureAnchor(
+  ReaderChunkAnchor? captureAnchor() => _viewport.captureAnchor(
     controller: widget.controller,
     topInset: widget.topInset,
     anchor: widget.initialIndex,

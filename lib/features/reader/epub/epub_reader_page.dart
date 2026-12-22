@@ -14,12 +14,12 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/features/book/book_sheets.dart';
-import 'package:moyue_application/features/book/book_scroll_anchors.dart';
-import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/features/reader/epub/epub_sheets.dart';
+import 'package:moyue_application/features/reader/epub/epub_scroll_anchors.dart';
+import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
-import 'package:moyue_application/services/book/book_reader_engine.dart';
+import 'package:moyue_application/services/book/epub_reader_engine.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
@@ -36,7 +36,7 @@ import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 
-Future<(Uint8List?, BookIndexData?, String?)> _readBookOpeningData(
+Future<(Uint8List?, BookIndexData?, String?)> _readEpubOpeningData(
   ReadingDocument document,
 ) async {
   final storage = MoyueStorageService.instance;
@@ -53,19 +53,19 @@ Future<(Uint8List?, BookIndexData?, String?)> _readBookOpeningData(
   return (await storage.readDocumentBytes(document), null, null);
 }
 
-Route<void> bookReaderRoute(
+Route<void> epubReaderRoute(
   BuildContext context,
   ReadingDocument document, {
   Object? titleHeroTag,
 }) {
-  final data = _readBookOpeningData(document);
+  final data = _readEpubOpeningData(document);
   // The route can build on the next frame, after a file error has arrived.
   // The reader still observes that error through the original future.
   data.ignore();
   return moyuePageRoute<void>(
     context: context,
     allowSnapshotting: false,
-    builder: (_) => BookReaderPage(
+    builder: (_) => EpubReaderPage(
       document: document,
       titleHeroTag: titleHeroTag,
       initialData: data,
@@ -73,8 +73,8 @@ Route<void> bookReaderRoute(
   );
 }
 
-class BookReaderPage extends StatefulWidget {
-  const BookReaderPage({
+class EpubReaderPage extends StatefulWidget {
+  const EpubReaderPage({
     required this.document,
     this.titleHeroTag,
     this.initialBytes,
@@ -89,24 +89,20 @@ class BookReaderPage extends StatefulWidget {
   final Uint8List? initialBytes;
   final BookIndexData? initialIndex;
   final Future<(Uint8List?, BookIndexData?, String?)>? _initialData;
-  final Future<ReadingDocument> Function(
-    ReadingDocument document,
-    String newTitle,
-  )?
-  onRenameDocument;
+  final RenameDocument? onRenameDocument;
 
   @override
-  State<BookReaderPage> createState() => _BookReaderPageState();
+  State<EpubReaderPage> createState() => _EpubReaderPageState();
 }
 
-class _BookReaderPageState extends State<BookReaderPage>
-    with WidgetsBindingObserver, TickerProviderStateMixin {
-  final _settings = BookReaderPreferences.instance.notifier;
+class _EpubReaderPageState extends State<EpubReaderPage>
+    with WidgetsBindingObserver, TickerProviderStateMixin, ReaderOverlayToneState {
+  final _settings = EpubReaderPreferences.instance.notifier;
   final _imageCache = ReaderImageSessionCache(
     maxEncodedBytes: 24 * 1024 * 1024,
   );
   final _scrollController = ScrollController(keepScrollOffset: false);
-  late final _scrollAnchors = BookScrollAnchors(_queueContentRestore);
+  late final _scrollAnchors = EpubScrollAnchors(_queueContentRestore);
   var _epubHtmlKey = GlobalKey<HtmlWidgetState>();
   int _epubPivot = 0;
   int _epubViewportGeneration = 0;
@@ -120,7 +116,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   final _pageTurnGuide = InkPageTurnGuideController();
 
   late ReadingDocument _document = widget.document;
-  BookReaderEngine? _engine;
+  EpubReaderEngine? _engine;
   BookChapterContent? _chapter;
   List<BookBookmark> _bookmarks = const [];
   bool _loading = true;
@@ -129,10 +125,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   // Open EPUB with chrome visible by default, matching Markdown reader.
   bool _chromeVisible = true;
   final _chromeVisibleNotifier = ValueNotifier<bool>(true);
-  bool _headerBackdropActive = true;
-  bool _toolbarBackdropActive = true;
-  final _chromeBackdropActive = ValueNotifier<bool>(true);
-  final _overlayTone = ValueNotifier<ReaderOverlayTone?>(null);
+  final _chromeBackdrop = ReaderBackdrop();
   final _positionChanges = ValueNotifier<int>(0);
   final _toolbarProgress = ValueNotifier<int>(0);
   final _toolbarTitle = ValueNotifier<String>('');
@@ -153,7 +146,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   double _bookFraction = 0.0;
 
   bool get _isEpubPagedMode =>
-      _settings.value.readingMode == BookReadingMode.paged;
+      _settings.value.readingMode == EpubReadingMode.paged;
 
   RenderEpubPageClipBox? get _epubClipBox =>
       _epubPageClipKey.currentContext?.findRenderObject()
@@ -357,8 +350,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     _disposeTurnSnapshot();
     _coverTurnAnim.dispose();
     _chromeVisibleNotifier.dispose();
-    _chromeBackdropActive.dispose();
-    _overlayTone.dispose();
+    _chromeBackdrop.dispose();
     _positionChanges.dispose();
     _settings.removeListener(_onSettingsChanged);
     _engine?.dispose();
@@ -572,15 +564,6 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   bool get _isChinese => Localizations.localeOf(context).languageCode == 'zh';
 
-  void _updateChromeBackdrop({bool? header, bool? toolbar}) {
-    if (header != null) _headerBackdropActive = header;
-    if (toolbar != null) _toolbarBackdropActive = toolbar;
-    final active = _headerBackdropActive || _toolbarBackdropActive;
-    if (_chromeBackdropActive.value != active) {
-      _chromeBackdropActive.value = active;
-    }
-  }
-
   Future<void> _bootstrap() async {
     try {
       final hasStorageRecord =
@@ -593,7 +576,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                   widget.initialIndex,
                   null,
                 ))
-              : _readBookOpeningData(_document));
+              : _readEpubOpeningData(_document));
       final progressFuture = ReadingProgressService.instance.read(
         _document.id,
         reuseRecent: true,
@@ -606,16 +589,16 @@ class _BookReaderPageState extends State<BookReaderPage>
 
       final ((bytes, savedIndex, epubPath), _) = await (
         dataFuture,
-        BookReaderPreferences.instance.load(),
+        EpubReaderPreferences.instance.load(),
       ).wait;
       final storage = MoyueStorageService.instance;
       final engine = epubPath != null
-          ? BookReaderEngine.openLocalEpub(
+          ? EpubReaderEngine.openLocalEpub(
               savedIndex!,
               epubPath,
               cache: storage.readerCache,
             )
-          : await BookReaderEngine.open(
+          : await EpubReaderEngine.open(
               document: _document,
               rawBytes: bytes!,
               existingIndex: widget.initialIndex ?? savedIndex,
@@ -900,7 +883,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       final id = _decodeEpubAnchor(url.substring('moyue-footnote://'.length));
       final note = chapter.footnotes[id];
       if (note != null) {
-        unawaited(showBookFootnoteCard(context: context, footnote: note));
+        unawaited(showEpubFootnoteCard(context: context, footnote: note));
       }
       return true;
     }
@@ -1084,7 +1067,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   void _applyInChapterScrub(double chapterFraction, {required int direction}) {
     final engine = _engine;
     if (engine == null || _chapter == null) return;
-    final isPaged = _settings.value.readingMode == BookReadingMode.paged;
+    final isPaged = _settings.value.readingMode == EpubReadingMode.paged;
     if (isPaged && _scrollController.hasClients) {
       final scroll = _scrollController.position;
       if (_effectiveMaxScrollExtent(scroll) > scroll.minScrollExtent &&
@@ -1157,7 +1140,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     final chapterDir = located.chapterIndex == prevChapter
         ? (_scrubMotionDirection == 0 ? 1 : _scrubMotionDirection)
         : (located.chapterIndex > prevChapter ? 1 : -1);
-    final isVertical = _settings.value.readingMode != BookReadingMode.paged;
+    final isVertical = _settings.value.readingMode != EpubReadingMode.paged;
     _scrubInFlight = true;
     _scrubThrottleTimer?.cancel();
     _scrubThrottleTimer = Timer(const Duration(milliseconds: 48), () {
@@ -1203,7 +1186,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (engine == null) return;
     _recordJumpOrigin();
     final located = engine.index.locateFraction(value);
-    final isPaged = _settings.value.readingMode == BookReadingMode.paged;
+    final isPaged = _settings.value.readingMode == EpubReadingMode.paged;
     final sameChapterScroll =
         !isPaged &&
         located.chapterIndex == _chapterIndex &&
@@ -1930,11 +1913,6 @@ class _BookReaderPageState extends State<BookReaderPage>
     });
   }
 
-  void _updateOverlayTone(ReaderOverlayTone tone) {
-    if (!mounted || _overlayTone.value == tone) return;
-    _overlayTone.value = tone;
-  }
-
   Future<void> _turnPreviousPage() async {
     _pinnedContent = null;
     final engine = _engine;
@@ -2146,7 +2124,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   Future<void> _openTocSheet() async {
     final engine = _engine;
     if (engine == null) return;
-    final selection = await showBookTocAndBookmarksSheet(
+    final selection = await showEpubTocAndBookmarksSheet(
       context: context,
       index: engine.index,
       currentChapterIndex: _chapterIndex,
@@ -2169,12 +2147,12 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (!mounted || selection == null) return;
     _recordJumpOrigin();
     switch (selection) {
-      case BookTocSelection(:final entry):
+      case EpubTocSelection(:final entry):
         await _openChapter(
           entry.chapterIndex,
           epubAnchor: _decodeEpubAnchor(entry.anchor),
         );
-      case BookBookmarkSelection(:final bookmark):
+      case EpubBookmarkSelection(:final bookmark):
         await _openChapter(
           bookmark.chapterIndex,
           initialFraction: (bookmark.charOffset / 10000.0).clamp(0.0, 1.0),
@@ -2184,16 +2162,16 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   Future<void> _openTypographySheet() async {
-    await showBookTypographySheet(
+    await showEpubTypographySheet(
       context: context,
       settingsListenable: _settings,
       onSettingsChanged: (next) =>
-          unawaited(BookReaderPreferences.instance.update(next)),
+          unawaited(EpubReaderPreferences.instance.update(next)),
     );
   }
 
-  Future<void> _openBookDetails() async {
-    final action = await showBookDetailsSheet(
+  Future<void> _openEpubDetails() async {
+    final action = await showEpubDetailsSheet(
       context: context,
       document: _document,
       index: _engine?.index,
@@ -2202,32 +2180,21 @@ class _BookReaderPageState extends State<BookReaderPage>
     );
     if (!mounted || action == null) return;
     switch (action) {
-      case BookDetailsAction.rename:
-        await _renameCurrentBook();
-      case BookDetailsAction.exportOriginal:
+      case EpubDetailsAction.rename:
+        await _renameCurrentDocument();
+      case EpubDetailsAction.exportOriginal:
         await _exportOriginal();
     }
   }
 
-  Future<void> _renameCurrentBook() async {
+  Future<void> _renameCurrentDocument() async {
     if (_document.folderId == null) return;
-    final nextName = await showRenameDocumentDialog(
+    final renamed = await renameReadingDocument(
       context,
-      initialValue: _document.title,
+      _document,
+      rename: widget.onRenameDocument,
     );
-    if (!mounted || nextName == null || nextName == _document.title) return;
-    try {
-      final renameFn =
-          widget.onRenameDocument ??
-          MoyueStorageService.instance.renameDocument;
-      final renamed = await renameFn(_document, nextName);
-      if (mounted) setState(() => _document = renamed);
-    } on Object catch (error, stack) {
-      logMoyueFailure('Rename book', error, stack);
-      if (mounted) {
-        showMoyueSnackBar(context, documentFailureMessage(context, error));
-      }
-    }
+    if (mounted && renamed != null) setState(() => _document = renamed);
   }
 
   Future<void> _exportOriginal() async {
@@ -2259,7 +2226,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     final chapterTitle = engine.index.spine[located.chapterIndex].title;
     // For single-chapter multi-page books, also show the target page preview!
     if (engine.chapterCount == 1 &&
-        _settings.value.readingMode == BookReadingMode.paged) {
+        _settings.value.readingMode == EpubReadingMode.paged) {
       final totalPages = math.max(1, _epubTotalPages);
       if (totalPages > 1) {
         final targetPage = (fraction.clamp(0.0, 1.0) * (totalPages - 1))
@@ -2280,7 +2247,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     final settings = _settings.value;
     // Allow left/right tap paging even when the floating toolbars are open,
     // while enforcing edge dead zones and tap crispness to prevent accidental turns.
-    if (settings.readingMode == BookReadingMode.paged &&
+    if (settings.readingMode == EpubReadingMode.paged &&
         settings.tapToTurnPage) {
       final validTap =
           _lastTapDuration <= _tapMaxDuration &&
@@ -2363,7 +2330,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     final canCoverDrag =
         !_loading &&
         _error == null &&
-        settings.readingMode == BookReadingMode.paged;
+        settings.readingMode == EpubReadingMode.paged;
     final isDark = theme.brightness == Brightness.dark;
 
     final pageSurface = RepaintBoundary(
@@ -2755,7 +2722,7 @@ class _BookReaderPageState extends State<BookReaderPage>
             topLeadingXRatio: topLeadingXRatio,
             topActionXRatio: topActionXRatio,
             bottomSlotXRatios: const [0.16, 0.39, 0.61, 0.84],
-            onChanged: _updateOverlayTone,
+            onChanged: updateOverlayTone,
             child: readerViewportStack,
           );
 
@@ -2774,13 +2741,13 @@ class _BookReaderPageState extends State<BookReaderPage>
               duration: chromeShowDuration,
               reverseDuration: chromeHideDuration,
               onBackdropNeededChanged: (needed) =>
-                  _updateChromeBackdrop(header: needed),
+                  _chromeBackdrop.update(header: needed),
               child: SafeArea(
                 bottom: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                   child: ValueListenableBuilder<ReaderOverlayTone?>(
-                    valueListenable: _overlayTone,
+                    valueListenable: overlayTone,
                     builder: (context, tone, _) {
                       final titleFg = moyueGlassForeground(
                         context,
@@ -2792,7 +2759,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                         onBack: () => moyuePopCurrentRoute(context),
                         onTitleTap: _document.folderId == null
                             ? null
-                            : _renameCurrentBook,
+                            : _renameCurrentDocument,
                         foregroundColor: titleFg,
                         leadingForegroundColor: moyueGlassForeground(
                           context,
@@ -2817,11 +2784,11 @@ class _BookReaderPageState extends State<BookReaderPage>
               duration: chromeShowDuration,
               reverseDuration: chromeHideDuration,
               onBackdropNeededChanged: (needed) =>
-                  _updateChromeBackdrop(toolbar: needed),
+                  _chromeBackdrop.update(toolbar: needed),
               child: ListenableBuilder(
-                listenable: _overlayTone,
+                listenable: overlayTone,
                 builder: (context, _) {
-                  final tone = _overlayTone.value;
+                  final tone = overlayTone.value;
                   final progressFg = inkMode
                       ? colors.onSurface
                       : moyueGlassForeground(
@@ -2845,7 +2812,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _BookFloatingSurface(
+                      _EpubFloatingSurface(
                         inkMode: inkMode,
                         borderRadius: inkMode ? 4 : 20,
                         padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
@@ -3239,7 +3206,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                               label: zh ? '更多' : 'More',
                               semanticLabel: zh ? '更多' : 'More',
                               foregroundColor: dockSlotFg(3),
-                              onPressed: _openBookDetails,
+                              onPressed: _openEpubDetails,
                             ),
                           ];
                           return MoyueGlassActionGroup(
@@ -3265,7 +3232,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     );
 
     final body = ValueListenableBuilder<bool>(
-      valueListenable: _chromeBackdropActive,
+      valueListenable: _chromeBackdrop,
       child: readerBackdrop,
       builder: (context, backdropActive, backdrop) =>
           GlassBackdropGroup.hoisted(
@@ -3294,14 +3261,14 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   Widget _buildReaderContent({
-    required BookReaderSettings settings,
+    required EpubReaderSettings settings,
     required TextStyle bodyStyle,
     required TextStyle titleStyle,
   }) {
     final chapter = _chapter;
     if (chapter == null) return const SizedBox.shrink();
 
-    final isPaged = settings.readingMode == BookReadingMode.paged;
+    final isPaged = settings.readingMode == EpubReadingMode.paged;
     final sections = chapter.epubSections;
     final pivot = _epubPivot;
     const center = ValueKey('epub-center');
@@ -3324,7 +3291,7 @@ class _BookReaderPageState extends State<BookReaderPage>
           renderMode: section == null
               ? RenderMode.sliverList
               : RenderMode.column,
-          factoryBuilder: () => BookEpubPositionFactory(
+          factoryBuilder: () => EpubPositionFactory(
             _scrollAnchors,
             (id) => _chapter?.epubPositionIds.contains(id) ?? false,
           ),
@@ -3365,7 +3332,7 @@ class _BookReaderPageState extends State<BookReaderPage>
             final height = double.tryParse(element.attributes['height'] ?? '');
             final ratio = (width ?? 0) / (height ?? 0);
             // Custom widgets bypass the HTML factory's buildImage hook.
-            return BookScrollMarker(
+            return EpubScrollMarker(
               anchors: _scrollAnchors,
               blockId: element.id,
               isImage: true,
@@ -3462,8 +3429,8 @@ class _BookReaderPageState extends State<BookReaderPage>
     );
   }
 
-  String _pageIndicatorText(BookReaderSettings settings) {
-    if (settings.readingMode == BookReadingMode.scroll) {
+  String _pageIndicatorText(EpubReaderSettings settings) {
+    if (settings.readingMode == EpubReadingMode.scroll) {
       return _isChinese ? '上下滚动' : 'Scroll';
     }
     return '${_epubPageIndex + 1} / $_epubTotalPages';
@@ -3581,7 +3548,7 @@ class _EpubInlineImage extends StatelessWidget {
   final String archivePath;
   final double? placeholderRatio;
   final double? maxHeight;
-  final BookReaderEngine engine;
+  final EpubReaderEngine engine;
   final ReaderImageSessionCache cache;
 
   @override
@@ -3613,8 +3580,8 @@ class _EpubInlineImage extends StatelessWidget {
   }
 }
 
-class _BookFloatingSurface extends StatelessWidget {
-  const _BookFloatingSurface({
+class _EpubFloatingSurface extends StatelessWidget {
+  const _EpubFloatingSurface({
     required this.inkMode,
     required this.borderRadius,
     required this.padding,

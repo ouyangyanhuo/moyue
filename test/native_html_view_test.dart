@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/parser.dart' as html_parser;
-import 'package:moyue_application/features/reader/native_html_view.dart';
-import 'package:moyue_application/features/reader/webview_html_view.dart';
+import 'package:moyue_application/features/reader/document/native_html_view.dart';
+import 'package:moyue_application/features/reader/document/webview_html_view.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
 

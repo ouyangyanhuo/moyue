@@ -5,12 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
-import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/webview_media_server.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
-import 'package:moyue_application/features/reader/webview_reading_progress.dart';
+import 'package:moyue_application/features/reader/document/webview_reading_progress.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 

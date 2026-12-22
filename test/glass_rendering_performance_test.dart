@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -123,8 +123,8 @@ void main() {
       await tester.pumpAndSettle();
       final upper = _route(
         editor
-            ? MarkdownEditorPage(document: doc)
-            : ReaderDetailPage(document: doc),
+            ? DocumentEditorPage(document: doc)
+            : DocumentReaderPage(document: doc),
       );
       navigator.currentState!.push(upper);
       await tester.pumpAndSettle();

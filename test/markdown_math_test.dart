@@ -5,9 +5,9 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
-import 'package:moyue_application/features/reader/markdown_math.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/document/chunked_markdown_view.dart';
+import 'package:moyue_application/features/reader/document/markdown_math.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -27,7 +27,7 @@ void main() {
       DisplayPreferencesScope(
         controller: display,
         child: MaterialApp(
-          home: ReaderDetailPage(
+          home: DocumentReaderPage(
             document: ReadingDocument(
               id: 'repeat-math-missing-image',
               title: '公式与缺失图片',
@@ -163,7 +163,7 @@ $$
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pumpAndSettle();
 
@@ -192,7 +192,7 @@ $$
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pumpAndSettle();
 
@@ -250,7 +250,7 @@ $$
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pumpAndSettle();
 
@@ -304,7 +304,7 @@ $$
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pumpAndSettle();
     await tester.drag(
@@ -410,7 +410,7 @@ $$
     );
 
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pumpAndSettle();
 

@@ -8,8 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
-import 'package:moyue_application/features/reader/native_html_view.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/document/native_html_view.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
 import 'package:moyue_application/services/package_archive_codec.dart';
@@ -231,7 +231,7 @@ void main() {
     for (final content in ['# Heading\n\nText', 'No headings']) {
       await tester.pumpWidget(
         MaterialApp(
-          home: ReaderDetailPage(
+          home: DocumentReaderPage(
             key: ValueKey(content),
             document: ReadingDocument(
               id: content,
@@ -249,7 +249,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<Markdown>(find.byType(Markdown)), same(markdown));
       if (content.startsWith('#')) {
-        Navigator.of(tester.element(find.byType(ReaderDetailPage))).pop();
+        Navigator.of(tester.element(find.byType(DocumentReaderPage))).pop();
       } else {
         await tester.tapAt(const Offset(400, 300));
       }
@@ -263,7 +263,7 @@ void main() {
   testWidgets('长篇目录在后台读取并在连续点按时只打开一个菜单', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: ReaderDetailPage(
+        home: DocumentReaderPage(
           document: ReadingDocument(
             id: 'long-contents',
             title: '长文',

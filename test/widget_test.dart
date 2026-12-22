@@ -9,11 +9,11 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/app/moyue_app.dart';
-import 'package:moyue_application/features/reader/library_page.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
-import 'package:moyue_application/features/reader/native_html_view.dart';
-import 'package:moyue_application/features/reader/webview_html_view.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
+import 'package:moyue_application/features/library/library_page.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
+import 'package:moyue_application/features/reader/document/native_html_view.dart';
+import 'package:moyue_application/features/reader/document/webview_html_view.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
 import 'package:moyue_application/features/rss/rss_page.dart';
 import 'package:moyue_application/features/settings/settings_page.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -286,7 +286,7 @@ void main() {
         controller: display,
         child: const MaterialApp(
           restorationScopeId: 'test_app',
-          home: MarkdownEditorPage(),
+          home: DocumentEditorPage(),
         ),
       ),
     );
@@ -305,7 +305,7 @@ void main() {
     final store = _RecordingEditorStorage();
     await tester.pumpWidget(MaterialApp(
       restorationScopeId: 'restore_saved_draft',
-      home: MarkdownEditorPage(storage: store),
+      home: DocumentEditorPage(storage: store),
     ));
     final body = find.byType(TextField).last;
     await tester.enterText(body, '**一个标题**');
@@ -422,7 +422,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: const MaterialApp(home: MarkdownEditorPage()),
+        child: const MaterialApp(home: DocumentEditorPage()),
       ),
     );
     await tester.pump();
@@ -524,7 +524,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: const MaterialApp(home: MarkdownEditorPage()),
+        child: const MaterialApp(home: DocumentEditorPage()),
       ),
     );
     await tester.pump(const Duration(milliseconds: 550));
@@ -570,7 +570,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: const MaterialApp(home: MarkdownEditorPage()),
+        child: const MaterialApp(home: DocumentEditorPage()),
       ),
     );
     await tester.pump();
@@ -637,7 +637,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(home: MarkdownEditorPage(document: document)),
+        child: MaterialApp(home: DocumentEditorPage(document: document)),
       ),
     );
     await tester.pump();
@@ -905,7 +905,7 @@ void main() {
     await tester.tap(find.text('新建 Markdown'));
     await tester.pumpAndSettle();
     // 文件夹内新建 Markdown 与首页统一：直接打开空白编辑器，不先弹文件名输入框
-    expect(find.byType(MarkdownEditorPage), findsOneWidget);
+    expect(find.byType(DocumentEditorPage), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('返回').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('资料夹'));
@@ -1267,7 +1267,7 @@ void main() {
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pump();
 
@@ -1423,7 +1423,7 @@ void main() {
     // 4. 不可编辑的 HTML 文档自动使用状态 A（不渲染禁用编辑按钮）
     await tester.pumpWidget(
       MaterialApp(
-        home: ReaderDetailPage(
+        home: DocumentReaderPage(
           document: ReadingDocument(
             id: 'readonly-html',
             title: '网页文档',
@@ -1448,7 +1448,7 @@ void main() {
     // 5. 只读 Markdown（readOnly: true）同样使用状态 A
     await tester.pumpWidget(
       MaterialApp(
-        home: ReaderDetailPage(
+        home: DocumentReaderPage(
           readOnly: true,
           document: ReadingDocument(
             id: 'readonly-md',
@@ -1485,7 +1485,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(home: ReaderDetailPage(document: document)),
+        child: MaterialApp(home: DocumentReaderPage(document: document)),
       ),
     );
     await tester.pump();
@@ -1638,7 +1638,7 @@ void main() {
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -1658,7 +1658,7 @@ void main() {
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('目录'));
@@ -1688,7 +1688,7 @@ void main() {
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pump();
 
@@ -1719,7 +1719,7 @@ void main() {
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('分享文档'));
@@ -1749,7 +1749,7 @@ void main() {
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pump();
 
@@ -1795,7 +1795,7 @@ void main() {
       updatedAt: DateTime(2026),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ReaderDetailPage(document: document)),
+      MaterialApp(home: DocumentReaderPage(document: document)),
     );
     await tester.pump();
 
@@ -2047,7 +2047,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(home: ReaderDetailPage(document: document)),
+        child: MaterialApp(home: DocumentReaderPage(document: document)),
       ),
     );
     await tester.pump();
@@ -2395,7 +2395,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: const MaterialApp(home: MarkdownEditorPage()),
+        child: const MaterialApp(home: DocumentEditorPage()),
       ),
     );
     await tester.pumpAndSettle();
@@ -2446,7 +2446,7 @@ void main() {
                     poppedWith =
                         await Navigator.of(context).push<ReadingDocument?>(
                           MaterialPageRoute(
-                            builder: (_) => const MarkdownEditorPage(),
+                            builder: (_) => const DocumentEditorPage(),
                           ),
                         ) ??
                         'discarded';
@@ -2469,7 +2469,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('返回'));
     await tester.pumpAndSettle();
-    expect(find.byType(MarkdownEditorPage), findsNothing);
+    expect(find.byType(DocumentEditorPage), findsNothing);
     expect(find.text('请先填写文稿标题'), findsNothing);
     expect(poppedWith, 'discarded');
 
@@ -2488,7 +2488,7 @@ void main() {
                         await Navigator.of(context).push<ReadingDocument?>(
                           MaterialPageRoute(
                             builder: (_) =>
-                                MarkdownEditorPage(storage: draftStore),
+                                DocumentEditorPage(storage: draftStore),
                           ),
                         ) ??
                         'discarded';
@@ -2515,7 +2515,7 @@ void main() {
     expect(find.text('草稿已进入恢复队列'), findsNothing);
     await tester.tap(find.bySemanticsLabel('返回'));
     await tester.pumpAndSettle();
-    expect(find.byType(MarkdownEditorPage), findsNothing);
+    expect(find.byType(DocumentEditorPage), findsNothing);
     expect(find.text('请先填写文稿标题'), findsNothing);
     expect(poppedWith, 'discarded');
     expect(draftStore.deletedIds, equals(draftStore.savedIds));
@@ -2527,7 +2527,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('返回'));
     await tester.pumpAndSettle();
-    expect(find.byType(MarkdownEditorPage), findsNothing);
+    expect(find.byType(DocumentEditorPage), findsNothing);
     expect((poppedWith as ReadingDocument).title, '真正写的正文内容');
     expect((poppedWith as ReadingDocument).content, '真正写的正文内容');
   });
@@ -2587,7 +2587,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('新建 Markdown'));
     await tester.pumpAndSettle();
-    expect(find.byType(MarkdownEditorPage), findsOneWidget);
+    expect(find.byType(DocumentEditorPage), findsOneWidget);
   });
 
   testWidgets('首页与文件夹页拖动文件或文件夹到删除区会弹出删除确认框', (tester) async {

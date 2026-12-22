@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:moyue_application/native/html_sections.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum BookReadingMode { paged, scroll }
+enum EpubReadingMode { paged, scroll }
 
 @immutable
 class BookTocEntry {
@@ -397,9 +397,9 @@ class BookBookmark {
 }
 
 @immutable
-class BookReaderSettings {
-  const BookReaderSettings({
-    this.readingMode = BookReadingMode.paged,
+class EpubReaderSettings {
+  const EpubReaderSettings({
+    this.readingMode = EpubReadingMode.paged,
     this.fontSize = 17.0,
     this.lineHeight = 1.82,
     this.horizontalPadding = 22.0,
@@ -408,7 +408,7 @@ class BookReaderSettings {
     this.tapToTurnPage = true,
   });
 
-  final BookReadingMode readingMode;
+  final EpubReadingMode readingMode;
   final double fontSize;
   final double lineHeight;
   final double horizontalPadding;
@@ -416,15 +416,15 @@ class BookReaderSettings {
   final bool showHeaderFooter;
   final bool tapToTurnPage;
 
-  BookReaderSettings copyWith({
-    BookReadingMode? readingMode,
+  EpubReaderSettings copyWith({
+    EpubReadingMode? readingMode,
     double? fontSize,
     double? lineHeight,
     double? horizontalPadding,
     bool? firstLineIndent,
     bool? showHeaderFooter,
     bool? tapToTurnPage,
-  }) => BookReaderSettings(
+  }) => EpubReaderSettings(
     readingMode: readingMode ?? this.readingMode,
     fontSize: fontSize ?? this.fontSize,
     lineHeight: lineHeight ?? this.lineHeight,
@@ -436,7 +436,7 @@ class BookReaderSettings {
 
   @override
   bool operator ==(Object other) =>
-      other is BookReaderSettings &&
+      other is EpubReaderSettings &&
       other.readingMode == readingMode &&
       other.fontSize == fontSize &&
       other.lineHeight == lineHeight &&
@@ -457,20 +457,20 @@ class BookReaderSettings {
   );
 }
 
-class BookReaderPreferences {
-  BookReaderPreferences._();
-  static final instance = BookReaderPreferences._();
+class EpubReaderPreferences {
+  EpubReaderPreferences._();
+  static final instance = EpubReaderPreferences._();
 
   static const _storageKey = 'reader.book.settings.v1';
   SharedPreferencesAsync get _store => SharedPreferencesAsync();
-  final ValueNotifier<BookReaderSettings> notifier = ValueNotifier(
-    const BookReaderSettings(),
+  final ValueNotifier<EpubReaderSettings> notifier = ValueNotifier(
+    const EpubReaderSettings(),
   );
   bool _loaded = false;
 
-  BookReaderSettings get current => notifier.value;
+  EpubReaderSettings get current => notifier.value;
 
-  Future<BookReaderSettings> load() async {
+  Future<EpubReaderSettings> load() async {
     if (_loaded) return notifier.value;
     try {
       final raw = await _store.getString(_storageKey);
@@ -478,8 +478,8 @@ class BookReaderPreferences {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
           final mode = decoded['mode'] == 'scroll'
-              ? BookReadingMode.scroll
-              : BookReadingMode.paged;
+              ? EpubReadingMode.scroll
+              : EpubReadingMode.paged;
           final fontSize = ((decoded['fontSize'] as num?)?.toDouble() ?? 17.0)
               .clamp(13.0, 26.0);
           final lineHeight =
@@ -501,7 +501,7 @@ class BookReaderPreferences {
           final tapToTurnPage = decoded['tapToTurnPage'] is bool
               ? decoded['tapToTurnPage'] as bool
               : true;
-          notifier.value = BookReaderSettings(
+          notifier.value = EpubReaderSettings(
             readingMode: mode,
             fontSize: fontSize,
             lineHeight: lineHeight,
@@ -519,7 +519,7 @@ class BookReaderPreferences {
     return notifier.value;
   }
 
-  Future<void> update(BookReaderSettings next) async {
+  Future<void> update(EpubReaderSettings next) async {
     notifier.value = next;
     _loaded = true;
     try {

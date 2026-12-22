@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart' show compute;
-import 'package:moyue_application/features/reader/markdown_chunker.dart';
+import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
 
 final _recent = <String, ({MarkdownChunkDocument document, int characters})>{};
 final _pending = <String, Future<MarkdownChunkDocument>>{};

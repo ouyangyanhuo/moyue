@@ -14,16 +14,17 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/empty_collection.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
-import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
-import 'package:moyue_application/features/book/book_reader_page.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
-import 'package:moyue_application/features/reader/move_destination_sheet.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
+import 'package:moyue_application/features/reader/epub/epub_reader_page.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
+import 'package:moyue_application/features/library/move_destination_sheet.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
@@ -40,6 +41,14 @@ import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
+
+Route<void> _libraryReaderRoute(
+  BuildContext context,
+  ReadingDocument document, {
+  Object? titleHeroTag,
+}) => document.kind == DocumentKind.epub
+    ? epubReaderRoute(context, document, titleHeroTag: titleHeroTag)
+    : documentReaderRoute(context, document, titleHeroTag: titleHeroTag);
 
 enum _FolderDropZone { before, inside, after }
 
@@ -173,13 +182,7 @@ Future<void> _pickAndImport(
     // Folder pages already reload from the storage notification; multi-file
     // imports stay on the list so the user sees all imported items and toast.
     if (folder != null || singleImported == null) return;
-    unawaited(
-      Navigator.of(context).push<void>(
-        singleImported.kind.usesBookReader
-            ? bookReaderRoute(context, singleImported)
-            : readerDetailRoute(context, singleImported),
-      ),
-    );
+    unawaited(Navigator.of(context).push(_libraryReaderRoute(context, singleImported)));
   } on Object catch (error, stack) {
     logMoyueFailure('Import document', error, stack);
     if (context.mounted) {
@@ -336,6 +339,74 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     });
   }
 
+  // 只有外层处理长按，避免列表项与拖拽手势竞争。拖动开始时再读取选区。
+  Widget _draggableRow<P extends Object>({
+    required P Function() dragData,
+    required Set<String> selection,
+    required String id,
+    required bool dimmed,
+    required VoidCallback onOpen,
+    required Widget Function(bool feedback, VoidCallback onTap) buildRow,
+  }) {
+    final count = _selectionCount + (selection.contains(id) ? 0 : 1);
+    final row = buildRow(false, () {
+      if (_selecting) {
+        _toggleSelection(selection, id);
+      } else {
+        onOpen();
+      }
+    });
+    return _DeferredLongPressDraggable<P>(
+      buildData: dragData,
+      onDragStartOffset: (offset) => _dragStartOffsetY = offset.dy,
+      onDragStarted: () => _selectForDrag(selection, id),
+      onDragUpdate: _handleDragUpdate,
+      onDragEnd: (_) => _finishDrag(),
+      onDragCompleted: _finishDrag,
+      onDraggableCanceled: (_, _) => _finishDrag(),
+      feedback: _DragFeedbackScale(
+        child: _DragFeedbackStack(
+          count: count,
+          child: SizedBox(
+            width: MediaQuery.sizeOf(context).width - 32,
+            child: buildRow(true, () {}),
+          ),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.35, child: row),
+      child: Opacity(opacity: dimmed ? 0.35 : 1, child: row),
+    );
+  }
+
+  Widget _folderTile<P extends Object>({
+    required String id,
+    required String name,
+    required int docCount,
+    required DateTime? latestUpdatedAt,
+    required Object titleHeroTag,
+    required bool dimmed,
+    required bool dropTarget,
+    required P Function() dragData,
+    required VoidCallback onOpen,
+  }) => _draggableRow(
+    dragData: dragData,
+    selection: _selectedFolderKeys,
+    id: id,
+    dimmed: dimmed,
+    onOpen: onOpen,
+    buildRow: (feedback, onTap) => _LibraryFolderRow(
+      title: name,
+      docCount: docCount,
+      latestUpdatedAt: latestUpdatedAt,
+      titleHeroTag: feedback ? null : titleHeroTag,
+      selected: feedback || _selectedFolderKeys.contains(id),
+      selecting: feedback || _selecting,
+      elevated: feedback,
+      dropTarget: !feedback && dropTarget,
+      onTap: onTap,
+    ),
+  );
+
   Widget _documentTile<P extends Object>(
     BuildContext context, {
     required ReadingDocument document,
@@ -345,36 +416,25 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     required bool Function(P) canAcceptDoc,
     required Future<void> Function(P, bool) reorder,
   }) {
-    final selected = _selectedIds.contains(document.id);
     final dimmed = _dragging && _activeDragDocumentIds.contains(document.id);
-    final draggableDoc = _DraggableDocumentTile<P>(
-      document: document,
-      titleHeroTag: docHeroTag,
-      progress: _progress.watch(document.id),
+    final progress = _progress.watch(document.id);
+    final draggableDoc = _draggableRow(
       dragData: dragData,
-      selected: selected,
-      selecting: _selecting,
+      selection: _selectedIds,
+      id: document.id,
       dimmed: dimmed,
-      feedbackCount: selected ? _selectionCount : _selectionCount + 1,
-      onDragStarted: () => _selectForDrag(_selectedIds, document.id),
-      onDragStartOffset: (offset) => _dragStartOffsetY = offset.dy,
-      onDragUpdate: _handleDragUpdate,
-      onDragEnd: _finishDrag,
-      onTap: () {
-        if (_selecting) {
-          _toggleSelection(_selectedIds, document.id);
-        } else {
-          Navigator.of(context).push(
-            document.kind.usesBookReader
-                ? bookReaderRoute(context, document, titleHeroTag: docHeroTag)
-                : readerDetailRoute(
-                    context,
-                    document,
-                    titleHeroTag: docHeroTag,
-                  ),
-          );
-        }
-      },
+      onOpen: () => Navigator.of(context).push(
+        _libraryReaderRoute(context, document, titleHeroTag: docHeroTag),
+      ),
+      buildRow: (feedback, onTap) => _DocumentTile(
+        document: document,
+        progress: progress,
+        titleHeroTag: feedback ? null : docHeroTag,
+        onTap: onTap,
+        selected: feedback || _selectedIds.contains(document.id),
+        selecting: feedback || _selecting,
+        elevated: feedback,
+      ),
     );
     return Builder(
       builder: (rowContext) => DragTarget<P>(
@@ -1127,13 +1187,7 @@ class LibraryPageState extends State<LibraryPage>
               opacity: _initialReveal,
               sliver: SliverFillRemaining(
                 hasScrollBody: false,
-                child: _EmptyLibrary(
-                  hasQuery: query.isNotEmpty,
-                  creatingSample: _creatingSample,
-                  onOpenSample: _openSampleDocument,
-                  onCreate: createMarkdown,
-                  onImport: _importDocument,
-                ),
+                child: _emptyLibrary(query.isNotEmpty),
               ),
             )
           else
@@ -1179,12 +1233,8 @@ class LibraryPageState extends State<LibraryPage>
                   final canReorder = query.isEmpty;
                   if (index < filteredFolders.length) {
                     final folder = filteredFolders[index];
-                    final selected = _selectedFolderKeys.contains(folder.id);
                     final dimmed =
                         _dragging && _activeDragFolderKeys.contains(folder.id);
-                    final feedbackCount = selected
-                        ? _selectionCount
-                        : (_selecting ? _selectionCount + 1 : 1);
                     final folderHeroTag = 'folder-title:root:${folder.id}';
                     bool canAcceptFolder(_LibraryMovePayload data) =>
                         !data.folders.any((item) => item.id == folder.id) &&
@@ -1261,44 +1311,28 @@ class LibraryPageState extends State<LibraryPage>
                                   swell: dropInside,
                                   showTopLine: zone == _FolderDropZone.before,
                                   showBottomLine: zone == _FolderDropZone.after,
-                                  child: _DraggableFolderTile(
-                                    folder: folder,
+                                  child: _folderTile(
+                                    id: folder.id,
+                                    name: folder.name,
+                                    docCount: folder.documents.length,
+                                    latestUpdatedAt: _latestDocumentTime(folder.documents),
                                     titleHeroTag: folderHeroTag,
                                     dragData: () =>
                                         _dragSelection(folder: folder),
-                                    selected: selected,
-                                    selecting: _selecting,
                                     dimmed: dimmed,
-                                    feedbackCount: feedbackCount,
                                     dropTarget: dropInside,
-                                    onDragStarted: () =>
-                                        _selectForDrag(
-                                          _selectedFolderKeys,
-                                          folder.id,
-                                        ),
-                                    onDragStartOffset: (offset) =>
-                                        _dragStartOffsetY = offset.dy,
-                                    onDragUpdate: _handleDragUpdate,
-                                    onDragEnd: _finishDrag,
-                                    onTap: () {
-                                      if (_selecting) {
-                                        _toggleSelection(
-                                          _selectedFolderKeys,
-                                          folder.id,
-                                        );
-                                      } else {
-                                        Navigator.of(context).push(
-                                          moyuePageRoute<void>(
-                                            context: context,
-                                            builder: (_) => _FolderPage(
-                                              folder: folder,
-                                              initialDestinations:
-                                                  _currentFolders,
-                                              titleHeroTag: folderHeroTag,
-                                            ),
+                                    onOpen: () {
+                                      Navigator.of(context).push(
+                                        moyuePageRoute<void>(
+                                          context: context,
+                                          builder: (_) => _FolderPage(
+                                            folder: folder,
+                                            initialDestinations:
+                                                _currentFolders,
+                                            titleHeroTag: folderHeroTag,
                                           ),
-                                        );
-                                      }
+                                        ),
+                                      );
                                     },
                                   ),
                                 );
@@ -1541,7 +1575,6 @@ class LibraryPageState extends State<LibraryPage>
 
   Future<void> _renameSelected() async {
     if (_selectionCount != 1) return;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
     if (_selectedFolderKeys.length == 1) {
       final folderId = _selectedFolderKeys.first;
       final folder = _currentFolders.where((f) => f.id == folderId).firstOrNull;
@@ -1581,32 +1614,8 @@ class LibraryPageState extends State<LibraryPage>
       final docId = _selectedIds.first;
       final doc = _currentDocuments.where((d) => d.id == docId).firstOrNull;
       if (doc == null) return;
-      final nextName = await showRenameDocumentDialog(
-        context,
-        title: zh ? '重命名文件' : 'Rename file',
-        saveLabel: context.l10n.save,
-        cancelLabel: context.l10n.cancel,
-        initialValue: doc.title,
-        hintText: zh ? '文件名称' : 'File name',
-      );
-      if (nextName == null || nextName == doc.title || !mounted) return;
-      try {
-        await MoyueStorageService.instance.renameDocument(doc, nextName);
-        if (mounted) {
-          setState(() {
-            _selectedIds.clear();
-          });
-        }
-      } on Object catch (error, stack) {
-        logMoyueFailure('Rename document', error, stack);
-        if (mounted) {
-          await _showNotice(
-            context,
-            zh ? '重命名文件' : 'Rename file',
-            documentFailureMessage(context, error),
-          );
-        }
-      }
+      final renamed = await renameReadingDocument(context, doc, fromLibrary: true);
+      if (mounted && renamed != null) setState(_selectedIds.clear);
     }
   }
 
@@ -1777,7 +1786,7 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   Future<void> createMarkdown() async {
-    Navigator.of(context).restorablePush<ReadingDocument?>(markdownEditorRoute);
+    Navigator.of(context).restorablePush<ReadingDocument?>(documentEditorRoute);
   }
 
   Future<void> _openSampleDocument() async {
@@ -1791,7 +1800,7 @@ class LibraryPageState extends State<LibraryPage>
         kind: DocumentKind.markdown,
       );
       if (!mounted) return;
-      await Navigator.of(context).push(readerDetailRoute(context, document));
+      await Navigator.of(context).push(documentReaderRoute(context, document));
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
@@ -1805,6 +1814,73 @@ class LibraryPageState extends State<LibraryPage>
     } finally {
       if (mounted) setState(() => _creatingSample = false);
     }
+  }
+
+  Widget _emptyLibrary(bool hasQuery) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
+    if (hasQuery) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(22, 32, 22, 120),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.noMatchingDocuments, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              l10n.tryAnotherKeyword,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return buildEmptyCollection(
+      context,
+      title: l10n.noDocuments,
+      description: l10n.emptyLibraryNote,
+      actionKey: const ValueKey('open-sample-document-button'),
+      onPressed: _creatingSample ? null : _openSampleDocument,
+      label: l10n.createSampleDocument,
+      icon: _creatingSample
+          ? const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.menu_book_outlined, size: 18),
+      extraActions: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        children: [
+          TextButton.icon(
+            onPressed: createMarkdown,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+            ),
+            icon: const Icon(Icons.edit_note_rounded, size: 18),
+            label: Text(l10n.newMarkdown),
+          ),
+          TextButton.icon(
+            onPressed: _importDocument,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+            ),
+            icon: const Icon(Icons.file_open_outlined, size: 18),
+            label: Text(l10n.importFile),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _importDocument() => _pickAndImport(context, _importToastOwner);
@@ -1824,46 +1900,52 @@ DateTime? _latestDocumentTime(Iterable<ReadingDocument> documents) {
 /// Keeps a bare folder icon while locking row height to match [_DocumentTile].
 class _LibraryFolderRow extends StatelessWidget {
   const _LibraryFolderRow({
-    required this.icon,
+    required this.docCount,
     required this.title,
-    required this.subtitle,
+    required this.latestUpdatedAt,
     required this.selected,
     required this.onTap,
-    this.onLongPress,
     this.selecting = false,
     this.dropTarget = false,
     this.elevated = false,
     this.titleHeroTag,
   });
 
-  final Widget icon;
+  final int docCount;
   final String title;
-  final String subtitle;
+  final DateTime? latestUpdatedAt;
   final bool selected;
   final bool selecting;
   final bool dropTarget;
   final bool elevated;
   final Object? titleHeroTag;
   final VoidCallback onTap;
-  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final showMark = selecting || selected;
+    final emphasized = dropTarget || selected;
+    final subtitle = [
+      context.l10n.documentCount(docCount),
+      if (latestUpdatedAt != null) _formatDocumentTime(context, latestUpdatedAt!),
+    ].join('  ');
     return PaperSelectableRow(
       selected: selected,
       dropTarget: dropTarget,
       elevated: elevated,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       onTap: onTap,
-      onLongPress: onLongPress,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
         child: Row(
           children: [
-            icon,
+            Icon(
+              emphasized ? Icons.folder_rounded : Icons.folder_outlined,
+              size: 22,
+              color: emphasized ? colors.onSurface : colors.onSurfaceVariant,
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -1912,129 +1994,6 @@ class _LibraryFolderRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _FolderTile extends StatelessWidget {
-  const _FolderTile({
-    required this.folder,
-    required this.selected,
-    required this.onTap,
-    required this.onLongPress,
-    this.selecting = false,
-    this.dropTarget = false,
-    this.elevated = false,
-    this.titleHeroTag,
-  });
-
-  final LibraryFolder folder;
-  final bool selected;
-  final bool selecting;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-  final bool dropTarget;
-  final bool elevated;
-  final Object? titleHeroTag;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final emphasized = dropTarget || selected;
-    final latest = _latestDocumentTime(folder.documents);
-    final subtitle = [
-      context.l10n.documentCount(folder.documents.length),
-      if (latest != null) _formatDocumentTime(context, latest),
-    ].join('  ');
-    return _LibraryFolderRow(
-      selected: selected,
-      selecting: selecting,
-      dropTarget: dropTarget,
-      elevated: elevated,
-      titleHeroTag: titleHeroTag,
-      onTap: onTap,
-      onLongPress: onLongPress,
-      title: folder.name,
-      subtitle: subtitle,
-      icon: Icon(
-        emphasized ? Icons.folder_rounded : Icons.folder_outlined,
-        size: 22,
-        color: emphasized ? colors.onSurface : colors.onSurfaceVariant,
-      ),
-    );
-  }
-}
-
-class _DraggableFolderTile extends StatelessWidget {
-  const _DraggableFolderTile({
-    required this.folder,
-    required this.dragData,
-    required this.selected,
-    this.selecting = false,
-    this.dimmed = false,
-    this.feedbackCount = 1,
-    required this.dropTarget,
-    required this.onTap,
-    required this.onDragStarted,
-    this.onDragStartOffset,
-    this.onDragUpdate,
-    this.onDragEnd,
-    this.titleHeroTag,
-  });
-
-  final LibraryFolder folder;
-  final _LibraryMovePayload Function() dragData;
-  final bool selected;
-  final bool selecting;
-  final bool dimmed;
-  final int feedbackCount;
-  final bool dropTarget;
-  final VoidCallback onTap;
-  final VoidCallback onDragStarted;
-  final ValueChanged<Offset>? onDragStartOffset;
-  final ValueChanged<DragUpdateDetails>? onDragUpdate;
-  final VoidCallback? onDragEnd;
-  final Object? titleHeroTag;
-
-  @override
-  Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width - 32;
-    final tile = _FolderTile(
-      folder: folder,
-      selected: selected,
-      selecting: selecting,
-      dropTarget: dropTarget,
-      titleHeroTag: titleHeroTag,
-      onTap: onTap,
-      onLongPress: null,
-    );
-    return _DeferredLongPressDraggable<_LibraryMovePayload>(
-      buildData: dragData,
-      onDragStartOffset: onDragStartOffset,
-      hapticFeedbackOnStart: true,
-      onDragStarted: onDragStarted,
-      onDragUpdate: onDragUpdate,
-      onDragEnd: (_) => onDragEnd?.call(),
-      onDragCompleted: onDragEnd,
-      onDraggableCanceled: (_, _) => onDragEnd?.call(),
-      feedback: _DragFeedbackScale(
-        child: _DragFeedbackStack(
-          count: feedbackCount,
-          child: SizedBox(
-            width: width,
-            child: _FolderTile(
-              folder: folder,
-              selected: true,
-              selecting: true,
-              elevated: true,
-              onTap: () {},
-              onLongPress: null,
-            ),
-          ),
-        ),
-      ),
-      childWhenDragging: Opacity(opacity: 0.35, child: tile),
-      child: Opacity(opacity: dimmed ? 0.35 : 1.0, child: tile),
     );
   }
 }
@@ -2215,12 +2174,8 @@ class _FolderPageState extends State<_FolderPage>
               if (index < children.dirs.length) {
                 final name = children.dirs[index];
                 final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
-                final selected = _selectedFolderKeys.contains(childPath);
                 final dimmed =
                     _dragging && _activeDragFolderKeys.contains(childPath);
-                final feedbackCount = selected
-                    ? _selectionCount
-                    : (_selecting ? _selectionCount + 1 : 1);
                 final subDirHeroTag = 'folder-title:${_folder.id}:$childPath';
                 final subDirDestination = MoveDestination.folder(
                   _folder,
@@ -2314,48 +2269,30 @@ class _FolderPageState extends State<_FolderPage>
                                 swell: dropInside,
                                 showTopLine: zone == _FolderDropZone.before,
                                 showBottomLine: zone == _FolderDropZone.after,
-                                child: _DraggableSubDirTile(
+                                child: _folderTile(
+                                  id: childPath,
                                   name: name,
                                   titleHeroTag: subDirHeroTag,
                                   docCount: children.dirDocCounts[name] ?? 0,
                                   latestUpdatedAt:
                                       children.dirLatestUpdated[name],
-                                  selected: selected,
-                                  selecting: _selecting,
                                   dimmed: dimmed,
-                                  feedbackCount: feedbackCount,
                                   dropTarget: dropInside,
                                   dragData: () =>
                                       _dragSelection(directory: childPath),
-                                  onDragStarted: () =>
-                                      _selectForDrag(
-                                        _selectedFolderKeys,
-                                        childPath,
-                                      ),
-                                  onDragStartOffset: (offset) =>
-                                      _dragStartOffsetY = offset.dy,
-                                  onDragUpdate: _handleDragUpdate,
-                                  onDragEnd: _finishDrag,
-                                  onTap: () {
-                                    if (_selecting) {
-                                      _toggleSelection(
-                                        _selectedFolderKeys,
-                                        childPath,
-                                      );
-                                    } else {
-                                      Navigator.of(context).push(
-                                        moyuePageRoute<void>(
-                                          context: context,
-                                          builder: (_) => _FolderPage(
-                                            folder: _folder,
-                                            subPath: childPath,
-                                            initialDestinations:
-                                                widget.initialDestinations,
-                                            titleHeroTag: subDirHeroTag,
-                                          ),
+                                  onOpen: () {
+                                    Navigator.of(context).push(
+                                      moyuePageRoute<void>(
+                                        context: context,
+                                        builder: (_) => _FolderPage(
+                                          folder: _folder,
+                                          subPath: childPath,
+                                          initialDestinations:
+                                              widget.initialDestinations,
+                                          titleHeroTag: subDirHeroTag,
                                         ),
-                                      );
-                                    }
+                                      ),
+                                    );
                                   },
                                 ),
                               );
@@ -3057,33 +2994,10 @@ class _FolderPageState extends State<_FolderPage>
   }
 
   Future<void> _renameFolderDocument(ReadingDocument document) async {
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
-    final name = await showRenameDocumentDialog(
-      context,
-      title: zh ? '重命名文件' : 'Rename file',
-      saveLabel: context.l10n.save,
-      cancelLabel: context.l10n.cancel,
-      initialValue: document.title,
-      hintText: zh ? '文件名称' : 'File name',
-    );
-    if (name == null || name == document.title || !mounted) return;
-    try {
-      await MoyueStorageService.instance.renameDocument(document, name);
-      if (!mounted) return;
-      setState(() {
-        _selectedIds.remove(document.id);
-      });
-      await _reloadFolder();
-    } on Object catch (error, stack) {
-      logMoyueFailure('Rename folder document', error, stack);
-      if (mounted) {
-        await _showNotice(
-          context,
-          zh ? '重命名文件' : 'Rename file',
-          documentFailureMessage(context, error),
-        );
-      }
-    }
+    final renamed = await renameReadingDocument(context, document, fromLibrary: true);
+    if (!mounted || renamed == null) return;
+    setState(() => _selectedIds.remove(document.id));
+    await _reloadFolder();
   }
 
   Future<void> _renameSubfolderPath(
@@ -3162,7 +3076,7 @@ class _FolderPageState extends State<_FolderPage>
 
   Future<void> _createMarkdown() async {
     Navigator.of(context).restorablePush<ReadingDocument?>(
-      markdownEditorRoute,
+      documentEditorRoute,
       arguments: markdownEditorArguments(
         null,
         targetFolder: _folder,
@@ -3177,137 +3091,6 @@ class _FolderPageState extends State<_FolderPage>
     folder: _folder,
     logicalDirectory: _subPath,
   );
-}
-
-/// 包内子目录横条：进入后展示该物理目录下的递归内容。
-class _SubDirTile extends StatelessWidget {
-  const _SubDirTile({
-    required this.name,
-    required this.docCount,
-    this.latestUpdatedAt,
-    required this.selected,
-    required this.onTap,
-    this.selecting = false,
-    this.dropTarget = false,
-    this.elevated = false,
-    this.titleHeroTag,
-  });
-
-  final String name;
-  final int docCount;
-  final DateTime? latestUpdatedAt;
-  final bool selected;
-  final bool selecting;
-  final VoidCallback onTap;
-  final bool dropTarget;
-  final bool elevated;
-  final Object? titleHeroTag;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final emphasized = dropTarget || selected;
-    final subtitle = [
-      context.l10n.documentCount(docCount),
-      if (latestUpdatedAt != null)
-        _formatDocumentTime(context, latestUpdatedAt!),
-    ].join('  ');
-    return _LibraryFolderRow(
-      selected: selected,
-      selecting: selecting,
-      dropTarget: dropTarget,
-      elevated: elevated,
-      titleHeroTag: titleHeroTag,
-      onTap: onTap,
-      title: name,
-      subtitle: subtitle,
-      icon: Icon(
-        emphasized ? Icons.folder_rounded : Icons.folder_outlined,
-        size: 22,
-        color: emphasized ? colors.onSurface : colors.onSurfaceVariant,
-      ),
-    );
-  }
-}
-
-class _DraggableSubDirTile extends StatelessWidget {
-  const _DraggableSubDirTile({
-    required this.name,
-    required this.docCount,
-    this.latestUpdatedAt,
-    required this.selected,
-    this.selecting = false,
-    this.dimmed = false,
-    this.feedbackCount = 1,
-    this.dropTarget = false,
-    required this.dragData,
-    required this.onTap,
-    required this.onDragStarted,
-    this.onDragStartOffset,
-    this.onDragUpdate,
-    required this.onDragEnd,
-    this.titleHeroTag,
-  });
-
-  final String name;
-  final int docCount;
-  final DateTime? latestUpdatedAt;
-  final bool selected;
-  final bool selecting;
-  final bool dimmed;
-  final int feedbackCount;
-  final bool dropTarget;
-  final _FolderMovePayload Function() dragData;
-  final VoidCallback onTap;
-  final VoidCallback onDragStarted;
-  final ValueChanged<Offset>? onDragStartOffset;
-  final ValueChanged<DragUpdateDetails>? onDragUpdate;
-  final VoidCallback onDragEnd;
-  final Object? titleHeroTag;
-
-  @override
-  Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width - 32;
-    final tile = _SubDirTile(
-      name: name,
-      docCount: docCount,
-      latestUpdatedAt: latestUpdatedAt,
-      selected: selected,
-      selecting: selecting,
-      dropTarget: dropTarget,
-      titleHeroTag: titleHeroTag,
-      onTap: onTap,
-    );
-    return _DeferredLongPressDraggable<_FolderMovePayload>(
-      buildData: dragData,
-      onDragStartOffset: onDragStartOffset,
-      hapticFeedbackOnStart: true,
-      onDragStarted: onDragStarted,
-      onDragUpdate: onDragUpdate,
-      onDragEnd: (_) => onDragEnd(),
-      onDragCompleted: onDragEnd,
-      onDraggableCanceled: (_, _) => onDragEnd(),
-      feedback: _DragFeedbackScale(
-        child: _DragFeedbackStack(
-          count: feedbackCount,
-          child: SizedBox(
-            width: width,
-            child: _SubDirTile(
-              name: name,
-              docCount: docCount,
-              latestUpdatedAt: latestUpdatedAt,
-              selected: true,
-              selecting: true,
-              elevated: true,
-              onTap: () {},
-            ),
-          ),
-        ),
-      ),
-      childWhenDragging: Opacity(opacity: 0.35, child: tile),
-      child: Opacity(opacity: dimmed ? 0.35 : 1.0, child: tile),
-    );
-  }
 }
 
 String _formatDocumentTime(BuildContext context, DateTime updatedAt) {
@@ -3375,7 +3158,6 @@ class _DocumentTile extends StatelessWidget {
   const _DocumentTile({
     required this.document,
     required this.onTap,
-    this.onLongPress,
     required this.selected,
     this.selecting = false,
     required this.progress,
@@ -3384,7 +3166,6 @@ class _DocumentTile extends StatelessWidget {
   });
   final ReadingDocument document;
   final VoidCallback onTap;
-  final VoidCallback? onLongPress;
   final bool selected;
   final bool selecting;
   final ValueNotifier<ReadingProgress?> progress;
@@ -3413,13 +3194,12 @@ class _DocumentTile extends StatelessWidget {
       elevated: elevated,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       onTap: onTap,
-      onLongPress: onLongPress,
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: isEpub ? 58 : 48),
         child: Row(
           children: [
             if (isEpub) ...[
-              BookCoverThumbnail(
+              EpubCoverThumbnail(
                 title: document.title,
                 coverBlobPath: document.bookCoverBlobPath,
                 width: 42,
@@ -3515,83 +3295,6 @@ class _DocumentTile extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _DraggableDocumentTile<T extends Object> extends StatelessWidget {
-  const _DraggableDocumentTile({
-    required this.document,
-    required this.dragData,
-    required this.onTap,
-    required this.onDragStarted,
-    required this.selected,
-    this.selecting = false,
-    this.dimmed = false,
-    this.feedbackCount = 1,
-    required this.progress,
-    this.onDragStartOffset,
-    this.onDragUpdate,
-    this.onDragEnd,
-    this.titleHeroTag,
-  });
-
-  final ReadingDocument document;
-  final T Function() dragData;
-  final VoidCallback onTap;
-  final VoidCallback onDragStarted;
-  final ValueChanged<Offset>? onDragStartOffset;
-  final ValueChanged<DragUpdateDetails>? onDragUpdate;
-  final VoidCallback? onDragEnd;
-  final bool selected;
-  final bool selecting;
-  final bool dimmed;
-  final int feedbackCount;
-  final ValueNotifier<ReadingProgress?> progress;
-  final Object? titleHeroTag;
-
-  @override
-  Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width - 32;
-    final tile = _DocumentTile(
-      document: document,
-      progress: progress,
-      titleHeroTag: titleHeroTag,
-      onTap: onTap,
-      // 交由 LongPressDraggable 独占长按手势，避免内层 InkWell 抢占
-      // gesture arena 导致“能选择但拖不起来”。
-      onLongPress: null,
-      selected: selected,
-      selecting: selecting,
-    );
-    return _DeferredLongPressDraggable<T>(
-      buildData: dragData,
-      onDragStartOffset: onDragStartOffset,
-      hapticFeedbackOnStart: true,
-      onDragStarted: onDragStarted,
-      onDragUpdate: onDragUpdate,
-      onDragEnd: (_) => onDragEnd?.call(),
-      onDragCompleted: onDragEnd,
-      onDraggableCanceled: (_, _) => onDragEnd?.call(),
-      feedback: _DragFeedbackScale(
-        child: _DragFeedbackStack(
-          count: feedbackCount,
-          child: SizedBox(
-            width: width,
-            child: _DocumentTile(
-              document: document,
-              progress: progress,
-              onTap: () {},
-              onLongPress: null,
-              selected: true,
-              selecting: true,
-              elevated: true,
-            ),
-          ),
-        ),
-      ),
-      childWhenDragging: Opacity(opacity: 0.35, child: tile),
-      child: Opacity(opacity: dimmed ? 0.35 : 1.0, child: tile),
     );
   }
 }
@@ -4066,123 +3769,6 @@ class _LibraryLoadingPlaceholder extends StatelessWidget {
               ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _EmptyLibrary extends StatelessWidget {
-  const _EmptyLibrary({
-    required this.hasQuery,
-    required this.creatingSample,
-    required this.onOpenSample,
-    required this.onCreate,
-    required this.onImport,
-  });
-  final bool hasQuery;
-  final bool creatingSample;
-  final VoidCallback onOpenSample;
-  final VoidCallback onCreate;
-  final VoidCallback onImport;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final l10n = context.l10n;
-    if (hasQuery) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(22, 32, 22, 120),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l10n.noMatchingDocuments, style: theme.textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              l10n.tryAnotherKeyword,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 28, 22, 120),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 2,
-            decoration: BoxDecoration(
-              color: colors.outlineVariant,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(l10n.noDocuments, style: theme.textTheme.titleLarge),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 320),
-            child: Text(
-              l10n.emptyLibraryNote,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          OutlinedButton.icon(
-            key: const ValueKey('open-sample-document-button'),
-            onPressed: creatingSample ? null : onOpenSample,
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
-            icon: creatingSample
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.menu_book_outlined, size: 18),
-            label: Text(l10n.createSampleDocument),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: [
-              TextButton.icon(
-                onPressed: onCreate,
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                ),
-                icon: const Icon(Icons.edit_note_rounded, size: 18),
-                label: Text(l10n.newMarkdown),
-              ),
-              TextButton.icon(
-                onPressed: onImport,
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                ),
-                icon: const Icon(Icons.file_open_outlined, size: 18),
-                label: Text(l10n.importFile),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }

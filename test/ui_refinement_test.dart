@@ -6,11 +6,11 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
-import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
-import 'package:moyue_application/features/reader/library_page.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
-import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
+import 'package:moyue_application/features/reader/document/chunked_markdown_view.dart';
+import 'package:moyue_application/features/library/library_page.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
+import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -195,7 +195,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(home: ReaderDetailPage(document: document)),
+        child: MaterialApp(home: DocumentReaderPage(document: document)),
       ),
     );
     await tester.pumpAndSettle();
@@ -399,7 +399,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(home: ReaderDetailPage(document: document)),
+        child: MaterialApp(home: DocumentReaderPage(document: document)),
       ),
     );
     await tester.pumpAndSettle();
@@ -551,7 +551,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(home: ReaderDetailPage(document: document)),
+        child: MaterialApp(home: DocumentReaderPage(document: document)),
       ),
     );
     await tester.pumpAndSettle();
@@ -666,7 +666,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(home: ReaderDetailPage(document: document)),
+        child: MaterialApp(home: DocumentReaderPage(document: document)),
       ),
     );
     await tester.pumpAndSettle();
@@ -735,7 +735,7 @@ void main() {
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () => navKey.currentState!.push(
-                  readerDetailRoute(
+                  documentReaderRoute(
                     context,
                     document,
                     titleHeroTag: 'hero-long-doc-tag',
@@ -808,7 +808,7 @@ void main() {
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () => navKey.currentState!.push(
-                  readerDetailRoute(
+                  documentReaderRoute(
                     context,
                     document,
                     titleHeroTag: 'hero-resumed-doc-tag',
@@ -898,7 +898,7 @@ void main() {
           locale: const Locale('zh'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: ReaderDetailPage(
+          home: DocumentReaderPage(
             document: htmlDoc,
             initialProgress: Future.value(null),
           ),
@@ -936,7 +936,7 @@ void main() {
           locale: Locale('zh'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: MarkdownEditorPage(),
+          home: DocumentEditorPage(),
         ),
       ),
     );
@@ -1092,7 +1092,7 @@ void main() {
             seedColor: MoyuePalette.moss,
             fontFamily: MoyueFontFamily.system,
           ),
-          home: MarkdownEditorPage(
+          home: DocumentEditorPage(
             key: ValueKey('editor-toolbar-test-$inkMode'),
           ),
         ),

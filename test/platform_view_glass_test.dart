@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
-import 'package:moyue_application/features/reader/native_html_view.dart';
-import 'package:moyue_application/features/reader/webview_html_view.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
+import 'package:moyue_application/features/reader/document/native_html_view.dart';
+import 'package:moyue_application/features/reader/document/webview_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 
@@ -57,7 +57,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(home: ReaderDetailPage(document: webDocument)),
+        child: MaterialApp(home: DocumentReaderPage(document: webDocument)),
       ),
     );
     await tester.pump();
@@ -96,7 +96,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: ReaderDetailPage(
+        home: DocumentReaderPage(
           document: ReadingDocument(
             id: 'premium-markdown',
             title: '原生玻璃测试',

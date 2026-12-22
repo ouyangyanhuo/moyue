@@ -14,9 +14,9 @@ import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dar
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/features/reader/markdown_math.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
-import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/features/reader/document/markdown_math.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
+import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/features/rss/rss_webview_extractor.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -105,7 +105,8 @@ class RssArticleReaderPage extends StatefulWidget {
   State<RssArticleReaderPage> createState() => _RssArticleReaderPageState();
 }
 
-class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
+class _RssArticleReaderPageState extends State<RssArticleReaderPage>
+    with ReaderOverlayToneState {
   late final RssArticleExtractor _extractor;
   late final bool _ownsExtractor;
   late final http.Client _imageClient;
@@ -118,8 +119,6 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
   final ValueNotifier<bool> _chromeVisible = ValueNotifier<bool>(true);
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
   final InkPageTurnGuideController _inkPageGuide = InkPageTurnGuideController();
-  final ValueNotifier<ReaderOverlayTone?> _overlayTone =
-      ValueNotifier<ReaderOverlayTone?>(null);
 
   late RssReaderArticle _readerArticle;
   _ExtractionStage _stage = _ExtractionStage.idle;
@@ -183,7 +182,6 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     _scrollProgress.dispose();
     _inkPageGuide.dispose();
     dismissMoyueOverlayMessage(owner: this);
-    _overlayTone.dispose();
     _imageCache.clear();
     if (_ownsExtractor) _extractor.dispose();
     if (_ownsImageClient) _imageClient.close();
@@ -494,7 +492,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
 
   Future<void> _openSavedDocument(ReadingDocument document) async {
     if (!mounted) return;
-    await Navigator.of(context).push(readerDetailRoute(context, document));
+    await Navigator.of(context).push(documentReaderRoute(context, document));
     if (mounted) {
       await _refreshSavedDocumentLink();
     }
@@ -922,21 +920,13 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
-    final padding = MediaQuery.paddingOf(context);
-    final plan = computeInkPageTurnPlan(
-      currentPixels: position.pixels,
-      minScrollExtent: position.minScrollExtent,
-      maxScrollExtent: position.maxScrollExtent,
-      viewportDimension: position.viewportDimension,
-      topObstacle: padding.top,
-      // _RssInkFooter is ~36px + bottom safe area.
-      bottomObstacle: 36.0 + padding.bottom,
+    _inkPageGuide.step(
+      position,
+      padding: MediaQuery.paddingOf(context),
+      footerHeight: 36,
       textScale: _textScale,
       direction: direction,
     );
-    if (plan == null) return;
-    _scrollController.jumpTo(plan.targetPixels);
-    _inkPageGuide.show(plan);
   }
 
   void _handleBodyTap(Offset position, Size viewport, bool inkMode) {
@@ -986,11 +976,6 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
     final mm = local.month.toString().padLeft(2, '0');
     final dd = local.day.toString().padLeft(2, '0');
     return '${local.year}-$mm-$dd';
-  }
-
-  void _updateOverlayTone(ReaderOverlayTone tone) {
-    if (!mounted || _overlayTone.value == tone) return;
-    _overlayTone.value = tone;
   }
 
   static const double _chromeScrollHideDistance = 108;
@@ -1401,7 +1386,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                 topLeadingXRatio: topLeadingXRatio,
                 topActionXRatio: topActionXRatio,
                 bottomSlotXRatios: const [],
-                onChanged: _updateOverlayTone,
+                onChanged: updateOverlayTone,
                 child: MoyuePaperSurface(
                   color: palette.surface,
                   useAppBackdrop: adaptivePaper,
@@ -1477,7 +1462,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage> {
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                       child: ValueListenableBuilder<ReaderOverlayTone?>(
-                        valueListenable: _overlayTone,
+                        valueListenable: overlayTone,
                         builder: (context, tone, _) {
                           final titleColor = moyueGlassForeground(
                             context,

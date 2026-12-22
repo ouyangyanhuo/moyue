@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/features/settings/bundled_licenses_page.dart';
 import 'package:moyue_application/features/settings/network_policy_page.dart';
 import 'package:moyue_application/features/settings/open_source_licenses_page.dart';
@@ -223,7 +223,7 @@ void main() {
 
     // Filter bundled packages via the same ExpandableGlassSearch expansion as
     // the home page, verify the title pill fades away while searching, then
-    // open in ReaderDetailPage (read-only).
+    // open in DocumentReaderPage (read-only).
     expect(find.byType(MoyueGlassTitlePill), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('bundled-licenses-search-toggle')));
     await tester.pumpAndSettle();
@@ -240,7 +240,7 @@ void main() {
     await tester.tap(pkgTile);
     await tester.pumpAndSettle();
 
-    expect(find.byType(ReaderDetailPage), findsOneWidget);
+    expect(find.byType(DocumentReaderPage), findsOneWidget);
     final header = tester.widget<FloatingDocumentHeader>(
       find.byType(FloatingDocumentHeader),
     );

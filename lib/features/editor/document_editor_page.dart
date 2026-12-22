@@ -5,8 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:markdown/markdown.dart' as md;
 
-import '../reader/markdown_math.dart';
-import '../reader/document_media_bindings.dart';
+import '../reader/document/markdown_math.dart';
+import '../reader/shared/document_media_bindings.dart';
 import 'editor_intelligence.dart';
 import 'live_markdown.dart';
 
@@ -47,7 +47,7 @@ import 'editor_keyboard_controller.dart';
 
 part 'editor_tools.dart';
 
-Route<ReadingDocument?> markdownEditorRoute(
+Route<ReadingDocument?> documentEditorRoute(
   BuildContext context,
   Object? arguments,
 ) {
@@ -84,14 +84,14 @@ Route<ReadingDocument?> markdownEditorRoute(
   return moyuePageRoute<ReadingDocument?>(
     context: context,
     builder: (_) => document == null || document.contentLoaded
-        ? MarkdownEditorPage(
+        ? DocumentEditorPage(
             document: document,
             targetFolder: targetFolder,
             targetLogicalDirectory: targetLogicalDirectory,
           )
         : DocumentContentLoader(
             document: document,
-            builder: (loaded) => MarkdownEditorPage(document: loaded),
+            builder: (loaded) => DocumentEditorPage(document: loaded),
           ),
   );
 }
@@ -124,8 +124,8 @@ Map<String, Object?>? markdownEditorArguments(
   };
 }
 
-class MarkdownEditorPage extends StatefulWidget {
-  const MarkdownEditorPage({
+class DocumentEditorPage extends StatefulWidget {
+  const DocumentEditorPage({
     this.document,
     this.targetFolder,
     this.targetLogicalDirectory = '',
@@ -138,10 +138,10 @@ class MarkdownEditorPage extends StatefulWidget {
   final MoyueStorageService? storage;
 
   @override
-  State<MarkdownEditorPage> createState() => _MarkdownEditorPageState();
+  State<DocumentEditorPage> createState() => _DocumentEditorPageState();
 }
 
-class _MarkdownEditorPageState extends State<MarkdownEditorPage>
+class _DocumentEditorPageState extends State<DocumentEditorPage>
     with RestorationMixin, WidgetsBindingObserver {
   late final RestorableTextEditingController _title;
   late final RestorableTextEditingController _body;

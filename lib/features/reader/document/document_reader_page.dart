@@ -16,19 +16,19 @@ import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
-import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
-import 'package:moyue_application/features/reader/chunked_txt_view.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
+import 'package:moyue_application/features/reader/document/chunked_markdown_view.dart';
+import 'package:moyue_application/features/reader/document/chunked_txt_view.dart';
 import 'package:moyue_application/services/book/txt_reader_source.dart';
-import 'package:moyue_application/features/reader/document_media_bindings.dart';
+import 'package:moyue_application/features/reader/shared/document_media_bindings.dart';
 import 'package:moyue_application/services/document_media.dart';
-import 'package:moyue_application/features/reader/markdown_chunk_preparation.dart';
-import 'package:moyue_application/features/reader/markdown_chunker.dart';
-import 'package:moyue_application/features/reader/markdown_math.dart';
-import 'package:moyue_application/features/reader/native_html_view.dart';
-import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
-import 'package:moyue_application/features/reader/reader_scroll_controller.dart';
-import 'package:moyue_application/features/reader/webview_html_view.dart';
+import 'package:moyue_application/features/reader/document/markdown_chunk_preparation.dart';
+import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
+import 'package:moyue_application/features/reader/document/markdown_math.dart';
+import 'package:moyue_application/features/reader/document/native_html_view.dart';
+import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/features/reader/document/reader_scroll_controller.dart';
+import 'package:moyue_application/features/reader/document/webview_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/ink_image_processor.dart';
@@ -51,8 +51,8 @@ import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 
-class ReaderDetailPage extends StatefulWidget {
-  const ReaderDetailPage({
+class DocumentReaderPage extends StatefulWidget {
+  const DocumentReaderPage({
     required this.document,
     this.titleHeroTag,
     this.initialProgress,
@@ -68,14 +68,10 @@ class ReaderDetailPage extends StatefulWidget {
   final Future<ReadingDocument>? initialDocument;
   final Future<TxtReaderSource?>? initialTxtSource;
   final bool readOnly;
-  final Future<ReadingDocument> Function(
-    ReadingDocument document,
-    String newTitle,
-  )?
-  onRenameDocument;
+  final RenameDocument? onRenameDocument;
 
   @override
-  State<ReaderDetailPage> createState() => _ReaderDetailPageState();
+  State<DocumentReaderPage> createState() => _DocumentReaderPageState();
 }
 
 // 小文件直接展示。旧书可能没有文件大小，打开时再查询索引。
@@ -88,9 +84,9 @@ bool _useTxtBlocks(ReadingDocument document) =>
 /// 禁用路由快照，让阅读器和实时玻璃层一起转场。
 ///
 /// 在路由推入瞬间并行预取阅读进度与未加载的正文，始终直接挂载
-/// [ReaderDetailPage]，避免加载态切换卸载重建 `FloatingDocumentHeader`
+/// [DocumentReaderPage]，避免加载态切换卸载重建 `FloatingDocumentHeader`
 /// 导致标题 Hero 飞行中断，同时配合分块懒解析让正文随转场立即出现。
-Route<void> readerDetailRoute(
+Route<void> documentReaderRoute(
   BuildContext context,
   ReadingDocument document, {
   Object? titleHeroTag,
@@ -117,7 +113,7 @@ Route<void> readerDetailRoute(
   return moyuePageRoute<void>(
     context: context,
     allowSnapshotting: false,
-    builder: (_) => ReaderDetailPage(
+    builder: (_) => DocumentReaderPage(
       document: document,
       titleHeroTag: titleHeroTag,
       initialProgress: progress,
@@ -128,8 +124,8 @@ Route<void> readerDetailRoute(
   );
 }
 
-class _ReaderDetailPageState extends State<ReaderDetailPage>
-    with WidgetsBindingObserver {
+class _DocumentReaderPageState extends State<DocumentReaderPage>
+    with WidgetsBindingObserver, ReaderOverlayToneState {
   double _textScale = 1;
   late ReadingDocument _document;
   final _scrollController = ReaderScrollController();
@@ -149,9 +145,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final _readerMenuVisible = ValueNotifier<bool>(false);
   final _chromeVisible = ValueNotifier<bool>(true);
-  final _chromeBackdropActive = ValueNotifier<bool>(true);
-  bool _headerBackdropActive = true;
-  bool _toolbarBackdropActive = true;
+  final _chromeBackdrop = ReaderBackdrop();
   final _scrollProgress = ValueNotifier<double>(0);
   final _inkPageGuide = InkPageTurnGuideController();
   final _readerMessage = ValueNotifier<String?>(null);
@@ -166,10 +160,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   bool _scrolledPastTop = false;
   double? _scrollHideAnchor;
   Timer? _readerMessageTimer;
-  final _overlayTone = ValueNotifier<ReaderOverlayTone?>(null);
   String? _headingsContent;
   DocumentKind? _headingsKind;
-  Future<List<_ReaderHeading>>? _cachedHeadings;
+  Future<List<_DocumentHeading>>? _cachedHeadings;
   bool _showingContents = false;
   late ReadingProgressSession _progressSession;
   late Future<ReadingProgress?> _progressFuture;
@@ -177,7 +170,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   bool _progressReady = false;
   bool _userNavigated = false;
   bool _usesWebView = false;
-  bool _inkBookLayout = false;
+  bool _inkDocumentLayout = false;
   bool _useNativeHtmlForDocument = false;
   Timer? _scrollRecordTimer;
   static const Duration _scrollRecordThrottle = Duration(milliseconds: 200);
@@ -488,12 +481,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _scrollController.restore(progress, _layout);
   }
 
-  MarkdownReadingAnchor? _captureTextAnchor() =>
+  ReaderChunkAnchor? _captureTextAnchor() =>
       _txtKey.currentState?.captureAnchor() ??
       _chunkedMarkdownKey.currentState?.captureAnchor();
 
   void _onScrollChanged() {
-    if (_inkBookLayout) {
+    if (_inkDocumentLayout) {
       final anchor = _captureTextAnchor();
       _updateScrollProgress(anchor: anchor);
       _scheduleThrottledRecord();
@@ -515,7 +508,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     });
   }
 
-  void _updateScrollProgress({MarkdownReadingAnchor? anchor}) {
+  void _updateScrollProgress({ReaderChunkAnchor? anchor}) {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
@@ -542,25 +535,18 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
     _takeOverReading();
-    final padding = MediaQuery.paddingOf(context);
-    final plan = computeInkPageTurnPlan(
-      currentPixels: position.pixels,
-      minScrollExtent: position.minScrollExtent,
-      maxScrollExtent: position.maxScrollExtent,
-      viewportDimension: position.viewportDimension,
-      topObstacle: padding.top,
-      // _InkBookFooter is 30px + hairline border + bottom safe area.
-      bottomObstacle: 31.0 + padding.bottom,
+    final moved = _inkPageGuide.step(
+      position,
+      padding: MediaQuery.paddingOf(context),
+      footerHeight: 31, // 30 像素页脚和分隔线
       textScale: _textScale,
       direction: direction,
     );
-    if (plan == null) return;
-    _scrollController.jumpTo(plan.targetPixels);
-    _inkPageGuide.show(plan);
+    if (!moved) return;
     _scrollRecordTimer?.cancel();
     _scrollRecordTimer = null;
     final anchor = _captureTextAnchor();
-    if (_inkBookLayout) _updateScrollProgress(anchor: anchor);
+    if (_inkDocumentLayout) _updateScrollProgress(anchor: anchor);
     _recordNativePosition(anchor: anchor);
     unawaited(_progressSession.flush());
   }
@@ -571,7 +557,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _scrollController.cancelRestore();
   }
 
-  void _recordNativePosition({MarkdownReadingAnchor? anchor}) {
+  void _recordNativePosition({ReaderChunkAnchor? anchor}) {
     if (_expandedMarkdownSelection) return;
     if (widget.readOnly ||
         !_progressReady ||
@@ -724,7 +710,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   @override
-  void didUpdateWidget(covariant ReaderDetailPage oldWidget) {
+  void didUpdateWidget(covariant DocumentReaderPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.document.id != widget.document.id) {
       _scrollRecordTimer?.cancel();
@@ -751,9 +737,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _scrollHideAnchor = null;
       _chromeVisible.value =
           !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false);
-      _headerBackdropActive = _chromeVisible.value;
-      _toolbarBackdropActive = _chromeVisible.value;
-      _chromeBackdropActive.value = _chromeVisible.value;
+      _chromeBackdrop.update(
+        header: _chromeVisible.value,
+        toolbar: _chromeVisible.value,
+      );
       _documentLoadFailed = false;
       _initializeProgress();
       _prepareMarkdownChunks();
@@ -778,12 +765,11 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _readerMessageTimer?.cancel();
     _readerMenuVisible.dispose();
     _chromeVisible.dispose();
-    _chromeBackdropActive.dispose();
+    _chromeBackdrop.dispose();
     _scrollProgress.dispose();
     _inkPageGuide.dispose();
     _readerMessage.dispose();
     _scrollController.dispose();
-    _overlayTone.dispose();
     _imageCache.clear();
     super.dispose();
   }
@@ -817,12 +803,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         _document.kind == DocumentKind.html &&
         !_useNativeHtmlForDocument &&
         (display?.htmlWebViewEnabled ?? false);
-    final inkBookLayout = inkMode && !useWebView;
+    final inkDocumentLayout = inkMode && !useWebView;
     final readerTopInset =
-        MediaQuery.paddingOf(context).top + (inkBookLayout ? 22 : 72);
+        MediaQuery.paddingOf(context).top + (inkDocumentLayout ? 22 : 72);
     final readerBottomInset =
-        MediaQuery.paddingOf(context).bottom + (inkBookLayout ? 52 : 92);
-    final horizontalInset = inkBookLayout ? 26.0 : 24.0;
+        MediaQuery.paddingOf(context).bottom + (inkDocumentLayout ? 52 : 92);
+    final horizontalInset = inkDocumentLayout ? 26.0 : 24.0;
     final adaptivePaper = usesAdaptiveReaderPaper(context);
     final readerSurface =
         _document.kind == DocumentKind.markdown ||
@@ -835,7 +821,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
     _usesWebView = useWebView;
-    _inkBookLayout = inkBookLayout;
+    _inkDocumentLayout = inkDocumentLayout;
     _layout = [
       _contentHash,
       useWebView
@@ -892,11 +878,11 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         topInset: readerTopInset,
       );
     }
-    final nativeContent = _ReaderTextScaleScope(
+    final nativeContent = _DocumentTextScaleScope(
       key: ValueKey('reader-content-${_document.id}'),
       textScale: _textScale,
       child: _document.kind == DocumentKind.markdown
-          ? _MarkdownDocument(
+          ? _MarkdownView(
               data: _document.content,
               document: _document,
               topInset: readerTopInset,
@@ -964,7 +950,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               onSelectionChanged: (selected) => _hasActiveSelection = selected,
             )
           : _document.kind == DocumentKind.txt
-          ? _PlainTextDocument(
+          ? _PlainTextView(
               data: _document.content,
               topInset: readerTopInset,
               horizontalInset: horizontalInset,
@@ -981,7 +967,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               onOpenNativeReader: () {
                 setState(() {
                   _useNativeHtmlForDocument = true;
-                  _overlayTone.value = null;
+                  overlayTone.value = null;
                 });
               },
               data: _document.content,
@@ -994,7 +980,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
               topLeadingXRatio: topLeadingXRatio,
               topActionXRatio: topActionXRatio,
               bottomSlotXRatios: bottomSlotXRatios,
-              onOverlayBrightnessChanged: _updateOverlayTone,
+              onOverlayBrightnessChanged: updateOverlayTone,
               initialProgress: _progressFuture,
               progressLayout: _layout,
               onReadingPosition: (progress) {
@@ -1095,7 +1081,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
             child: Stack(
               fit: StackFit.expand,
               children: [
-              if (inkBookLayout) ...[
+              if (inkDocumentLayout) ...[
                 Positioned.fill(
                   child: ColoredBox(color: readerSurface, child: readerContent),
                 ),
@@ -1120,7 +1106,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                       if (_chromeVisible.value || _readerMenuVisible.value) {
                         return const SizedBox.shrink();
                       }
-                      return _InkBookFooter(
+                      return _DocumentInkFooter(
                         key: const ValueKey('ink-book-footer'),
                         title: _document.title,
                         progress: _scrollProgress,
@@ -1170,7 +1156,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                       if (!_chromeVisible.value || _readerMenuVisible.value) {
                         return const SizedBox.shrink();
                       }
-                      return _InkReaderToolbar(
+                      return _DocumentInkToolbar(
                         key: const ValueKey('ink-reader-toolbar'),
                         textScale: _textScale,
                         onTableOfContents: () =>
@@ -1195,7 +1181,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                   child: ListenableBuilder(
                     listenable: Listenable.merge([
                       _chromeVisible,
-                      _chromeBackdropActive,
+                      _chromeBackdrop,
                     ]),
                     child: Positioned.fill(
                       child: Stack(
@@ -1219,7 +1205,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                     topLeadingXRatio: topLeadingXRatio,
                                     topActionXRatio: topActionXRatio,
                                     bottomSlotXRatios: bottomSlotXRatios,
-                                    onChanged: _updateOverlayTone,
+                                    onChanged: updateOverlayTone,
                                     child: MoyuePaperSurface(
                                       color: readerSurface,
                                       useAppBackdrop: adaptivePaper,
@@ -1246,7 +1232,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                           !inkMode &&
                           (useWebView ||
                               _chromeVisible.value ||
-                              _chromeBackdropActive.value),
+                              _chromeBackdrop.value),
                       backdrop: backdrop!,
                           overlay: Positioned.fill(
                             child: Stack(
@@ -1269,7 +1255,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                         duration: chromeShowDuration,
                                         reverseDuration: chromeHideDuration,
                                         onBackdropNeededChanged: (needed) =>
-                                            _updateChromeBackdrop(
+                                            _chromeBackdrop.update(
                                               header: needed,
                                             ),
                                         child: child!,
@@ -1287,7 +1273,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                         child: ValueListenableBuilder<
                                           ReaderOverlayTone?
                                         >(
-                                          valueListenable: _overlayTone,
+                                          valueListenable: overlayTone,
                                           builder: (context, tone, _) {
                                             final titleColor =
                                                 moyueGlassForeground(
@@ -1372,7 +1358,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                         duration: chromeShowDuration,
                                         reverseDuration: chromeHideDuration,
                                         onBackdropNeededChanged: (needed) =>
-                                            _updateChromeBackdrop(
+                                            _chromeBackdrop.update(
                                               toolbar: needed,
                                             ),
                                         child: child!,
@@ -1381,10 +1367,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                                     child: ValueListenableBuilder<
                                       ReaderOverlayTone?
                                     >(
-                                      valueListenable: _overlayTone,
+                                      valueListenable: overlayTone,
                                       builder: (context, tone, _) {
                                         final shareSlot = useWebView ? 1 : 3;
-                                        return _ReaderToolbar(
+                                        return _DocumentToolbar(
                                           showTextControls: !useWebView,
                                           onTableOfContents: () =>
                                               _showTableOfContents(
@@ -1467,7 +1453,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   Future<void> _jumpToFloatingMediaReturnAnchor(Object? anchor) async {
-    if (anchor is MarkdownReadingAnchor) {
+    if (anchor is ReaderChunkAnchor) {
       _chunkedMarkdownKey.currentState?.jumpToSection(
         anchor.sectionIndex,
         sectionOffset: anchor.sectionOffset,
@@ -1493,15 +1479,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           curve: Curves.easeOutCubic,
         );
       }
-    }
-  }
-
-  void _updateChromeBackdrop({bool? header, bool? toolbar}) {
-    if (header != null) _headerBackdropActive = header;
-    if (toolbar != null) _toolbarBackdropActive = toolbar;
-    final next = _headerBackdropActive || _toolbarBackdropActive;
-    if (_chromeBackdropActive.value != next) {
-      _chromeBackdropActive.value = next;
     }
   }
 
@@ -1596,33 +1573,14 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _chromeVisible.value = !_chromeVisible.value;
   }
 
-  void _updateOverlayTone(ReaderOverlayTone tone) {
-    if (!mounted || _overlayTone.value == tone) return;
-    // Changing the glass foreground must not reparse/rebuild the document.
-    _overlayTone.value = tone;
-  }
-
   Future<void> _renameCurrentDocument() async {
     if (widget.readOnly || _document.folderId == null) return;
-    final nextName = await showRenameDocumentDialog(
+    final renamed = await renameReadingDocument(
       context,
-      initialValue: _document.title,
+      _document,
+      rename: widget.onRenameDocument,
     );
-    if (!mounted || nextName == null || nextName == _document.title) return;
-    try {
-      final renameFn =
-          widget.onRenameDocument ??
-          MoyueStorageService.instance.renameDocument;
-      final renamed = await renameFn(_document, nextName);
-      if (mounted) {
-        setState(() => _document = renamed);
-      }
-    } on Object catch (error, stack) {
-      logMoyueFailure('Rename document', error, stack);
-      if (mounted) {
-        showMoyueSnackBar(context, documentFailureMessage(context, error));
-      }
-    }
+    if (mounted && renamed != null) setState(() => _document = renamed);
   }
 
   Future<void> _editDocument() async {
@@ -1653,7 +1611,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _recordNativePosition();
     unawaited(_progressSession.flush());
     Navigator.of(context).restorablePush<ReadingDocument?>(
-      markdownEditorRoute,
+      documentEditorRoute,
       arguments: markdownEditorArguments(_document),
     );
   }
@@ -1750,7 +1708,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _chunksPending = false;
   }
 
-  Future<List<_ReaderHeading>> get _headings {
+  Future<List<_DocumentHeading>> get _headings {
     if (_cachedHeadings == null ||
         _headingsContent != _document.content ||
         _headingsKind != _document.kind) {
@@ -1769,10 +1727,10 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     return _cachedHeadings!;
   }
 
-  static List<_ReaderHeading> _parseHeadings((DocumentKind, String) input) {
+  static List<_DocumentHeading> _parseHeadings((DocumentKind, String) input) {
     final (kind, content) = input;
     if (kind == DocumentKind.txt) {
-      return const <_ReaderHeading>[];
+      return const <_DocumentHeading>[];
     }
     if (kind == DocumentKind.markdown) {
       final nodes = md.Document(
@@ -1802,7 +1760,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
             final title = element.textContent.trim();
             final offset = content.indexOf(title, searchOffset);
             if (offset >= 0) searchOffset = offset + title.length;
-            return _ReaderHeading(
+            return _DocumentHeading(
               index: index++,
               level: int.parse(element.tag.substring(1)),
               title: title,
@@ -1817,7 +1775,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     ).allMatches(content);
     return matches.indexed
         .map(
-          (entry) => _ReaderHeading(
+          (entry) => _DocumentHeading(
             index: entry.$1,
             level: int.parse(entry.$2.group(1)!),
             title: entry.$2.group(2)!.replaceAll(RegExp(r'<[^>]+>'), '').trim(),
@@ -1834,7 +1792,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     try {
       final document = _document;
       final pending = _headings;
-      List<_ReaderHeading> headings;
+      List<_DocumentHeading> headings;
       try {
         headings = await pending;
       } on Object catch (error, stack) {
@@ -1858,12 +1816,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     }
   }
 
-  Future<void> _openContentsMenu(List<_ReaderHeading> headings) async {
+  Future<void> _openContentsMenu(List<_DocumentHeading> headings) async {
     if (headings.isEmpty) {
       _message(context.l10n.documentHasNoHeadings);
       return;
     }
-    final selected = await _showReaderActionMenu<_ReaderHeading>(
+    final selected = await _showReaderActionMenu<_DocumentHeading>(
       title: context.l10n.tableOfContents,
       message: context.l10n.chooseHeadingToJump,
       actions: [
@@ -1881,7 +1839,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (selected != null && mounted) await _scrollToHeading(selected);
   }
 
-  Future<void> _scrollToHeading(_ReaderHeading heading) async {
+  Future<void> _scrollToHeading(_DocumentHeading heading) async {
     _takeOverReading();
     final reduceMotion =
         DisplayPreferencesScope.maybeOf(context)?.effectiveReduceMotion ??
@@ -2322,8 +2280,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 }
 
-class _ReaderHeading {
-  const _ReaderHeading({
+class _DocumentHeading {
+  const _DocumentHeading({
     required this.index,
     required this.level,
     required this.title,
@@ -2338,8 +2296,8 @@ class _ReaderHeading {
 
 enum _MarkdownShareOption { file, text, image }
 
-class _InkBookFooter extends StatelessWidget {
-  const _InkBookFooter({
+class _DocumentInkFooter extends StatelessWidget {
+  const _DocumentInkFooter({
     required this.title,
     required this.progress,
     super.key,
@@ -2405,8 +2363,8 @@ class _InkBookFooter extends StatelessWidget {
   }
 }
 
-class _InkReaderToolbar extends StatelessWidget {
-  const _InkReaderToolbar({
+class _DocumentInkToolbar extends StatelessWidget {
+  const _DocumentInkToolbar({
     required this.textScale,
     required this.onTableOfContents,
     required this.onDecreaseText,
@@ -2516,8 +2474,8 @@ class _InkReaderToolbar extends StatelessWidget {
   }
 }
 
-class _ReaderToolbar extends StatelessWidget {
-  const _ReaderToolbar({
+class _DocumentToolbar extends StatelessWidget {
+  const _DocumentToolbar({
     required this.showTextControls,
     required this.onTableOfContents,
     required this.onDecreaseText,
@@ -2589,8 +2547,8 @@ class _ReaderToolbar extends StatelessWidget {
   }
 }
 
-class _MarkdownDocument extends StatelessWidget {
-  const _MarkdownDocument({
+class _MarkdownView extends StatelessWidget {
+  const _MarkdownView({
     required this.data,
     required this.document,
     required this.topInset,
@@ -2965,8 +2923,8 @@ TextSelectionToolbarAnchors _markdownSelectionMenuAnchors(
   }
 }
 
-class _PlainTextDocument extends StatefulWidget {
-  const _PlainTextDocument({
+class _PlainTextView extends StatefulWidget {
+  const _PlainTextView({
     required this.data,
     required this.topInset,
     required this.horizontalInset,
@@ -2983,10 +2941,10 @@ class _PlainTextDocument extends StatefulWidget {
   final ValueChanged<bool> onSelectionChanged;
 
   @override
-  State<_PlainTextDocument> createState() => _PlainTextDocumentState();
+  State<_PlainTextView> createState() => _PlainTextViewState();
 }
 
-class _PlainTextDocumentState extends State<_PlainTextDocument> {
+class _PlainTextViewState extends State<_PlainTextView> {
   static const int _chunkTargetChars = 2400;
   String? _cachedData;
   List<String> _chunks = const [];
@@ -3157,8 +3115,8 @@ class _MarkdownHeadingBuilder extends MarkdownElementBuilder {
 /// Applies the reader's [textScale] while normalizing [MediaQueryData.viewInsets]
 /// to zero so opening the soft keyboard over a modal rename dialog never causes
 /// the heavy Markdown/HTML reader subtree underneath to rebuild or relayout.
-class _ReaderTextScaleScope extends StatelessWidget {
-  const _ReaderTextScaleScope({
+class _DocumentTextScaleScope extends StatelessWidget {
+  const _DocumentTextScaleScope({
     required this.textScale,
     required this.child,
     super.key,

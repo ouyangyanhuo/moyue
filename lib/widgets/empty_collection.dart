@@ -1,0 +1,58 @@
+import 'package:flutter/material.dart';
+
+Widget buildEmptyCollection(
+  BuildContext context, {
+  required String title,
+  required String description,
+  required Widget icon,
+  required String label,
+  required VoidCallback? onPressed,
+  Key? actionKey,
+  Widget? extraActions,
+}) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(22, 28, 22, 120),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 32,
+          height: 2,
+          decoration: BoxDecoration(
+            color: colors.outlineVariant,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(title, style: theme.textTheme.titleLarge),
+        const SizedBox(height: 8),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Text(
+            description,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+        SizedBox(height: extraActions == null ? 22 : 24),
+        OutlinedButton.icon(
+          key: actionKey,
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+          icon: icon,
+          label: Text(label),
+        ),
+        if (extraActions != null) ...[const SizedBox(height: 12), extraActions],
+      ],
+    ),
+  );
+}

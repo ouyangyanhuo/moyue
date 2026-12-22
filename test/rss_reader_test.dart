@@ -11,8 +11,8 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/features/rss/rss_page.dart';
 import 'package:moyue_application/features/rss/rss_webview_extractor.dart';
@@ -1218,11 +1218,11 @@ void main() {
       expect(storage.storedDocs, hasLength(1));
       expect(storage.storedDocs.single.id, savedDoc.id);
 
-      // 3. Open saved doc in ReaderDetailPage and tap Edit -> warning dialog appears.
+      // 3. Open saved doc in DocumentReaderPage and tap Edit -> warning dialog appears.
       await tester.pumpWidget(
         DisplayPreferencesScope(
           controller: display,
-          child: MaterialApp(home: ReaderDetailPage(document: savedDoc)),
+          child: MaterialApp(home: DocumentReaderPage(document: savedDoc)),
         ),
       );
       await tester.pumpAndSettle();
@@ -1236,7 +1236,7 @@ void main() {
       // Cancel warning -> stays in reader and keeps RSS link intact.
       await tester.tap(find.widgetWithText(TextButton, '取消'));
       await tester.pumpAndSettle();
-      expect(find.byType(MarkdownEditorPage), findsNothing);
+      expect(find.byType(DocumentEditorPage), findsNothing);
       expect(
         await RssArticleCacheService.instance.hasRssLinkForDocument(savedDoc.id),
         isTrue,
@@ -1247,7 +1247,7 @@ void main() {
         DisplayPreferencesScope(
           controller: display,
           child: MaterialApp(
-            home: MarkdownEditorPage(document: savedDoc, storage: storage),
+            home: DocumentEditorPage(document: savedDoc, storage: storage),
           ),
         ),
       );
@@ -1413,7 +1413,7 @@ void main() {
       await tester.pumpWidget(
         DisplayPreferencesScope(
           controller: display,
-          child: MaterialApp(home: ReaderDetailPage(document: doc)),
+          child: MaterialApp(home: DocumentReaderPage(document: doc)),
         ),
       );
       await tester.pumpAndSettle();

@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/native/epub.dart';
-import 'package:moyue_application/services/book/book_reader_engine.dart';
+import 'package:moyue_application/services/book/epub_reader_engine.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -37,8 +37,8 @@ void main() {
     final index = (await service.loadBookIndex(book))!;
     expect(index.indexedEpub, isTrue);
     final path = (await service.localBookPath(book))!;
-    BookReaderEngine open() =>
-        BookReaderEngine.openLocalEpub(index, path, cache: service.readerCache);
+    EpubReaderEngine open() =>
+        EpubReaderEngine.openLocalEpub(index, path, cache: service.readerCache);
     final db = await service.index;
     final entry = (await db.epubEntry(book.id, 'a.xhtml'))!;
     expect(entry.method, 8);
@@ -96,7 +96,7 @@ void main() {
     await db.close();
     final index = (await service.loadBookIndex(book))!;
     expect(index.indexedEpub, isFalse);
-    final reader = BookReaderEngine.openLocalEpub(
+    final reader = EpubReaderEngine.openLocalEpub(
       index,
       (await service.localBookPath(book))!,
       cache: service.readerCache,

@@ -7,10 +7,10 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
-import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
-import 'package:moyue_application/features/reader/markdown_chunk_preparation.dart';
-import 'package:moyue_application/features/reader/markdown_chunker.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/document/chunked_markdown_view.dart';
+import 'package:moyue_application/features/reader/document/markdown_chunk_preparation.dart';
+import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -135,7 +135,7 @@ void main() {
       DisplayPreferencesScope(
         controller: display,
         child: MaterialApp(
-          home: ReaderDetailPage(
+          home: DocumentReaderPage(
             document: doc,
             initialProgress: pending.future,
           ),
@@ -198,7 +198,7 @@ void main() {
       );
       Widget app(ReadingDocument document) => DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(home: ReaderDetailPage(document: document)),
+        child: MaterialApp(home: DocumentReaderPage(document: document)),
       );
       await tester.pumpWidget(app(doc));
       await tester.pumpAndSettle();
@@ -284,7 +284,7 @@ void main() {
     );
     Future<void> open(ReadingDocument document) async {
       await tester.pumpWidget(
-        MaterialApp(home: ReaderDetailPage(document: document)),
+        MaterialApp(home: DocumentReaderPage(document: document)),
       );
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 1600));
@@ -313,7 +313,7 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: ReaderDetailPage(
+        home: DocumentReaderPage(
           document: ReadingDocument(
             id: 'broken',
             title: '坏记录',
@@ -330,7 +330,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('通过 readerDetailRoute 打开未加载正文的文档，滚动退出后再打开能恢复原位置', (tester) async {
+  testWidgets('通过 documentReaderRoute 打开未加载正文的文档，滚动退出后再打开能恢复原位置', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final tempDir = Directory.systemTemp.createTempSync('moyue_progress_');
@@ -361,7 +361,7 @@ void main() {
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () => navKey.currentState!.push(
-                  readerDetailRoute(
+                  documentReaderRoute(
                     context,
                     unloadedDoc,
                     titleHeroTag: 'hero-route-unloaded',
@@ -401,7 +401,7 @@ void main() {
     expect(stored?.sectionIndex, savedAnchor.sectionIndex);
     expect(stored?.sectionOffset, closeTo(savedAnchor.sectionOffset, 2));
 
-    // Reopen the same unloaded document via readerDetailRoute.
+    // Reopen the same unloaded document via documentReaderRoute.
     await tester.tap(find.text('打开文档'));
     await tester.pump();
     for (var i = 0; i < 10 && find.byType(ChunkedMarkdownView).evaluate().isEmpty; i++) {
@@ -442,7 +442,7 @@ void main() {
       filePath: mdFile.path,
     );
 
-    // 2. HTML document via readerDetailRoute
+    // 2. HTML document via documentReaderRoute
     final htmlFile = File('${tempDir.path}${Platform.pathSeparator}doc.html');
     htmlFile.writeAsStringSync(
       List.generate(80, (i) => '<p>HTML 第 $i 段正文内容用于恢复位置测试。</p>').join(),
@@ -469,7 +469,7 @@ void main() {
                 children: [
                   TextButton(
                     onPressed: () => navKey.currentState!.push(
-                      readerDetailRoute(
+                      documentReaderRoute(
                         context,
                         mdDoc,
                         titleHeroTag: 'hero-tag-med-md',
@@ -484,7 +484,7 @@ void main() {
                   ),
                   TextButton(
                     onPressed: () => navKey.currentState!.push(
-                      readerDetailRoute(
+                      documentReaderRoute(
                         context,
                         htmlDoc,
                         titleHeroTag: 'hero-tag-html',
@@ -502,7 +502,7 @@ void main() {
 
     Future<void> waitUntilScrollable() async {
       final verticalScrolls = find.descendant(
-        of: find.byType(ReaderDetailPage),
+        of: find.byType(DocumentReaderPage),
         matching: find.byWidgetPredicate(
           (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         ),
@@ -570,7 +570,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.chevron_left_rounded));
     await tester.pumpAndSettle();
 
-    // Test 2: HTML document via readerDetailRoute
+    // Test 2: HTML document via documentReaderRoute
     await tester.tap(find.text('打开 HTML'));
     await tester.pump();
     await waitUntilScrollable();
@@ -627,7 +627,7 @@ void main() {
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () => navKey.currentState!.push(
-                  readerDetailRoute(
+                  documentReaderRoute(
                     context,
                     doc,
                     titleHeroTag: 'hero-very-long',
@@ -723,7 +723,7 @@ void main() {
 
 Finder _verticalScroll() => find
     .descendant(
-      of: find.byType(ReaderDetailPage),
+      of: find.byType(DocumentReaderPage),
       matching: find.byWidgetPredicate(
         (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
       ),

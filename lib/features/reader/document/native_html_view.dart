@@ -6,7 +6,7 @@ import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/dom.dart' as dom;
-import 'package:moyue_application/features/reader/document_media_bindings.dart';
+import 'package:moyue_application/features/reader/shared/document_media_bindings.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';

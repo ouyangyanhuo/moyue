@@ -10,10 +10,6 @@ enum DocumentKind {
 
   bool get isBook => this == epub || this == txt;
 
-  /// Only ebook formats (EPUB) use the dedicated book reader; TXT uses the
-  /// unified Markdown reader and plain-text editor.
-  bool get usesBookReader => this == epub;
-
   bool get isEditable => this == markdown || this == txt;
 
   static DocumentKind fromStorage(Object? raw) => switch (raw) {

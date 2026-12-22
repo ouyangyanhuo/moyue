@@ -7,8 +7,8 @@ import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/editor/editor_page.dart';
-import 'package:moyue_application/features/reader/library_page.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
+import 'package:moyue_application/features/library/library_page.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
@@ -310,7 +310,7 @@ void main() {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     await tester.pumpWidget(
-      _wrapApp(const MarkdownEditorPage(), display: display),
+      _wrapApp(const DocumentEditorPage(), display: display),
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('edit')), findsOneWidget);

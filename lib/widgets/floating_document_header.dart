@@ -13,6 +13,56 @@ import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 
+/// 二级信息页面共用正文、顶部渐变和悬浮栏。墨模式的顶栏直接覆盖在正文上。
+Widget buildSecondaryPage(
+  BuildContext context, {
+  required bool inkMode,
+  required Widget scrollBody,
+  required Widget header,
+  Key? backdropKey,
+}) {
+  final surface = Theme.of(context).colorScheme.surface;
+  final content = Stack(
+    fit: StackFit.expand,
+    children: [
+      const Positioned.fill(child: MoyueBackdrop()),
+      Positioned.fill(child: scrollBody),
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        child: inkMode
+            ? header
+            : ReaderTopEdgeScrim(
+                surfaceColor: surface,
+                topPadding: MediaQuery.paddingOf(context).top,
+              ),
+      ),
+    ],
+  );
+  return Scaffold(
+    backgroundColor: surface,
+    body: inkMode
+        ? content
+        : GlassBackdropGroup.hoisted(
+            key: backdropKey,
+            backdrop: Positioned.fill(child: content),
+            overlay: Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: header,
+                ),
+              ),
+            ),
+          ),
+  );
+}
+
 /// Plain secondary pages share a fixed ink header or a floating glass title.
 Widget buildDocumentInfoPage(
   BuildContext context, {
@@ -24,23 +74,6 @@ Widget buildDocumentInfoPage(
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   void back() => Navigator.of(context).maybePop();
-  final content = Stack(
-    fit: StackFit.expand,
-    children: [
-      const Positioned.fill(child: MoyueBackdrop()),
-      Positioned.fill(child: scrollBody),
-      if (!inkMode)
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: ReaderTopEdgeScrim(
-            surfaceColor: colors.surface,
-            topPadding: MediaQuery.paddingOf(context).top,
-          ),
-        ),
-    ],
-  );
   if (inkMode) {
     return Scaffold(
       backgroundColor: colors.surface,
@@ -66,27 +99,21 @@ Widget buildDocumentInfoPage(
           color: colors.onSurface,
         ),
       ),
-      body: content,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const Positioned.fill(child: MoyueBackdrop()),
+          Positioned.fill(child: scrollBody),
+        ],
+      ),
     );
   }
-  return Scaffold(
-    backgroundColor: colors.surface,
-    body: GlassBackdropGroup.hoisted(
-      key: ValueKey('$pageId-chrome-backdrop-group'),
-      backdrop: Positioned.fill(child: content),
-      overlay: Positioned(
-        top: 0,
-        left: 0,
-        right: 0,
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: FloatingDocumentHeader(title: title, onBack: back),
-          ),
-        ),
-      ),
-    ),
+  return buildSecondaryPage(
+    context,
+    inkMode: false,
+    scrollBody: scrollBody,
+    backdropKey: ValueKey('$pageId-chrome-backdrop-group'),
+    header: FloatingDocumentHeader(title: title, onBack: back),
   );
 }
 

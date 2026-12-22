@@ -74,6 +74,30 @@ class InkPageTurnGuideController extends ValueNotifier<InkPageTurnGuide?> {
 
   Timer? _hideTimer;
 
+  /// 普通文档与 RSS 共用滚动翻页，页脚高度和进度记录由页面决定。
+  bool step(
+    ScrollPosition position, {
+    required EdgeInsets padding,
+    required double footerHeight,
+    required double textScale,
+    required int direction,
+  }) {
+    final plan = computeInkPageTurnPlan(
+      currentPixels: position.pixels,
+      minScrollExtent: position.minScrollExtent,
+      maxScrollExtent: position.maxScrollExtent,
+      viewportDimension: position.viewportDimension,
+      topObstacle: padding.top,
+      bottomObstacle: padding.bottom + footerHeight,
+      textScale: textScale,
+      direction: direction,
+    );
+    if (plan == null) return false;
+    position.jumpTo(plan.targetPixels);
+    show(plan);
+    return true;
+  }
+
   void show(InkPageTurnPlan plan) {
     _hideTimer?.cancel();
     value = (y: plan.guideY, direction: plan.direction);

@@ -5,8 +5,8 @@ import 'dart:typed_data';
 import 'package:charset/charset.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:moyue_application/features/reader/chunked_txt_view.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
+import 'package:moyue_application/features/reader/document/chunked_txt_view.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/native/txt.dart';
@@ -157,7 +157,7 @@ void main() {
       );
       await tester.pumpWidget(
         MaterialApp(
-          home: ReaderDetailPage(
+          home: DocumentReaderPage(
             initialTxtSource: Future.value(source),
             initialProgress: Future.value(progress),
             document: ReadingDocument(

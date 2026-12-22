@@ -9,8 +9,8 @@ import 'package:moyue_application/services/book/epub_reader_source.dart';
 import 'package:moyue_application/services/reader_cache_service.dart';
 
 /// EPUB 章节与资源读取，按需缓存相邻章节。
-class BookReaderEngine {
-  BookReaderEngine._(this.index, this._epub);
+class EpubReaderEngine {
+  EpubReaderEngine._(this.index, this._epub);
 
   static const _maxCachedChapters = 5;
   static const _maxCachedChapterBytes = 8 * 1024 * 1024;
@@ -24,16 +24,16 @@ class BookReaderEngine {
 
   int get chapterCount => index.spine.length;
 
-  static BookReaderEngine openLocalEpub(
+  static EpubReaderEngine openLocalEpub(
     BookIndexData index,
     String path, {
     ReaderCacheService? cache,
-  }) => BookReaderEngine._(
+  }) => EpubReaderEngine._(
     index,
     EpubReaderSource.file(path, book: index, cache: cache),
   );
 
-  static Future<BookReaderEngine> open({
+  static Future<EpubReaderEngine> open({
     required ReadingDocument document,
     required Uint8List rawBytes,
     BookIndexData? existingIndex,
@@ -56,7 +56,7 @@ class BookReaderEngine {
         spine: parsed.spine,
       );
     }
-    return BookReaderEngine._(index, EpubReaderSource(rawBytes));
+    return EpubReaderEngine._(index, EpubReaderSource(rawBytes));
   }
 
   BookChapterContent? peekChapter(int chapterIndex) =>

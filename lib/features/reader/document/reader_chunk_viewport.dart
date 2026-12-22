@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-typedef MarkdownReadingAnchor = ({
+typedef ReaderChunkAnchor = ({
   int sectionIndex,
   double sectionOffset,
   double fraction,
@@ -24,7 +24,7 @@ class ReaderChunkViewport {
   /// with `position.pixels` rather than `localToGlobal`, so the anchor is
   /// pixel-exact immediately during `ScrollUpdateNotification` /
   /// `ScrollEndNotification` / `dispose` without waiting for a paint frame.
-  MarkdownReadingAnchor? captureAnchor({
+  ReaderChunkAnchor? captureAnchor({
     required ScrollController controller,
     required double topInset,
     required int anchor,

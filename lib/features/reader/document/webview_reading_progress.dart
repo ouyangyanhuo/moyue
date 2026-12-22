@@ -39,17 +39,12 @@ String buildWebViewReadingProgressScript({
     restoring = false; active = true;
     cancelAnimationFrame(restoreFrame);
   };
-  const restore = () => {
-    if (!restoring) return;
-    const max = extent();
+  const restore = max => {
     const ratio = initial.extent > 0 ? initial.offset / initial.extent : 0;
     const target = Math.max(0, Math.min(max,
       sameLayout ? initial.offset : ratio * max));
     if (Math.abs(scrollY - target) > 0.5) {
       window.scrollTo({top: target, left: scrollX, behavior: 'instant'});
-      restoreFrame = requestAnimationFrame(() => { restoring = false; });
-    } else {
-      restoring = false;
     }
   };
   addEventListener('scroll', schedule, {passive: true});
@@ -75,6 +70,15 @@ String buildWebViewReadingProgressScript({
     removeEventListener('pagehide', report);
     document.removeEventListener('visibilitychange', visibility);
   };
-  restore();
+  if (initial) {
+    const height = extent();
+    restore(height);
+    // 首帧排版可能改变正文高度，只校正一次。用户操作会取消这一帧。
+    restoreFrame = requestAnimationFrame(() => {
+      const nextHeight = extent();
+      if (nextHeight !== height) restore(nextHeight);
+      restoring = false;
+    });
+  }
 })();
 ''';

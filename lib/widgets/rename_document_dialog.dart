@@ -1,5 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
+import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/moyue_storage_service.dart';
+import 'package:moyue_application/widgets/moyue_transient_message.dart';
+
+typedef RenameDocument = Future<ReadingDocument> Function(
+  ReadingDocument document,
+  String title,
+);
+
+/// 书库和阅读页共用改名流程，调用方只更新自己的标题或选区。
+Future<ReadingDocument?> renameReadingDocument(
+  BuildContext context,
+  ReadingDocument document, {
+  bool fromLibrary = false,
+  RenameDocument? rename,
+}) async {
+  final zh = Localizations.localeOf(context).languageCode == 'zh';
+  final name = await showRenameDocumentDialog(
+    context,
+    initialValue: document.title,
+    hintText: fromLibrary ? (zh ? '文件名称' : 'File name') : null,
+    saveLabel: fromLibrary ? context.l10n.save : null,
+    cancelLabel: fromLibrary ? context.l10n.cancel : null,
+  );
+  if (!context.mounted || name == null || name == document.title) return null;
+  try {
+    final save = rename ?? MoyueStorageService.instance.renameDocument;
+    return await save(document, name);
+  } catch (error, stack) {
+    logMoyueFailure('Rename document', error, stack);
+    if (context.mounted) {
+      showMoyueSnackBar(
+        context,
+        documentFailureMessage(context, error),
+        title: fromLibrary ? (zh ? '重命名文件' : 'Rename file') : null,
+      );
+    }
+    return null;
+  }
+}
 
 /// Shows an edge-to-edge keyboard-docked Action Sheet for renaming files or
 /// folders (Style 1: drag handle, top Cancel/Title/Save bar, divider, and a

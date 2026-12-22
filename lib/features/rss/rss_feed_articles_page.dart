@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
@@ -12,9 +11,7 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
-import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
-import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
 /// Shared state bridge between the top-level RSS directory (`RssPage`) and a
@@ -487,108 +484,62 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
           ),
         );
 
-        if (inkMode) {
-          return Scaffold(
-            backgroundColor: colors.surface,
-            body: Stack(
-              fit: StackFit.expand,
-              children: [
-                const Positioned.fill(child: MoyueBackdrop()),
-                Positioned.fill(child: scrollBody),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: InkDocumentHeader(
-                    title: title,
-                    backTooltip: backTooltip,
-                    searchHint: !isSingleSource ? l10n.searchArticles : null,
-                    searchTriggerKey: const ValueKey('rss-all-updates-search-toggle'),
-                    initialQuery: !isSingleSource ? widget.initialQuery : null,
-                    onSearchChanged: !isSingleSource
-                        ? (value) => setState(() => _query = value)
-                        : null,
-                    onBack: () => moyuePopCurrentRoute(context),
-                    trailing: source == null
-                        ? null
-                        : IconButton(
-                            key: const ValueKey('rss-source-actions-button'),
-                            icon: const Icon(Icons.more_horiz_rounded, size: 22),
-                            tooltip: l10n.rssSourceActions,
-                            color: colors.onSurface,
-                            onPressed: () => _showSourceActions(source),
-                          ),
-                  ),
+        return buildSecondaryPage(
+          context,
+          inkMode: inkMode,
+          scrollBody: scrollBody,
+          header: inkMode
+              ? InkDocumentHeader(
+                  title: title,
+                  backTooltip: backTooltip,
+                  searchHint: !isSingleSource ? l10n.searchArticles : null,
+                  searchTriggerKey: const ValueKey('rss-all-updates-search-toggle'),
+                  initialQuery: !isSingleSource ? widget.initialQuery : null,
+                  onSearchChanged: !isSingleSource
+                      ? (value) => setState(() => _query = value)
+                      : null,
+                  onBack: () => moyuePopCurrentRoute(context),
+                  trailing: source == null
+                      ? null
+                      : IconButton(
+                          key: const ValueKey('rss-source-actions-button'),
+                          icon: const Icon(Icons.more_horiz_rounded, size: 22),
+                          tooltip: l10n.rssSourceActions,
+                          color: colors.onSurface,
+                          onPressed: () => _showSourceActions(source),
+                        ),
+                )
+              : FloatingDocumentHeader(
+                  title: title,
+                  titleHeroTag: widget.titleHeroTag,
+                  onBack: () => moyuePopCurrentRoute(context),
+                  onTitleTap: source != null
+                      ? () => widget.bridge.onEditSource(
+                          source,
+                          sheetContext: context,
+                        )
+                      : null,
+                  searchHint: !isSingleSource ? l10n.searchArticles : null,
+                  searchTriggerKey: !isSingleSource
+                      ? const ValueKey('rss-all-updates-search-toggle')
+                      : null,
+                  initialSearchQuery: !isSingleSource
+                      ? widget.initialQuery
+                      : null,
+                  onSearchChanged: !isSingleSource
+                      ? (value) => setState(() => _query = value)
+                      : null,
+                  actionKey: source != null
+                      ? const ValueKey('rss-source-actions-button')
+                      : null,
+                  actionIcon: source != null
+                      ? Icons.more_horiz_rounded
+                      : null,
+                  actionLabel: source != null ? l10n.rssSourceActions : null,
+                  onAction: source != null
+                      ? () => _showSourceActions(source)
+                      : null,
                 ),
-              ],
-            ),
-          );
-        }
-
-        return Scaffold(
-          backgroundColor: colors.surface,
-          body: GlassBackdropGroup.hoisted(
-            backdrop: Positioned.fill(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  const Positioned.fill(child: MoyueBackdrop()),
-                  Positioned.fill(child: scrollBody),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: ReaderTopEdgeScrim(
-                      surfaceColor: colors.surface,
-                      topPadding: mediaQuery.padding.top,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            overlay: Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: FloatingDocumentHeader(
-                    title: title,
-                    titleHeroTag: widget.titleHeroTag,
-                    onBack: () => moyuePopCurrentRoute(context),
-                    onTitleTap: source != null
-                        ? () => widget.bridge.onEditSource(
-                            source,
-                            sheetContext: context,
-                          )
-                        : null,
-                    searchHint: !isSingleSource ? l10n.searchArticles : null,
-                    searchTriggerKey: !isSingleSource
-                        ? const ValueKey('rss-all-updates-search-toggle')
-                        : null,
-                    initialSearchQuery: !isSingleSource
-                        ? widget.initialQuery
-                        : null,
-                    onSearchChanged: !isSingleSource
-                        ? (value) => setState(() => _query = value)
-                        : null,
-                    actionKey: source != null
-                        ? const ValueKey('rss-source-actions-button')
-                        : null,
-                    actionIcon: source != null
-                        ? Icons.more_horiz_rounded
-                        : null,
-                    actionLabel: source != null ? l10n.rssSourceActions : null,
-                    onAction: source != null
-                        ? () => _showSourceActions(source)
-                        : null,
-                  ),
-                ),
-              ),
-            ),
-          ),
         );
       },
     );

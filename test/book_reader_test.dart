@@ -10,17 +10,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
-import 'package:moyue_application/features/book/book_reader_page.dart';
-import 'package:moyue_application/features/book/book_scroll_anchors.dart';
-import 'package:moyue_application/features/reader/library_page.dart';
-import 'package:moyue_application/features/reader/reader_detail_page.dart';
-import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
+import 'package:moyue_application/features/reader/epub/epub_reader_page.dart';
+import 'package:moyue_application/features/reader/epub/epub_scroll_anchors.dart';
+import 'package:moyue_application/features/library/library_page.dart';
+import 'package:moyue_application/features/reader/document/document_reader_page.dart';
+import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
-import 'package:moyue_application/services/book/book_reader_engine.dart';
+import 'package:moyue_application/services/book/epub_reader_engine.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
@@ -143,10 +143,10 @@ String _readingBlock(WidgetTester tester, String viewportKey) {
   final viewport = find.byKey(ValueKey(viewportKey));
   final bounds = tester.getRect(viewport);
   final readingLine = bounds.top + 6;
-  BookScrollMarker? first;
+  EpubScrollMarker? first;
   var firstTop = double.infinity;
-  for (final marker in tester.widgetList<BookScrollMarker>(
-    find.descendant(of: viewport, matching: find.byType(BookScrollMarker)),
+  for (final marker in tester.widgetList<EpubScrollMarker>(
+    find.descendant(of: viewport, matching: find.byType(EpubScrollMarker)),
   )) {
     final rect = tester.getRect(find.byWidget(marker));
     if (rect.bottom > readingLine && rect.top < bounds.bottom && rect.top < firstTop) {
@@ -205,7 +205,7 @@ void main() {
         bytes: bytes,
         fallbackTitle: '测试',
       );
-      final engine = BookReaderEngine.openLocalEpub(
+      final engine = EpubReaderEngine.openLocalEpub(
         BookIndexData(
           documentId: 'local',
           chapterCount: parsed.spine.length,
@@ -252,7 +252,7 @@ void main() {
       final bytes = _buildSampleEpubBytes(
         chapterOneExtra: '<p>${'持续阅读正文。' * 7000}</p>',
       );
-      final engine = await BookReaderEngine.open(
+      final engine = await EpubReaderEngine.open(
         document: ReadingDocument(
           id: 'epub-background',
           title: '长章',
@@ -282,7 +282,7 @@ void main() {
       expect(parsed.toc.length, 1);
       expect(parsed.toc.first.children.length, 2);
 
-      final engine = await BookReaderEngine.open(
+      final engine = await EpubReaderEngine.open(
         document: ReadingDocument(
           id: 'epub-1',
           title: parsed.title,
@@ -670,7 +670,7 @@ void main() {
     testWidgets('段前图片占位扩高后，正文字符锚点仍对齐同一阅读行', (tester) async {
       final height = ValueNotifier<double>(80);
       final scroll = ScrollController();
-      final anchors = BookScrollAnchors(() {});
+      final anchors = EpubScrollAnchors(() {});
       addTearDown(height.dispose);
       addTearDown(scroll.dispose);
       await tester.pumpWidget(
@@ -687,7 +687,7 @@ void main() {
                   ),
                   SizedBox(
                     width: 200,
-                    child: BookScrollMarker(
+                    child: EpubScrollMarker(
                       anchors: anchors,
                       blockId: 'paragraph',
                       child: Text(List.filled(10, 'the same reading paragraph ').join()),
@@ -775,7 +775,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 仅 EPUB 渲染封面缩略图，TXT 保持纯文字列表行
-      expect(find.byType(BookCoverThumbnail), findsOneWidget);
+      expect(find.byType(EpubCoverThumbnail), findsOneWidget);
       expect(find.text('EPUB'), findsOneWidget);
       expect(find.text('TXT'), findsOneWidget);
       expect(find.text('MD'), findsOneWidget);
@@ -788,7 +788,7 @@ void main() {
     ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       final epubBytes = textEpub([
         '第一章 黎明前夕\n清晨的微光透进窗棂，桌面上的纸页泛着温润的质感。',
@@ -804,7 +804,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        _readerApp(display, BookReaderPage(document: doc, initialBytes: epubBytes)),
+        _readerApp(display, EpubReaderPage(document: doc, initialBytes: epubBytes)),
       );
       await tester.pumpAndSettle();
 
@@ -869,12 +869,12 @@ void main() {
       expect(find.text('TXT 编码'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('book-font-increase')));
       await tester.pumpAndSettle();
-      expect(BookReaderPreferences.instance.current.fontSize, 18.0);
+      expect(EpubReaderPreferences.instance.current.fontSize, 18.0);
       await tester.tap(find.text('上下滚动'));
       await tester.pumpAndSettle();
       expect(
-        BookReaderPreferences.instance.current.readingMode,
-        BookReadingMode.scroll,
+        EpubReaderPreferences.instance.current.readingMode,
+        EpubReadingMode.scroll,
       );
     });
 
@@ -883,7 +883,7 @@ void main() {
     ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       final buf = StringBuffer('第一章 超长单章\n');
       for (var i = 1; i <= 45; i++) {
@@ -903,7 +903,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             document: doc,
             initialBytes: textEpub([buf.toString()]),
           ),
@@ -972,12 +972,12 @@ void main() {
       testWidgets('EPUB 快速连翻跨章后继续前进并可原路返回 drag=$drag', (tester) async {
         final display = MoyueDisplayPreferences();
         addTearDown(display.dispose);
-        await BookReaderPreferences.instance.update(const BookReaderSettings());
+        await EpubReaderPreferences.instance.update(const EpubReaderSettings());
         await tester.pumpWidget(
           DisplayPreferencesScope(
             controller: display,
             child: MaterialApp(
-              home: BookReaderPage(
+              home: EpubReaderPage(
                 document: ReadingDocument(
                   id: 'epub-fast-$drag',
                   title: '快速翻页',
@@ -1059,7 +1059,7 @@ void main() {
       testWidgets('EPUB 章末插图按完整行/图边界分页，可翻到底、进入下一章并返回（$count 段）', (tester) async {
         final display = MoyueDisplayPreferences();
         addTearDown(display.dispose);
-        await BookReaderPreferences.instance.update(const BookReaderSettings());
+        await EpubReaderPreferences.instance.update(const EpubReaderSettings());
         final bytes = _buildSampleEpubBytes(
           cover: png,
           chapterOneBody: '<p>开始</p>${'<p>一行正文</p>' * count}'
@@ -1069,7 +1069,7 @@ void main() {
           DisplayPreferencesScope(
             controller: display,
             child: MaterialApp(
-              home: BookReaderPage(
+              home: EpubReaderPage(
                 document: ReadingDocument(
                   id: 'epub-tail-$count',
                   title: '章末插图',
@@ -1117,13 +1117,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(viewport, findsOneWidget);
         final image = find.byWidgetPredicate(
-          (w) => w is BookScrollMarker && w.isImage,
+          (w) => w is EpubScrollMarker && w.isImage,
         );
         expect(
           tester.getBottomLeft(image).dy,
           lessThanOrEqualTo(tester.getBottomLeft(viewport).dy + 1.0),
         );
-        final anchors = tester.widget<BookScrollMarker>(image).anchors;
+        final anchors = tester.widget<EpubScrollMarker>(image).anchors;
         final saved = BookContentPosition.decode(anchors.capture()!.encode())!;
         expect(anchors.pixelsFor(saved, position()), closeTo(position().pixels, 1.0));
         await turn();
@@ -1134,7 +1134,7 @@ void main() {
     testWidgets('EPUB 跨页长图先完整移至新页起排，重排与书签仍精确定位并更新页码', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
       final bytes = _buildSampleEpubBytes(
         caption: '图注',
         cover: tallPng,
@@ -1143,7 +1143,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             document: ReadingDocument(
               id: 'widget-epub-tall-image',
               title: '跨页长图',
@@ -1159,7 +1159,7 @@ void main() {
       final viewport = find.byKey(const ValueKey('epub-scroll-view-0'));
       final image = find.descendant(
         of: viewport,
-        matching: find.byWidgetPredicate((w) => w is BookScrollMarker && w.isImage),
+        matching: find.byWidgetPredicate((w) => w is EpubScrollMarker && w.isImage),
       );
       double imageY() => tester.getTopLeft(image).dy;
       int page() {
@@ -1192,8 +1192,8 @@ void main() {
       expect(page(), 4);
 
       final before = imageY();
-      await BookReaderPreferences.instance.update(
-        const BookReaderSettings(fontSize: 20),
+      await EpubReaderPreferences.instance.update(
+        const EpubReaderSettings(fontSize: 20),
       );
       await tester.pumpAndSettle();
       expect(imageY(), closeTo(before, 1.5));
@@ -1213,19 +1213,19 @@ void main() {
       await tester.tap(find.text(chapterTitle).last);
       await tester.pumpAndSettle();
       expect(imageY(), closeTo(before, 1.5));
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
     });
 
     testWidgets('EPUB 图内书签在图片尺寸改变后按比例恢复，并兼容旧书签', (tester) async {
       final scroll = ScrollController();
-      final anchors = BookScrollAnchors(() {});
+      final anchors = EpubScrollAnchors(() {});
       addTearDown(scroll.dispose);
       Widget chapter(double height) => MaterialApp(
         home: SingleChildScrollView(
           controller: scroll,
           child: Column(
             children: [
-              BookScrollMarker(
+              EpubScrollMarker(
                 anchors: anchors,
                 blockId: 'image',
                 isImage: true,
@@ -1251,7 +1251,7 @@ void main() {
     testWidgets('EPUB 目录能定位章内小节，正文中可以渲染内嵌图片', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
       final bytes = _buildSampleEpubBytes(
         hasSection: true,
         chapterOneExtra: '<img src="data:image/png;base64,${base64Encode(_tinyPng)}">'
@@ -1262,7 +1262,7 @@ void main() {
         DisplayPreferencesScope(
           controller: display,
           child: MaterialApp(
-            home: BookReaderPage(
+            home: EpubReaderPage(
               document: ReadingDocument(
                 id: 'widget-epub-toc-anchor',
                 title: '目录小节测试',
@@ -1296,7 +1296,7 @@ void main() {
     ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       final epubBytes = _buildSampleEpubBytes();
       final doc = ReadingDocument(
@@ -1310,7 +1310,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        _readerApp(display, BookReaderPage(document: doc, initialBytes: epubBytes)),
+        _readerApp(display, EpubReaderPage(document: doc, initialBytes: epubBytes)),
       );
       await tester.pumpAndSettle();
 
@@ -1333,7 +1333,7 @@ void main() {
     ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       final epubBytes = _buildSampleEpubBytes();
       final doc = ReadingDocument(
@@ -1350,7 +1350,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             document: doc,
             initialBytes: epubBytes,
             onRenameDocument: (target, newTitle) async =>
@@ -1435,7 +1435,7 @@ void main() {
     ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       // 1. 电子书阅读页点击顶部标题重命名
       final epubBytes = _buildSampleEpubBytes();
@@ -1451,7 +1451,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             document: bookDoc,
             initialBytes: epubBytes,
             onRenameDocument: (target, newTitle) async =>
@@ -1481,7 +1481,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          ReaderDetailPage(
+          DocumentReaderPage(
             document: mdDoc,
             initialProgress: Future.value(null),
             onRenameDocument: (target, newTitle) async =>
@@ -1503,7 +1503,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          ReaderDetailPage(
+          DocumentReaderPage(
             key: const ValueKey('readonly-md-reader'),
             document: mdDoc.copyWith(title: '只读预览标题'),
             initialProgress: Future.value(null),
@@ -1523,7 +1523,7 @@ void main() {
     ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       // 1. EPUB 同章多页实时跟手拖动
       final buf = StringBuffer('第一章 长卷\n');
@@ -1541,7 +1541,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             document: longDoc,
             initialBytes: textEpub([buf.toString()]),
           ),
@@ -1603,7 +1603,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             key: const ValueKey('epub-live-scrub-reader'),
             document: epubDoc,
             initialBytes: epubBytes,
@@ -1639,7 +1639,7 @@ void main() {
     testWidgets('阅读器弹出重命名键盘时直接覆盖下层内容，不挤压页面与工具栏', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
       final viewInsets = ValueNotifier<EdgeInsets>(EdgeInsets.zero);
       addTearDown(viewInsets.dispose);
 
@@ -1655,7 +1655,7 @@ void main() {
         child: _readerApp(display, home),
       );
 
-      // 1. BookReaderPage (EPUB)
+      // 1. EpubReaderPage (EPUB)
       final bookDoc = ReadingDocument(
         id: 'widget-book-keyboard-overlay',
         title: '测试书籍',
@@ -1667,7 +1667,7 @@ void main() {
       );
       await tester.pumpWidget(
         wrapWithKeyboard(
-          BookReaderPage(
+          EpubReaderPage(
             key: const ValueKey('book-keyboard-overlay'),
             document: bookDoc,
             initialBytes: _buildSampleEpubBytes(),
@@ -1698,7 +1698,7 @@ void main() {
       viewInsets.value = EdgeInsets.zero;
       await tester.pumpAndSettle();
 
-      // 2. ReaderDetailPage (Markdown)
+      // 2. DocumentReaderPage (Markdown)
       final mdDoc = ReadingDocument(
         id: 'widget-md-keyboard-overlay',
         title: '测试文稿',
@@ -1709,7 +1709,7 @@ void main() {
       );
       await tester.pumpWidget(
         wrapWithKeyboard(
-          ReaderDetailPage(
+          DocumentReaderPage(
             key: const ValueKey('md-keyboard-overlay'),
             document: mdDoc,
             initialProgress: Future.value(null),
@@ -1741,7 +1741,7 @@ void main() {
     ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       // 1. 构造第一章多页的 EPUB，翻至第 3 页加书签 -> 切去第二章 -> 点书签精准回第 3 页
       final ch1Paragraphs = List.generate(
@@ -1764,7 +1764,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             key: const ValueKey('epub-cross-bookmark-reader'),
             document: epubDoc,
             initialBytes: epubBytes,
@@ -1791,8 +1791,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
       await tester.pumpAndSettle();
-      await BookReaderPreferences.instance.update(
-        const BookReaderSettings(fontSize: 24),
+      await EpubReaderPreferences.instance.update(
+        const EpubReaderSettings(fontSize: 24),
       );
       await tester.pumpAndSettle();
       expect(_readingBlock(tester, 'epub-scroll-view-0'), epubBlock);
@@ -1812,8 +1812,8 @@ void main() {
       expect(_readingBlock(tester, 'epub-scroll-view-0'), epubBlock);
 
       // 2. EPUB 滚动模式下滚到中段加书签 -> 切到第二章 -> 点击书签精准回到中段而非 0%
-      await BookReaderPreferences.instance.update(
-        const BookReaderSettings(readingMode: BookReadingMode.scroll),
+      await EpubReaderPreferences.instance.update(
+        const EpubReaderSettings(readingMode: EpubReadingMode.scroll),
       );
       final scrollBuf = StringBuffer('第一章 长卷滚动\n');
       for (var i = 1; i <= 40; i++) {
@@ -1830,7 +1830,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             key: const ValueKey('epub-scroll-bookmark-reader'),
             document: longDoc,
             initialBytes: textEpub([scrollBuf.toString(), '第二章 结尾章节\n这里是第二章结尾正文。']),
@@ -1858,8 +1858,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
       await tester.pumpAndSettle();
-      await BookReaderPreferences.instance.update(
-        const BookReaderSettings(readingMode: BookReadingMode.scroll, fontSize: 24),
+      await EpubReaderPreferences.instance.update(
+        const EpubReaderSettings(readingMode: EpubReadingMode.scroll, fontSize: 24),
       );
       await tester.pumpAndSettle();
       expect(_readingBlock(tester, 'epub-scroll-view-0'), scrollBlock);
@@ -1899,7 +1899,7 @@ void main() {
       final pending = Completer<Null>();
       await tester.pumpWidget(_readerApp(
         display,
-        ReaderDetailPage(
+        DocumentReaderPage(
           document: ReadingDocument(
             id: id,
             title: '长文',
@@ -1925,12 +1925,12 @@ void main() {
     testWidgets('跨章拖动被系统取消，即使超过距离阈值也保留原章', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
       await tester.pumpWidget(
         DisplayPreferencesScope(
           controller: display,
           child: MaterialApp(
-            home: BookReaderPage(
+            home: EpubReaderPage(
               document: ReadingDocument(
                 id: 'cancel-chapter-drag',
                 title: '测试',
@@ -1959,7 +1959,7 @@ void main() {
     testWidgets('翻页模式支持覆盖翻页动画以及跟手左右滑页（达阈值翻页、未达阈值回弹取消）', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       final buf = StringBuffer('第一章 覆盖翻页\n');
       for (var i = 1; i <= 35; i++) {
@@ -1977,7 +1977,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             key: const ValueKey('cover-turn-epub-reader'),
             document: doc,
             initialBytes: textEpub([buf.toString()]),
@@ -2053,7 +2053,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           inkDisplay,
-          BookReaderPage(
+          EpubReaderPage(
             key: const ValueKey('cover-turn-ink-reader'),
             document: doc.copyWith(id: 'widget-cover-turn-ink'),
             initialBytes: textEpub([buf.toString()]),
@@ -2096,7 +2096,7 @@ void main() {
     ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       final doc = ReadingDocument(
         id: 'widget-rename-sheet-and-tone',
@@ -2110,7 +2110,7 @@ void main() {
       await tester.pumpWidget(
         _readerApp(
           display,
-          BookReaderPage(
+          EpubReaderPage(
             key: const ValueKey('rename-sheet-tone-reader'),
             document: doc,
             initialBytes: _buildSampleEpubBytes(),
@@ -2259,7 +2259,7 @@ void main() {
 
       Widget buildApp({bool inkMode = false}) => _readerApp(
         display,
-        BookReaderPage(document: doc, initialBytes: bytes),
+        EpubReaderPage(document: doc, initialBytes: bytes),
         inkMode: inkMode,
       );
 
@@ -2303,8 +2303,8 @@ void main() {
     });
 
     testWidgets('进度条拖动触发分页方向微滑与书页轻退聚焦、滚动阻尼追随，墨水模式保持零动画', (tester) async {
-      await BookReaderPreferences.instance.update(
-        const BookReaderSettings(readingMode: BookReadingMode.paged),
+      await EpubReaderPreferences.instance.update(
+        const EpubReaderSettings(readingMode: EpubReadingMode.paged),
       );
       final bytes = textEpub(['第一章 动画测试\n${'这是一段用于测试拖动进度条方向微滑与滚动阻尼追随的长段落文字内容。\n' * 90}']);
       final doc = ReadingDocument(
@@ -2319,7 +2319,7 @@ void main() {
 
       Widget buildApp({bool inkMode = false}) => _readerApp(
         display,
-        BookReaderPage(document: doc, initialBytes: bytes),
+        EpubReaderPage(document: doc, initialBytes: bytes),
         inkMode: inkMode,
       );
 
@@ -2361,8 +2361,8 @@ void main() {
       expect(settledTransform.transform, Matrix4.identity());
 
       // 2. 滚动模式：拖动进度条时正文按帧阻尼追随并收敛到位
-      await BookReaderPreferences.instance.update(
-        const BookReaderSettings(readingMode: BookReadingMode.scroll),
+      await EpubReaderPreferences.instance.update(
+        const EpubReaderSettings(readingMode: EpubReadingMode.scroll),
       );
       await tester.pumpAndSettle();
       final scrollableFinder = find
@@ -2392,8 +2392,8 @@ void main() {
       expect(scrollPosition.pixels, greaterThan(earlyOffset));
 
       // 3. 墨水模式：拖动期间不产生缩放或透明微滑层
-      await BookReaderPreferences.instance.update(
-        const BookReaderSettings(readingMode: BookReadingMode.paged),
+      await EpubReaderPreferences.instance.update(
+        const EpubReaderSettings(readingMode: EpubReadingMode.paged),
       );
       display.setMode(ReadingDisplayMode.ink);
       await tester.pumpWidget(buildApp(inkMode: true));

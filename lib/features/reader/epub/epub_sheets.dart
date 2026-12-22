@@ -7,7 +7,8 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
-import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
+import 'package:moyue_application/widgets/moyue_switch.dart';
+import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 
@@ -39,24 +40,24 @@ Widget _sheetHandle(ColorScheme colors, bool inkMode) => Padding(
 );
 
 /// Result of selecting an entry from the unified Directory / Bookmarks sheet.
-sealed class BookNavigationSelection {
-  const BookNavigationSelection();
+sealed class EpubNavigationSelection {
+  const EpubNavigationSelection();
 }
 
-class BookTocSelection extends BookNavigationSelection {
-  const BookTocSelection(this.entry);
+class EpubTocSelection extends EpubNavigationSelection {
+  const EpubTocSelection(this.entry);
   final BookTocEntry entry;
 }
 
-class BookBookmarkSelection extends BookNavigationSelection {
-  const BookBookmarkSelection(this.bookmark);
+class EpubBookmarkSelection extends EpubNavigationSelection {
+  const EpubBookmarkSelection(this.bookmark);
   final BookBookmark bookmark;
 }
 
 /// Shows the unified Directory & Bookmarks bottom sheet with two-segment tab
 /// switcher, multi-level TOC indentation, current-chapter locator, and
 /// ascending/descending order toggle.
-Future<BookNavigationSelection?> showBookTocAndBookmarksSheet({
+Future<EpubNavigationSelection?> showEpubTocAndBookmarksSheet({
   required BuildContext context,
   required BookIndexData index,
   required int currentChapterIndex,
@@ -66,12 +67,12 @@ Future<BookNavigationSelection?> showBookTocAndBookmarksSheet({
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   final inkMode = MoyueMotion.isInkModeOf(context);
-  return showModalBottomSheet<BookNavigationSelection>(
+  return showModalBottomSheet<EpubNavigationSelection>(
     context: context,
     isScrollControlled: true,
     backgroundColor: inkMode ? colors.surface : colors.surfaceContainerLow,
     shape: _sheetShape(inkMode, colors),
-    builder: (context) => _BookTocBookmarksSheet(
+    builder: (context) => _EpubTocBookmarksSheet(
       index: index,
       currentChapterIndex: currentChapterIndex,
       initialBookmarks: bookmarks,
@@ -80,8 +81,8 @@ Future<BookNavigationSelection?> showBookTocAndBookmarksSheet({
   );
 }
 
-class _BookTocBookmarksSheet extends StatefulWidget {
-  const _BookTocBookmarksSheet({
+class _EpubTocBookmarksSheet extends StatefulWidget {
+  const _EpubTocBookmarksSheet({
     required this.index,
     required this.currentChapterIndex,
     required this.initialBookmarks,
@@ -94,10 +95,10 @@ class _BookTocBookmarksSheet extends StatefulWidget {
   final Future<void> Function(BookBookmark bookmark) onDeleteBookmark;
 
   @override
-  State<_BookTocBookmarksSheet> createState() => _BookTocBookmarksSheetState();
+  State<_EpubTocBookmarksSheet> createState() => _EpubTocBookmarksSheetState();
 }
 
-class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
+class _EpubTocBookmarksSheetState extends State<_EpubTocBookmarksSheet> {
   int _tab = 0; // 0 = TOC, 1 = Bookmarks
   bool _reversed = false;
   bool _switchingViaTap = false;
@@ -219,12 +220,12 @@ class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
               chapterFraction: 0,
             ) *
             100;
-        return _TocEntryRow(
+        return _EpubTocRow(
           entry: entry,
           isCurrent: isCurrent,
           percentLabel: '${pct.round()}%',
           inkMode: inkMode,
-          onTap: () => Navigator.of(context).pop(BookTocSelection(entry)),
+          onTap: () => Navigator.of(context).pop(EpubTocSelection(entry)),
         );
       },
     );
@@ -254,7 +255,7 @@ class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
               ).format(bm.createdAt.toLocal());
               return InkWell(
                 onTap: () =>
-                    Navigator.of(context).pop(BookBookmarkSelection(bm)),
+                    Navigator.of(context).pop(EpubBookmarkSelection(bm)),
                 borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -460,8 +461,8 @@ class _BookTocBookmarksSheetState extends State<_BookTocBookmarksSheet> {
   }
 }
 
-class _TocEntryRow extends StatelessWidget {
-  const _TocEntryRow({
+class _EpubTocRow extends StatelessWidget {
+  const _EpubTocRow({
     required this.entry,
     required this.isCurrent,
     required this.percentLabel,
@@ -541,10 +542,10 @@ class _TocEntryRow extends StatelessWidget {
 /// Shows the live half-height typography settings panel. Uses a light/clear
 /// barrier so the upper half of the book remains unobstructed for real-time
 /// preview while tweaking font size, line height, margins, indent, or mode.
-Future<void> showBookTypographySheet({
+Future<void> showEpubTypographySheet({
   required BuildContext context,
-  required ValueNotifier<BookReaderSettings> settingsListenable,
-  required ValueChanged<BookReaderSettings> onSettingsChanged,
+  required ValueNotifier<EpubReaderSettings> settingsListenable,
+  required ValueChanged<EpubReaderSettings> onSettingsChanged,
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
@@ -555,21 +556,21 @@ Future<void> showBookTypographySheet({
     barrierColor: Colors.black.withValues(alpha: inkMode ? 0.08 : 0.14),
     backgroundColor: inkMode ? colors.surface : colors.surfaceContainerLow,
     shape: _sheetShape(inkMode, colors),
-    builder: (context) => _BookTypographySheet(
+    builder: (context) => _EpubTypographySheet(
       settingsListenable: settingsListenable,
       onSettingsChanged: onSettingsChanged,
     ),
   );
 }
 
-class _BookTypographySheet extends StatelessWidget {
-  const _BookTypographySheet({
+class _EpubTypographySheet extends StatelessWidget {
+  const _EpubTypographySheet({
     required this.settingsListenable,
     required this.onSettingsChanged,
   });
 
-  final ValueNotifier<BookReaderSettings> settingsListenable;
-  final ValueChanged<BookReaderSettings> onSettingsChanged;
+  final ValueNotifier<EpubReaderSettings> settingsListenable;
+  final ValueChanged<EpubReaderSettings> onSettingsChanged;
   static const _lineHeightOptions = <double>[1.58, 1.82, 2.08];
   static const _paddingOptions = <double>[14.0, 22.0, 32.0];
 
@@ -595,7 +596,7 @@ class _BookTypographySheet extends StatelessWidget {
 
     return SafeArea(
       top: false,
-      child: ValueListenableBuilder<BookReaderSettings>(
+      child: ValueListenableBuilder<EpubReaderSettings>(
         valueListenable: settingsListenable,
         builder: (context, settings, _) {
           return Padding(
@@ -611,12 +612,12 @@ class _BookTypographySheet extends StatelessWidget {
                     inkMode: inkMode,
                     items: [zh ? '左右翻页' : 'Paged', zh ? '上下滚动' : 'Scroll'],
                     selectedIndex:
-                        settings.readingMode == BookReadingMode.paged ? 0 : 1,
+                        settings.readingMode == EpubReadingMode.paged ? 0 : 1,
                     onSelected: (index) => onSettingsChanged(
                       settings.copyWith(
                         readingMode: index == 0
-                            ? BookReadingMode.paged
-                            : BookReadingMode.scroll,
+                            ? EpubReadingMode.paged
+                            : EpubReadingMode.scroll,
                       ),
                     ),
                   ),
@@ -712,22 +713,22 @@ class _BookTypographySheet extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                _SwitchRow(
+                _SettingRow.toggle(
                   label: zh ? '首行缩进' : 'First-line indent',
                   value: settings.firstLineIndent,
                   onChanged: (v) => onSettingsChanged(
                     settings.copyWith(firstLineIndent: v),
                   ),
                 ),
-                _SwitchRow(
+                _SettingRow.toggle(
                   label: zh ? '显示页眉页脚' : 'Show header and footer',
                   value: settings.showHeaderFooter,
                   onChanged: (v) => onSettingsChanged(
                     settings.copyWith(showHeaderFooter: v),
                   ),
                 ),
-                if (settings.readingMode == BookReadingMode.paged)
-                  _SwitchRow(
+                if (settings.readingMode == EpubReadingMode.paged)
+                  _SettingRow.toggle(
                     label: zh ? '点击翻页' : 'Tap to turn page',
                     value: settings.tapToTurnPage,
                     onChanged: (v) => onSettingsChanged(
@@ -744,7 +745,7 @@ class _BookTypographySheet extends StatelessWidget {
 }
 
 /// Shows a restrained paper footnote card for EPUB note references.
-Future<void> showBookFootnoteCard({
+Future<void> showEpubFootnoteCard({
   required BuildContext context,
   required BookFootnote footnote,
 }) {
@@ -816,12 +817,12 @@ Future<void> showBookFootnoteCard({
   );
 }
 
-/// Action returned when the user picks an operation from [showBookDetailsSheet].
-enum BookDetailsAction { rename, exportOriginal }
+/// Action returned when the user picks an operation from [showEpubDetailsSheet].
+enum EpubDetailsAction { rename, exportOriginal }
 
 /// Shows the paper-styled Book Details sheet (cover, metadata, stats,
 /// description, rename trigger, and original file export).
-Future<BookDetailsAction?> showBookDetailsSheet({
+Future<EpubDetailsAction?> showEpubDetailsSheet({
   required BuildContext context,
   required ReadingDocument document,
   required BookIndexData? index,
@@ -840,7 +841,7 @@ Future<BookDetailsAction?> showBookDetailsSheet({
   final totalChars = index?.totalChars ?? document.bookTotalChars ?? 0;
   final fileSize = index?.fileSizeBytes ?? document.bookFileSizeBytes ?? 0;
 
-  return showModalBottomSheet<BookDetailsAction>(
+  return showModalBottomSheet<EpubDetailsAction>(
     context: context,
     isScrollControlled: true,
     backgroundColor: inkMode ? colors.surface : colors.surfaceContainerLow,
@@ -858,7 +859,7 @@ Future<BookDetailsAction?> showBookDetailsSheet({
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                BookCoverThumbnail(
+                EpubCoverThumbnail(
                   title: document.title,
                   coverBlobPath: coverPath,
                   width: 72,
@@ -897,7 +898,7 @@ Future<BookDetailsAction?> showBookDetailsSheet({
                               ),
                               onPressed: () => Navigator.of(
                                 context,
-                              ).pop(BookDetailsAction.rename),
+                              ).pop(EpubDetailsAction.rename),
                             ),
                         ],
                       ),
@@ -1005,7 +1006,7 @@ Future<BookDetailsAction?> showBookDetailsSheet({
                   child: OutlinedButton(
                     onPressed: () => Navigator.of(
                       context,
-                    ).pop(BookDetailsAction.exportOriginal),
+                    ).pop(EpubDetailsAction.exportOriginal),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 42),
                       shape: RoundedRectangleBorder(
@@ -1071,6 +1072,17 @@ class _DetailMetric extends StatelessWidget {
 
 class _SettingRow extends StatelessWidget {
   const _SettingRow({required this.label, required this.child});
+
+  _SettingRow.toggle({
+    required this.label,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) : child = MoyueSwitch(
+         semanticLabel: label,
+         value: value,
+         onChanged: onChanged,
+       );
+
   final String label;
   final Widget child;
 
@@ -1082,59 +1094,6 @@ class _SettingRow extends StatelessWidget {
       child,
     ],
   );
-}
-
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
-    required this.label,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String label;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
-    return SizedBox(
-      height: 44,
-      child: Row(
-        children: [
-          Text(label, style: Theme.of(context).textTheme.bodyMedium),
-          const Spacer(),
-          Semantics(
-            toggled: value,
-            label: label,
-            child: SizedBox(
-              width: 56,
-              height: 44,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: ExcludeSemantics(
-                  child: GlassSwitch(
-                    value: value,
-                    onChanged: onChanged,
-                    width: 56,
-                    height: 25,
-                    activeColor: inkMode ? colors.onSurface : colors.primary,
-                    inactiveColor: inkMode
-                        ? colors.outlineVariant
-                        : colors.outlineVariant.withValues(alpha: 0.55),
-                    thumbColor: inkMode ? colors.surface : Colors.white,
-                    useOwnLayer: true,
-                    settings: moyueGlassSettings(context),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _SegmentedPill extends StatelessWidget {

@@ -10,7 +10,7 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/debug/debug_fps_overlay.dart';
-import 'package:moyue_application/features/reader/library_page.dart';
+import 'package:moyue_application/features/library/library_page.dart';
 import 'package:moyue_application/features/rss/rss_page.dart';
 import 'package:moyue_application/features/settings/app_update_prompt.dart';
 import 'package:moyue_application/features/settings/settings_page.dart';
