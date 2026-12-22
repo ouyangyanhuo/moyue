@@ -287,13 +287,9 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   void _prepareMarkdownChunks() {
-    final renderingMode = DisplayPreferencesScope.maybeOf(
-      context,
-    )?.markdownRenderingMode;
     final document = _document;
     final content = document.content;
     if (_expandedMarkdownSelection ||
-        renderingMode == MarkdownRenderingMode.wholeDocument ||
         document.kind != DocumentKind.markdown ||
         !document.contentLoaded ||
         content.length < markdownChunkMinimumLength ||
@@ -849,8 +845,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           : _document.kind == DocumentKind.txt
           ? 'txt'
           : _expandedMarkdownSelection
-          ? MarkdownRenderingMode.wholeDocument.name
-          : display?.markdownRenderingMode.name ?? 'segmented',
+          ? 'expanded'
+          : 'segmented',
       mediaSize.width,
       mediaSize.height,
       readerTopInset,
@@ -878,15 +874,12 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
             ((12.0 + 4.0 + 44.0 * 2 + 22.0) / viewportWidth).clamp(0.03, 0.97),
             ((12.0 + 4.0 + 44.0 * 3 + 22.0) / viewportWidth).clamp(0.03, 0.97),
           ];
-    final renderingMode = _expandedMarkdownSelection
-        ? MarkdownRenderingMode.wholeDocument
-        : display?.markdownRenderingMode ?? MarkdownRenderingMode.segmented;
     final bodyReady = (_document.contentLoaded || _txtSource != null) &&
         _progressReady &&
-        (renderingMode == MarkdownRenderingMode.wholeDocument || !_chunksPending);
+        (_expandedMarkdownSelection || !_chunksPending);
     final chunkDoc = bodyReady ? _chunkDocument : null;
     final useChunkedMarkdown =
-        renderingMode == MarkdownRenderingMode.segmented &&
+        !_expandedMarkdownSelection &&
         chunkDoc != null &&
         chunkDoc.isMultiChunk;
     if (bodyReady &&
@@ -921,7 +914,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                   : _toggleMarkdownTaskCheckbox,
               onSelectionChanged: _markdownSelectionChanged,
               clearAfterCopy: _expandedMarkdownSelection,
-              renderingMode: renderingMode,
+              expandedForSelectAll: _expandedMarkdownSelection,
               onSelectAllFromSegmented: (region) {
                 if (_expandedMarkdownSelection) {
                   region.selectAll(SelectionChangedCause.toolbar);
@@ -2606,7 +2599,7 @@ class _MarkdownDocument extends StatelessWidget {
     required this.headingKeys,
     required this.bottomInset,
     required this.imageCache,
-    required this.renderingMode,
+    required this.expandedForSelectAll,
     required this.onSelectAllFromSegmented,
     required this.clearAfterCopy,
     this.chunkDocument,
@@ -2624,7 +2617,7 @@ class _MarkdownDocument extends StatelessWidget {
   final Map<int, GlobalKey> headingKeys;
   final double bottomInset;
   final ReaderImageSessionCache imageCache;
-  final MarkdownRenderingMode renderingMode;
+  final bool expandedForSelectAll;
   final ValueChanged<SelectableRegionState> onSelectAllFromSegmented;
   final bool clearAfterCopy;
   final MarkdownChunkDocument? chunkDocument;
@@ -2798,34 +2791,58 @@ class _MarkdownDocument extends StatelessWidget {
       };
     }
 
-    final markdown = switch (renderingMode) {
-      MarkdownRenderingMode.segmented
-          when chunkDocument != null && chunkDocument!.isMultiChunk =>
-        ChunkedMarkdownView(
-          key: chunkedMarkdownKey,
-          chunkDocument: chunkDocument!,
-          controller: controller,
-          topInset: topInset,
-          bottomInset: bottomInset,
-          horizontalInset: horizontalInset,
-          styleSheet: styleSheet,
+    final Widget markdown;
+    if (expandedForSelectAll) {
+      markdown = SingleChildScrollView(
+        key: const ValueKey('markdown-select-all-expanded-renderer'),
+        controller: controller,
+        padding: EdgeInsets.fromLTRB(
+          horizontalInset,
+          topInset,
+          horizontalInset,
+          bottomInset,
+        ),
+        child: MarkdownBody(
+          data: data,
+          // Temporary full tree only while handling Select All on a segmented
+          // Markdown document so SelectionArea can span unmounted chunks.
+          selectable: false,
           blockSyntaxes: blockSyntaxes,
           inlineSyntaxes: inlineSyntaxes,
-          buildersForChunk: (chunk) => buildElementBuilders(
-            headingStartIndex: chunk.firstHeadingIndex,
-            mediaScope: 'chunk:${chunk.index}',
-          ),
-          checkboxBuilderForChunk: (chunk) => buildCheckboxBuilder(
-            chunk.text,
-            baseOffset: chunk.startChar,
-          ),
+          builders: buildElementBuilders(),
+          checkboxBuilder: buildCheckboxBuilder(data),
           imageBuilder: imageBuilder,
-          imageBuilderForChunk: (chunk) =>
-              buildImageBuilder('chunk:${chunk.index}'),
           onTapLink: onTapLink,
-          initialSectionIndex: initialChunkIndex,
+          styleSheet: styleSheet,
         ),
-      MarkdownRenderingMode.segmented => Markdown(
+      );
+    } else if (chunkDocument != null && chunkDocument!.isMultiChunk) {
+      markdown = ChunkedMarkdownView(
+        key: chunkedMarkdownKey,
+        chunkDocument: chunkDocument!,
+        controller: controller,
+        topInset: topInset,
+        bottomInset: bottomInset,
+        horizontalInset: horizontalInset,
+        styleSheet: styleSheet,
+        blockSyntaxes: blockSyntaxes,
+        inlineSyntaxes: inlineSyntaxes,
+        buildersForChunk: (chunk) => buildElementBuilders(
+          headingStartIndex: chunk.firstHeadingIndex,
+          mediaScope: 'chunk:${chunk.index}',
+        ),
+        checkboxBuilderForChunk: (chunk) => buildCheckboxBuilder(
+          chunk.text,
+          baseOffset: chunk.startChar,
+        ),
+        imageBuilder: imageBuilder,
+        imageBuilderForChunk: (chunk) =>
+            buildImageBuilder('chunk:${chunk.index}'),
+        onTapLink: onTapLink,
+        initialSectionIndex: initialChunkIndex,
+      );
+    } else {
+      markdown = Markdown(
         key: const ValueKey('markdown-segmented-renderer'),
         data: data,
         controller: controller,
@@ -2845,31 +2862,8 @@ class _MarkdownDocument extends StatelessWidget {
         imageBuilder: imageBuilder,
         onTapLink: onTapLink,
         styleSheet: styleSheet,
-      ),
-      MarkdownRenderingMode.wholeDocument => SingleChildScrollView(
-        key: const ValueKey('markdown-whole-document-renderer'),
-        controller: controller,
-        padding: EdgeInsets.fromLTRB(
-          horizontalInset,
-          topInset,
-          horizontalInset,
-          bottomInset,
-        ),
-        child: MarkdownBody(
-          data: data,
-          // MarkdownBody creates the complete render tree, allowing the outer
-          // SelectionArea to select paragraphs that have never entered view.
-          selectable: false,
-          blockSyntaxes: blockSyntaxes,
-          inlineSyntaxes: inlineSyntaxes,
-          builders: buildElementBuilders(),
-          checkboxBuilder: buildCheckboxBuilder(data),
-          imageBuilder: imageBuilder,
-          onTapLink: onTapLink,
-          styleSheet: styleSheet,
-        ),
-      ),
-    };
+      );
+    }
     return SelectionArea(
       key: const ValueKey('markdown-document-selection-area'),
       onSelectionChanged: onSelectionChanged == null
@@ -2881,7 +2875,7 @@ class _MarkdownDocument extends StatelessWidget {
           anchors: _markdownSelectionMenuAnchors(context, region),
           buttonItems: [
             for (final item in region.contextMenuButtonItems)
-              renderingMode == MarkdownRenderingMode.segmented &&
+              !expandedForSelectAll &&
                       item.type == ContextMenuButtonType.selectAll
                   ? ContextMenuButtonItem(
                       type: ContextMenuButtonType.selectAll,

@@ -476,23 +476,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'By default, the native layout engine renders both Markdown and HTML for lighter performance and Ink Mode support. Turn on to use the system WebView for HTML with complex styling or scripts; Markdown always uses the native renderer.';
 
   @override
-  String get markdownRenderingMode => 'Loading & selection';
-
-  @override
-  String get segmentedRendering => 'Segmented rendering';
-
-  @override
-  String get segmentedRenderingDescription =>
-      'Build content in viewport-sized segments for smoother long-document scrolling and lower memory use. Select all only covers content that has already been built.';
-
-  @override
-  String get wholeDocumentRendering => 'Whole-document rendering';
-
-  @override
-  String get wholeDocumentRenderingDescription =>
-      'Build the entire document at once so selection and copy can span off-screen paragraphs. Very long documents use more memory.';
-
-  @override
   String get markdownRenderingStyle => 'Text color theme';
 
   @override

@@ -122,8 +122,7 @@ void main() {
 
   testWidgets('有阅读记录时正文第一次绘制就在目标位置', (tester) async {
     final pending = Completer<ReadingProgress?>();
-    final display = MoyueDisplayPreferences()
-      ..setMarkdownRenderingMode(MarkdownRenderingMode.wholeDocument);
+    final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final doc = ReadingDocument(
       id: 'first-visible-restoration',
@@ -143,7 +142,7 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(MarkdownBody), findsNothing);
+    expect(find.byType(Markdown), findsNothing);
     pending.complete(
       const ReadingProgress(
         offset: 600,
@@ -153,10 +152,12 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byType(MarkdownBody), findsOneWidget);
+    expect(find.byType(Markdown), findsOneWidget);
     final position = _position(tester);
     final first = position.pixels;
-    expect(first, closeTo(position.maxScrollExtent * 0.6, 1));
+    // ListView estimates unbuilt child extents on frame 1, so allow a small
+    // tolerance while still verifying the first paint lands near 60%.
+    expect(first, closeTo(position.maxScrollExtent * 0.6, 60));
     await tester.pump(const Duration(seconds: 2));
     expect(position.pixels, first);
   });
@@ -182,12 +183,11 @@ void main() {
     expect((await service.read('throttle'))?.offset, 650);
   });
 
-  for (final mode in MarkdownRenderingMode.values) {
-    testWidgets('Markdown ${mode.name} 退出重开恢复并允许用户继续向上阅读', (tester) async {
-      final display = MoyueDisplayPreferences()..setMarkdownRenderingMode(mode);
-      addTearDown(display.dispose);
-      final doc = ReadingDocument(
-        id: 'restore-${mode.name}',
+  testWidgets('Markdown 退出重开恢复并允许用户继续向上阅读', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final doc = ReadingDocument(
+      id: 'restore-segmented',
         title: '相同名称.md',
         content: List.generate(
           160,
@@ -273,7 +273,6 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await ReadingProgressService.instance.read(doc.id);
     });
-  }
 
   testWidgets('原生 HTML 重开恢复；打开其他同名文档仍从顶部开始', (tester) async {
     final doc = ReadingDocument(
@@ -332,8 +331,7 @@ void main() {
   });
 
   testWidgets('通过 readerDetailRoute 打开未加载正文的文档，滚动退出后再打开能恢复原位置', (tester) async {
-    final display = MoyueDisplayPreferences()
-      ..setMarkdownRenderingMode(MarkdownRenderingMode.segmented);
+    final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final tempDir = Directory.systemTemp.createTempSync('moyue_progress_');
     addTearDown(() => tempDir.deleteSync(recursive: true));
@@ -421,8 +419,7 @@ void main() {
   });
 
   testWidgets('带源 Hero 且使用返回按钮、HTML、滚轮滚动退出后重开均恢复阅读位置', (tester) async {
-    final display = MoyueDisplayPreferences()
-      ..setMarkdownRenderingMode(MarkdownRenderingMode.segmented);
+    final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final tempDir = Directory.systemTemp.createTempSync('moyue_hero_prog_');
     addTearDown(() => tempDir.deleteSync(recursive: true));
@@ -598,8 +595,7 @@ void main() {
   });
 
   testWidgets('超长含代码块 Markdown 深度滚动后退出再打开不会回到顶部', (tester) async {
-    final display = MoyueDisplayPreferences()
-      ..setMarkdownRenderingMode(MarkdownRenderingMode.segmented);
+    final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final tempDir = Directory.systemTemp.createTempSync('moyue_very_long_');
     addTearDown(() => tempDir.deleteSync(recursive: true));

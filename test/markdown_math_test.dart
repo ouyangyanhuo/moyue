@@ -20,9 +20,8 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
   });
 
-  testWidgets('整体渲染允许重复块公式和缺失图片共存', (tester) async {
-    final display = MoyueDisplayPreferences()
-      ..setMarkdownRenderingMode(MarkdownRenderingMode.wholeDocument);
+  testWidgets('允许重复块公式和缺失图片共存', (tester) async {
+    final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     await tester.pumpWidget(
       DisplayPreferencesScope(
@@ -276,65 +275,6 @@ $$
     expect(copiedText, contains('第二段正文。'));
   });
 
-  testWidgets('整体渲染可选择并复制尚未滚动到的全文', (tester) async {
-    String? copiedText;
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copiedText =
-            (call.arguments as Map<Object?, Object?>)['text'] as String?;
-      }
-      return null;
-    });
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-    );
-    final display = MoyueDisplayPreferences()
-      ..setMarkdownRenderingMode(MarkdownRenderingMode.wholeDocument);
-    addTearDown(display.dispose);
-    final document = ReadingDocument(
-      id: 'whole-document-selection',
-      title: '全文选择.md',
-      content: [
-        '# 全文选择',
-        ...List<String>.generate(120, (index) => '第 $index 段正文。'),
-        '全文末尾标记。',
-      ].join('\n\n'),
-      kind: DocumentKind.markdown,
-      updatedAt: DateTime(2026),
-    );
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: MaterialApp(home: ReaderDetailPage(document: document)),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('markdown-whole-document-renderer')),
-      findsOneWidget,
-    );
-    expect(find.byType(MarkdownBody), findsOneWidget);
-    expect(find.byType(Markdown), findsNothing);
-    final selectionArea = tester.state<SelectionAreaState>(
-      find.byKey(const ValueKey('markdown-document-selection-area')),
-    );
-    selectionArea.selectableRegion.contextMenuButtonItems
-        .firstWhere((item) => item.type == ContextMenuButtonType.selectAll)
-        .onPressed!();
-    await tester.pump();
-    selectionArea.selectableRegion.contextMenuButtonItems
-        .firstWhere((item) => item.type == ContextMenuButtonType.copy)
-        .onPressed!();
-    await tester.pump();
-
-    expect(copiedText, contains('全文选择'));
-    expect(copiedText, contains('第 119 段正文。'));
-    expect(copiedText, contains('全文末尾标记。'));
-  });
-
   testWidgets('分段渲染长文全选时展开完整内容并复制未加载的末尾', (tester) async {
     String? copiedText;
     final messenger =
@@ -429,7 +369,10 @@ $$
         .onPressed!();
     await tester.pumpAndSettle();
     expect(copiedText, contains('全文末尾标记。'));
-    expect(find.byKey(const ValueKey('markdown-whole-document-renderer')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('markdown-select-all-expanded-renderer')),
+      findsNothing,
+    );
     final restored = chunks().captureAnchor()!;
     expect(restored.sectionIndex, beforeCopy.sectionIndex);
     expect(restored.sectionOffset, closeTo(beforeCopy.sectionOffset, 1));

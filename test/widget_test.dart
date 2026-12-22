@@ -2022,25 +2022,6 @@ void main() {
     expect(find.text('源码模式'), findsOneWidget);
   });
 
-  testWidgets('Markdown 渲染模式可在性能优先与全文选择之间切换', (tester) async {
-    final display = await pumpSettingsPage(tester);
-
-    await scrollSettingsUntilVisible(tester, find.text('长文加载与选择'));
-    expect(find.text('分段渲染'), findsOneWidget);
-    await tester.tap(find.text('长文加载与选择'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('分段渲染'), findsWidgets);
-    expect(find.text('整体渲染'), findsOneWidget);
-    expect(find.textContaining('长文滚动更流畅'), findsOneWidget);
-    expect(find.textContaining('支持跨越未显示段落'), findsOneWidget);
-    await tester.tap(find.text('整体渲染'));
-    await tester.pumpAndSettle();
-
-    expect(display.markdownRenderingMode, MarkdownRenderingMode.wholeDocument);
-    expect(find.text('整体渲染'), findsOneWidget);
-  });
-
   testWidgets('Markdown 阅读器应用独立的正文配色和代码高亮主题', (tester) async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
