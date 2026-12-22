@@ -97,30 +97,20 @@ class BookSpineItem {
     required this.title,
     required this.charCount,
     this.href,
-    this.startOffset = 0,
-    this.endOffset = 0,
   });
 
   final int index;
   final String title;
   final int charCount;
 
-  /// EPUB archive-relative path for this chapter (null for TXT).
+  /// EPUB archive-relative path for this chapter.
   final String? href;
-
-  /// Inclusive start character offset for TXT chapters.
-  final int startOffset;
-
-  /// Exclusive end character offset for TXT chapters.
-  final int endOffset;
 
   Map<String, Object?> toJson() => {
     'i': index,
     't': title,
     'n': charCount,
     if (href != null) 'h': href,
-    if (startOffset > 0) 's': startOffset,
-    if (endOffset > 0) 'e': endOffset,
   };
 
   static BookSpineItem fromJson(Map<String, Object?> json) => BookSpineItem(
@@ -128,8 +118,6 @@ class BookSpineItem {
     title: (json['t'] as String?) ?? '',
     charCount: (json['n'] as num?)?.toInt() ?? 0,
     href: json['h'] as String?,
-    startOffset: (json['s'] as num?)?.toInt() ?? 0,
-    endOffset: (json['e'] as num?)?.toInt() ?? 0,
   );
 
   static String encodeList(List<BookSpineItem> items) =>
@@ -163,7 +151,6 @@ class BookIndexData {
     required this.fileSizeBytes,
     required this.toc,
     required this.spine,
-    this.hasTxtChapters = false,
     this.contentHash,
     this.indexedEpub = false,
   });
@@ -178,7 +165,6 @@ class BookIndexData {
   final int fileSizeBytes;
   final List<BookTocEntry> toc;
   final List<BookSpineItem> spine;
-  final bool hasTxtChapters;
   final String? contentHash;
   final bool indexedEpub;
 
@@ -272,7 +258,6 @@ class BookChapterContent {
     this._html,
     this.epubSections = const [],
     this.epubAnchorSections = const {},
-    this.paragraphs = const [],
     this.baseDir = '',
     this.footnotes = const {},
     this.epubPositionIds = const {},
@@ -294,9 +279,6 @@ class BookChapterContent {
     if (sections is HtmlSections) return (sections.byteLength + 1) ~/ 2;
     return _html?.length ?? sections.fold(0, (n, s) => n + s.length);
   }
-
-  /// Normalized TXT paragraphs. EPUB excerpts come from mounted text.
-  final List<String> paragraphs;
 
   /// Archive-relative base directory of the chapter XHTML (for resolving
   /// relative image paths in EPUB).

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -12,7 +13,6 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
 import 'package:moyue_application/features/book/book_reader_page.dart';
 import 'package:moyue_application/features/book/book_scroll_anchors.dart';
-import 'package:moyue_application/features/book/txt_paginator.dart';
 import 'package:moyue_application/features/reader/library_page.dart';
 import 'package:moyue_application/features/reader/reader_detail_page.dart';
 import 'package:moyue_application/features/reader/reader_overlay_tone_sampler.dart';
@@ -33,6 +33,7 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/package_stores.dart';
+import 'support/text_epub.dart';
 
 // 1x1 opaque PNG bytes
 final Uint8List _tinyPng = base64Decode(
@@ -185,191 +186,12 @@ void main() {
     sqflite.databaseFactory = databaseFactoryFfi;
   });
 
-  group('TXT 解析、编码与智能分章', () {
-    test('分页断点复用后内容、行首缩进和跨段分页与原排版一致', () {
-      final paragraphs = ['前言。', '正文与表情🌻混合排版。' * 100, '后记。', '结束。' * 30];
-      final chapter = BookChapterContent(
-        chapterIndex: 1,
-        title: '测试章节',
-        charCount: 1200,
-        paragraphs: paragraphs,
-      );
-      final pages = TxtPagination(
-        layoutTxtChapterPages(
-          chapterTitle: chapter.title,
-          paragraphs: paragraphs,
-          maxWidth: 235,
-          maxHeight: 176,
-          firstLineIndent: true,
-          bodyStyle: const TextStyle(fontSize: 17, height: 1.7),
-          titleStyle: const TextStyle(fontSize: 22),
-          textDirection: TextDirection.ltr,
-          textScaler: TextScaler.noScaling,
-        ),
-      );
-      while (pages.addPage()) {}
-      final restored = TxtPagination(const []);
-      expect(restored.restoreBreaks('[1,1]', chapter, true), isFalse);
-      expect(restored.restoreBreaks('invalid', chapter, true), isFalse);
-      expect(
-        restored.restoreBreaks(pages.encodeBreaks(), chapter, true),
-        isTrue,
-      );
-      expect(restored.pages.length, greaterThan(3));
-      expect(restored.pages.length, pages.pages.length);
-      for (var i = restored.pages.length - 1; i >= 0; i--) {
-        final expected = pages.pages[i];
-        final actual = restored.pages[i];
-        expect(
-          findPageForCharOffset(restored.pages, expected.startCharOffset),
-          i,
-        );
-        expect(actual.showChapterTitle, expected.showChapterTitle);
-        expect(actual.scrollable, expected.scrollable);
-        expect(
-          actual.segments.map((e) => (e.text, e.indented, e.isParagraphEnd)),
-          expected.segments.map((e) => (e.text, e.indented, e.isParagraphEnd)),
-        );
-      }
-    });
-
-    test('TXT 翻页后迟到的缓存不能让下一页重新显示上一页的内容', () {
-      const chapter = BookChapterContent(
-        chapterIndex: 0,
-        title: '',
-        charCount: 12,
-        paragraphs: ['abcdefghijkl'],
-      );
-      final pagination = TxtPagination([
-        for (var i = 0; i < 3; i++)
-          TxtBookPage(
-            pageIndex: i,
-            showChapterTitle: false,
-            segments: const [],
-            startCharOffset: i * 4,
-            endCharOffset: (i + 1) * 4,
-          ),
-      ]);
-      expect(pagination.addPage(), isTrue);
-      expect(pagination.addPage(), isTrue);
-      // Encoded breaks 4, 6, 8, 12 would repeat 'gh' on page three.
-      expect(pagination.restoreBreaks('[8,12,16,24]', chapter, false), isFalse);
-      expect(pagination.addPage(), isTrue);
-      expect(pagination.pages.last.startCharOffset, 8);
-      expect(pagination.restoreBreaks('[8,16,24]', chapter, false), isTrue);
-      expect(pagination.pages.last.segments.single.text, 'ijkl');
-    });
-
-    test('短题记保留在第一章，兼容已经跳过题记的旧索引', () async {
-      const source = '献给读者\n第一章 黎明\n清晨到了。';
-      final legacy = BookIndexData(
-        documentId: 'txt-preface',
-        encoding: 'utf-8',
-        chapterCount: 1,
-        totalChars: 12,
-        fileSizeBytes: utf8.encode(source).length,
-        toc: const [],
-        spine: [
-          BookSpineItem(
-            index: 0,
-            title: '第一章 黎明',
-            charCount: 12,
-            startOffset: source.indexOf('第一章'),
-            endOffset: source.length,
-          ),
-        ],
-      );
-      final engine = await BookReaderEngine.open(
-        document: ReadingDocument(
-          id: 'txt-preface',
-          title: '题记',
-          content: '',
-          kind: DocumentKind.txt,
-          updatedAt: DateTime(2026),
-        ),
-        rawBytes: utf8.encode(source),
-        existingIndex: legacy,
-      );
-      addTearDown(engine.dispose);
-      expect(engine.index.spine.first.startOffset, 0);
-      expect((await engine.loadChapter(0)).paragraphs, ['献给读者', '清晨到了。']);
-    });
-
-    test('TXT 分页按需生成，极矮视口保留内容和完整字符', () {
-      final text = List.filled(36, '甲乙😀丙丁 。').join();
-      final pagination = TxtPagination(
-        layoutTxtChapterPages(
-          chapterTitle: '首章',
-          paragraphs: [text],
-          maxWidth: 90,
-          maxHeight: 34,
-          bodyStyle: const TextStyle(fontSize: 40, height: 1.4),
-          titleStyle: const TextStyle(fontSize: 45, height: 1.4),
-          firstLineIndent: true,
-          textDirection: TextDirection.ltr,
-          textScaler: TextScaler.noScaling,
-        ),
-      );
-      expect(pagination.addPage(), isTrue);
-      expect(pagination.pages.single.scrollable, isTrue);
-      expect(pagination.isComplete, isFalse);
-      while (pagination.addPage()) {}
-      final segments = pagination.pages.expand((page) => page.segments);
-      expect(segments.map((segment) => segment.text).join(), text);
-      expect(
-        segments.every((segment) => !segment.text.runes.contains(0xfffd)),
-        isTrue,
-      );
-    });
-    test('自动识别 GBK 编码并准确切分中文前言与章节', () async {
-      const sample = '''这是写在正文之前的一段较长楔子内容，用来介绍整个故事发生的背景与人物来历。
-
-第一章 初入书海
-清晨的阳光洒在书桌上，空气中带着淡淡的纸墨香气。
-主角翻开了第一页。
-
-第二章 风起云涌
-夜幕降临，远处的山谷传来阵阵风声。''';
-      final gbkBytes = Uint8List.fromList(gbk.encode(sample));
-      final parsed = await parseTxtBookBytes(
-        bytes: gbkBytes,
-        fallbackTitle: '测试小说',
-      );
-      expect(parsed.encoding, TxtEncodingOption.gbkName);
-      expect(parsed.spine.length, 3);
-      expect(parsed.spine[0].title, '前言');
-      expect(parsed.spine[1].title, '第一章 初入书海');
-      expect(parsed.spine[2].title, '第二章 风起云涌');
-      expect(parsed.totalChars, greaterThan(40));
-
-      final engine = await BookReaderEngine.open(
-        document: ReadingDocument(
-          id: 'txt-1',
-          title: '测试小说',
-          content: '',
-          kind: DocumentKind.txt,
-          updatedAt: DateTime(2026),
-        ),
-        rawBytes: gbkBytes,
-      );
-      addTearDown(engine.dispose);
-
-      final ch1 = await engine.loadChapter(1);
-      expect(ch1.title, '第一章 初入书海');
-      expect(ch1.paragraphs.length, 2);
-      expect(ch1.paragraphs.first, contains('清晨的阳光'));
-    });
-
-    test('无章节标题的长文本按自然段自动切分章节', () {
-      final buffer = StringBuffer();
-      for (var i = 0; i < 600; i++) {
-        buffer.writeln('这是一段没有明显章节标题的散文随笔内容，用来验证自动按自然段切分章节的能力，编号为 $i。');
-      }
-      final split = splitTxtChapters(buffer.toString(), fallbackTitle: '散文集');
-      expect(split.spine.length, greaterThanOrEqualTo(2));
-      expect(split.spine.first.title, '第 1 节');
-      expect(split.spine[1].title, '第 2 节');
-    });
+  test('TXT 自动识别 GBK 并保留题记、章节标题和空行', () {
+    const sample = '题记\r\n\r\n第一章 初入书海\r清晨的阳光。\n第二章 风起云涌';
+    final bytes = Uint8List.fromList(gbk.encode(sample));
+    final decoded = decodeTxtBytes(bytes);
+    expect(decoded.detectedEncoding, TxtEncodingOption.gbkName);
+    expect(normalizeTxtNewlines(decoded.text), '题记\n\n第一章 初入书海\n清晨的阳光。\n第二章 风起云涌');
   });
 
   group('EPUB 3 解析与样式清洗', () {
@@ -490,8 +312,8 @@ void main() {
   });
 
   group('SQLite 电子书存储、迁移与书签持久化', () {
-    test('v11 升级保留正文，分页断点按排版分别保存并可清理', () async {
-      final root = await Directory.systemTemp.createTemp('moyue_book_v11_');
+    test('v15 升级清理旧 TXT 章节和分页缓存，保留原文、索引和书签', () async {
+      final root = await Directory.systemTemp.createTemp('moyue_book_v15_');
       addTearDown(() => root.delete(recursive: true));
       final store = MemoryPackageStore(root);
       final service = DocumentPackageService(store: store);
@@ -500,33 +322,44 @@ void main() {
         '缓存.txt',
         utf8.encode('第一章 开篇\n正文。'),
       );
-      await service.close();
-      final legacy = await databaseFactoryFfi.openDatabase(
-        await store.databasePath(),
+      final bookmark = await service.addBookBookmark(
+        documentId: book.id, chapterIndex: 0, charOffset: 4,
+        fraction: 0.4, chapterTitle: '开篇', excerpt: '正文。',
       );
+      final before = (await (await service.index).txtIndex(book.id))!.index;
+      await service.close();
+      final path = await store.databasePath();
+      final legacy = await databaseFactoryFfi.openDatabase(path);
       try {
-        await legacy.execute('DROP TABLE txt_page_cache');
-        await legacy.execute('DROP TABLE book_cover_cache');
-        await legacy.setVersion(11);
+        await legacy.execute('CREATE TABLE txt_chapters(document_id TEXT, content TEXT)');
+        await legacy.execute('CREATE TABLE txt_page_cache(document_id TEXT, pages TEXT)');
+        await legacy.rawInsert('INSERT INTO txt_chapters VALUES (?, ?)', [book.id, '正文。']);
+        await legacy.rawInsert('INSERT INTO txt_page_cache VALUES (?, ?)', [book.id, '[1,2]']);
+        await legacy.rawUpdate('UPDATE books SET chapter_count = 1, spine_json = ?, toc_json = ?',
+            ['[{}]', '[{}]']);
+        await legacy.setVersion(15);
       } finally {
         await legacy.close();
       }
-      final db = await service.index;
-      await db.writePageCache(book.id, 0, 'one', '[12,24,36]');
+      final metadata = (await service.loadBookIndex(book))!;
+      expect(metadata.spine, isEmpty);
+      expect(metadata.toc, isEmpty);
+      expect(metadata.chapterCount, 0);
+      expect((await service.readDocument(book)).content, '第一章 开篇\n正文。');
+      expect((await service.loadBookBookmarks(book.id)).single.id, bookmark.id);
+      expect((await (await service.index).txtIndex(book.id))!.index?.blocks, before?.blocks);
       await service.close();
-      final reopened = await service.index;
-      expect(await reopened.readPageCache(book.id, 0, 'one'), '[12,24,36]');
-      expect(await reopened.readPageCache(book.id, 0, 'other'), isNull);
-      await reopened.clearPageCache();
-      expect(await reopened.readPageCache(book.id, 0, 'one'), isNull);
-      final index = await service.loadTxtReaderIndex(book);
-      expect(
-        await service.readTxtChapter(book.id, 0, index.encoding!),
-        contains('正文。'),
-      );
+      final upgraded = await databaseFactoryFfi.openDatabase(path);
+      try {
+        expect(await upgraded.rawQuery(
+          "SELECT name FROM sqlite_master WHERE name IN ('txt_chapters','txt_page_cache')",
+        ), isEmpty);
+      } finally {
+        await upgraded.close();
+      }
     });
 
-    test('v10 旧书签继续可读，TXT 在首次打开后补齐章节表', () async {
+    test('v10 旧书签继续可读，TXT 无需旧章节表', () async {
       final root = await Directory.systemTemp.createTemp('moyue_book_v10_');
       addTearDown(() => root.delete(recursive: true));
       final store = MemoryPackageStore(root);
@@ -547,7 +380,7 @@ void main() {
       await service.close();
       final legacy = await databaseFactoryFfi.openDatabase(await store.databasePath());
       try {
-        await legacy.execute('DROP TABLE txt_chapters');
+        await legacy.execute('DROP TABLE book_cover_cache');
         await legacy.execute('ALTER TABLE book_bookmarks DROP COLUMN position_json');
         await legacy.setVersion(10);
       } finally {
@@ -557,46 +390,8 @@ void main() {
       expect(reopened.id, bookmark.id);
       expect(reopened.charOffset, 2);
       expect(reopened.contentPosition, isNull);
-      expect((await service.loadBookIndex(book))?.hasTxtChapters, isFalse);
-      final index = await service.loadTxtReaderIndex(book);
-      expect(index.hasTxtChapters, isTrue);
-      expect(await service.readTxtChapter(book.id, 0, index.encoding!), contains('正文。'));
-    });
-
-    test('TXT 导入不生成章节，旧阅读器按需补建后只加载选定章节', () async {
-      final root = await Directory.systemTemp.createTemp('moyue_txt_index_');
-      addTearDown(() => root.delete(recursive: true));
-      final store = MemoryPackageStore(root);
-      final service = DocumentPackageService(store: store);
-      addTearDown(service.close);
-      final document = await service.importFile(
-        '分章.txt',
-        utf8.encode('第一章 前篇\n第一章独立正文。\n\n第二章 后篇\n第二章独立正文。'),
-      );
-      store.reads.clear();
-      expect((await service.loadBookIndex(document))?.hasTxtChapters, isFalse);
-      final indexed = await service.loadTxtReaderIndex(document);
-      expect(store.reads, [document.relativePath]);
-      store.reads.clear();
-      final engine = BookReaderEngine.openIndexedTxt(
-        index: indexed,
-        readChapter: (index, chapter) =>
-            service.readTxtChapter(index.documentId, chapter, index.encoding!),
-        changeEncoding: (encoding) =>
-            service.loadTxtReaderIndex(document, encoding: encoding),
-      );
-      addTearDown(engine.dispose);
-      expect(engine.peekChapter(0), isNull);
-      expect((await engine.loadChapter(1)).paragraphs, ['第二章独立正文。']);
-      expect(engine.peekChapter(0), isNull);
-      expect(store.reads, isEmpty);
-
-      // A metadata-only book record is equivalent to a v10 TXT index.
-      await service.saveBookIndex(indexed);
-      expect((await service.loadBookIndex(document))?.hasTxtChapters, isFalse);
-      await service.loadTxtReaderIndex(document);
-      await service.loadTxtReaderIndex(document);
-      expect(store.reads, [document.relativePath]);
+      expect((await service.loadBookIndex(book))!.spine, isEmpty);
+      expect((await service.readDocument(book)).content, '第一章 开篇\n正文。');
     });
 
     for (final local in [true, false]) {
@@ -983,32 +778,28 @@ void main() {
       expect(find.textContaining('446 万字'), findsOneWidget);
     });
 
-    testWidgets('TXT 阅读页支持呼出只读顶栏、添加书签、目录正倒序跳转与返回原处以及实时排版面板', (
+    testWidgets('EPUB 阅读页支持呼出只读顶栏、添加书签、目录正倒序跳转与返回原处以及实时排版面板', (
       tester,
     ) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
       await BookReaderPreferences.instance.update(const BookReaderSettings());
 
-      final txtBytes = Uint8List.fromList(
-        utf8.encode(
-          '第一章 黎明前夕\n'
-          '清晨的微光透进窗棂，桌面上的纸页泛着温润的质感。\n\n'
-          '第二章 远方来信\n'
-          '信封上没有落款，只有一行工整的钢笔字迹。\n',
-        ),
-      );
+      final epubBytes = textEpub([
+        '第一章 黎明前夕\n清晨的微光透进窗棂，桌面上的纸页泛着温润的质感。',
+        '第二章 远方来信\n信封上没有落款，只有一行工整的钢笔字迹。',
+      ]);
       final doc = ReadingDocument(
-        id: 'widget-txt-1',
+        id: 'widget-epub-1',
         title: '长夜来信',
         content: '',
         contentLoaded: false,
-        kind: DocumentKind.txt,
+        kind: DocumentKind.epub,
         updatedAt: DateTime(2026),
       );
 
       await tester.pumpWidget(
-        _readerApp(display, BookReaderPage(document: doc, initialBytes: txtBytes)),
+        _readerApp(display, BookReaderPage(document: doc, initialBytes: epubBytes)),
       );
       await tester.pumpAndSettle();
 
@@ -1050,7 +841,7 @@ void main() {
       expect(find.text('书签 1'), findsOneWidget);
       await tester.tap(find.text('书签 1'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('清晨的微光'), findsWidgets);
+      expect(find.textContaining('清晨的微光', findRichText: true), findsWidgets);
 
       // 切回目录，测试倒序与跳转到第二章
       await tester.tap(find.text('目录').last);
@@ -1059,18 +850,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('第二章 远方来信').last);
       await tester.pumpAndSettle();
-      expect(find.textContaining('信封上没有落款'), findsOneWidget);
+      expect(find.textContaining('信封上没有落款', findRichText: true), findsOneWidget);
 
       // 此时工具栏仍保持可见且出现「返回原处」撤销按钮，点击回到第一章
       expect(find.byKey(const ValueKey('book-undo-jump-button')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('book-undo-jump-button')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('清晨的微光'), findsOneWidget);
+      expect(find.textContaining('清晨的微光', findRichText: true), findsOneWidget);
 
       // 打开排版面板，调大字号并切换上下滚动模式
       await tester.tap(find.byKey(const ValueKey('book-dock-typography')));
       await tester.pumpAndSettle();
-      expect(find.text('TXT 编码'), findsOneWidget);
+      expect(find.text('TXT 编码'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('book-font-increase')));
       await tester.pumpAndSettle();
       expect(BookReaderPreferences.instance.current.fontSize, 18.0);
@@ -1082,7 +873,7 @@ void main() {
       );
     });
 
-    testWidgets('单章多页 TXT 无溢出，工具栏弹出时支持翻页，书签与进度条可同章精确定位', (
+    testWidgets('单章多页 EPUB 无溢出，工具栏弹出时支持翻页，书签与进度条可同章精确定位', (
       tester,
     ) async {
       final display = MoyueDisplayPreferences();
@@ -1096,11 +887,11 @@ void main() {
         );
       }
       final doc = ReadingDocument(
-        id: 'single-chapter-txt',
+        id: 'single-chapter-epub',
         title: '单章测试',
         content: '',
         contentLoaded: false,
-        kind: DocumentKind.txt,
+        kind: DocumentKind.epub,
         updatedAt: DateTime(2026),
       );
 
@@ -1109,7 +900,7 @@ void main() {
           display,
           BookReaderPage(
             document: doc,
-            initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
+            initialBytes: textEpub([buf.toString()]),
           ),
         ),
       );
@@ -1159,38 +950,6 @@ void main() {
         tester.widget<Text>(find.byKey(const ValueKey('book-page-indicator'))).data,
         '2 / $totalPages',
       );
-    });
-
-    testWidgets('TXT 在同一章切换编码后直接更新画面', (tester) async {
-      final display = MoyueDisplayPreferences();
-      addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
-      await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            home: BookReaderPage(
-              document: ReadingDocument(
-                id: 'widget-txt-change-encoding',
-                title: '测试编码',
-                content: '',
-                kind: DocumentKind.txt,
-                updatedAt: DateTime(2026),
-                bookEncoding: TxtEncodingOption.latin1Name,
-              ),
-              initialBytes: utf8.encode('Chapter 1\n被正确解码的正文。'),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.textContaining('被正确解码的正文'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('book-dock-typography')));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('UTF-8'));
-      await tester.tap(find.text('UTF-8'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('被正确解码的正文'), findsOneWidget);
     });
 
     final shortPng = base64Decode(
@@ -1761,25 +1520,25 @@ void main() {
       addTearDown(display.dispose);
       await BookReaderPreferences.instance.update(const BookReaderSettings());
 
-      // 1. TXT 同章多页实时跟手拖动
+      // 1. EPUB 同章多页实时跟手拖动
       final buf = StringBuffer('第一章 长卷\n');
       for (var i = 1; i <= 45; i++) {
         buf.writeln('第 $i 段正文内容：用于验证拖动进度条过程中未松手时页面内容与页码指示实时跟手更新。');
       }
-      final txtDoc = ReadingDocument(
-        id: 'widget-txt-live-scrub',
+      final longDoc = ReadingDocument(
+        id: 'widget-epub-live-scrub',
         title: '长卷测试',
         content: '',
         contentLoaded: false,
-        kind: DocumentKind.txt,
+        kind: DocumentKind.epub,
         updatedAt: DateTime(2026),
       );
       await tester.pumpWidget(
         _readerApp(
           display,
           BookReaderPage(
-            document: txtDoc,
-            initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
+            document: longDoc,
+            initialBytes: textEpub([buf.toString()]),
           ),
         ),
       );
@@ -1891,13 +1650,13 @@ void main() {
         child: _readerApp(display, home),
       );
 
-      // 1. BookReaderPage (TXT/EPUB)
-      final txtDoc = ReadingDocument(
+      // 1. BookReaderPage (EPUB)
+      final bookDoc = ReadingDocument(
         id: 'widget-book-keyboard-overlay',
         title: '测试书籍',
         content: '',
         contentLoaded: false,
-        kind: DocumentKind.txt,
+        kind: DocumentKind.epub,
         folderId: 'root-folder',
         updatedAt: DateTime(2026),
       );
@@ -1905,8 +1664,8 @@ void main() {
         wrapWithKeyboard(
           BookReaderPage(
             key: const ValueKey('book-keyboard-overlay'),
-            document: txtDoc,
-            initialBytes: Uint8List.fromList(utf8.encode('第一章 序幕\n正文内容。')),
+            document: bookDoc,
+            initialBytes: _buildSampleEpubBytes(),
           ),
         ),
       );
@@ -1972,7 +1731,7 @@ void main() {
       expect(mdContentAfter, mdContentBefore);
     });
 
-    testWidgets('EPUB 跨章书签与 TXT 滚动模式书签均可精准跳回加入书签的那一页而非章节开头', (
+    testWidgets('EPUB 分页和滚动模式的跨章书签均可恢复到原阅读行', (
       tester,
     ) async {
       final display = MoyueDisplayPreferences();
@@ -2047,51 +1806,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(_readingBlock(tester, 'epub-scroll-view-0'), epubBlock);
 
-      // 2. TXT 滚动模式下滚到中段加书签 -> 切到第二章 -> 点击书签精准回到中段而非 0%
+      // 2. EPUB 滚动模式下滚到中段加书签 -> 切到第二章 -> 点击书签精准回到中段而非 0%
       await BookReaderPreferences.instance.update(
         const BookReaderSettings(readingMode: BookReadingMode.scroll),
       );
-      final txtBuf = StringBuffer('第一章 长卷滚动\n');
+      final scrollBuf = StringBuffer('第一章 长卷滚动\n');
       for (var i = 1; i <= 40; i++) {
-        txtBuf.writeln('第 $i 段滚动正文：确保 TXT 滚动模式下添加书签会准确记录当前偏移，跳转时不会落回章节开头。');
+        scrollBuf.writeln('第 $i 段滚动正文：确保 EPUB 滚动模式下添加书签会准确记录当前偏移，跳转时不会落回章节开头。');
       }
-      txtBuf.writeln('\n第二章 结尾章节\n这里是第二章结尾正文。');
-      final txtDoc = ReadingDocument(
-        id: 'widget-txt-scroll-bookmark',
+      final longDoc = ReadingDocument(
+        id: 'widget-epub-scroll-bookmark',
         title: '滚动书签测试',
         content: '',
         contentLoaded: false,
-        kind: DocumentKind.txt,
+        kind: DocumentKind.epub,
         updatedAt: DateTime(2026),
       );
       await tester.pumpWidget(
         _readerApp(
           display,
           BookReaderPage(
-            key: const ValueKey('txt-scroll-bookmark-reader'),
-            document: txtDoc,
-            initialBytes: Uint8List.fromList(utf8.encode(txtBuf.toString())),
+            key: const ValueKey('epub-scroll-bookmark-reader'),
+            document: longDoc,
+            initialBytes: textEpub([scrollBuf.toString(), '第二章 结尾章节\n这里是第二章结尾正文。']),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
       await tester.drag(
-        find.byKey(const ValueKey('txt-scroll-view-0')),
+        find.byKey(const ValueKey('epub-scroll-view-0')),
         const Offset(0, -600),
       );
       await tester.pumpAndSettle();
       final scrollableBefore = tester.state<ScrollableState>(
         find
             .descendant(
-              of: find.byKey(const ValueKey('txt-scroll-view-0')),
+              of: find.byKey(const ValueKey('epub-scroll-view-0')),
               matching: find.byType(Scrollable),
             )
             .first,
       );
       final savedPixels = scrollableBefore.position.pixels;
       expect(savedPixels, greaterThan(200));
-      final txtBlock = _readingBlock(tester, 'txt-scroll-view-0');
+      final scrollBlock = _readingBlock(tester, 'epub-scroll-view-0');
 
       await tester.tap(find.byKey(const ValueKey('book-dock-bookmark')));
       await tester.pumpAndSettle();
@@ -2099,11 +1857,11 @@ void main() {
         const BookReaderSettings(readingMode: BookReadingMode.scroll, fontSize: 24),
       );
       await tester.pumpAndSettle();
-      expect(_readingBlock(tester, 'txt-scroll-view-0'), txtBlock);
+      expect(_readingBlock(tester, 'epub-scroll-view-0'), scrollBlock);
 
       await tester.tap(find.byKey(const ValueKey('book-next-chapter-button')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('这里是第二章结尾正文'), findsOneWidget);
+      expect(find.textContaining('这里是第二章结尾正文', findRichText: true), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('book-dock-toc')));
       await tester.pumpAndSettle();
@@ -2112,59 +1870,51 @@ void main() {
       await tester.tap(find.text('第一章 长卷滚动').last);
       await tester.pumpAndSettle();
 
-      expect(_readingBlock(tester, 'txt-scroll-view-0'), txtBlock);
+      expect(_readingBlock(tester, 'epub-scroll-view-0'), scrollBlock);
     });
 
-    testWidgets('TXT 首屏快速翻页时按需补页，正常退出保存，恢复中退出不覆盖进度', (tester) async {
+    testWidgets('TXT 等待分块索引时退出，不覆盖已保存的阅读位置', (tester) async {
       final previous = SharedPreferencesAsyncPlatform.instance;
       SharedPreferencesAsyncPlatform.instance =
           InMemorySharedPreferencesAsync.empty();
       addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      await BookReaderPreferences.instance.update(const BookReaderSettings());
-      const id = 'quick-next-and-close';
-      final body = '这是正文段落，用以检查快速阅读与关闭。\n' * 500;
-      final bytes = utf8.encode('第一章 开篇\n$body');
-      Widget reader() => DisplayPreferencesScope(
-        controller: display,
-        child: MaterialApp(
-          home: BookReaderPage(
-            document: ReadingDocument(
-              id: id,
-              title: '快速翻页',
-              content: '',
-              kind: DocumentKind.txt,
-              updatedAt: DateTime(2026),
-            ),
-            initialBytes: bytes,
-          ),
-        ),
-      );
-      final indicator = find.byKey(const ValueKey('book-page-indicator'));
-      await tester.pumpWidget(reader());
-      await tester.pump();
-      expect(tester.widget<Text>(indicator).data, '1 / …');
-      await tester.tapAt(const Offset(720, 300));
-      await tester.pumpAndSettle();
-      expect(tester.widget<Text>(indicator).data, startsWith('2 /'));
-      await tester.pumpWidget(const SizedBox.shrink());
-      final progress = ReadingProgressService.instance;
-      expect((await progress.read(id))!.sectionOffset, greaterThan(0));
-      const deep = ReadingProgress(
+      const id = 'txt-close-before-ready';
+      const saved = ReadingProgress(
         offset: 900,
         extent: 1000,
-        layout: 'book:paged',
+        layout: 'txt-v1-sample',
         textScale: 1,
-        sectionIndex: 0,
-        sectionOffset: 8500,
+        sectionIndex: 45,
+        sectionOffset: 120,
       );
-      await progress.save(id, deep);
-      await tester.pumpWidget(reader());
+      final progress = ReadingProgressService.instance;
+      await progress.save(id, saved);
+      final pending = Completer<Null>();
+      await tester.pumpWidget(_readerApp(
+        display,
+        ReaderDetailPage(
+          document: ReadingDocument(
+            id: id,
+            title: '长文',
+            folderId: 'folder',
+            kind: DocumentKind.txt,
+            contentLoaded: false,
+            content: '',
+            bookFileSizeBytes: 1024 * 1024,
+            updatedAt: DateTime(2026),
+          ),
+          initialTxtSource: pending.future,
+        ),
+      ));
       await tester.pump();
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
-      expect((await progress.read(id))!.sectionOffset, deep.sectionOffset);
+      pending.complete(null);
+      await tester.pump();
+      final restored = await progress.read(id);
+      expect(restored?.sectionIndex, saved.sectionIndex);
+      expect(restored?.sectionOffset, saved.sectionOffset);
     });
 
     testWidgets('跨章拖动被系统取消，即使超过距离阈值也保留原章', (tester) async {
@@ -2180,16 +1930,16 @@ void main() {
                 id: 'cancel-chapter-drag',
                 title: '测试',
                 content: '',
-                kind: DocumentKind.txt,
+                kind: DocumentKind.epub,
                 updatedAt: DateTime(2026),
               ),
-              initialBytes: utf8.encode('第一章 春\n春天来了。\n第二章 夏\n夏天来了。'),
+              initialBytes: textEpub(['第一章 春\n春天来了。', '第二章 夏\n夏天来了。']),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('春天来了'), findsOneWidget);
+      expect(find.textContaining('春天来了', findRichText: true), findsOneWidget);
       final gesture = await tester.startGesture(const Offset(640, 300));
       await gesture.moveBy(const Offset(-30, 0));
       await tester.pump();
@@ -2197,8 +1947,8 @@ void main() {
       await tester.pump();
       await gesture.cancel();
       await tester.pumpAndSettle();
-      expect(find.textContaining('春天来了'), findsOneWidget);
-      expect(find.textContaining('夏天来了'), findsNothing);
+      expect(find.textContaining('春天来了', findRichText: true), findsOneWidget);
+      expect(find.textContaining('夏天来了', findRichText: true), findsNothing);
     });
 
     testWidgets('翻页模式支持覆盖翻页动画以及跟手左右滑页（达阈值翻页、未达阈值回弹取消）', (tester) async {
@@ -2211,11 +1961,11 @@ void main() {
         buf.writeln('第 $i 段测试内容：验证点按覆盖翻页动画以及手指拖动实时跟手覆盖翻页与半途取消回弹。');
       }
       final doc = ReadingDocument(
-        id: 'widget-cover-turn-txt',
+        id: 'widget-cover-turn-epub',
         title: '覆盖翻页测试',
         content: '',
         contentLoaded: false,
-        kind: DocumentKind.txt,
+        kind: DocumentKind.epub,
         updatedAt: DateTime(2026),
       );
 
@@ -2223,9 +1973,9 @@ void main() {
         _readerApp(
           display,
           BookReaderPage(
-            key: const ValueKey('cover-turn-txt-reader'),
+            key: const ValueKey('cover-turn-epub-reader'),
             document: doc,
-            initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
+            initialBytes: textEpub([buf.toString()]),
           ),
         ),
       );
@@ -2301,7 +2051,7 @@ void main() {
           BookReaderPage(
             key: const ValueKey('cover-turn-ink-reader'),
             document: doc.copyWith(id: 'widget-cover-turn-ink'),
-            initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
+            initialBytes: textEpub([buf.toString()]),
           ),
         ),
       );
@@ -2348,7 +2098,7 @@ void main() {
         title: '测试书名很长很长用来验证全宽底部输入卡',
         content: '',
         contentLoaded: false,
-        kind: DocumentKind.txt,
+        kind: DocumentKind.epub,
         folderId: 'root-folder',
         updatedAt: DateTime(2026),
       );
@@ -2358,7 +2108,7 @@ void main() {
           BookReaderPage(
             key: const ValueKey('rename-sheet-tone-reader'),
             document: doc,
-            initialBytes: Uint8List.fromList(utf8.encode('第一章 序言\n正文段落。')),
+            initialBytes: _buildSampleEpubBytes(),
             onRenameDocument: (target, newTitle) async =>
                 target.copyWith(title: newTitle),
           ),
@@ -2491,16 +2241,12 @@ void main() {
     });
 
     testWidgets('普通模式使用 Liquid Glass 进度条，墨水模式保持简洁原生滑块', (tester) async {
-      final bytes = Uint8List.fromList(
-        utf8.encode(
-          '第一章 测试\n${List.filled(60, '这是一段用于测试液态玻璃进度条渲染的文本。').join('\n')}',
-        ),
-      );
+      final bytes = textEpub(['第一章 测试\n${'进度条测试正文。\n' * 60}']);
       final doc = ReadingDocument(
-        id: 'txt-glass-slider',
+        id: 'epub-glass-slider',
         title: '进度条测试',
         content: '',
-        kind: DocumentKind.txt,
+        kind: DocumentKind.epub,
         updatedAt: DateTime(2026),
       );
       final display = MoyueDisplayPreferences();
@@ -2555,16 +2301,12 @@ void main() {
       await BookReaderPreferences.instance.update(
         const BookReaderSettings(readingMode: BookReadingMode.paged),
       );
-      final bytes = Uint8List.fromList(
-        utf8.encode(
-          '第一章 动画测试\n${List.filled(90, '这是一段用于测试拖动进度条方向微滑与滚动阻尼追随的长段落文字内容。').join('\n')}',
-        ),
-      );
+      final bytes = textEpub(['第一章 动画测试\n${'这是一段用于测试拖动进度条方向微滑与滚动阻尼追随的长段落文字内容。\n' * 90}']);
       final doc = ReadingDocument(
-        id: 'txt-scrub-animation-test',
+        id: 'epub-scrub-animation-test',
         title: '拖动动效测试',
         content: '',
-        kind: DocumentKind.txt,
+        kind: DocumentKind.epub,
         updatedAt: DateTime(2026),
       );
       final display = MoyueDisplayPreferences();

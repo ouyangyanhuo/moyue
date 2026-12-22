@@ -15,7 +15,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 15,
+      version: 16,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -135,26 +135,16 @@ class MoyueIndexDatabase {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_book_bookmarks_doc ON book_bookmarks(document_id, created_at DESC)',
     );
-    await _createTxtChapterTable(db);
-    await _createPageCache(db);
+    await _createCoverCache(db);
   }
 
-  static Future<void> _createPageCache(Database db) async {
+  static Future<void> _createCoverCache(Database db) async {
     await db.execute("""
     CREATE TABLE IF NOT EXISTS book_cover_cache (
       document_id TEXT PRIMARY KEY REFERENCES books(document_id) ON DELETE CASCADE,
       preview BLOB NOT NULL
     )
     """);
-    await db.execute("""
-    CREATE TABLE IF NOT EXISTS txt_page_cache (
-      document_id TEXT NOT NULL REFERENCES books(document_id) ON DELETE CASCADE,
-      chapter_index INTEGER NOT NULL,
-      signature TEXT NOT NULL,
-      pages TEXT NOT NULL,
-      PRIMARY KEY (document_id, chapter_index, signature)
-    )
-  """);
   }
 
   Future<Uint8List?> coverPreview(String blobPath) async {
@@ -167,15 +157,6 @@ class MoyueIndexDatabase {
     );
     return result.singleOrNull?['preview'] as Uint8List?;
   }
-
-  static Future<void> _createTxtChapterTable(Database db) => db.execute('''
-    CREATE TABLE IF NOT EXISTS txt_chapters (
-      document_id TEXT NOT NULL REFERENCES books(document_id) ON DELETE CASCADE,
-      chapter_index INTEGER NOT NULL,
-      content TEXT NOT NULL,
-      PRIMARY KEY (document_id, chapter_index)
-    )
-  ''');
 
   static Future<void> _createTxtIndexes(Database db) => db.execute('''
     CREATE TABLE IF NOT EXISTS txt_indexes (
@@ -327,12 +308,20 @@ class MoyueIndexDatabase {
       if (!columns.any((column) => column['name'] == 'position_json')) {
         await db.execute('ALTER TABLE book_bookmarks ADD COLUMN position_json TEXT');
       }
-      await _createTxtChapterTable(db);
     }
-    if (oldVersion < 12) await _createPageCache(db);
+    if (oldVersion < 12) await _createCoverCache(db);
     if (oldVersion < 13) await _createFeedIndex(db);
     if (oldVersion < 14) await _createReaderTables(db);
     if (oldVersion < 15) await _createTxtIndexes(db);
+    if (oldVersion < 16) {
+      // 旧 TXT 章节和分页均由原文件生成，保留书籍记录、书签及新版偏移表。
+      await db.execute('DROP TABLE IF EXISTS txt_page_cache');
+      await db.execute('DROP TABLE IF EXISTS txt_chapters');
+      await db.execute("""
+        UPDATE books SET chapter_count = 0, toc_json = '[]', spine_json = '[]'
+        WHERE document_id IN (SELECT id FROM documents WHERE kind = 'txt')
+      """);
+    }
   }
 
   static Future<void> _createReaderTables(Database db) async {
@@ -414,46 +403,10 @@ class MoyueIndexDatabase {
     });
   }
 
-  Future<String?> readPageCache(
-    String id,
-    int chapter,
-    String signature,
-  ) async {
-    final rows = await (await _db).query(
-      'txt_page_cache',
-      columns: ['pages'],
-      where: 'document_id = ? AND chapter_index = ? AND signature = ?',
-      whereArgs: [id, chapter, signature],
-    );
-    return rows.singleOrNull?['pages'] as String?;
-  }
-
-  Future<void> writePageCache(
-    String id,
-    int chapter,
-    String signature,
-    String pages,
-  ) async {
-    if (pages.length > 16384) return;
-    await (await _db).transaction((db) async {
-      await db.insert('txt_page_cache', {
-        'document_id': id,
-        'chapter_index': chapter,
-        'signature': signature,
-        'pages': pages,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await db.execute(
-        'DELETE FROM txt_page_cache WHERE rowid IN '
-        '(SELECT rowid FROM txt_page_cache ORDER BY rowid DESC LIMIT -1 OFFSET 256)',
-      );
-    });
-  }
-
-  Future<void> clearPageCache() async {
+  Future<void> clearBookCaches() async {
     final database = _database;
     if (database == null || !database.isOpen) return;
     await database.transaction((db) async {
-      await db.delete('txt_page_cache');
       await db.delete('reader_cache');
       await db.delete('book_cover_cache');
     });
@@ -822,7 +775,7 @@ class MoyueIndexDatabase {
   }
 
   static Future<void> _writeBook(DatabaseExecutor transaction, BookRecord book) async {
-    // 替换书籍时，外键同时清除旧编码对应的章节和分块索引。
+    // 替换书籍时，外键同时清除旧编码对应的分块索引。
     await transaction.insert(
       'books',
       book.toMap(),
@@ -839,18 +792,6 @@ class MoyueIndexDatabase {
         'document_id': book.documentId,
         'preview': preview,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-    }
-    for (var start = 0; start < book.txtChapters.length; start += 32) {
-      final batch = transaction.batch();
-      final end = (start + 32).clamp(0, book.txtChapters.length);
-      for (var i = start; i < end; i++) {
-        batch.insert('txt_chapters', {
-          'document_id': book.documentId,
-          'chapter_index': i,
-          'content': book.txtChapters[i],
-        });
-      }
-      await batch.commit(noResult: true);
     }
   }
 
@@ -960,24 +901,10 @@ class MoyueIndexDatabase {
     final db = await _db;
     final rows = await db.rawQuery('''
       SELECT books.*, (SELECT content_hash FROM documents WHERE id = books.document_id) AS content_hash,
-        EXISTS (SELECT 1 FROM epub_entries WHERE document_id = books.document_id) AS indexed_epub,
-        EXISTS (
-        SELECT 1 FROM txt_chapters
-        WHERE txt_chapters.document_id = books.document_id AND chapter_index = 0
-      ) AS has_txt_chapters
+        EXISTS (SELECT 1 FROM epub_entries WHERE document_id = books.document_id) AS indexed_epub
       FROM books WHERE document_id = ?
     ''', [documentId]);
     return rows.singleOrNull;
-  }
-
-  Future<String?> readTxtChapter(String documentId, int chapterIndex, String encoding) async {
-    final db = await _db;
-    final rows = await db.rawQuery('''
-      SELECT c.content FROM txt_chapters c
-      JOIN books b ON b.document_id = c.document_id
-      WHERE c.document_id = ? AND c.chapter_index = ? AND b.encoding = ?
-    ''', [documentId, chapterIndex, encoding]);
-    return rows.singleOrNull?['content'] as String?;
   }
 
   Future<List<Map<String, Object?>>> bookmarksForDocument(

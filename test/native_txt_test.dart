@@ -82,7 +82,7 @@ void main() {
       addTearDown(service.close);
       final text = '中文正文😀\r\n' * 30000;
       final book = await service.importFile('原文.txt', utf8.encode(text));
-      expect((await service.loadBookIndex(book))!.hasTxtChapters, isFalse);
+      expect((await service.loadBookIndex(book))!.spine, isEmpty);
       await service.close();
       final db = await service.index;
       expect((await db.txtIndex(book.id))!.index, isNotNull);

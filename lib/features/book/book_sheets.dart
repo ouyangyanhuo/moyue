@@ -10,7 +10,6 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/features/book/book_cover_thumbnail.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
-import 'package:moyue_application/services/book/txt_book_parser.dart';
 
 bool _isChinese(BuildContext context) =>
     Localizations.localeOf(context).languageCode == 'zh';
@@ -546,9 +545,6 @@ Future<void> showBookTypographySheet({
   required BuildContext context,
   required ValueNotifier<BookReaderSettings> settingsListenable,
   required ValueChanged<BookReaderSettings> onSettingsChanged,
-  required bool isTxt,
-  String? currentEncoding,
-  Future<void> Function(String encoding)? onEncodingSelected,
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
@@ -562,36 +558,18 @@ Future<void> showBookTypographySheet({
     builder: (context) => _BookTypographySheet(
       settingsListenable: settingsListenable,
       onSettingsChanged: onSettingsChanged,
-      isTxt: isTxt,
-      initialEncoding: currentEncoding ?? TxtEncodingOption.auto,
-      onEncodingSelected: onEncodingSelected,
     ),
   );
 }
 
-class _BookTypographySheet extends StatefulWidget {
+class _BookTypographySheet extends StatelessWidget {
   const _BookTypographySheet({
     required this.settingsListenable,
     required this.onSettingsChanged,
-    required this.isTxt,
-    required this.initialEncoding,
-    this.onEncodingSelected,
   });
 
   final ValueNotifier<BookReaderSettings> settingsListenable;
   final ValueChanged<BookReaderSettings> onSettingsChanged;
-  final bool isTxt;
-  final String initialEncoding;
-  final Future<void> Function(String encoding)? onEncodingSelected;
-
-  @override
-  State<_BookTypographySheet> createState() => _BookTypographySheetState();
-}
-
-class _BookTypographySheetState extends State<_BookTypographySheet> {
-  late String _encoding = widget.initialEncoding;
-  bool _reindexing = false;
-
   static const _lineHeightOptions = <double>[1.58, 1.82, 2.08];
   static const _paddingOptions = <double>[14.0, 22.0, 32.0];
 
@@ -608,19 +586,6 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
     return best;
   }
 
-  Future<void> _applyEncoding(String encoding) async {
-    if (_reindexing || widget.onEncodingSelected == null) return;
-    setState(() {
-      _encoding = encoding;
-      _reindexing = true;
-    });
-    try {
-      await widget.onEncodingSelected!(encoding);
-    } finally {
-      if (mounted) setState(() => _reindexing = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -631,7 +596,7 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
     return SafeArea(
       top: false,
       child: ValueListenableBuilder<BookReaderSettings>(
-        valueListenable: widget.settingsListenable,
+        valueListenable: settingsListenable,
         builder: (context, settings, _) {
           return Padding(
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
@@ -647,7 +612,7 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
                     items: [zh ? '左右翻页' : 'Paged', zh ? '上下滚动' : 'Scroll'],
                     selectedIndex:
                         settings.readingMode == BookReadingMode.paged ? 0 : 1,
-                    onSelected: (index) => widget.onSettingsChanged(
+                    onSelected: (index) => onSettingsChanged(
                       settings.copyWith(
                         readingMode: index == 0
                             ? BookReadingMode.paged
@@ -668,7 +633,7 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
                         inkMode: inkMode,
                         onPressed: settings.fontSize <= 13
                             ? null
-                            : () => widget.onSettingsChanged(
+                            : () => onSettingsChanged(
                                 settings.copyWith(
                                   fontSize: (settings.fontSize - 1).clamp(
                                     13.0,
@@ -694,7 +659,7 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
                         inkMode: inkMode,
                         onPressed: settings.fontSize >= 26
                             ? null
-                            : () => widget.onSettingsChanged(
+                            : () => onSettingsChanged(
                                 settings.copyWith(
                                   fontSize: (settings.fontSize + 1).clamp(
                                     13.0,
@@ -720,7 +685,7 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
                       settings.lineHeight,
                       _lineHeightOptions,
                     ),
-                    onSelected: (index) => widget.onSettingsChanged(
+                    onSelected: (index) => onSettingsChanged(
                       settings.copyWith(lineHeight: _lineHeightOptions[index]),
                     ),
                   ),
@@ -739,7 +704,7 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
                       settings.horizontalPadding,
                       _paddingOptions,
                     ),
-                    onSelected: (index) => widget.onSettingsChanged(
+                    onSelected: (index) => onSettingsChanged(
                       settings.copyWith(
                         horizontalPadding: _paddingOptions[index],
                       ),
@@ -750,14 +715,14 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
                 _SwitchRow(
                   label: zh ? '首行缩进' : 'First-line indent',
                   value: settings.firstLineIndent,
-                  onChanged: (v) => widget.onSettingsChanged(
+                  onChanged: (v) => onSettingsChanged(
                     settings.copyWith(firstLineIndent: v),
                   ),
                 ),
                 _SwitchRow(
                   label: zh ? '显示页眉页脚' : 'Show header and footer',
                   value: settings.showHeaderFooter,
-                  onChanged: (v) => widget.onSettingsChanged(
+                  onChanged: (v) => onSettingsChanged(
                     settings.copyWith(showHeaderFooter: v),
                   ),
                 ),
@@ -765,68 +730,10 @@ class _BookTypographySheetState extends State<_BookTypographySheet> {
                   _SwitchRow(
                     label: zh ? '点击翻页' : 'Tap to turn page',
                     value: settings.tapToTurnPage,
-                    onChanged: (v) => widget.onSettingsChanged(
+                    onChanged: (v) => onSettingsChanged(
                       settings.copyWith(tapToTurnPage: v),
                     ),
                   ),
-                if (widget.isTxt) ...[
-                  const SizedBox(height: 8),
-                  Divider(
-                    height: 1,
-                    thickness: 0.6,
-                    color: colors.outlineVariant.withValues(alpha: 0.5),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Text(
-                        zh ? 'TXT 编码' : 'TXT Encoding',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                      const Spacer(),
-                      TextButton(
-                        onPressed: _reindexing
-                            ? null
-                            : () => _applyEncoding(_encoding),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text(
-                          _reindexing
-                              ? (zh ? '处理中…' : 'Updating…')
-                              : (zh ? '重新分章' : 'Re-split chapters'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final enc in TxtEncodingOption.all)
-                          _EncodingChip(
-                            label: TxtEncodingOption.labelOf(enc, chinese: zh),
-                            selected:
-                                _encoding.toLowerCase() == enc.toLowerCase(),
-                            inkMode: inkMode,
-                            onTap: _reindexing
-                                ? null
-                                : () => _applyEncoding(enc),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
               ],
             ),
           );
@@ -932,7 +839,6 @@ Future<BookDetailsAction?> showBookDetailsSheet({
   final chapterCount = index?.chapterCount ?? document.bookChapterCount ?? 0;
   final totalChars = index?.totalChars ?? document.bookTotalChars ?? 0;
   final fileSize = index?.fileSizeBytes ?? document.bookFileSizeBytes ?? 0;
-  final formatTag = document.kind == DocumentKind.epub ? 'EPUB' : 'TXT';
 
   return showModalBottomSheet<BookDetailsAction>(
     context: context,
@@ -952,15 +858,13 @@ Future<BookDetailsAction?> showBookDetailsSheet({
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (document.kind == DocumentKind.epub) ...[
-                  BookCoverThumbnail(
-                    title: document.title,
-                    coverBlobPath: coverPath,
-                    width: 72,
-                    height: 100,
-                  ),
-                  const SizedBox(width: 16),
-                ],
+                BookCoverThumbnail(
+                  title: document.title,
+                  coverBlobPath: coverPath,
+                  width: 72,
+                  height: 100,
+                ),
+                const SizedBox(width: 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1026,7 +930,7 @@ Future<BookDetailsAction?> showBookDetailsSheet({
                                   : null,
                             ),
                             child: Text(
-                              formatTag,
+                              'EPUB',
                               style: theme.textTheme.labelSmall?.copyWith(
                                 fontWeight: FontWeight.w600,
                                 color: inkMode
@@ -1504,79 +1408,6 @@ class _StepButton extends StatelessWidget {
           color: enabled
               ? colors.onSurface
               : colors.onSurface.withValues(alpha: 0.34),
-        ),
-      ),
-    );
-  }
-}
-
-class _EncodingChip extends StatelessWidget {
-  const _EncodingChip({
-    required this.label,
-    required this.selected,
-    required this.inkMode,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final bool inkMode;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    if (inkMode) {
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: selected ? colors.onSurface : Colors.transparent,
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(
-              color: selected
-                  ? colors.onSurface
-                  : colors.outlineVariant.withValues(alpha: 0.7),
-            ),
-          ),
-          child: Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? colors.surface : colors.onSurfaceVariant,
-            ),
-          ),
-        ),
-      );
-    }
-    final reduced = moyueReduceMotionOf(context);
-    final glassSettings = moyueGlassSettings(
-      context,
-    ).copyWith(shadowElevation: 0, shadow: const []);
-    return GlassButton.custom(
-      onTap: onTap ?? () {},
-      enabled: onTap != null,
-      label: label,
-      height: 30,
-      isSelected: selected,
-      tintColor: selected ? colors.primary.withValues(alpha: 0.16) : null,
-      shape: const LiquidRoundedSuperellipse(borderRadius: 15),
-      useOwnLayer: true,
-      quality: GlassQuality.premium,
-      settings: glassSettings,
-      interactionScale: reduced ? 1.0 : 1.06,
-      stretch: reduced ? 0.0 : 0.36,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? colors.primary : colors.onSurface,
-          ),
         ),
       ),
     );

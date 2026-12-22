@@ -151,7 +151,6 @@ class DocumentPackageService {
   http.Client? _ownedHttpClient;
   MoyueIndexDatabase? _index;
   late final readerCache = ReaderCacheService(() => index);
-  final _txtIndexRepairs = <String, Future<BookIndexData>>{};
 
   /// 编辑器插入图片允许的扩展名。
   static const Set<String> imageExtensions = {
@@ -629,7 +628,7 @@ class DocumentPackageService {
   // create a new library/database when storage is unavailable.
   Future<void> clearBookCaches() async {
     readerCache.clearMemory();
-    await _index?.clearPageCache();
+    await _index?.clearBookCaches();
   }
 
   Future<String?> localBookPath(ReadingDocument document) async {
@@ -691,94 +690,8 @@ class DocumentPackageService {
       fileSizeBytes: (row['file_size_bytes'] as num?)?.toInt() ?? 0,
       toc: BookTocEntry.decodeList(row['toc_json'] as String?),
       spine: BookSpineItem.decodeList(row['spine_json'] as String?),
-      hasTxtChapters: row['has_txt_chapters'] == 1,
       contentHash: row['content_hash'] as String?,
       indexedEpub: row['indexed_epub'] == 1,
-    );
-  }
-
-  Future<BookIndexData> loadTxtReaderIndex(
-    ReadingDocument document, {
-    String? encoding,
-  }) async {
-    final existing = await loadBookIndex(document);
-    if (encoding != null) return _indexTxt(document, existing, encoding);
-    if (existing?.hasTxtChapters == true && existing!.spine.isNotEmpty) {
-      return existing;
-    }
-    return _txtIndexRepairs.putIfAbsent(document.id, () async {
-      try {
-        return await _indexTxt(
-          document,
-          existing,
-          existing?.encoding ?? document.bookEncoding ?? TxtEncodingOption.auto,
-        );
-      } finally {
-        _txtIndexRepairs.remove(document.id);
-      }
-    });
-  }
-
-  Future<BookIndexData> _indexTxt(
-    ReadingDocument document,
-    BookIndexData? existing,
-    String encoding,
-  ) async {
-    final original = await readDocumentBytes(document);
-    final parsed = await parseTxtBookBytes(
-      bytes: original,
-      fallbackTitle: document.title,
-      preferredEncoding: encoding,
-    );
-    final prepared = BookIndexData(
-      documentId: document.id,
-      author: existing?.author,
-      description: existing?.description,
-      coverBlobPath: existing?.coverBlobPath,
-      encoding: parsed.encoding,
-      chapterCount: parsed.spine.length,
-      totalChars: parsed.totalChars,
-      fileSizeBytes: original.length,
-      toc: parsed.toc,
-      spine: parsed.spine,
-      hasTxtChapters: true,
-    );
-    await saveBookIndex(prepared, txtChapters: parsed.chapterTexts);
-    return prepared;
-  }
-
-  Future<String> readTxtChapter(
-    String documentId,
-    int chapterIndex,
-    String encoding,
-  ) async {
-    final content = await (await index).readTxtChapter(
-      documentId,
-      chapterIndex,
-      encoding,
-    );
-    if (content == null) throw StateError('TXT chapter index is unavailable');
-    return content;
-  }
-
-  Future<void> saveBookIndex(
-    BookIndexData data, {
-    List<String> txtChapters = const [],
-  }) async {
-    await (await index).upsertBook(
-      BookRecord(
-        documentId: data.documentId,
-        author: data.author,
-        description: data.description,
-        coverBlobPath: data.coverBlobPath,
-        encoding: data.encoding,
-        chapterCount: data.chapterCount,
-        totalChars: data.totalChars,
-        fileSizeBytes: data.fileSizeBytes,
-        tocJson: BookTocEntry.encodeList(data.toc),
-        spineJson: BookSpineItem.encodeList(data.spine),
-        txtChapters: txtChapters,
-      ),
     );
   }
 

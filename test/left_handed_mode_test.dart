@@ -18,6 +18,7 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'support/settings.dart';
+import 'support/text_epub.dart';
 
 final Uint8List _tinyPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
@@ -320,10 +321,10 @@ void main() {
       buf.writeln('这是用于测试左手模式点按翻页与工具栏自然顺序的正文段落第 $i 行内容。');
     }
     final doc = ReadingDocument(
-      id: 'left-handed-txt-book',
+      id: 'left-handed-epub-book',
       title: '左手测试书',
       content: '',
-      kind: DocumentKind.txt,
+      kind: DocumentKind.epub,
       updatedAt: DateTime(2026),
     );
 
@@ -332,7 +333,7 @@ void main() {
         display,
         BookReaderPage(
           document: doc,
-          initialBytes: Uint8List.fromList(utf8.encode(buf.toString())),
+          initialBytes: textEpub([buf.toString()]),
         ),
       ),
     );

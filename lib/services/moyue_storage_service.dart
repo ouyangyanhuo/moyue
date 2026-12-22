@@ -56,20 +56,6 @@ class MoyueStorageService extends ChangeNotifier {
       ? _backend.readDocument(document)
       : _packages.readDocument(document);
 
-  Future<String?> readPageCache(
-    String id,
-    int chapter,
-    String signature,
-  ) async => (await _packages.index).readPageCache(id, chapter, signature);
-
-  Future<void> writePageCache(
-    String id,
-    int chapter,
-    String signature,
-    String pages,
-  ) async =>
-      (await _packages.index).writePageCache(id, chapter, signature, pages);
-
   Future<void> clearBookCaches() => _packages.clearBookCaches();
   ReaderCacheService get readerCache => _packages.readerCache;
 
@@ -112,23 +98,6 @@ class MoyueStorageService extends ChangeNotifier {
       _changedDocument = null;
     }
     return result;
-  }
-
-  Future<BookIndexData> loadTxtReaderIndex(
-    ReadingDocument document, {
-    String? encoding,
-  }) async {
-    final result = await _packages.loadTxtReaderIndex(document, encoding: encoding);
-    if (encoding != null) notifyListeners();
-    return result;
-  }
-
-  Future<String> readTxtChapter(String documentId, int chapterIndex, String encoding) =>
-      _packages.readTxtChapter(documentId, chapterIndex, encoding);
-
-  Future<void> saveBookIndex(BookIndexData data) async {
-    await _packages.saveBookIndex(data);
-    notifyListeners();
   }
 
   Future<List<BookBookmark>> loadBookBookmarks(String documentId) =>

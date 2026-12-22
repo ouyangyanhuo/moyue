@@ -204,7 +204,6 @@ class BookRecord {
     required this.fileSizeBytes,
     required this.tocJson,
     required this.spineJson,
-    this.txtChapters = const [],
     this.txtIndex,
     this.coverPreview,
     this.epubEntries = const {},
@@ -220,7 +219,6 @@ class BookRecord {
   final int fileSizeBytes;
   final String tocJson;
   final String spineJson;
-  final List<String> txtChapters;
   final TxtBlockIndex? txtIndex;
   final Uint8List? coverPreview;
   final Map<String, EpubEntry> epubEntries;

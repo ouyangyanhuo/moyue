@@ -90,10 +90,7 @@ class BookScrollAnchors {
           },
         )
         .join();
-    final start = (position.textOffset + block.indentLength).clamp(
-      0,
-      text.length,
-    );
+    final start = position.textOffset.clamp(0, text.length);
     return text.substring(start, (start + 64).clamp(start, text.length)).trim();
   }
 
@@ -128,7 +125,6 @@ class BookScrollMarker extends SingleChildRenderObjectWidget {
   const BookScrollMarker({
     required this.anchors,
     required this.blockId,
-    this.indentLength = 0,
     this.isImage = false,
     required super.child,
     super.key,
@@ -136,40 +132,32 @@ class BookScrollMarker extends SingleChildRenderObjectWidget {
 
   final BookScrollAnchors anchors;
   final String blockId;
-  final int indentLength;
   final bool isImage;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _AnchorBox(anchors, blockId, indentLength, isImage);
+      _AnchorBox(anchors, blockId, isImage);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
-    (renderObject as _AnchorBox).update(
-      anchors,
-      blockId,
-      indentLength,
-      isImage,
-    );
+    (renderObject as _AnchorBox).update(anchors, blockId, isImage);
   }
 }
 
 class _AnchorBox extends RenderProxyBox {
-  _AnchorBox(this._anchors, this.blockId, this.indentLength, this.isImage);
+  _AnchorBox(this._anchors, this.blockId, this.isImage);
 
   BookScrollAnchors _anchors;
   String blockId;
-  int indentLength;
   bool isImage;
 
-  void update(BookScrollAnchors anchors, String id, int indent, bool image) {
+  void update(BookScrollAnchors anchors, String id, bool image) {
     if (_anchors != anchors || blockId != id) {
       if (attached) _unregister();
       _anchors = anchors;
       blockId = id;
       if (attached) _register();
     }
-    indentLength = indent;
     isImage = image;
   }
 
@@ -238,18 +226,15 @@ class _AnchorBox extends RenderProxyBox {
           ),
           _ => const TextPosition(offset: 0),
         };
-        return (before + position.offset - indentLength).clamp(
-          0,
-          before + _length(run),
-        );
+        return before + position.offset.clamp(0, _length(run));
       }
       before += _length(run);
     }
-    return (before - indentLength).clamp(0, before);
+    return before;
   }
 
   double globalYFor(int offset, List<RenderBox> runs) {
-    var remaining = offset + indentLength;
+    var remaining = offset;
     for (var i = 0; i < runs.length; i++) {
       final run = runs[i];
       final length = _length(run);
