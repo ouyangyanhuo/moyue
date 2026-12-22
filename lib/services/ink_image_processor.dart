@@ -21,7 +21,6 @@ class InkImageProcessor {
 
   static Future<ui.Image?> process(
     Uint8List encodedBytes, {
-    required bool dark,
     int maximumDimension = 1280,
     int? targetPixelWidth,
     int? targetPixelHeight,
@@ -38,7 +37,6 @@ class InkImageProcessor {
       try {
         final result = await _processSerial(
           encodedBytes,
-          dark: dark,
           maximumDimension: maximumDimension,
           targetPixelWidth: targetPixelWidth,
           targetPixelHeight: targetPixelHeight,
@@ -55,7 +53,6 @@ class InkImageProcessor {
 
   static Future<ui.Image?> _processSerial(
     Uint8List encodedBytes, {
-    required bool dark,
     required int maximumDimension,
     required int? targetPixelWidth,
     required int? targetPixelHeight,
@@ -113,7 +110,6 @@ class InkImageProcessor {
                 byteData.lengthInBytes,
               ),
             ]),
-            dark: dark,
             width: sourceWidth,
             height: sourceHeight,
           )
@@ -164,7 +160,6 @@ class _InkPixelWorker {
 
   Future<Uint8List> transform({
     required TransferableTypedData pixels,
-    required bool dark,
     required int width,
     required int height,
   }) async {
@@ -181,7 +176,7 @@ class _InkPixelWorker {
     final id = _nextRequest++;
     final completer = Completer<Uint8List>();
     _requests[id] = completer;
-    port.send([id, pixels, width, height, dark]);
+    port.send([id, pixels, width, height]);
     return completer.future.whenComplete(() => _requests.remove(id));
   }
 
@@ -244,14 +239,13 @@ void _inkPixelWorkerMain(SendPort output) {
   final input = ReceivePort();
   output.send(input.sendPort);
   input.listen((message) {
-    if (message is! List || message.length != 5) return;
+    if (message is! List || message.length != 4) return;
     final id = message[0] as int;
     try {
       final result = ink.quantizeInkPixels(
         (message[1] as TransferableTypedData).materialize().asUint8List(),
         message[2] as int,
         message[3] as int,
-        message[4] as bool,
       );
       output.send([id, result]);
     } on Object catch (error) {

@@ -95,7 +95,7 @@ MOYUE_API int moyue_sha256_file(const MoyuePathChar* path, uint8_t* digest);
  * @param width  图像宽度，单位为像素。
  * @param height 图像高度，单位为像素。
  * @param ramp   按亮度排列的 16 个 0xRRGGBB 色值。
- * @param dark   非零时反转亮度。
+ * @param dark   保留参数（为保持 ABI 兼容而保留，始终忽略，图片不反色）。
  * @return 成功返回 MOYUE_OK，失败返回参数、尺寸或内存错误码。
  */
 MOYUE_API int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t height,

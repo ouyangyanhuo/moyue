@@ -74,7 +74,6 @@ void main() {
         final timer = Stopwatch()..start();
         final result = await InkImageProcessor.process(
           encoded,
-          dark: i.isOdd,
           maximumDimension: w,
         );
         final elapsed = timer.elapsedMicroseconds;

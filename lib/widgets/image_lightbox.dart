@@ -74,7 +74,6 @@ class _ImageLightboxState extends State<ImageLightbox>
   TapDownDetails? _doubleTapDetails;
   Future<ui.Image?>? _inkFuture;
   ui.Image? _inkImage;
-  bool? _inkDark;
 
   ImageProvider? _previewProvider;
   ImageProvider? _fullProvider;
@@ -130,15 +129,12 @@ class _ImageLightboxState extends State<ImageLightbox>
 
     final display = DisplayPreferencesScope.maybeOf(context);
     if (!(display?.isInkMode ?? false)) return;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    if (_inkFuture != null && _inkDark == dark) return;
+    if (_inkFuture != null) return;
     _inkImage?.dispose();
     _inkImage = null;
-    _inkDark = dark;
     _inkFuture =
         InkImageProcessor.process(
           widget.bytes,
-          dark: dark,
           maximumDimension: 2048,
           targetPixelWidth: (size.width * pixelRatio).ceil().clamp(1, 2048),
           targetPixelHeight: (size.height * pixelRatio).ceil().clamp(1, 2048),

@@ -790,13 +790,11 @@ class _StableReaderImageState extends State<StableReaderImage>
     _ReaderImageData data,
     Size size,
   ) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     int bucket(double logical) =>
         (((logical * pixelRatio).ceil() + 63) ~/ 64 * 64).clamp(64, 1280);
     return FutureBuilder<ui.Image?>(
       future: data.inkImage(
-        dark: dark,
         targetPixelWidth: bucket(size.width),
         targetPixelHeight: bucket(size.height),
       ),
@@ -960,17 +958,15 @@ class _ReaderImageData {
   bool _disposed = false;
 
   Future<ui.Image?> inkImage({
-    required bool dark,
     required int targetPixelWidth,
     required int targetPixelHeight,
   }) {
-    final key = '$dark:$targetPixelWidth:$targetPixelHeight';
+    final key = '$targetPixelWidth:$targetPixelHeight';
     final existing = _inkImages[key];
     if (existing != null) return existing;
     final future =
         InkImageProcessor.process(
           bytes,
-          dark: dark,
           targetPixelWidth: targetPixelWidth,
           targetPixelHeight: targetPixelHeight,
         ).then((image) {

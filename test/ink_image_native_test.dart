@@ -17,35 +17,24 @@ void main() {
     return;
   }
 
-  // 迁移前用固定输入记录的 Dart 输出。每个十六进制字符是一个像素的色阶。
+  // 迁移前用固定输入记录的正向灰度输出。每个十六进制字符是一个像素的色阶。
   const samples = [
-    (1, 1, false, '4'),
-    (1, 1, true, 'b'),
-    (1, 33, false, '42e57cb39391b7a6a6367ce93a3879bdd'),
-    (1, 33, true, 'bd1a834c6c6e485959c98316c5c786422'),
-    (33, 1, false, '42e57cb39391b7a6a6367ce93a3879bdd'),
-    (33, 1, true, 'bd1a834c6c6e485959c98316c5c786422'),
+    (1, 1, '4'),
+    (1, 33, '42e57cb39391b7a6a6367ce93a3879bdd'),
+    (33, 1, '42e57cb39391b7a6a6367ce93a3879bdd'),
     (
       7,
       11,
-      false,
       '42e57cb39291b7a6a6377ce93a3779bdd54bec37a8a44971b8c8b752c7cb86ac998533c68c186',
     ),
-    (
-      7,
-      11,
-      true,
-      'bd1a834c6d6e485959c88316c5c886422ab413c8575bb68e473748ad38347953667acc3973e79',
-    ),
   ];
-  for (final (w, h, dark, levels) in samples) {
-    test('原生量化逐像素匹配 $w × $h，dark=$dark', () {
+  for (final (w, h, levels) in samples) {
+    test('原生量化逐像素匹配 $w × $h（正向不反色）', () {
       final input = _sample(w * h);
       final result = quantizeInkPixels(
         input,
         w,
         h,
-        dark,
       ).materialize().asUint8List();
       final expected = Uint8List.fromList(input);
       for (var i = 0; i < levels.length; i++) {
@@ -78,7 +67,7 @@ void main() {
 
   test('尺寸与 RGBA 长度不一致时拒绝调用', () {
     expect(
-      () => quantizeInkPixels(Uint8List(7), 2, 1, false),
+      () => quantizeInkPixels(Uint8List(7), 2, 1),
       throwsArgumentError,
     );
   });

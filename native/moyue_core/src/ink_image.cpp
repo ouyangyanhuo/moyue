@@ -9,22 +9,15 @@ namespace
 {
     /**
      * @brief 按 RGB 权重计算亮度，并通过 S 曲线增强中间调对比度。
-     * @param rgb  当前像素的前三个颜色分量。
-     * @param dark 是否在增强对比度后反转亮度。
+     * @param rgb 当前像素的前三个颜色分量。
      * @return 范围为 0 到 255 的亮度值，写入行缓冲时才转为单精度。
      */
-    double boostedLuma(const uint8_t* rgb, bool dark)
+    double boostedLuma(const uint8_t* rgb)
     {
         const double raw = (rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722) / 255.0;
         const double centered = 2.0 * raw - 1.0;
         double value = raw + 0.14 * (raw - 0.5) * (1.0 - centered * centered);
         value = std::clamp(value, 0.0, 1.0);
-
-        /* 深色主题反转亮度，扩散方向和权重保持不变。 */
-        if (dark)
-        {
-            value = 1.0 - value;
-        }
         return value * 255.0;
     }
 } // 匿名命名空间结束
@@ -35,12 +28,13 @@ namespace
  * @param width  图像宽度，单位为像素。
  * @param height 图像高度，单位为像素。
  * @param ramp   按亮度排列的 16 个 0xRRGGBB 色值。
- * @param dark   非零时反转亮度。
+ * @param dark   保留参数（为保持 ABI 兼容而保留，始终忽略，图片不反色）。
  * @return 成功返回 MOYUE_OK，失败返回参数、尺寸或内存错误码。
  */
 int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t height, const uint32_t* ramp,
                        uint8_t dark)
 {
+    (void)dark;
     /* 量化至少需要一个像素和一张有效的色表。 */
     if (!pixels || !ramp || !width || !height)
     {
@@ -67,7 +61,7 @@ int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t height, const u
     /* 首行没有来自上一行的误差，直接写入增强后的亮度。 */
     for (size_t x = 0; x < width; ++x)
     {
-        current[x] = static_cast<float>(boostedLuma(pixels + x * 4, dark));
+        current[x] = static_cast<float>(boostedLuma(pixels + x * 4));
     }
 
     constexpr double step = 255.0 / 15.0; // 16 个灰阶之间有 15 个间隔
@@ -83,7 +77,7 @@ int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t height, const u
             /* 先填入下一行的原始亮度，再叠加本行扩散的误差。 */
             for (size_t x = 0; x < width; ++x)
             {
-                next[x] = static_cast<float>(boostedLuma(row + stride + x * 4, dark));
+                next[x] = static_cast<float>(boostedLuma(row + stride + x * 4));
             }
         }
 

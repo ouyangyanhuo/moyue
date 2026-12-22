@@ -2276,7 +2276,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final result = <String, ui.Image>{};
     final display = DisplayPreferencesScope.maybeOf(context);
     final inkMode = display?.isInkMode ?? false;
-    final inkDark = Theme.of(context).brightness == Brightness.dark;
     try {
       for (final source in sources) {
         final bytes = await MoyueStorageService.instance.readLinkedResource(
@@ -2287,7 +2286,6 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         if (inkMode) {
           final image = await InkImageProcessor.process(
             bytes,
-            dark: inkDark,
             maximumDimension: 2048,
           );
           if (image == null) throw StateError('墨模式图片转换失败');

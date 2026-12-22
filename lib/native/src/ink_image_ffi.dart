@@ -26,7 +26,6 @@ TransferableTypedData quantizeInkPixels(
   Uint8List pixels,
   int width,
   int height,
-  bool dark,
 ) {
   if (!inkImageAvailable) throw UnsupportedError('缺少墨模式图像接口 $_symbol');
   if (width <= 0 || height <= 0 || pixels.length != width * height * 4) {
@@ -38,7 +37,7 @@ TransferableTypedData quantizeInkPixels(
     final rgba = buffer.asTypedList(pixels.length)..setAll(0, pixels);
     final ramp = arena<Uint32>(16);
     ramp.asTypedList(16).setAll(0, _ramp);
-    final status = nativeInkQuantize(buffer, width, height, ramp, dark ? 1 : 0);
+    final status = nativeInkQuantize(buffer, width, height, ramp, 0);
     if (status != 0) throw StateError('墨模式图像处理失败（错误码 $status）');
     // 在释放原生内存前直接生成发给主 isolate 的数据。
     return TransferableTypedData.fromList([rgba]);
