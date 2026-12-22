@@ -16,8 +16,10 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/native/hash.dart';
+import 'package:moyue_application/native/txt.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
+import 'package:moyue_application/services/book/txt_reader_source.dart';
 import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
@@ -637,6 +639,28 @@ class DocumentPackageService {
     return store.resolveLocalFile(path);
   }
 
+  /// 有本地路径时按范围读取，旧书首次打开才补建偏移表。
+  Future<TxtReaderSource?> openTxtReader(ReadingDocument document) async {
+    if (!nativeTxtAvailable || document.kind != DocumentKind.txt) return null;
+    final path = await localBookPath(document);
+    if (path == null) return null;
+    final db = await index;
+    final cached = await db.txtIndex(document.id);
+    if (cached == null) return null;
+    var blocks = cached.index;
+    if (blocks == null) {
+      final codec = TxtEncodingOption.all.indexOf(cached.encoding);
+      if (codec < 0) return null;
+      blocks = await compute<String, TxtBlockIndex>(
+        (String file) => indexNativeTxt(path: file, encoding: codec),
+        path,
+        debugLabel: 'Index TXT file',
+      );
+      await db.saveTxtIndex(document.id, cached.hash, cached.encoding, blocks);
+    }
+    return TxtReaderSource(path, blocks, cached.hash);
+  }
+
   Future<Uint8List> readDocumentBytes(ReadingDocument document) async {
     final path = document.relativePath;
     if (path == null) throw StateError('文档路径不存在');
@@ -874,24 +898,23 @@ class DocumentPackageService {
       );
     }
 
-    final parsed = await parseTxtBookBytes(
-      bytes: bytes,
-      fallbackTitle: fallbackTitle,
-    );
+    final parsed = bytes.length < backgroundDocumentTextThreshold
+        ? prepareTxtIndex(bytes)
+        : await compute(prepareTxtIndex, bytes, debugLabel: 'Index TXT');
     return (
-      title: parsed.title,
+      title: fallbackTitle,
       book: BookRecord(
         documentId: documentId,
         author: null,
         description: null,
         coverBlobPath: null,
         encoding: parsed.encoding,
-        chapterCount: parsed.spine.length,
+        chapterCount: 0,
         totalChars: parsed.totalChars,
         fileSizeBytes: bytes.length,
-        tocJson: BookTocEntry.encodeList(parsed.toc),
-        spineJson: BookSpineItem.encodeList(parsed.spine),
-        txtChapters: parsed.chapterTexts,
+        tocJson: '[]',
+        spineJson: '[]',
+        txtIndex: parsed.index,
       ),
     );
   }

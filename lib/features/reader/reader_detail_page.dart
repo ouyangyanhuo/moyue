@@ -18,6 +18,8 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/editor/editor_page.dart';
 import 'package:moyue_application/features/reader/chunked_markdown_view.dart';
+import 'package:moyue_application/features/reader/chunked_txt_view.dart';
+import 'package:moyue_application/services/book/txt_reader_source.dart';
 import 'package:moyue_application/features/reader/document_media_bindings.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/features/reader/markdown_chunk_preparation.dart';
@@ -55,6 +57,7 @@ class ReaderDetailPage extends StatefulWidget {
     this.titleHeroTag,
     this.initialProgress,
     this.initialDocument,
+    this.initialTxtSource,
     this.readOnly = false,
     this.onRenameDocument,
     super.key,
@@ -63,6 +66,7 @@ class ReaderDetailPage extends StatefulWidget {
   final Object? titleHeroTag;
   final Future<ReadingProgress?>? initialProgress;
   final Future<ReadingDocument>? initialDocument;
+  final Future<TxtReaderSource?>? initialTxtSource;
   final bool readOnly;
   final Future<ReadingDocument> Function(
     ReadingDocument document,
@@ -73,6 +77,13 @@ class ReaderDetailPage extends StatefulWidget {
   @override
   State<ReaderDetailPage> createState() => _ReaderDetailPageState();
 }
+
+// 小文件直接展示。旧书可能没有文件大小，打开时再查询索引。
+bool _useTxtBlocks(ReadingDocument document) =>
+    document.kind == DocumentKind.txt &&
+    document.folderId != null &&
+    (document.bookFileSizeBytes ?? backgroundDocumentTextThreshold) >=
+        backgroundDocumentTextThreshold;
 
 /// 禁用路由快照，让阅读器和实时玻璃层一起转场。
 ///
@@ -93,9 +104,16 @@ Route<void> readerDetailRoute(
           document.id,
           reuseRecent: true,
         );
-  final loadedDocument = document.contentLoaded
-      ? null
-      : MoyueStorageService.instance.readDocument(document);
+  Future<ReadingDocument>? loadedDocument;
+  Future<TxtReaderSource?>? txtSource;
+  if (!document.contentLoaded) {
+    final storage = MoyueStorageService.instance;
+    if (_useTxtBlocks(document)) {
+      txtSource = storage.openTxtReader(document);
+    } else {
+      loadedDocument = storage.readDocument(document);
+    }
+  }
   return moyuePageRoute<void>(
     context: context,
     allowSnapshotting: false,
@@ -104,6 +122,7 @@ Route<void> readerDetailRoute(
       titleHeroTag: titleHeroTag,
       initialProgress: progress,
       initialDocument: loadedDocument,
+      initialTxtSource: txtSource,
       readOnly: readOnly,
     ),
   );
@@ -120,6 +139,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       GlobalKey<WebViewHtmlViewState>();
   final GlobalKey<ChunkedMarkdownViewState> _chunkedMarkdownKey =
       GlobalKey<ChunkedMarkdownViewState>();
+  final _txtKey = GlobalKey<ChunkedTxtViewState>();
+  TxtReaderSource? _txtSource;
   final Map<int, GlobalKey> _markdownHeadingKeys = {};
   String? _chunkedContent;
   MarkdownChunkDocument? _chunkDocument;
@@ -314,22 +335,29 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _scrollController.addListener(_onScrollChanged);
     _initializeProgress();
     if (!_document.contentLoaded) {
-      unawaited(_loadDocumentContent(prefetched: widget.initialDocument));
+      unawaited(_loadDocumentContent(initial: true));
     }
     MoyueStorageService.instance.addListener(_reloadDocument);
   }
 
-  Future<void> _loadDocumentContent({
-    Future<ReadingDocument>? prefetched,
-  }) async {
+  Future<void> _loadDocumentContent({bool initial = false}) async {
     final generation = ++_contentLoadGeneration;
+    final storage = MoyueStorageService.instance;
+    final prefetched = initial ? widget.initialDocument : null;
     if (_documentLoadFailed && mounted) {
       setState(() => _documentLoadFailed = false);
     }
     try {
-      final loaded =
-          await (prefetched ??
-              MoyueStorageService.instance.readDocument(_document));
+      if (prefetched == null && _useTxtBlocks(_document)) {
+        final pending = initial ? widget.initialTxtSource : null;
+        final source = await (pending ?? storage.openTxtReader(_document));
+        if (!mounted || generation != _contentLoadGeneration) return;
+        if (source != null) {
+          await _showTxtBlocks(source, generation);
+          return;
+        }
+      }
+      final loaded = await (prefetched ?? storage.readDocument(_document));
       if (!mounted || generation != _contentLoadGeneration) return;
       final nextHash =
           loaded.contentFingerprint ?? readingContentFingerprint(loaded.content);
@@ -344,6 +372,25 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       if (!mounted || generation != _contentLoadGeneration) return;
       setState(() => _documentLoadFailed = true);
     }
+  }
+
+  Future<void> _showTxtBlocks(TxtReaderSource source, int generation) async {
+    await _progressFuture;
+    if (!mounted || generation != _contentLoadGeneration) return;
+    final progress = _restoreProgress;
+    final sameBook = progress?.layout.startsWith('${source.fingerprint}:') ?? false;
+    final saved = sameBook ? progress?.sectionIndex : null;
+    final target = saved?.clamp(0, source.count - 1) ??
+        source.indexForFraction(progress?.fraction ?? 0);
+
+    // 等目标块就绪再挂载列表，首次布局就使用真实文字高度。
+    await source.load(target);
+    if (!mounted || generation != _contentLoadGeneration) return;
+    setState(() {
+      _txtSource = source;
+      _initialChunkIndex = target;
+      _contentHash = source.fingerprint;
+    });
   }
 
   @override
@@ -403,13 +450,20 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _scrollController.restore(progress, _layout);
   }
 
-  void _prepareMarkdownRestore({
+  void _prepareTextRestore({
     required MarkdownChunkDocument? chunkDoc,
     required double topInset,
   }) {
     final progress = _restoreProgress;
     if (progress == null) return;
     _restoreProgress = null;
+    if (_txtSource != null) {
+      final offset = progress.layout == _layout ? progress.sectionOffset : 0.0;
+      _scrollController.restoreAnchor(
+        _initialChunkIndex == 0 ? offset : offset - topInset,
+      );
+      return;
+    }
     if (chunkDoc != null && chunkDoc.isMultiChunk) {
       final int targetIndex;
       final double targetSectionOffset;
@@ -438,9 +492,13 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _scrollController.restore(progress, _layout);
   }
 
+  MarkdownReadingAnchor? _captureTextAnchor() =>
+      _txtKey.currentState?.captureAnchor() ??
+      _chunkedMarkdownKey.currentState?.captureAnchor();
+
   void _onScrollChanged() {
     if (_inkBookLayout) {
-      final anchor = _chunkedMarkdownKey.currentState?.captureAnchor();
+      final anchor = _captureTextAnchor();
       _updateScrollProgress(anchor: anchor);
       _scheduleThrottledRecord();
       return;
@@ -466,8 +524,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
     final double fraction;
-    final resolvedAnchor =
-        anchor ?? _chunkedMarkdownKey.currentState?.captureAnchor();
+    final resolvedAnchor = anchor ?? _captureTextAnchor();
     if (resolvedAnchor != null) {
       fraction = resolvedAnchor.fraction;
     } else {
@@ -506,7 +563,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     _inkPageGuide.show(plan);
     _scrollRecordTimer?.cancel();
     _scrollRecordTimer = null;
-    final anchor = _chunkedMarkdownKey.currentState?.captureAnchor();
+    final anchor = _captureTextAnchor();
     if (_inkBookLayout) _updateScrollProgress(anchor: anchor);
     _recordNativePosition(anchor: anchor);
     unawaited(_progressSession.flush());
@@ -529,8 +586,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     }
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
-    final resolvedAnchor =
-        anchor ?? _chunkedMarkdownKey.currentState?.captureAnchor();
+    final resolvedAnchor = anchor ?? _captureTextAnchor();
     if (resolvedAnchor != null) {
       final span = math.max(
         1.0,
@@ -624,7 +680,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       unawaited(_progressSession.flush());
       // A fast drag can end before RenderSliverList mounts the newly-entered
       // chunk; re-capture after layout so sectionIndex/sectionOffset are exact.
-      if (_userNavigated && _chunkedMarkdownKey.currentState != null) {
+      if (_userNavigated &&
+          (_txtSource != null || _chunkedMarkdownKey.currentState != null)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_userNavigated) return;
           _recordNativePosition();
@@ -679,6 +736,8 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _useNativeHtmlForDocument = false;
       _progressSession.dispose();
       _scrollController.cancelRestore();
+      _contentLoadGeneration++;
+      _txtSource = null;
       _document = widget.document;
       _pendingRevision = null;
       _expandedMarkdownSelection = false;
@@ -703,7 +762,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       _initializeProgress();
       _prepareMarkdownChunks();
       if (!_document.contentLoaded) {
-        unawaited(_loadDocumentContent(prefetched: widget.initialDocument));
+        unawaited(_loadDocumentContent(initial: true));
       }
     }
   }
@@ -822,7 +881,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     final renderingMode = _expandedMarkdownSelection
         ? MarkdownRenderingMode.wholeDocument
         : display?.markdownRenderingMode ?? MarkdownRenderingMode.segmented;
-    final bodyReady = _document.contentLoaded &&
+    final bodyReady = (_document.contentLoaded || _txtSource != null) &&
         _progressReady &&
         (renderingMode == MarkdownRenderingMode.wholeDocument || !_chunksPending);
     final chunkDoc = bodyReady ? _chunkDocument : null;
@@ -833,7 +892,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
     if (bodyReady &&
         (_document.kind == DocumentKind.markdown ||
             _document.kind == DocumentKind.txt)) {
-      _prepareMarkdownRestore(
+      _prepareTextRestore(
         chunkDoc: _document.kind == DocumentKind.markdown && useChunkedMarkdown
             ? chunkDoc
             : null,
@@ -899,6 +958,17 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                   WidgetsBinding.instance.scheduleFrame();
                 });
               },
+            )
+          : _txtSource != null
+          ? ChunkedTxtView(
+              key: _txtKey,
+              source: _txtSource!,
+              initialIndex: _initialChunkIndex,
+              topInset: readerTopInset,
+              horizontalInset: horizontalInset,
+              bottomInset: readerBottomInset,
+              controller: _scrollController,
+              onSelectionChanged: (selected) => _hasActiveSelection = selected,
             )
           : _document.kind == DocumentKind.txt
           ? _PlainTextDocument(
@@ -1619,6 +1689,15 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
       ];
       final matches = allDocuments.where((item) => item.id == _document.id);
       if (mounted && generation == _reloadGeneration && matches.isNotEmpty) {
+        if (_useTxtBlocks(matches.first)) {
+          final next = matches.first;
+          if (next.updatedAt != _document.updatedAt ||
+              next.bookEncoding != _document.bookEncoding ||
+              next.relativePath != _document.relativePath) {
+            _applyUpdatedDocument(next);
+          }
+          return;
+        }
         final next = await MoyueStorageService.instance.readDocument(
           matches.first,
         );
@@ -1631,6 +1710,27 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   }
 
   void _applyUpdatedDocument(ReadingDocument next, {bool fromEditor = false}) {
+    if (_txtSource != null || _useTxtBlocks(next)) {
+      // 编辑或切换编码后旧偏移失效，按原阅读比例定位新版正文。
+      final anchor = _captureTextAnchor();
+      if (anchor != null) {
+        _restoreProgress = ReadingProgress(
+          offset: 0,
+          extent: 0,
+          layout: _layout,
+          textScale: _textScale,
+          sectionIndex: anchor.sectionIndex,
+          sectionOffset: anchor.sectionOffset,
+          savedFraction: anchor.fraction,
+        );
+      }
+      setState(() {
+        _document = next.metadata;
+        _txtSource = null;
+      });
+      unawaited(_loadDocumentContent());
+      return;
+    }
     final contentChanged =
         next.content != _document.content || next.kind != _document.kind;
     if (next.content != _document.content ||
@@ -1889,6 +1989,11 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         ],
       );
       if (option == null || !mounted) return;
+      // 分享文件直接使用原文件，只有复制全文和长图才需要完整解码。
+      final content = _txtSource != null && option != _MarkdownShareOption.file
+          ? (await MoyueStorageService.instance.readDocument(_document)).content
+          : _document.content;
+      if (!mounted) return;
       switch (option) {
         case _MarkdownShareOption.file:
           await SystemShareService.shareDocument(context, _document);
@@ -1896,7 +2001,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
         case _MarkdownShareOption.text:
           await SystemShareService.shareText(
             context,
-            text: _document.content,
+            text: content,
             subject: _document.title,
           );
           return;
@@ -1917,6 +2022,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
           late final Uint8List bytes;
           try {
             bytes = await _captureEntireMarkdown(
+              content: content,
               onProgress: (current, total) {
                 if (!mounted) return;
                 progressMessage.value = context.l10n
@@ -1977,6 +2083,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
   static const int _maxShareTotalPixelHeight = 150000;
 
   Future<Uint8List> _captureEntireMarkdown({
+    required String content,
     void Function(int current, int total)? onProgress,
   }) async {
     final errorMessage = context.l10n.cannotCreateShareImage;
@@ -2025,7 +2132,7 @@ class _ReaderDetailPageState extends State<ReaderDetailPage>
                       child: SizedBox(
                         width: captureWidth,
                         child: isTxt
-                            ? _PlainTextShareCanvas(data: _document.content)
+                            ? _PlainTextShareCanvas(data: content)
                             : _MarkdownShareCanvas(
                                 data: _document.content,
                                 images: loadedImages,

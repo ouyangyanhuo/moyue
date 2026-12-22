@@ -6,6 +6,7 @@ import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/book/txt_reader_source.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/package_import_task.dart';
@@ -74,6 +75,9 @@ class MoyueStorageService extends ChangeNotifier {
 
   Future<String?> localBookPath(ReadingDocument document) =>
       _packages.localBookPath(document);
+
+  Future<TxtReaderSource?> openTxtReader(ReadingDocument document) =>
+      _packages.openTxtReader(document);
 
   Future<Uint8List> readDocumentBytes(ReadingDocument document) =>
       _packages.readDocumentBytes(document);

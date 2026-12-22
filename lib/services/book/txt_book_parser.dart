@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:charset/charset.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:moyue_application/models/book_models.dart';
+import 'package:moyue_application/native/txt.dart';
+import 'package:moyue_application/services/database/index_models.dart';
 
 /// Supported encoding identifiers for TXT books.
 abstract final class TxtEncodingOption {
@@ -33,6 +35,53 @@ abstract final class TxtEncodingOption {
         latin1Name => 'Latin-1',
         _ => encoding.toUpperCase(),
       };
+}
+
+/// 原生索引用独立编号保留 UTF-16 字节序，书籍设置仍只展示 UTF-16。
+const _utf16BE = 6;
+
+/// 新书只提取编码、字数和偏移表，不生成章节正文。
+({String encoding, int totalChars, TxtBlockIndex? index}) prepareTxtIndex(
+  Uint8List bytes,
+) {
+  if (!nativeTxtAvailable) {
+    final decoded = decodeTxtBytes(bytes);
+    return (
+      encoding: decoded.detectedEncoding,
+      totalChars: normalizeTxtNewlines(decoded.text).length,
+      index: null,
+    );
+  }
+  final index = indexNativeTxt(bytes: bytes);
+  return (
+    encoding: index.encoding == _utf16BE
+        ? TxtEncodingOption.utf16Name
+        : TxtEncodingOption.all[index.encoding],
+    totalChars: index.totalChars,
+    index: index,
+  );
+}
+
+/// 文件头的 BOM 已由索引跳过，块首出现的 U+FEFF 属于正文。
+String decodeTxtBlock(Uint8List bytes, int encoding) {
+  const decoder = Utf16Decoder();
+  final String text;
+  if (encoding == _utf16BE) {
+    text = decoder.decodeUtf16Be(bytes, 0, null, false);
+  } else if (TxtEncodingOption.all[encoding] == TxtEncodingOption.utf16Name) {
+    text = decoder.decodeUtf16Le(bytes, 0, null, false);
+  } else if (TxtEncodingOption.all[encoding] == TxtEncodingOption.utf8Name) {
+    text = utf8.decode(bytes, allowMalformed: true);
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xef &&
+        bytes[1] == 0xbb &&
+        bytes[2] == 0xbf) {
+      return '\ufeff${normalizeTxtNewlines(text)}';
+    }
+  } else {
+    text = _decodeWithExplicitEncoding(bytes, TxtEncodingOption.all[encoding]);
+  }
+  return normalizeTxtNewlines(text);
 }
 
 class ParsedTxtBook {

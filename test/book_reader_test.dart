@@ -563,7 +563,7 @@ void main() {
       expect(await service.readTxtChapter(book.id, 0, index.encoding!), contains('正文。'));
     });
 
-    test('TXT 索引只加载选定章节，旧记录最多读一次原文补索引', () async {
+    test('TXT 导入不生成章节，旧阅读器按需补建后只加载选定章节', () async {
       final root = await Directory.systemTemp.createTemp('moyue_txt_index_');
       addTearDown(() => root.delete(recursive: true));
       final store = MemoryPackageStore(root);
@@ -574,7 +574,10 @@ void main() {
         utf8.encode('第一章 前篇\n第一章独立正文。\n\n第二章 后篇\n第二章独立正文。'),
       );
       store.reads.clear();
+      expect((await service.loadBookIndex(document))?.hasTxtChapters, isFalse);
       final indexed = await service.loadTxtReaderIndex(document);
+      expect(store.reads, [document.relativePath]);
+      store.reads.clear();
       final engine = BookReaderEngine.openIndexedTxt(
         index: indexed,
         readChapter: (index, chapter) =>

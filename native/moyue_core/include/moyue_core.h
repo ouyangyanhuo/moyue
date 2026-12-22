@@ -39,6 +39,40 @@ typedef wchar_t MoyuePathChar;
 typedef char MoyuePathChar;
 #endif
 
+/* TXT 的逻辑块只记录原文件位置，不保存正文。 */
+typedef struct MoyueTxtBlock
+{
+    uint64_t offset;       /* 块在原文件内的字节偏移，不含文件头 BOM */
+    uint32_t byte_length;  /* 原始字节长度，包含段尾的换行 */
+    uint32_t char_count;   /* 换行统一为 LF 后的 UTF-16 码元数 */
+} MoyueTxtBlock;
+
+/**
+ * @brief 生成连续滚动阅读所需的 TXT 块索引。
+ * @param path 旧文档传入本地路径，导入时传空指针并使用 data。
+ * @param data 导入中的原始文件字节。
+ * @param size data 的字节数。
+ * @param encoding 输入指定编码，输出识别后的实际编码和字节序。
+ * @param blocks 返回的索引表，使用 moyue_txt_free 释放。
+ * @return 块数量，读取失败返回 0。空文件也有一个空块。
+ */
+MOYUE_API size_t moyue_txt_index(const MoyuePathChar* path, const uint8_t* data,
+                                size_t size, uint32_t* encoding, MoyueTxtBlock** blocks);
+
+/**
+ * @brief 从原文件读取一段连续的文本块。
+ * @param path 本地文件路径。
+ * @param offset 首块在文件中的偏移。
+ * @param size 要读取的字节数。
+ * @param output 由 Dart 分配的等长缓冲区。
+ * @return 完整读取返回 MOYUE_OK，失败返回 MOYUE_IO_ERROR。
+ */
+MOYUE_API int moyue_txt_read(const MoyuePathChar* path, uint64_t offset,
+                             size_t size, uint8_t* output);
+
+/** @brief 释放 moyue_txt_index 分配的索引表。 */
+MOYUE_API void moyue_txt_free(MoyueTxtBlock* blocks);
+
 /**
  * @brief 计算内存数据的 SHA-256。
  * @param data   输入字节的起始地址。

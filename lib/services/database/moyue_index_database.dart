@@ -15,7 +15,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 14,
+      version: 15,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -25,6 +25,7 @@ class MoyueIndexDatabase {
   static Future<void> _create(Database db, int version) async {
     await _createCoreTablesV10(db);
     await _createBookTables(db);
+    await _createTxtIndexes(db);
     await _createReaderTables(db);
     await _createFeedIndex(db);
     await _createCoreIndexes(db);
@@ -176,6 +177,16 @@ class MoyueIndexDatabase {
     )
   ''');
 
+  static Future<void> _createTxtIndexes(Database db) => db.execute('''
+    CREATE TABLE IF NOT EXISTS txt_indexes (
+      document_id TEXT PRIMARY KEY REFERENCES books(document_id) ON DELETE CASCADE,
+      content_hash TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      encoding INTEGER NOT NULL,
+      blocks BLOB NOT NULL
+    )
+  ''');
+
   static Future<void> _upgrade(
     Database db,
     int oldVersion,
@@ -321,6 +332,7 @@ class MoyueIndexDatabase {
     if (oldVersion < 12) await _createPageCache(db);
     if (oldVersion < 13) await _createFeedIndex(db);
     if (oldVersion < 14) await _createReaderTables(db);
+    if (oldVersion < 15) await _createTxtIndexes(db);
   }
 
   static Future<void> _createReaderTables(Database db) async {
@@ -810,7 +822,7 @@ class MoyueIndexDatabase {
   }
 
   static Future<void> _writeBook(DatabaseExecutor transaction, BookRecord book) async {
-    // Replacing the book record clears the previous encoding's chapter rows.
+    // 替换书籍时，外键同时清除旧编码对应的章节和分块索引。
     await transaction.insert(
       'books',
       book.toMap(),
@@ -818,6 +830,9 @@ class MoyueIndexDatabase {
     );
     if (book.epubEntries.isNotEmpty) {
       await _writeEpubEntries(transaction, book.documentId, book.epubEntries);
+    }
+    if (book.txtIndex case final index?) {
+      await _writeTxtIndex(transaction, book.documentId, index);
     }
     if (book.coverPreview case final preview?) {
       await transaction.insert('book_cover_cache', {
@@ -837,6 +852,57 @@ class MoyueIndexDatabase {
       }
       await batch.commit(noResult: true);
     }
+  }
+
+  static const _txtIndexVersion = 1;
+
+  /// 新导入的书在原事务中写入。旧书后台补建时，原文或编码可能已被编辑。
+  static Future<void> _writeTxtIndex(
+    DatabaseExecutor db,
+    String id,
+    TxtBlockIndex index, {
+    String? hash,
+    String? encoding,
+  }) async {
+    await db.rawInsert('''
+      INSERT OR REPLACE INTO txt_indexes (document_id, content_hash, version, encoding, blocks)
+      SELECT d.id, d.content_hash, ?, ?, ? FROM documents d
+      JOIN books b ON b.document_id = d.id
+      WHERE d.id = ? AND (? IS NULL OR d.content_hash = ?)
+        AND (? IS NULL OR COALESCE(b.encoding, 'auto') = ?)
+    ''', [
+      _txtIndexVersion, index.encoding, index.blocks, id,
+      hash, hash, encoding, encoding,
+    ]);
+  }
+
+  Future<void> saveTxtIndex(
+    String id,
+    String hash,
+    String encoding,
+    TxtBlockIndex index,
+  ) async {
+    await _writeTxtIndex(await _db, id, index, hash: hash, encoding: encoding);
+  }
+
+  Future<({String hash, String encoding, TxtBlockIndex? index})?> txtIndex(
+    String id,
+  ) async {
+    final rows = await (await _db).rawQuery('''
+      SELECT d.content_hash, b.encoding, t.encoding AS codec, t.blocks
+      FROM documents d JOIN books b ON b.document_id = d.id
+      LEFT JOIN txt_indexes t ON t.document_id = d.id
+        AND t.content_hash = d.content_hash AND t.version = ?
+      WHERE d.id = ?
+    ''', [_txtIndexVersion, id]);
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final blocks = row['blocks'] as Uint8List?;
+    return (
+      hash: row['content_hash'] as String,
+      encoding: row['encoding'] as String? ?? 'auto',
+      index: blocks == null ? null : TxtBlockIndex(row['codec'] as int, blocks),
+    );
   }
 
   static Future<void> _writeEpubEntries(

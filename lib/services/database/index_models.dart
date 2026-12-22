@@ -169,6 +169,29 @@ typedef EpubEntry = ({
   int crc,
 });
 
+/// 每条 16 字节，与 C++ 的 MoyueTxtBlock 布局一致。索引只在本机缓存。
+class TxtBlockIndex {
+  TxtBlockIndex(this.encoding, this.blocks);
+
+  static const stride = 16;
+  final int encoding;
+  final Uint8List blocks;
+  late final _data = ByteData.sublistView(blocks);
+
+  int get count => blocks.length ~/ stride;
+  int offset(int i) => _data.getUint64(i * stride, Endian.host);
+  int length(int i) => _data.getUint32(i * stride + 8, Endian.host);
+  int chars(int i) => _data.getUint32(i * stride + 12, Endian.host);
+
+  int get totalChars {
+    var total = 0;
+    for (var i = 0; i < count; i++) {
+      total += chars(i);
+    }
+    return total;
+  }
+}
+
 class BookRecord {
   const BookRecord({
     required this.documentId,
@@ -182,6 +205,7 @@ class BookRecord {
     required this.tocJson,
     required this.spineJson,
     this.txtChapters = const [],
+    this.txtIndex,
     this.coverPreview,
     this.epubEntries = const {},
   });
@@ -197,6 +221,7 @@ class BookRecord {
   final String tocJson;
   final String spineJson;
   final List<String> txtChapters;
+  final TxtBlockIndex? txtIndex;
   final Uint8List? coverPreview;
   final Map<String, EpubEntry> epubEntries;
 
