@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_highlighting/themes/a11y-dark.dart';
 import 'package:flutter_highlighting/themes/a11y-light.dart';
@@ -51,55 +49,19 @@ class MoyueCodeThemeDefinition {
       paletteBuilder(brightness);
 }
 
-/// Syntax-highlight theme contribution point, modeled after VS Code's stable
-/// theme ID + contributed token palette approach.
 class MoyueCodeThemeRegistry {
   MoyueCodeThemeRegistry._();
 
   static const defaultThemeId = 'vscode-auto';
-  static final Set<String> _builtInIds = <String>{};
-  static final LinkedHashMap<String, MoyueCodeThemeDefinition> _themes =
-      LinkedHashMap<String, MoyueCodeThemeDefinition>();
+  static final _byId = {for (final theme in themes) theme.id: theme};
 
-  static List<MoyueCodeThemeDefinition> get themes {
-    _ensureBuiltIns();
-    return List.unmodifiable(_themes.values);
-  }
-
-  static void register(MoyueCodeThemeDefinition theme) {
-    _ensureBuiltIns();
-    if (theme.id.trim().isEmpty) {
-      throw ArgumentError.value(theme.id, 'theme.id', 'must not be empty');
-    }
-    if (_themes.containsKey(theme.id)) {
-      throw StateError('Code theme "${theme.id}" is already registered.');
-    }
-    _themes[theme.id] = theme;
-  }
-
-  static bool unregister(String id) {
-    _ensureBuiltIns();
-    if (_builtInIds.contains(id)) return false;
-    return _themes.remove(id) != null;
-  }
-
-  static MoyueCodeThemeDefinition resolve(String id) {
-    _ensureBuiltIns();
-    return _themes[id] ?? _themes[defaultThemeId]!;
-  }
+  static MoyueCodeThemeDefinition resolve(String id) =>
+      _byId[id] ?? _byId[defaultThemeId]!;
 
   static String migrateLegacyId(String? id) => switch (id) {
     null || '' || 'soft' || 'outlined' || 'minimal' => defaultThemeId,
     _ => id,
   };
-
-  static void _ensureBuiltIns() {
-    if (_builtInIds.isNotEmpty) return;
-    for (final theme in _builtIns) {
-      _themes[theme.id] = theme;
-      _builtInIds.add(theme.id);
-    }
-  }
 
   static MoyueCodeThemeDefinition _fixed({
     required String id,
@@ -113,7 +75,7 @@ class MoyueCodeThemeRegistry {
     paletteBuilder: (_) => palette,
   );
 
-  static final List<MoyueCodeThemeDefinition> _builtIns = [
+  static final themes = List<MoyueCodeThemeDefinition>.unmodifiable([
     MoyueCodeThemeDefinition(
       id: defaultThemeId,
       labelBuilder: (context) => context.l10n.vscodeAutomaticTheme,
@@ -246,5 +208,5 @@ class MoyueCodeThemeRegistry {
         description: (context) =>
             context.l10n.communityCodeThemeDescription(contribution.label),
       ),
-  ];
+  ]);
 }

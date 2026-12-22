@@ -243,8 +243,6 @@ Future<PackagePayload> openPackageStream(
   }
 }
 
-Uint8List readExport(String path) => File(path).readAsBytesSync();
-
 Future<({int size, Uint8List prefix, String hash})> inspectExport(
   String path,
   String hash,

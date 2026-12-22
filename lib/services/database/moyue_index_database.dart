@@ -459,25 +459,26 @@ class MoyueIndexDatabase {
     });
   }
 
+  // 首页和文件夹列表只读取展示及打开文档所需的索引字段。
+  static const _documentColumns = '''
+    d.id, d.folder_id, d.name, d.kind, d.relative_path, d.logical_path,
+    d.created_at, d.edited_at, d.origin, d.updated_at, d.sort_order,
+    b.author AS book_author, b.description AS book_description,
+    b.cover_blob_path AS book_cover_blob_path, b.encoding AS book_encoding,
+    b.chapter_count AS book_chapter_count, b.total_chars AS book_total_chars,
+    b.file_size_bytes AS book_file_size_bytes
+  ''';
+
   Future<List<Map<String, Object?>>> primaryDocuments() async {
     final db = await _db;
     return db.rawQuery('''
       WITH folder_counts AS (
-        SELECT folder_id, COUNT(*) AS document_count
+        SELECT folder_id
         FROM documents
         GROUP BY folder_id
         HAVING COUNT(*) <= 2
       )
-      SELECT d.*, f.name AS folder_name, f.single, f.marker,
-             f.relative_path AS folder_path,
-             c.document_count,
-             b.author AS book_author,
-             b.description AS book_description,
-             b.cover_blob_path AS book_cover_blob_path,
-             b.encoding AS book_encoding,
-             b.chapter_count AS book_chapter_count,
-             b.total_chars AS book_total_chars,
-             b.file_size_bytes AS book_file_size_bytes
+      SELECT $_documentColumns, f.relative_path AS folder_path
       FROM documents d
       JOIN folders f ON f.id = d.folder_id
       JOIN folder_counts c ON c.folder_id = f.id
@@ -491,7 +492,7 @@ class MoyueIndexDatabase {
   }
 
   static const _libraryRootsQuery = '''
-      SELECT f.*, COUNT(d.id) AS document_count
+      SELECT f.id, f.name, f.relative_path, f.updated_at, f.sort_order
       FROM folders f
       LEFT JOIN documents d
         ON d.folder_id = f.id AND d.kind IN ('markdown','html','epub','txt')
@@ -524,14 +525,7 @@ class MoyueIndexDatabase {
       if (rootIds.length <= 500) {
         final placeholders = List.filled(rootIds.length, '?').join(',');
         final documents = await transaction.rawQuery('''
-          SELECT d.*,
-                 b.author AS book_author,
-                 b.description AS book_description,
-                 b.cover_blob_path AS book_cover_blob_path,
-                 b.encoding AS book_encoding,
-                 b.chapter_count AS book_chapter_count,
-                 b.total_chars AS book_total_chars,
-                 b.file_size_bytes AS book_file_size_bytes
+          SELECT $_documentColumns
           FROM documents d
           LEFT JOIN books b ON b.document_id = d.id
           WHERE d.folder_id IN ($placeholders)
@@ -560,14 +554,7 @@ class MoyueIndexDatabase {
       }
       final documents = await transaction.rawQuery('''
         WITH roots AS ($_libraryRootsQuery)
-        SELECT d.*,
-               b.author AS book_author,
-               b.description AS book_description,
-               b.cover_blob_path AS book_cover_blob_path,
-               b.encoding AS book_encoding,
-               b.chapter_count AS book_chapter_count,
-               b.total_chars AS book_total_chars,
-               b.file_size_bytes AS book_file_size_bytes
+        SELECT $_documentColumns
         FROM documents d
         JOIN roots r ON r.id = d.folder_id
         LEFT JOIN books b ON b.document_id = d.id
@@ -940,8 +927,8 @@ class MoyueIndexDatabase {
   Future<List<Map<String, Object?>>> rssDocuments() async {
     final db = await _db;
     return db.rawQuery('''
-      SELECT d.*, f.name AS folder_name, f.marker,
-             f.relative_path AS folder_path
+      SELECT d.folder_id, d.name, d.source_url, d.relative_path,
+             d.content_hash, d.updated_at, f.marker
       FROM documents d
       JOIN folders f ON f.id = d.folder_id
       WHERE d.kind = 'rss' AND d.is_primary = 1
@@ -1402,28 +1389,6 @@ class MoyueIndexDatabase {
   Future<void> deleteFolder(String folderId) async {
     final db = await _db;
     await db.delete('folders', where: 'id = ?', whereArgs: [folderId]);
-  }
-
-  Future<Map<String, int>> audit() async {
-    final db = await _db;
-    final folderCount =
-        Sqflite.firstIntValue(
-          await db.rawQuery('SELECT COUNT(*) FROM folders'),
-        ) ??
-        0;
-    final mismatches =
-        Sqflite.firstIntValue(
-          await db.rawQuery('''
-      SELECT COUNT(*) FROM folders f
-      WHERE f.entry_count != (
-        SELECT COUNT(*) FROM documents d WHERE d.folder_id = f.id
-      ) + (
-        SELECT COUNT(*) FROM resources r WHERE r.folder_id = f.id
-      )
-    '''),
-        ) ??
-        0;
-    return {'folders': folderCount, 'mismatches': mismatches};
   }
 
   Future<void> close() async {

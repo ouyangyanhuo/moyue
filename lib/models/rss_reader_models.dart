@@ -73,7 +73,6 @@ class RssReaderArticle {
     required this.sourceTitle,
     required this.blocks,
     required this.origin,
-    required this.extractedAt,
     this.author,
     this.publishedAt,
     this.link,
@@ -87,7 +86,6 @@ class RssReaderArticle {
   final Uri? link;
   final List<RssContentBlock> blocks;
   final RssContentOrigin origin;
-  final DateTime extractedAt;
 
   int get textLength => blocks.fold<int>(
     0,
@@ -110,7 +108,6 @@ class RssReaderArticle {
     Uri? link,
     List<RssContentBlock>? blocks,
     RssContentOrigin? origin,
-    DateTime? extractedAt,
   }) => RssReaderArticle(
     articleId: articleId,
     title: title ?? this.title,
@@ -120,7 +117,6 @@ class RssReaderArticle {
     link: link ?? this.link,
     blocks: blocks ?? this.blocks,
     origin: origin ?? this.origin,
-    extractedAt: extractedAt ?? this.extractedAt,
   );
 
   /// Converts the extracted reader article into clean Markdown for saving
@@ -225,7 +221,6 @@ class RssReaderArticle {
     if (link != null) 'link': link.toString(),
     'blocks': blocks.map((block) => block.toJson()).toList(growable: false),
     'origin': origin.name,
-    'extractedAt': extractedAt.toIso8601String(),
   };
 
   String encodeJson() => jsonEncode(toJson());
@@ -262,10 +257,6 @@ class RssReaderArticle {
             : null,
         blocks: blocks,
         origin: origin,
-        extractedAt: typed['extractedAt'] is String
-            ? DateTime.tryParse(typed['extractedAt'] as String) ??
-                  DateTime.now()
-            : DateTime.now(),
       );
     } on Object {
       return null;
@@ -285,7 +276,6 @@ class RssReaderArticle {
           ? const []
           : [RssContentBlock(type: RssBlockType.paragraph, text: summary)],
       origin: RssContentOrigin.summaryFallback,
-      extractedAt: DateTime.now(),
     );
   }
 }

@@ -431,12 +431,17 @@ void main() {
           final exported = nested
               ? await service.exportMoyueSubfolder(folder.id, '科幻')
               : await service.exportMoyueFolder(folder.id);
+          final Uint8List archiveBytes;
           if (local) {
             final file = File(exported.path!);
             addTearDown(() => file.parent.delete(recursive: true));
             expect(store.reads, isNot(contains(book.relativePath)));
+            expect(exported.bytes, isNull);
+            archiveBytes = await file.readAsBytes();
+          } else {
+            archiveBytes = exported.bytes!;
           }
-          final archive = ZipDecoder().decodeBytes(exported.bytes);
+          final archive = ZipDecoder().decodeBytes(archiveBytes);
           final files = archive.files.map((f) => f.name).toList();
           expect(files.where((p) => p.endsWith('.epub')), hasLength(1));
           if (!nested) expect(files.where((p) => p.endsWith('.txt')), hasLength(1));
@@ -444,7 +449,7 @@ void main() {
               ? await service.importArchive(
                   exported.fileName, const Stream.empty(), path: exported.path,
                 )
-              : await service.importFile(exported.fileName, exported.bytes);
+              : await service.importFile(exported.fileName, archiveBytes);
           final docs = await (await service.index).packageDocuments(copy.folderId!);
           expect(docs, hasLength(nested ? 1 : 3));
           final saved = docs.singleWhere((row) => row['kind'] == 'epub');
@@ -482,7 +487,7 @@ void main() {
       expect(await store.exists(imported.bookCoverBlobPath!), isTrue);
 
       // 首页索引查询直接携带书籍元数据
-      final docs = await service.loadDocuments(includeContent: false);
+      final docs = await service.loadDocuments();
       expect(docs.length, 1);
       expect(docs.first.kind, DocumentKind.epub);
       expect(docs.first.bookAuthor, '刘慈欣');
@@ -504,7 +509,7 @@ void main() {
 
       // 移入新建文件夹后，书籍索引与书签完整保留
       await service.createFolder('科幻书架');
-      final folders = await service.loadFolders(includeContent: false);
+      final folders = await service.loadFolders();
       await service.moveDocument(document: imported, target: folders.first);
       final afterMoveIndex = await service.loadBookIndex(imported);
       expect(afterMoveIndex, isNotNull);
@@ -516,14 +521,14 @@ void main() {
       expect(await service.loadBookBookmarks(imported.id), isEmpty);
 
       // 重命名电子书并验证原顺序、书籍元数据保留
-      final movedFolders = await service.loadFolders(includeContent: false);
+      final movedFolders = await service.loadFolders();
       final movedBook = movedFolders.first.documents.single;
       final renamed = await service.renameDocument(movedBook, '三体典藏版');
       expect(renamed.title, '三体典藏版');
       expect((await service.loadBookIndex(renamed))?.author, '刘慈欣');
 
       // 删除书籍后，孤儿封面 blob 也被自动回收
-      final updatedFolders = await service.loadFolders(includeContent: false);
+      final updatedFolders = await service.loadFolders();
       final latestBook = updatedFolders.first.documents.single;
       expect(latestBook.title, '三体典藏版');
       final coverPath = latestBook.bookCoverBlobPath!;
@@ -557,7 +562,7 @@ void main() {
 
       // 把 EPUB 排到第一位，再依次排 TXT、MD、HTML
       await service.reorderDocuments([epub.id, txt.id, md.id, html.id]);
-      final loaded = await service.loadDocuments(includeContent: false);
+      final loaded = await service.loadDocuments();
       expect(
         loaded.map((d) => d.id).toList(),
         [epub.id, txt.id, md.id, html.id],

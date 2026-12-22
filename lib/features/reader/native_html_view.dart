@@ -30,7 +30,6 @@ class NativeHtmlView extends StatefulWidget {
     this.fingerprint,
     this.imageCache,
     this.onContentAvailable,
-    this.lazyLoading = true,
     super.key,
   });
 
@@ -43,7 +42,6 @@ class NativeHtmlView extends StatefulWidget {
   final String? fingerprint;
   final ReaderImageSessionCache? imageCache;
   final VoidCallback? onContentAvailable;
-  final bool lazyLoading;
 
   @override
   State<NativeHtmlView> createState() => NativeHtmlViewState();
@@ -203,8 +201,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
               for (var index = 0; index < data.sections.length; index++)
                 LazyHtmlSection(
                   key: _sectionKeys[index],
-                  eager:
-                      !widget.lazyLoading || index == 0 || _selectAllExpanded,
+                  eager: index == 0 || _selectAllExpanded,
                   estimatedHeight:
                       (data.sections[index].textLength /
                                   (width / 9).clamp(12, 120) *

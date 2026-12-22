@@ -38,8 +38,7 @@ Future<String> exportPackageFiles(
   Map<String, Uint8List> bytes,
   String name,
 ) => throw UnsupportedError('No local filesystem');
-Uint8List readExport(String path) =>
-    throw UnsupportedError('No local filesystem');
+
 Future<({int size, Uint8List prefix, String hash})> inspectExport(
   String path,
   String hash,

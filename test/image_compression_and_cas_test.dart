@@ -340,7 +340,7 @@ void main() {
         }),
       );
       final archive = await service.exportMoyue(doc);
-      final copy = await service.importFile(archive.fileName, archive.bytes);
+      final copy = await service.importFile(archive.fileName, archive.bytes!);
       for (final item in [doc, copy]) {
         expect(
           (await service.linkedMedia(item, './assets/song.mp3?t=1'))?.bytes,
@@ -491,7 +491,7 @@ void main() {
       final exported = await service.exportMoyue(importedA);
       final importedB = await service.importFile(
         exported.fileName,
-        exported.bytes,
+        exported.bytes!,
       );
       expect(await store.listFiles('blobs'), hasLength(1));
       expect(
@@ -739,7 +739,7 @@ void main() {
 
       // 3. 导出为 .moyue v2，验证包内去重 + 分级压缩（文本 Deflate，媒体 STORE）
       final exported = await service.exportMoyueFolder(rootFolder.id);
-      final zipDir = ZipDirectory()..read(InputMemoryStream(exported.bytes));
+      final zipDir = ZipDirectory()..read(InputMemoryStream(exported.bytes!));
       final headersByName = {
         for (final h in zipDir.fileHeaders) h.filename: h,
       };
@@ -760,7 +760,7 @@ void main() {
         CompressionType.deflate,
       );
 
-      final decodedZip = ZipDecoder().decodeBytes(exported.bytes);
+      final decodedZip = ZipDecoder().decodeBytes(exported.bytes!);
       final metaJson =
           jsonDecode(
                 utf8.decode(
@@ -804,7 +804,7 @@ void main() {
 
       final importedPrimary = await freshService.importFile(
         exported.fileName,
-        exported.bytes,
+        exported.bytes!,
       );
       expect(recompressCalls, 0);
       expect(await freshStore.listFiles('blobs'), hasLength(1));
@@ -862,7 +862,7 @@ void main() {
           jsonDecode(
                 utf8.decode(
                   ZipDecoder()
-                      .decodeBytes(exportedFromA.bytes)
+                      .decodeBytes(exportedFromA.bytes!)
                       .files
                       .singleWhere((f) => f.name == 'meta.json')
                       .readBytes()!,
@@ -897,7 +897,7 @@ void main() {
 
       final importedOnB = await serviceB.importFile(
         exportedFromA.fileName,
-        exportedFromA.bytes,
+        exportedFromA.bytes!,
       );
       expect(compressCallsB, 1);
       expect(
@@ -911,7 +911,7 @@ void main() {
           jsonDecode(
                 utf8.decode(
                   ZipDecoder()
-                      .decodeBytes(exportedFromB.bytes)
+                      .decodeBytes(exportedFromB.bytes!)
                       .files
                       .singleWhere((f) => f.name == 'meta.json')
                       .readBytes()!,
@@ -947,7 +947,7 @@ void main() {
 
       final importedOnC = await serviceC.importFile(
         exportedFromB.fileName,
-        exportedFromB.bytes,
+        exportedFromB.bytes!,
       );
       expect(compressCallsC, 0);
       expect(

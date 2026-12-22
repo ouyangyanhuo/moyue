@@ -248,7 +248,6 @@ class RssArticleExtractor {
       link: baseUrl ?? fallbackArticle.link,
       blocks: blocks,
       origin: origin,
-      extractedAt: DateTime.now(),
     );
   }
 
@@ -289,7 +288,6 @@ class RssArticleExtractor {
       link: baseUrl ?? fallbackArticle.link,
       blocks: blocks,
       origin: origin,
-      extractedAt: DateTime.now(),
     );
   }
 

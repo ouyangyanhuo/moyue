@@ -219,46 +219,13 @@ void main() {
     restored.dispose();
   });
 
-  test('Markdown 与代码主题注册表允许独立侧载扩展', () {
-    const markdownId = 'test-reader-palette';
-    const codeId = 'test-token-palette';
-    addTearDown(() {
-      MoyueMarkdownThemeRegistry.unregister(markdownId);
-      MoyueCodeThemeRegistry.unregister(codeId);
-    });
-
-    MoyueMarkdownThemeRegistry.register(
-      MoyueMarkdownThemeDefinition(
-        id: markdownId,
-        labelBuilder: (_) => 'Reader palette',
-        descriptionBuilder: (_) => 'Sideloaded reader palette',
-        paletteBuilder: (_) => const MoyueMarkdownPalette(
-          surface: Colors.white,
-          foreground: Colors.black,
-          mutedForeground: Colors.black54,
-          heading: Colors.black,
-          link: Colors.blue,
-          accent: Colors.blue,
-          blockquoteSurface: Color(0xFFF5F5F5),
-          inlineCodeSurface: Color(0xFFF0F0F0),
-          tableHeaderSurface: Color(0xFFF5F5F5),
-          outline: Colors.black26,
-        ),
-      ),
-    );
-    MoyueCodeThemeRegistry.register(
-      MoyueCodeThemeDefinition(
-        id: codeId,
-        labelBuilder: (_) => 'Token palette',
-        descriptionBuilder: (_) => 'Sideloaded token palette',
-        paletteBuilder: (_) => const {
-          'root': TextStyle(color: Colors.white, backgroundColor: Colors.black),
-        },
-      ),
-    );
-
-    expect(MoyueMarkdownThemeRegistry.resolve(markdownId).id, markdownId);
-    expect(MoyueCodeThemeRegistry.resolve(codeId).id, codeId);
+  test('内置主题可按 ID 查找，未知 ID 使用默认主题', () {
+    for (final theme in MoyueMarkdownThemeRegistry.themes) {
+      expect(MoyueMarkdownThemeRegistry.resolve(theme.id), same(theme));
+    }
+    for (final theme in MoyueCodeThemeRegistry.themes) {
+      expect(MoyueCodeThemeRegistry.resolve(theme.id), same(theme));
+    }
     expect(
       MoyueMarkdownThemeRegistry.resolve('missing').id,
       MoyueMarkdownThemeRegistry.defaultThemeId,

@@ -47,10 +47,10 @@ void main() {
     expect(renamed.editedAt?.millisecondsSinceEpoch, edited.editedAt?.millisecondsSinceEpoch);
 
     await service.createFolder('目标');
-    final folder = (await service.loadFolders(includeContent: false)).single;
+    final folder = (await service.loadFolders()).single;
     await service.moveDocument(document: renamed, target: folder);
     await service.moveDocument(document: imported, target: folder);
-    final moved = (await service.loadFolders(includeContent: false)).single.documents;
+    final moved = (await service.loadFolders()).single.documents;
     final movedEdited = moved.singleWhere((document) => document.id == created.id);
     final movedImported = moved.singleWhere((document) => document.id == imported.id);
     expect(movedEdited.origin, DocumentOrigin.created);
@@ -111,7 +111,7 @@ void main() {
       Uint8List.fromList(utf8.encode('正文一')),
     );
     await service.createFolder('目标');
-    final target = (await service.loadFolders(includeContent: false)).single;
+    final target = (await service.loadFolders()).single;
     final nested = await service.importIntoFolder(
       folder: target,
       fileName: '二.md',
@@ -120,8 +120,8 @@ void main() {
     store.files['${p.posix.dirname(nested.relativePath!)}/images/test.png'] =
         Uint8List.fromList([1, 2, 3]);
     store.reads.clear();
-    final documents = await service.loadDocuments(includeContent: false);
-    final folders = await service.loadFolders(includeContent: false);
+    final documents = await service.loadDocuments();
+    final folders = await service.loadFolders();
     expect(store.reads, isEmpty);
     expect(documents.single.contentLoaded, isFalse);
     expect(folders.single.documents.single.contentLoaded, isFalse);
@@ -268,7 +268,7 @@ void main() {
     );
 
     final export = await service.exportMoyueFolder(source.id);
-    final archive = ZipDecoder().decodeBytes(export.bytes);
+    final archive = ZipDecoder().decodeBytes(export.bytes!);
     final metaFile = archive.files.singleWhere(
       (file) => file.name == 'meta.json',
     );
@@ -278,7 +278,7 @@ void main() {
     expect(documents.map((item) => item['logical_path']), everyElement('同名.md'));
     expect(documents.map((item) => item['archive_path']).toSet(), hasLength(2));
 
-    final imported = await service.importFile(export.fileName, export.bytes);
+    final imported = await service.importFile(export.fileName, export.bytes!);
     final importedRows = await (await service.index).packageDocuments(
       imported.folderId!,
     );
@@ -363,7 +363,7 @@ void main() {
 
     final export = await service.exportMoyueSubfolder(folder.id, '上卷');
     expect(export.fileName, '上卷.moyue');
-    final archive = ZipDecoder().decodeBytes(export.bytes);
+    final archive = ZipDecoder().decodeBytes(export.bytes!);
     final metaFile = archive.files.singleWhere(
       (file) => file.name == 'meta.json',
     );
@@ -888,8 +888,20 @@ void main() {
       await service.readLinkedResource(restoredDoc, imageLink!),
       Uint8List.fromList([2, 4, 6, 8]),
     );
-    final audit = await (await service.index).audit();
-    expect(audit['mismatches'], 0);
+    final db = await databaseFactoryFfi.openDatabase(
+      await store.databasePath(),
+      options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+    );
+    addTearDown(db.close);
+    final mismatches = await db.rawQuery('''
+      SELECT f.name FROM folders f
+      WHERE f.entry_count != (
+        SELECT COUNT(*) FROM documents d WHERE d.folder_id = f.id
+      ) + (
+        SELECT COUNT(*) FROM resources r WHERE r.folder_id = f.id
+      )
+    ''');
+    expect(mismatches, isEmpty);
   });
 
   test('子目录文档移回阅读首页后清空旧子目录路径', () async {
@@ -1126,7 +1138,7 @@ void main() {
     await service.createFolder('甲');
     await service.createFolder('乙');
     await service.createFolder('丙');
-    var folders = await service.loadFolders(includeContent: false);
+    var folders = await service.loadFolders();
     final byName = {for (final f in folders) f.name: f};
     await service.reorderRootFolders([
       byName['丙']!.id,
@@ -1136,11 +1148,11 @@ void main() {
 
     await service.close();
     service = DocumentPackageService(store: store);
-    folders = await service.loadFolders(includeContent: false);
+    folders = await service.loadFolders();
     expect(folders.map((f) => f.name).toList(), ['丙', '甲', '乙']);
 
     await service.createFolder('丁');
-    folders = await service.loadFolders(includeContent: false);
+    folders = await service.loadFolders();
     expect(folders.map((f) => f.name).toList(), ['丁', '丙', '甲', '乙']);
 
     // 2. 首页独立文档排序 + 新增文档默认置顶
@@ -1151,11 +1163,11 @@ void main() {
 
     await service.close();
     service = DocumentPackageService(store: store);
-    var docs = await service.loadDocuments(includeContent: false);
+    var docs = await service.loadDocuments();
     expect(docs.map((d) => d.title).toList(), ['文3', '文1', '文2']);
 
     await service.saveMarkdown(title: '文4', content: '# 4');
-    docs = await service.loadDocuments(includeContent: false);
+    docs = await service.loadDocuments();
     expect(docs.map((d) => d.title).toList(), ['文4', '文3', '文1', '文2']);
 
     // 3. 文件夹内显式/隐式子目录与文档排序均持久保存
@@ -1198,9 +1210,9 @@ void main() {
 
     await service.close();
     service = DocumentPackageService(store: store);
-    final reloadedRoot = (await service.loadFolders(
-      includeContent: false,
-    )).firstWhere((f) => f.id == targetRoot.id);
+    final reloadedRoot = (await service.loadFolders()).firstWhere(
+      (f) => f.id == targetRoot.id,
+    );
     expect(reloadedRoot.subfolderSortOrders['章节B'], 0);
     expect(reloadedRoot.subfolderSortOrders['章节C'], 1);
     expect(reloadedRoot.subfolderSortOrders['章节A'], 2);

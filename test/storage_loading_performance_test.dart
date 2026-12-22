@@ -50,17 +50,13 @@ class _Packages extends DocumentPackageService {
   }
 
   @override
-  Future<List<ReadingDocument>> loadDocuments({
-    bool includeContent = true,
-  }) async {
-    expect(includeContent, isFalse);
+  Future<List<ReadingDocument>> loadDocuments() async {
     listReads++;
     return [document.metadata];
   }
 
   @override
-  Future<List<LibraryFolder>> loadFolders({bool includeContent = true}) async {
-    expect(includeContent, isFalse);
+  Future<List<LibraryFolder>> loadFolders() async {
     folderReads++;
     return [];
   }
@@ -109,11 +105,11 @@ class _DelayedPackages extends _Packages {
   final folders = Completer<List<LibraryFolder>>();
 
   @override
-  Future<List<ReadingDocument>> loadDocuments({bool includeContent = true}) =>
+  Future<List<ReadingDocument>> loadDocuments() =>
       ++listReads == 1 ? documents.future : Future.value([document.metadata]);
 
   @override
-  Future<List<LibraryFolder>> loadFolders({bool includeContent = true}) =>
+  Future<List<LibraryFolder>> loadFolders() =>
       ++folderReads == 1 ? folders.future : Future.value([]);
 
   @override

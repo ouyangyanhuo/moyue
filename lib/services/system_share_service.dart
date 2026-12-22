@@ -78,7 +78,7 @@ class SystemShareService {
         file: folder.path != null
             ? XFile(folder.path!, mimeType: 'application/vnd.moyue.package+zip')
             : XFile.fromData(
-                folder.bytes,
+                folder.bytes!,
                 mimeType: 'application/vnd.moyue.package+zip',
               ),
         name: folder.fileName,

@@ -80,17 +80,13 @@ typedef _ResolvedImage = ({
 });
 
 class MoyueExport {
-  const MoyueExport({required String fileName, required Uint8List bytes})
-      : this._(fileName, bytes, null);
-  const MoyueExport._(this.fileName, this._bytes, this.path);
-  const MoyueExport.file(this.fileName, String filePath)
-      : path = filePath, _bytes = null;
+  const MoyueExport({required this.fileName, required Uint8List this.bytes})
+    : path = null;
+  const MoyueExport.file(this.fileName, String this.path) : bytes = null;
 
   final String fileName;
   final String? path;
-  final Uint8List? _bytes;
-  // Compatibility for callers that explicitly request a byte buffer.
-  Uint8List get bytes => _bytes ?? readExport(path!);
+  final Uint8List? bytes;
 }
 
 ({String content, String fingerprint, String encoding}) _decodeTxtPayload(
@@ -832,50 +828,36 @@ class DocumentPackageService {
     );
   }
 
-  Future<List<ReadingDocument>> loadDocuments({
-    bool includeContent = true,
-  }) async => _loadIndexedDocuments(
-    await (await index).primaryDocuments(),
-    includeContent: includeContent,
-  );
+  Future<List<ReadingDocument>> loadDocuments() async =>
+      _indexedDocuments(await (await index).primaryDocuments());
 
-  Future<List<ReadingDocument>> _loadIndexedDocuments(
+  List<ReadingDocument> _indexedDocuments(
     List<Map<String, Object?>> rows, {
-    required bool includeContent,
-    Map<String, Object?>? folder,
-  }) async {
+    String? folderPath,
+  }) {
     final documents = <ReadingDocument>[];
     for (final row in rows) {
       final relativePath = row['relative_path']! as String;
-      final kind = DocumentKind.fromStorage(row['kind']);
-      final loadContent = includeContent && !kind.isBook;
       try {
         documents.add(
           ReadingDocument(
             id: row['id']! as String,
             title: row['name']! as String,
-            content: loadContent
-                ? decodeImportedText(await _files.readBytes(relativePath))
-                : '',
-            contentLoaded: loadContent,
+            content: '',
+            contentLoaded: false,
             createdAt: row.documentDate('created_at'),
             editedAt: row.documentDate('edited_at'),
             origin: row.documentOrigin,
-            kind: kind,
+            kind: DocumentKind.fromStorage(row['kind']),
             updatedAt: DateTime.fromMillisecondsSinceEpoch(
               row['updated_at']! as int,
             ),
-            sourceLabel: folder != null
-                ? '文件夹'
-                : row['single'] == 1 ? '本地文件' : '文档包',
             filePath: relativePath,
             folderId: row['folder_id']! as String,
             relativePath: relativePath,
             logicalPath: _logicalPath(
               row,
-              folderPath: folder == null
-                  ? row['folder_path']! as String
-                  : folder['relative_path']! as String,
+              folderPath: folderPath ?? row['folder_path']! as String,
             ),
             sortOrder: row['sort_order'] as int?,
             bookAuthor: row['book_author'] as String?,
@@ -888,13 +870,13 @@ class DocumentPackageService {
           ),
         );
       } on Object {
-        // A missing file is isolated to its package and must not crash startup.
+        // 单条索引损坏时，仍显示书库内的其他文档。
       }
     }
     return documents;
   }
 
-  Future<List<LibraryFolder>> loadFolders({bool includeContent = true}) async {
+  Future<List<LibraryFolder>> loadFolders() async {
     final indexRows = await (await index).libraryFolderIndex();
     final documentsByFolder = <String, List<Map<String, Object?>>>{};
     for (final row in indexRows.documents) {
@@ -914,10 +896,9 @@ class DocumentPackageService {
     final folders = <LibraryFolder>[];
     for (final folderRow in indexRows.folders) {
       final folderId = folderRow['id']! as String;
-      final documents = await _loadIndexedDocuments(
+      final documents = _indexedDocuments(
         documentsByFolder[folderId] ?? const [],
-        includeContent: includeContent,
-        folder: folderRow,
+        folderPath: folderRow['relative_path']! as String,
       );
       folders.add(
         LibraryFolder(
@@ -1143,7 +1124,6 @@ class DocumentPackageService {
       updatedAt: now,
       createdAt: now,
       origin: origin,
-      sourceLabel: '文件夹',
       filePath: relativePath,
       folderId: folder.id,
       relativePath: relativePath,
@@ -1316,7 +1296,6 @@ class DocumentPackageService {
           updatedAt: DateTime.fromMillisecondsSinceEpoch(
             row['updated_at']! as int,
           ),
-          sourceLabel: '文档包',
           filePath: relativePath,
           folderId: sourceFolderId,
           relativePath: relativePath,
@@ -1485,7 +1464,6 @@ class DocumentPackageService {
     required String folderName,
     required bool single,
     String marker = 'imported',
-    required String sourceLabel,
     List<String> declaredFolders = const [],
     String? decodedPrimaryContent,
   }) async {
@@ -1558,7 +1536,6 @@ class DocumentPackageService {
       createdAt: primary.createdAt,
       origin: primary.origin,
       editedAt: primary.editedAt,
-      sourceLabel: sourceLabel,
       filePath: primary.relativePath,
       folderId: folder.id,
       relativePath: primary.relativePath,
@@ -1889,7 +1866,6 @@ class DocumentPackageService {
       folderName: folderName,
       single: single,
       marker: declaredFolders.isNotEmpty ? 'user-folder' : marker,
-      sourceLabel: single ? '文档包' : '文件夹',
       declaredFolders: declaredFolders,
     );
   }
@@ -2009,7 +1985,6 @@ class DocumentPackageService {
       task: task,
       folderName: p.posix.basenameWithoutExtension(sourceName),
       single: single || documentEntries.length <= 2,
-      sourceLabel: single ? '本地文件' : '文档包',
       decodedPrimaryContent: decodedPrimaryContent,
     );
   }
@@ -2316,7 +2291,6 @@ class DocumentPackageService {
         updatedAt: DateTime.fromMillisecondsSinceEpoch(
           row['updated_at']! as int,
         ),
-        sourceLabel: '文件夹',
         filePath: relativePath,
         folderId: sourceFolderId,
         relativePath: relativePath,
@@ -2635,7 +2609,6 @@ class DocumentPackageService {
       relativePath: targetPath,
       filePath: targetPath,
       logicalPath: requestedLogicalPath,
-      sourceLabel: '文件夹',
       updatedAt: now,
       createdAt: record.createdAt,
       origin: record.origin,

@@ -259,7 +259,7 @@ void main() {
       const MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: NativeHtmlView(data: charts, lazyLoading: false),
+            child: NativeHtmlView(data: charts),
           ),
         ),
       ),

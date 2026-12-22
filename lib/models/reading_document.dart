@@ -38,7 +38,6 @@ class ReadingDocument {
     this.origin,
     this.contentLoaded = true,
     this.contentFingerprint,
-    this.sourceLabel = '本地文件',
     this.filePath,
     this.folderId,
     this.relativePath,
@@ -67,7 +66,6 @@ class ReadingDocument {
   final DateTime? createdAt;
   final DateTime? editedAt;
   final DocumentOrigin? origin;
-  final String sourceLabel;
   final String? filePath;
   final String? folderId;
   final String? relativePath;
@@ -87,8 +85,6 @@ class ReadingDocument {
   final String? bookEncoding;
   final int? bookFileSizeBytes;
 
-  bool get isBook => kind.isBook;
-
   ReadingDocument copyWith({
     String? id,
     String? title,
@@ -100,7 +96,6 @@ class ReadingDocument {
     DateTime? createdAt,
     DateTime? editedAt,
     DocumentOrigin? origin,
-    String? sourceLabel,
     String? filePath,
     String? folderId,
     String? relativePath,
@@ -127,7 +122,6 @@ class ReadingDocument {
     createdAt: createdAt ?? this.createdAt,
     editedAt: editedAt ?? this.editedAt,
     origin: origin ?? this.origin,
-    sourceLabel: sourceLabel ?? this.sourceLabel,
     filePath: filePath ?? this.filePath,
     folderId: folderId ?? this.folderId,
     relativePath: relativePath ?? this.relativePath,

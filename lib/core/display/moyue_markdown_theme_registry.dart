@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/moyue_color_contrast.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
@@ -94,60 +92,21 @@ class MoyueMarkdownThemeDefinition {
       paletteBuilder(colors).normalized();
 }
 
-/// Independent Markdown color-theme contribution point.
-///
-/// A future feature package can register a definition during app startup and
-/// persist only its stable [MoyueMarkdownThemeDefinition.id]. No settings-page
-/// or display-controller enum needs to be edited when another theme is added.
 class MoyueMarkdownThemeRegistry {
   MoyueMarkdownThemeRegistry._();
 
   static const defaultThemeId = 'moyue-adaptive';
-  static final Set<String> _builtInIds = <String>{};
-  static final LinkedHashMap<String, MoyueMarkdownThemeDefinition> _themes =
-      LinkedHashMap<String, MoyueMarkdownThemeDefinition>();
+  static final _byId = {for (final theme in themes) theme.id: theme};
 
-  static List<MoyueMarkdownThemeDefinition> get themes {
-    _ensureBuiltIns();
-    return List.unmodifiable(_themes.values);
-  }
-
-  static void register(MoyueMarkdownThemeDefinition theme) {
-    _ensureBuiltIns();
-    if (theme.id.trim().isEmpty) {
-      throw ArgumentError.value(theme.id, 'theme.id', 'must not be empty');
-    }
-    if (_themes.containsKey(theme.id)) {
-      throw StateError('Markdown theme "${theme.id}" is already registered.');
-    }
-    _themes[theme.id] = theme;
-  }
-
-  static bool unregister(String id) {
-    _ensureBuiltIns();
-    if (_builtInIds.contains(id)) return false;
-    return _themes.remove(id) != null;
-  }
-
-  static MoyueMarkdownThemeDefinition resolve(String id) {
-    _ensureBuiltIns();
-    return _themes[id] ?? _themes[defaultThemeId]!;
-  }
+  static MoyueMarkdownThemeDefinition resolve(String id) =>
+      _byId[id] ?? _byId[defaultThemeId]!;
 
   static String migrateLegacyId(String? id) => switch (id) {
     null || '' || 'balanced' || 'spacious' || 'compact' => defaultThemeId,
     _ => id,
   };
 
-  static void _ensureBuiltIns() {
-    if (_builtInIds.isNotEmpty) return;
-    for (final theme in _builtIns) {
-      _themes[theme.id] = theme;
-      _builtInIds.add(theme.id);
-    }
-  }
-
-  static final List<MoyueMarkdownThemeDefinition> _builtIns = [
+  static final themes = List<MoyueMarkdownThemeDefinition>.unmodifiable([
     MoyueMarkdownThemeDefinition(
       id: defaultThemeId,
       labelBuilder: (context) => context.l10n.moyueAdaptiveMarkdownTheme,
@@ -262,5 +221,5 @@ class MoyueMarkdownThemeRegistry {
         outline: Color(0xFF586E75),
       ),
     ),
-  ];
+  ]);
 }
