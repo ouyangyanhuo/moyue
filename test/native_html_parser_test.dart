@@ -66,6 +66,112 @@ void main() {
     expect(restored.epubAnchorSections, chapter.epubAnchorSections);
   });
 
+  test('EPUB 空行保留排版，行内锚点不占用书签，图文段最后编号', () {
+    final chapter = prepareEpubChapter(
+      chapterIndex: 0,
+      title: '图文',
+      chapterHref: 'OPS/Text/ch.xhtml',
+      bytes: utf8.encode(
+        '\uFEFF<body><p id="blank"><br></p><p>　</p><p>&nbsp;</p>'
+        '<p style="Color:red; TEXT-ALIGN: center; font-style: italic" '
+        'bgcolor="white"><span id="moyue-reading-block-0">甲</span></p>'
+        '<div class="illus"><img src="../Images/a%20b.png#view"></div>'
+        '<p>乙<img src="data:image/png;base64,AA==">丙</p>'
+        '<p id="repeat">丁</p><p id="repeat">戊</p>'
+        '<style>p{color:blue}</style><script>bad()</script>'
+        '<p>末</p>${'<p>尾</p>' * 12}</body>',
+      ),
+    );
+    if (nativeHtmlAvailable) expect(chapter.epubSections, isA<HtmlSections>());
+    final first = chapter.epubSections.first;
+    expect(first, contains('<p id="blank"><br></p><p>　</p>'));
+    expect(first, contains('style="text-align: center; font-style: italic"'));
+    expect(first, isNot(contains('bgcolor')));
+    expect(first, isNot(contains('bad()')));
+    expect(first, isNot(contains('color:blue')));
+    expect(first, contains('src="OPS/Images/a b.png"'));
+    expect(first, contains('src="data:image/png;base64,AA=="'));
+    expect(chapter.epubAnchorSections['blank'], 0);
+    expect(chapter.epubAnchorSections['moyue-reading-block-0'], 0);
+    expect(chapter.epubPositionIds.take(5), [
+      'moyue-reading-block-1',
+      'moyue-reading-block-2',
+      'moyue-reading-block-3',
+      'repeat',
+      'moyue-reading-block-4',
+    ]);
+    expect(first, contains('<p id="${chapter.epubPositionIds.last}">乙'));
+    // 不换行空格计入旧版字数，但单独成段时不分配书签。
+    expect(chapter.charCount, 19);
+  });
+
+  test('EPUB 识别上标与嵌套脚注，普通锚点和未命中的引用保留原地址', () {
+    final chapter = sanitizeEpubChapter(
+      chapterIndex: 0,
+      title: '注释',
+      chapterHref: 'Text/book.xhtml',
+      rawXhtml:
+          '<body><p>文字<a href="#注1"><sup>①</sup></a>'
+          '<a role="doc-noteref" href="#missing">?</a>'
+          '<a href="#next">跳转</a></p>'
+          '<aside epub:type="footnote" id="body"><ol>'
+          '<li id="注1"><p>  甲\n 乙  </p></li></ol></aside>'
+          '<p id="next">下一段</p>${'<p>正文</p>' * 17}</body>',
+    );
+    if (nativeHtmlAvailable) expect(chapter.epubSections, isA<HtmlSections>());
+    final first = chapter.epubSections.first;
+    expect(first, contains('moyue-footnote://%E6%B3%A81'));
+    expect(first, contains('href="#missing"'));
+    expect(first, contains('href="#next"'));
+    expect(first, isNot(contains('aside')));
+    expect(chapter.footnotes['注1']!.label, '①');
+    expect(chapter.footnotes['注1']!.text, '甲 乙');
+    expect(chapter.epubAnchorSections, isNot(contains('注1')));
+    expect(chapter.epubPositionIds, isNot(contains('body')));
+    final cached = BookChapterContent.fromCache(
+      jsonDecode(jsonEncode(chapter.toCache())),
+    );
+    expect(cached.footnotes['注1']!.text, '甲 乙');
+    expect(cached.epubPositionIds, chapter.epubPositionIds);
+  });
+
+  test('EPUB 短章保留整章渲染，SVG 封面转换为书内图片', () {
+    const xhtml =
+        '<body><div><svg><image xlink:href="../Images/cover.jpg"/>'
+        '</svg></div></body>';
+    if (nativeHtmlAvailable) {
+      final result = prepareEpubHtml(utf8.encode(xhtml), 'OPS/Text', null);
+      expect(result.sections, hasLength(1));
+    }
+    final chapter = sanitizeEpubChapter(
+      chapterIndex: 0,
+      title: '封面',
+      chapterHref: 'OPS/Text/cover.xhtml',
+      rawXhtml: xhtml,
+    );
+    expect(chapter.epubSections, isEmpty);
+    expect(chapter.epubAnchorSections, isEmpty);
+    expect(chapter.html, contains('<div><img src="OPS/Images/cover.jpg"'));
+    expect(chapter.epubPositionIds, {'moyue-reading-block-0'});
+    expect(chapter.charCount, 0);
+  });
+
+  test('复杂 EPUB 表格沿用未改写的节点流，图片路径只解析一次', () {
+    const xhtml =
+        '<body><p><img src="a.png"></p>'
+        '<table><tr><td id="cell">值</td></tr></table></body>';
+    final result = prepareEpubHtml(utf8.encode(xhtml), 'Text', null);
+    expect(result.document!.querySelector('img')!.attributes['src'], 'a.png');
+    final chapter = sanitizeEpubChapter(
+      chapterIndex: 0,
+      title: '表格',
+      chapterHref: 'Text/ch.xhtml',
+      rawXhtml: xhtml,
+    );
+    expect(chapter.html, contains('src="Text/a.png"'));
+    expect(chapter.epubPositionIds, contains('cell'));
+  });
+
   test('复杂 HTML 保留完整 DOM，不提前改写已经扫描到的标题', () {
     final html = '<h1 id="intro">标题</h1>${'<p>段落</p>' * 60}';
     for (final extra in [

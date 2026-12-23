@@ -656,21 +656,43 @@ BookChapterContent sanitizeEpubChapter({
   required String title,
   required String rawXhtml,
   required String chapterHref,
+}) => prepareEpubChapter(
+  chapterIndex: chapterIndex,
+  title: title,
+  bytes: utf8.encode(rawXhtml),
+  chapterHref: chapterHref,
+);
+
+/// 阅读器直接使用解压后的章节字节，避免在 Dart 和 Lexbor 之间反复转码。
+BookChapterContent prepareEpubChapter({
+  required int chapterIndex,
+  required String title,
+  required Uint8List bytes,
+  required String chapterHref,
 }) {
   final baseDir = p.posix.dirname(chapterHref) == '.'
       ? ''
       : p.posix.dirname(chapterHref);
   final blocks = nativeHtmlAvailable ? <html_dom.Element>{} : null;
-  final parsed = prepareReaderHtml(rawXhtml, epubBlocks: blocks);
+  final parsed = prepareEpubHtml(bytes, baseDir, blocks);
   final indexed = parsed.sections;
   if (indexed != null) {
     return BookChapterContent(
       chapterIndex: chapterIndex,
       title: title,
       charCount: indexed.charCount,
-      epubSections: indexed,
+      html: indexed.length == 1 ? indexed.first : null,
+      epubSections: indexed.length == 1 ? const [] : indexed,
       epubAnchorSections: indexed.anchors,
-      epubPositionIds: indexed.anchors.keys.toSet(),
+      epubPositionIds: indexed.positionIds,
+      footnotes: {
+        for (final entry in indexed.notes.entries)
+          entry.key: BookFootnote(
+            id: entry.key,
+            label: entry.value.label,
+            text: entry.value.text,
+          ),
+      },
       baseDir: baseDir,
     );
   }
@@ -767,8 +789,16 @@ BookChapterContent sanitizeEpubChapter({
   }
   for (final svg in body.querySelectorAll('svg')) {
     final image = svg.querySelector('image');
+    // Dart HTML 解析器保留 XLink 命名空间，原生节点流使用限定名。
+    const xlink = html_dom.AttributeName(
+      'xlink',
+      'href',
+      'http://www.w3.org/1999/xlink',
+    );
     final href =
-        image?.attributes['xlink:href'] ?? image?.attributes['href'];
+        image?.attributes[xlink] ??
+        image?.attributes['xlink:href'] ??
+        image?.attributes['href'];
     if (href != null && href.isNotEmpty) {
       final resolved = resolveEpubHref(baseDir, href).path;
       if (resolved != null) {

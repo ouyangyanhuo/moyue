@@ -25,6 +25,17 @@ final _prepare = coreLibrary!
       Size Function(Pointer<Uint8>, Size, Uint8, Pointer<Pointer<Uint8>>),
       int Function(Pointer<Uint8>, int, int, Pointer<Pointer<Uint8>>)
     >('moyue_html_prepare');
+final _canPrepareEpub = coreLibrary!.providesSymbol('moyue_epub_prepare');
+final _prepareEpub = coreLibrary!
+    .lookupFunction<
+      Size Function(
+        Pointer<Uint8>,
+        Size,
+        Pointer<Utf8>,
+        Pointer<Pointer<Uint8>>,
+      ),
+      int Function(Pointer<Uint8>, int, Pointer<Utf8>, Pointer<Pointer<Uint8>>)
+    >('moyue_epub_prepare');
 final _free = coreLibrary!
     .lookupFunction<
       Void Function(Pointer<Uint8>),
@@ -32,22 +43,29 @@ final _free = coreLibrary!
     >('moyue_html_free');
 
 ({dom.Document? document, HtmlSections? sections}) parse(
-  String html,
+  Uint8List bytes,
   Set<dom.Element>? blocks, {
   bool prepare = false,
+  String? baseDir,
 }) => using((arena) {
-  final bytes = utf8.encode(html);
   final input = arena<Uint8>(bytes.length + 1);
   input.asTypedList(bytes.length).setAll(0, bytes);
   final output = arena<Pointer<Uint8>>();
-  final size = prepare && _canPrepare
-      ? _prepare(input, bytes.length, blocks == null ? 0 : 1, output)
-      : _parse(input, bytes.length, output);
+  final int size;
+  if (baseDir != null && _canPrepareEpub) {
+    final directory = baseDir.toNativeUtf8(allocator: arena);
+    size = _prepareEpub(input, bytes.length, directory, output);
+  } else if (prepare && _canPrepare) {
+    size = _prepare(input, bytes.length, blocks == null ? 0 : 1, output);
+  } else {
+    size = _parse(input, bytes.length, output);
+  }
   if (size == 0) throw const FormatException('HTML 解析失败');
   try {
     final result = output.value.asTypedList(size);
     // 只复制一次连续数据，释放原生内存后仍可按下标读取。
-    if (result.first == 'R'.codeUnitAt(0)) {
+    if (result.first == 'R'.codeUnitAt(0) ||
+        result.first == 'P'.codeUnitAt(0)) {
       return (
         document: null,
         sections: HtmlSections(Uint8List.fromList(result)),
@@ -68,7 +86,10 @@ dom.Document _document(Uint8List bytes, Set<dom.Element>? blocks) {
     offset += 4;
     final start = offset;
     offset += length;
-    return utf8.decode(Uint8List.sublistView(bytes, start, offset));
+    return utf8.decode(
+      Uint8List.sublistView(bytes, start, offset),
+      allowMalformed: true,
+    );
   }
 
   final doc = dom.Document();

@@ -14,11 +14,34 @@ typedef HtmlSection = ({
 class HtmlSections extends ListBase<String> {
   HtmlSections(Uint8List bytes) : byteLength = bytes.length {
     final data = ByteData.sublistView(bytes);
-    var offset = 1; // 跳过分块标识 R。
+    var offset = 1; // R 为通用分块，P 额外携带 EPUB 脚注和书签。
     int number() {
       final value = data.getUint32(offset, Endian.host);
       offset += 4;
       return value;
+    }
+
+    String field(int size) {
+      final start = offset;
+      offset += size;
+      return utf8.decode(
+        Uint8List.sublistView(bytes, start, offset),
+        allowMalformed: true,
+      );
+    }
+
+    if (bytes.first == 'P'.codeUnitAt(0)) {
+      final count = number();
+      for (var i = 0; i < count; i++) {
+        final id = field(number());
+        final label = field(number()).trim();
+        final text = field(number()).replaceAll(RegExp(r'\s+'), ' ').trim();
+        notes[id] = (label: label.isEmpty ? id : label, text: text);
+      }
+      final positions = number();
+      for (var i = 0; i < positions; i++) {
+        positionIds.add(field(number()));
+      }
     }
 
     while (offset < bytes.length) {
@@ -27,9 +50,7 @@ class HtmlSections extends ListBase<String> {
       final images = number();
       final blocks = number();
       for (var size = number(); size != 0; size = number()) {
-        final id = Uint8List.sublistView(bytes, offset, offset + size);
-        anchors[utf8.decode(id)] = parts.length;
-        offset += size;
+        anchors[field(size)] ??= parts.length;
       }
       final size = number();
       parts.add((
@@ -43,6 +64,8 @@ class HtmlSections extends ListBase<String> {
   }
 
   final parts = <HtmlSection>[];
+  final notes = <String, ({String label, String text})>{};
+  final positionIds = <String>{};
   final anchors = <String, int>{};
   final int byteLength;
   int charCount = 0;
@@ -51,7 +74,8 @@ class HtmlSections extends ListBase<String> {
   int get length => parts.length;
 
   @override
-  String operator [](int index) => utf8.decode(parts[index].bytes);
+  String operator [](int index) =>
+      utf8.decode(parts[index].bytes, allowMalformed: true);
 
   @override
   set length(int value) => throw UnsupportedError('只读章节');

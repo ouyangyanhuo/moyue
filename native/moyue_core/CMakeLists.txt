@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.14)
 project(moyue_core LANGUAGES C CXX)
 
 add_library(moyue_core SHARED src/moyue_core.cpp src/ink_image.cpp src/html.cpp
-            src/html_section.cpp src/txt.cpp src/hash.cpp third_party/sha256/sha-256.c)
+            src/html_section.cpp src/epub_section.cpp src/txt.cpp src/hash.cpp
+            third_party/sha256/sha-256.c)
 target_include_directories(moyue_core PUBLIC include PRIVATE third_party/sha256)
 target_compile_features(moyue_core PRIVATE cxx_std_17)
 

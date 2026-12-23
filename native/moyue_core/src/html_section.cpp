@@ -10,7 +10,7 @@
 
 /**
  * @brief 标记阅读定位候选块，并保留 SVG 和数学公式的命名空间。
- * @param node 当前元素。脚注和样式清洗后，由 Dart 按最终顺序分配定位编号。
+ * @param node 当前元素。清洗后按最终顺序分配定位编号。
  * @return B 为阅读块，E 为普通元素，S 为 SVG，M 为 MathML。
  */
 char htmlElementKind(const lxb_dom_node_t* node)
@@ -53,8 +53,8 @@ char htmlElementKind(const lxb_dom_node_t* node)
     }
 }
 
-/* 普通长文的分块规则和编码只在本文件内使用。 */
-namespace
+/* HTML 与 EPUB 共用 Lexbor 的计数和编码规则。 */
+namespace html
 {
     /* 一个不可拆开的段落或标题。字符数按 Dart 的 UTF-16 码元计算。 */
     struct Paragraph
@@ -70,9 +70,10 @@ namespace
     /**
      * @brief 按 UTF-8 首字节统计长度，非 BMP 字符在 Dart 中占两个码元。
      * @param text Lexbor 解码实体后的文本。
-     * @param part 当前段落，进度计数与 Dart 的 _countNonWhitespace 一致。
+     * @param length 段落长度，包含空白。
+     * @param visible 进度计数，与 Dart 的 _countNonWhitespace 一致。
      */
-    void countText(const lexbor_str_t& text, Paragraph& part)
+    void countText(const lexbor_str_t& text, uint32_t& length, uint32_t& visible)
     {
         /* 跳过续字节，避免把一个汉字计为三个字符。 */
         for (size_t i = 0; i < text.length; ++i)
@@ -83,7 +84,7 @@ namespace
                 continue;
             }
             const uint32_t units = 1 + (ch >= 0xf0);
-            part.length += units;
+            length += units;
 
             /* ASCII 空白以及全角空格 U+3000 不计入阅读进度。 */
             if (ch <= 0x20 || (ch == 0xe3 && i + 2 < text.length && text.data[i + 1] == 0x80 &&
@@ -91,7 +92,7 @@ namespace
             {
                 continue;
             }
-            part.visible += units;
+            visible += units;
         }
     }
 
@@ -136,7 +137,7 @@ namespace
         auto& part = *static_cast<Paragraph*>(context);
         if (node->type == LXB_DOM_NODE_TYPE_TEXT)
         {
-            countText(lxb_dom_interface_character_data(node)->data, part);
+            countText(lxb_dom_interface_character_data(node)->data, part.length, part.visible);
             return LEXBOR_ACTION_OK;
         }
 
@@ -279,7 +280,7 @@ namespace
             root = child;
         }
     }
-} // 普通长文分块辅助函数
+} // namespace html
 
 /**
  * @brief 先检查全文能否独立分块，通过后再写入定位标记，避免改变复杂文档。
@@ -290,6 +291,7 @@ namespace
  */
 bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, bool epub)
 {
+    using namespace html;
     auto* body = lxb_dom_interface_node(doc->body);
     if (!body || (!epub && lxb_dom_interface_element(body)->first_attr))
     {
@@ -318,7 +320,7 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, bool epub)
         Paragraph part{node, {}};
         if (node->type == LXB_DOM_NODE_TYPE_TEXT)
         {
-            countText(lxb_dom_interface_character_data(node)->data, part);
+            countText(lxb_dom_interface_character_data(node)->data, part.length, part.visible);
             if (part.visible)
             {
                 return false;

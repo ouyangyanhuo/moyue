@@ -122,6 +122,17 @@ MOYUE_API size_t moyue_html_prepare(const uint8_t* data, size_t size, uint8_t ep
                                     uint8_t** result);
 
 /**
+ * @brief 清洗 EPUB 正文，生成脚注、书签位置与分块数据。
+ * @param data 解压后的 XHTML 原始字节。
+ * @param size 输入字节数。
+ * @param baseDir 章节在书内的目录，根目录传空字符串。
+ * @param result 返回章节数据或复杂排版的节点流，由 moyue_html_free 释放。
+ * @return 输出字节数，解析失败返回 0。
+ */
+MOYUE_API size_t moyue_epub_prepare(const uint8_t* data, size_t size, const char* baseDir,
+                                    uint8_t** result);
+
+/**
  * @brief 释放解析结果。
  * @param result moyue_html_parse 返回的数据。
  */

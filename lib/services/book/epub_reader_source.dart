@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -97,7 +96,7 @@ class EpubReaderSource {
     if (_cache == null || _book?.contentHash == null) return prepare();
     return _cache.load(
       id: _book!.documentId,
-      signature: 'epub:2:${_book.contentHash}:$index:${item.href}',
+      signature: 'epub:3:${_book.contentHash}:$index:${item.href}',
       prepare: prepare,
       encode: (chapter) => chapter.toCache(),
       characters: (chapter) =>
@@ -175,10 +174,10 @@ BookChapterContent _readChapter(
   if (bytes == null) {
     throw FormatException('Missing EPUB chapter: ${item.href}');
   }
-  return sanitizeEpubChapter(
+  return prepareEpubChapter(
     chapterIndex: index,
     title: item.title,
-    rawXhtml: utf8.decode(bytes, allowMalformed: true),
+    bytes: bytes,
     chapterHref: item.href ?? '',
   );
 }
