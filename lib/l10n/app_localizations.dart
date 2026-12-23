@@ -1274,6 +1274,18 @@ abstract class AppLocalizations {
   /// **'Move failed'**
   String get moveFailed;
 
+  /// No description provided for @movedToDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved to \"{destination}\"'**
+  String movedToDestination(String destination);
+
+  /// No description provided for @movedItemsToDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved {count} items to \"{destination}\"'**
+  String movedItemsToDestination(int count, String destination);
+
   /// No description provided for @shareFailed.
   ///
   /// In en, this message translates to:

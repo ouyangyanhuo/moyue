@@ -669,6 +669,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moveFailed => 'Move failed';
 
   @override
+  String movedToDestination(String destination) {
+    return 'Moved to \"$destination\"';
+  }
+
+  @override
+  String movedItemsToDestination(int count, String destination) {
+    return 'Moved $count items to \"$destination\"';
+  }
+
+  @override
   String get shareFailed => 'Share failed';
 
   @override

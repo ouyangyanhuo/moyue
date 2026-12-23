@@ -621,6 +621,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moveFailed => '移动失败';
 
   @override
+  String movedToDestination(String destination) {
+    return '已移至「$destination」';
+  }
+
+  @override
+  String movedItemsToDestination(int count, String destination) {
+    return '已将 $count 项移至「$destination」';
+  }
+
+  @override
   String get shareFailed => '分享失败';
 
   @override

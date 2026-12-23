@@ -14,6 +14,7 @@ class PaperSelectableRow extends StatelessWidget {
     required this.child,
     this.dropTarget = false,
     this.elevated = false,
+    this.ghost = false,
     this.onTap,
     this.onLongPress,
     this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -23,6 +24,7 @@ class PaperSelectableRow extends StatelessWidget {
   final bool selected;
   final bool dropTarget;
   final bool elevated;
+  final bool ghost;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final EdgeInsetsGeometry padding;
@@ -36,7 +38,9 @@ class PaperSelectableRow extends StatelessWidget {
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
 
     final Color fillColor;
-    if (elevated) {
+    if (ghost) {
+      fillColor = Colors.transparent;
+    } else if (elevated) {
       fillColor = dark || inkMode
           ? colors.surfaceContainerHigh
           : colors.surfaceContainerLowest;
@@ -57,7 +61,9 @@ class PaperSelectableRow extends StatelessWidget {
     }
 
     final BorderSide borderSide;
-    if (dropTarget) {
+    if (ghost) {
+      borderSide = BorderSide.none;
+    } else if (dropTarget) {
       borderSide = BorderSide(
         color: inkMode
             ? colors.onSurface
@@ -68,8 +74,8 @@ class PaperSelectableRow extends StatelessWidget {
       borderSide = BorderSide(
         color: inkMode
             ? colors.onSurface
-            : colors.onSurface.withValues(alpha: dark ? 0.24 : 0.18),
-        width: inkMode ? 1.1 : 0.9,
+            : colors.onSurface.withValues(alpha: dark ? 0.20 : 0.15),
+        width: inkMode ? 1.1 : 0.85,
       );
     } else {
       borderSide = BorderSide.none;

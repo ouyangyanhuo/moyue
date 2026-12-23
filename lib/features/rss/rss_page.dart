@@ -671,7 +671,7 @@ class RssPageState extends State<RssPage>
                               );
                           if (adjacentSelected) return const SizedBox(height: 2);
                           return Divider(
-                            height: 1,
+                            height: 2,
                             thickness: 0.6,
                             indent: 76,
                             endIndent: 12,
