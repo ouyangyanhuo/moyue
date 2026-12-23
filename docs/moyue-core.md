@@ -1,6 +1,14 @@
 # 墨阅 C++ 核心库
 
-本地文件导入和导出 ZIP、.moyue 时，后台 isolate 通过 Dart FFI 调用 C++ 处理 STORE 和 DEFLATE 条目。动态库按需加载，每个 isolate 独立缓存。纯内存编解码、Web 和 EPUB 阅读沿用现有实现。
+`native/moyue_core` 是墨阅的 C++17 原生核心库，通过 Dart FFI 承接以下计算与 I/O 密集模块：
+
+- **ZIP / `.moyue` 流式解压与多线程导出**（`archive.cpp`、`archive_writer.cpp`，依赖 `zlib`）
+- **文件与内存 SHA-256**（`hash.cpp`、`third_party/sha256/sha-256.c`）
+- **墨模式 16 阶图像量化**（`ink_image.cpp`）
+- **HTML / EPUB 原生解析、按偏移直读与章节分块**（`html.cpp`、`html_section.cpp`、`epub_section.cpp`、`epub.cpp`、`third_party/lexbor/`）
+- **大 TXT 分块索引与按段读取**（`txt.cpp`）
+
+动态库按需加载，每个 isolate 独立缓存。纯内存 ZIP 编解码与 Web 平台沿用 Dart 实现。
 
 ## 解压流程
 
@@ -41,14 +49,32 @@
 阅读器、图片预览与长图导出共用 `InkImageProcessor.process`。Flutter 串行解码、缩放和回读首帧 RGBA，常驻后台 isolate 通过 `lib/native/src/ink_image_ffi.dart` 调用一次 `moyue_ink_quantize`，最后在主 isolate 重建图片。
 
 - 像素计算只有 `native/moyue_core/src/ink_image.cpp` 一份实现。调用方提供连续的 RGBA 缓冲区及主题中的 16 个 RGB 色值。C++ 原地写回 RGB，保留 Alpha。FFI 在释放原生内存前把结果复制进 `TransferableTypedData`。
-- 亮度、S 曲线、深色反转和扩散运算用双精度。两行滚动缓冲区保存单精度，每次更新后按原算法舍入。宽度为 2048 时两行合计 16 KiB，不含 RGBA 数据。Floyd–Steinberg 按从左到右、从上到下的顺序处理，禁止浮点乘加融合。
+- 亮度、S 曲线和误差扩散运算用双精度；为避免深色模式下图片反色，统一使用正向 16 阶主题灰度，接口中的 `dark` 参数仅作为 ABI 兼容占位保留并始终忽略。两行滚动缓冲区保存单精度，每次更新后按原算法舍入。宽度为 2048 时两行合计 16 KiB，不含 RGBA 数据。Floyd–Steinberg 按从左到右、从上到下的顺序处理，禁止浮点乘加融合。
 - 库或符号不可用时返回明确错误。阅读器显示占位，灯箱显示加载失败，长图导出中断并释放已载入图片。没有 Dart 像素算法回退。
 - 原生接口采用 C ABI 和标准 C++17，不依赖 zlib 或平台图形 API。以后接入 iOS 需要把实现和版本查询编入 Xcode 目标，保留导出符号，设置相同浮点选项并补充 Dart 加载逻辑。
+
+## HTML / EPUB 原生解析与章节分块
+
+HTML 与 EPUB 解析集成离线逐文件编译的 [Lexbor v3.0.0](https://github.com/lexbor/lexbor/releases/tag/v3.0.0)（源码位于 `native/moyue_core/third_party/lexbor/`，完整许可收录在 `assets/licenses/bundled_projects.txt`），由 `lib/native/html.dart` 与 `lib/native/epub.dart` 绑定：
+
+- **通用 HTML 解析（`moyue_html_parse`）**：解析 UTF-8 HTML / XHTML，按 DOM 顺序编码输出节点与属性字节流，调用方通过 `moyue_html_free` 释放。
+- **长 HTML 分块预准备（`moyue_html_prepare`）**：普通长正文编为以首字节 `R` 标识的独立 HTML 分块供视口按需读取；依赖复杂排版的文档沿用同一次解析返回的完整节点流。
+- **EPUB 按偏移直读（`moyue_epub_read`，依赖 `zlib`）**：依据中央目录记录的本地头偏移、压缩方式（`STORE` / `DEFLATE`）、长度与 CRC32 直接从原书读取章节或资源字节，不产生临时文件。
+- **EPUB 章节清洗与分块（`moyue_epub_prepare`）**：接收解压后的 XHTML 原始字节与章节书内目录 `baseDir`，一次性完成正文清洗，提取脚注、书签位置与图片路径并输出 `P` 格式分块数据（供持久化章节缓存 `epub:4` 原生字节直写与按需解码）；无正文时回退返回节点流。
+- **自动回退**：原生库或符号不可用时自动回退至 Dart 的 `html` / `archive` 实现。
+
+## TXT 分块索引与按段读取
+
+大体积 TXT 文档的连续滚动阅读由 `native/moyue_core/src/txt.cpp` 与 `lib/native/txt.dart` 提供索引与按需读取：
+
+- **构建块索引（`moyue_txt_index`）**：导入阶段直接读取内存字节，旧书或延迟建索引阶段读取本地文件路径，识别编码与字节序，输出仅包含原文件字节偏移（不含 BOM）、原始字节长度与 LF 归一化 UTF-16 码元数的 `MoyueTxtBlock` 索引表，由 `moyue_txt_free` 释放。
+- **按段读取（`moyue_txt_read`）**：阅读视口滚动时按偏移与长度从原文件直接读取连续文本块，无需把整篇大文本一次性载入内存。
+- **自动回退**：原生库或符号不可用时回退至 Dart 侧解析。
 
 ## 构建
 
 - Android 使用 Flutter 指定的 NDK 和 Android SDK CMake 3.22.1。正常运行 `flutter build apk` 即可，Gradle 负责按 ABI 编译和打包。缺少 CMake 时可在 Android Studio 的 SDK Manager 中安装对应版本。
-- Windows 和 Linux 使用 CMake 查找 zlib，未找到开发库时仍构建 ABI 查询、SHA-256 和墨模式图像接口。可用 `-DZLIB_ROOT=...` 指定安装目录。Windows 建议使用静态 zlib，动态链接时需同时部署 zlib DLL。Android 直接链接 NDK 提供的 zlib。
+- Windows 和 Linux 使用 CMake 查找 zlib，未找到开发库时定义 `MOYUE_NO_ARCHIVE`，仍构建 ABI 查询、SHA-256、墨模式图像量化、Lexbor HTML/EPUB 解析与 TXT 分块索引接口（仅 `archive.cpp`、`archive_writer.cpp` 与 `epub.cpp` 依赖 zlib 和 Threads）。可用 `-DZLIB_ROOT=...` 指定安装目录。Windows 建议使用静态 zlib，动态链接时需同时部署 zlib DLL。Android 直接链接 NDK 提供的 zlib。
 - Web、iOS、macOS 暂时返回不可用。库缺失、找不到版本符号或版本不兼容时，`isAvailable` 也返回 `false`。
 
 ## 验证
@@ -63,7 +89,7 @@ cmake --build build/core-host --config Release
 Linux 下运行
 
 ```sh
-flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
+flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart test/native_html_parser_test.dart test/native_epub_test.dart test/native_txt_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
 ```
 
 Windows PowerShell 下运行
@@ -71,7 +97,7 @@ Windows PowerShell 下运行
 ```powershell
 $dll = Get-ChildItem build/core-host -Recurse -Filter moyue_core.dll | Select-Object -First 1
 if (!$dll) { throw "找不到 moyue_core.dll" }
-flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
+flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart test/native_html_parser_test.dart test/native_epub_test.dart test/native_txt_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
 ```
 
 不传测试路径且宿主机没有原生库时，测试 ZIP 的 Dart 回退和墨模式图片的不可用处理。指定测试库时，缺少哈希或墨模式符号会使测试失败。发布工作流在 Linux 上验证真实 FFI 调用，并检查分包和通用 APK 的动态库。
@@ -165,6 +191,6 @@ flutter test tool/archive_export_benchmark.dart -r expanded "--dart-define=MOYUE
 
 ## 扩展约定
 
-对外接口在 `native/moyue_core/include/moyue_core.h` 声明。Dart 侧由 `lib/native/src/core_ffi.dart` 加载动态库，`archive.dart` 和 `archive_writer.dart` 分别绑定读写接口。保持版本查询函数签名稳定。破坏兼容性时同步递增 C++ 版本返回值和 Dart 的 `supportedAbi`。新增可选函数须检查符号是否存在。
+对外接口在 `native/moyue_core/include/moyue_core.h` 声明。Dart 侧由 `lib/native/src/core_ffi.dart` 加载动态库，`archive.dart`、`archive_writer.dart`、`hash.dart`、`html.dart`、`epub.dart`、`txt.dart` 与 `src/ink_image_ffi.dart` 分别绑定对应模块。保持版本查询函数签名稳定。破坏兼容性时同步递增 C++ 版本返回值和 Dart 的 `supportedAbi`。新增可选函数须检查符号是否存在。
 
 耗时调用放在后台 isolate 或原生工作线程。跨边界使用 C 类型，明确缓冲区长度、所有权和释放方式，避免 C++ 异常跨越 FFI。

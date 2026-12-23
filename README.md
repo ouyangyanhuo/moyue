@@ -24,17 +24,18 @@
   <a href="README_EN.md">English</a>
 </p>
 
-墨阅以纸面排版为主，搭配 Material 3 和 Liquid Glass 控件。Markdown 和 HTML 默认用 Flutter 组件排版，长篇 Markdown 按段加载，并记住读到的位置。遇到依赖复杂样式或脚本的 HTML，可以在设置中启用系统 WebView。
+墨阅以纸面排版为主，搭配 Material 3 和 Liquid Glass 控件。Markdown、HTML、TXT 与 EPUB 默认用 Flutter 原生组件排版，长文档与大书籍按块按需加载，并记住上次读到的位置。遇到依赖复杂样式或脚本的 HTML，可以在设置中启用系统 WebView。
 
 ## 功能
 
 | 功能 | 你可以做什么 |
 | --- | --- |
-| 文档阅读 | 用目录跳转、脚注查看（EPUB）、调节字号、纸张/覆盖翻页与拖动进度条定位、恢复上次阅读位置，查看 LaTeX 公式、语法高亮代码块、灯箱缩放图片与内联音视频。 |
-| 本地书库 | 用多级文件夹整理文档与电子书，支持长标题横滑预览、拖拽排序与移动、关键词搜索、多选分享，并把文件夹导出为 `.moyue` 文档包。 |
-| 文档编辑 | 支持实时 Markdown 与源码双模式，以及 TXT 纯文本编辑与编码切换；提供悬浮格式栏（标题、列表缩进、表格行列操作）与自动保存。 |
+| 文档阅读 | 用目录跳转、脚注弹层（EPUB）、调节字号、纸张/覆盖翻页与拖动进度条定位、恢复上次阅读位置，查看 LaTeX 公式、语法高亮代码块、可勾选 Markdown 待办项、双指灯箱缩放图片，以及支持后台播放与贴边浮窗的内联音视频。 |
+| 本地书库 | 用多级文件夹整理文档与电子书，支持多文件批量导入与可取消的文档包导入进度、长按「+」快速新建 Markdown、长标题横滑预览、拖拽排序与移动反馈、关键词搜索、多选分享，并把文件夹导出为 `.moyue` 文档包。 |
+| 文档编辑 | 支持实时 Markdown 与源码双模式，以及 TXT 纯文本编辑与编码切换；提供悬浮格式栏（标题、列表缩进、表格行列增删）与自动保存。 |
 | RSS / Atom | 添加 HTTPS 订阅源，在应用内阅读订阅内容。订阅只有摘要时，可尝试提取网页正文。已缓存的订阅和文章正文可离线查看。 |
-| 阅读外观 | 切换浅色、深色和阅读配色，选择道林、棉浆、宣纸等纸纹与强度，或启用减少动效、采用灰阶图像的墨模式。界面支持简体中文和 English。 |
+| 阅读外观与交互 | 切换浅色、深色和阅读配色，选择道林、棉浆、宣纸等纸纹与强度，支持左手单手操作模式，或启用减少动效、采用原生 16 阶正向灰度的墨模式。界面支持简体中文和 English。 |
+| 透明联网与更新 | 内置「网络协议」页面完整列出所有联网接口与触发时机；Android 端支持启动检查更新、展示新版本更新内容与强制/可选升级策略。 |
 
 ## 界面截图
 
@@ -74,7 +75,7 @@ Android 版要求 **Android 7.0（API 24）及以上**。大多数手机选择 `
 | 扩展名 | 用途 |
 | --- | --- |
 | `.md` | 阅读与编辑 Markdown。 |
-| `.txt` | 阅读与编辑纯文本文档，支持切换字符编码与分页/滚动模式。 |
+| `.txt` | 阅读与编辑纯文本文档，支持字符编码切换与大文件按块按需加载。 |
 | `.epub` | 导入并本地直读 EPUB 电子书，支持书籍元数据、目录跳转、脚注弹层与跨章节书签。 |
 | `.html`、`.htm` | 阅读 HTML。 |
 | `.moyue`、`.zip` | 导入符合墨阅格式的文档包，可包含多篇文档及相对路径引用的图片、音视频等资源。 |
@@ -83,23 +84,25 @@ Android 版要求 **Android 7.0（API 24）及以上**。大多数手机选择 `
 
 ## C++ 用于哪些流程
 
-墨阅内置了轻量级原生 C++ 核心库（`moyue_core`），**专门用于加速 `.zip` 与 `.moyue` 文档包的流式导入**：
+墨阅内置了轻量级原生 C++ 核心库，通过 Dart FFI 承接计算与 I/O 密集的底层流程：
 
-- **负责的环节**：在导入较大的文档包或包含大量附件的压缩包时，墨阅会在后台线程（Dart Isolate）通过 FFI 调用 C++，对 `STORE`（直存）和 `DEFLATE`（常规压缩）条目执行流式解压（基于 `zlib`）与写盘，并在写入每一块数据时**同步完成大小限制检查、CRC32 与 SHA-256 校验**，省去写完后再回读文件计算哈希的磁盘开销。
-- **不影响的环节**：文档包导出、内存导入、EPUB 阅读、正文排版、RSS 解析等流程均保持纯 Dart / Flutter 实现；目录安全校验与临时文件命名也仍由 Dart 严格控制，压缩包内的原始路径不会直接传给原生文件接口。
-- **自动回退机制**：遇到 `BZIP2` 条目，或在尚未提供原生动态库的平台（如 Web、iOS、macOS）以及动态库版本不匹配时，会自动无缝回退到 Dart 实现完成导入，不影响正常使用。
+- **ZIP / `.moyue` 流式导入与多线程导出**：基于 `zlib`，导入时在后台 Isolate 对 `STORE` 和 `DEFLATE` 条目单趟流式解压写盘并同步完成长度检查、CRC32 与 SHA-256 校验（无写后回读）；导出时按原序分批多线程并行压缩（最多 4 线程自动调度）并回填条目头。目录安全校验与临时文件命名仍由 Dart 严格控制。
+- **HTML / EPUB 原生解析与章节分块**：离线编译集成 Lexbor 3.0.0，解析 UTF-8 HTML/XHTML，支持长 HTML 分块预准备、按偏移无临时文件直读 EPUB 章节资源，以及通过 `moyue_epub_prepare` 一次性清洗正文并输出脚注、书签位置与分块缓存数据。
+- **大 TXT 分块索引与按段读取**：为连续滚动阅读生成字节偏移与 UTF-16 码元索引，阅读时按视口范围直接读取原文件块，避免大文本整篇常驻内存。
+- **SHA-256 摘要与墨模式图像量化**：内置原生 SHA-256（基于 `amosnier/sha-2`）用于图片去重缓存与 `.moyue` 清单校验；墨模式图片的 16 阶正向灰度与 Floyd–Steinberg 误差扩散由 C++ 原生执行。
+- **回退策略**：ZIP 导入导出（含 `BZIP2`）、SHA-256、HTML/EPUB 解析与 TXT 分块在无原生库平台（如 Web、iOS、macOS）或版本不匹配时自动回退到 Dart 实现；墨模式图像量化仅保留原生实现，缺库时返回明确错误并显示占位或失败提示。
 
-更多原生构建、测试与基准数据详见 [墨阅 C++ 核心库](docs/moyue-core.md)。
+更多原生构建、测试、接口约定与基准数据详见 [墨阅 C++ 核心库](docs/moyue-core.md)。
 
 ## 平台与数据
 
 | 平台 | 支持情况 |
 | --- | --- |
-| Android | 主要开发和发布平台，提供系统文件导入和分享。 |
+| Android | 主要开发和发布平台，提供系统文件导入、分享与启动更新检查。 |
 | iOS、macOS、Windows、Linux | 仓库包含对应工程，平台支持处于实验阶段。 |
 | Web | 实验性构建。文档正文和附件使用内存存储，刷新页面后会丢失。 |
 
-Android 上，文档、订阅缓存和阅读偏好保存在本机，外部文件通过系统选择器或分享入口导入。刷新订阅、提取网页正文和加载远程图片等操作会访问相应的网站。
+Android 上，文档、订阅缓存和阅读偏好保存在本机，不包含统计追踪、广告或云端账号服务。应用内置「网络协议」页面，完整透明地列出了更新检查、RSS 订阅与正文提取、远程图片/音视频加载、HTML WebView 资源及外部链接跳转等所有联网行为。
 
 ## 架构概览
 
@@ -107,32 +110,32 @@ Android 上，文档、订阅缓存和阅读偏好保存在本机，外部文件
 
 ```mermaid
 flowchart TB
-    subgraph UI["表现层 · Flutter UI"]
+    subgraph UI["表现层 - Flutter UI"]
         App["应用入口与导航 (lib/app/)"]
-        Features["业务页面 (lib/features/) · 书库 / 阅读器 / 编辑器 / RSS / 设置"]
-        Widgets["通用组件与动效 (lib/widgets/ · lib/core/) · Liquid Glass / 纸纹 / 墨模式 / 悬浮媒体窗"]
+        Features["业务页面 (lib/features/) - 书库 / 阅读器 / 编辑器 / RSS / 设置"]
+        Widgets["通用组件与动效 (lib/widgets/ / lib/core/) - Liquid Glass / 纸纹 / 墨模式 / 左手模式 / 悬浮媒体窗"]
         App --> Features
         Features --> Widgets
     end
 
-    subgraph Domain["业务与服务层 · Dart Services (lib/services/)"]
+    subgraph Domain["业务与服务层 - Dart Services (lib/services/)"]
         PkgSvc["文档包编解码与流式导入导出 (package_stream / package_archive_codec)"]
-        ReaderSvc["阅读与解析引擎 · EPUB / TXT / HTML 预处理 / 本地 WebView 媒体服务 / PNG 长图拼接"]
+        ReaderSvc["阅读与解析引擎 - EPUB / TXT / HTML 预处理与分块缓存 / 本地 WebView 媒体服务 / PNG 长图拼接"]
         RssSvc["RSS 订阅刷新 / 缓存 / 网页正文提取"]
         MediaBridge["跨平台音视频抽象 (media3_player / media_kit)"]
-        SysBridge["系统交互服务 · 分享导入 / 键盘事件 / 图片压缩 / 动态取色"]
+        SysBridge["系统交互服务 - 分享导入 / 键盘事件 / 图片压缩 / 动态取色 / 更新检查"]
     end
 
-    subgraph Storage["持久化层 · Local Storage & Index"]
-        SQLite[("SQLite 索引库 (MoyueIndexDatabase) · 目录 / 文档 / 资源 / 书籍 / RSS 索引")]
-        FS[("本地文件系统 (StorageBackend / PackageFileStore) · 正文与 blobs 去重池")]
+    subgraph Storage["持久化层 - Local Storage & Index"]
+        SQLite[("SQLite 索引库 (MoyueIndexDatabase) - 目录 / 文档 / 资源 / 书籍 / 章节缓存 / RSS 索引")]
+        FS[("本地文件系统 (StorageBackend / PackageFileStore) - 正文与 blobs 去重池")]
     end
 
-    subgraph Native["原生与平台层 · Native & Platform"]
-        CppCore["C++ 核心库 (native/moyue_core) · zlib 流式解压 + 同步 CRC32 & SHA-256"]
-        DartFallback["Dart 解压回退 (archive) · BZIP2 / 无原生库平台"]
-        AndroidKt["Android Kotlin · Media3/ExoPlayer 音视频与后台会话 / 键盘监听 / WebP 压缩 / Intent 接收"]
-        DesktopMedia["桌面与 iOS 媒体后端 · media_kit (实验性)"]
+    subgraph Native["原生与平台层 - Native & Platform"]
+        CppCore["C++ 核心库 (native/moyue_core) - zlib ZIP 读写与 EPUB 直读 / Lexbor HTML 与 EPUB 分块 / TXT 索引 / SHA-256 / 墨模式图像量化"]
+        DartFallback["Dart 回退 (archive / html / crypto) - BZIP2 / 无原生库平台"]
+        AndroidKt["Android Kotlin - Media3/ExoPlayer 音视频与后台会话 / 键盘监听 / WebP 压缩 / Intent 接收"]
+        DesktopMedia["桌面与 iOS 媒体后端 - media_kit (实验性)"]
     end
 
     Features --> PkgSvc
@@ -148,16 +151,19 @@ flowchart TB
     RssSvc --> SQLite
     RssSvc --> FS
 
-    PkgSvc -- "后台 Isolate · Dart FFI (lib/native/)" --> CppCore
+    PkgSvc -- "后台 Isolate / Dart FFI (lib/native/)" --> CppCore
+    ReaderSvc -- "Dart FFI (lib/native/)" --> CppCore
+    Widgets -- "后台 Isolate / Dart FFI" --> CppCore
     PkgSvc -. "BZIP2 / 缺库自动回退" .-> DartFallback
+    ReaderSvc -. "缺库自动回退" .-> DartFallback
     MediaBridge -- "MethodChannel / EventChannel (Android)" --> AndroidKt
     SysBridge -- "MethodChannel (Android)" --> AndroidKt
     MediaBridge -. "非 Android 平台" .-> DesktopMedia
 ```
 
-- **Flutter UI 与核心层**：`lib/app/`、`lib/features/`、`lib/widgets/`、`lib/core/` 负责界面排版、Liquid Glass 交互、纸纹/墨模式主题与分块阅读渲染。
-- **Dart 服务与数据层**：`lib/services/` 汇总业务逻辑，通过 SQLite（`MoyueIndexDatabase`）维护文档、书籍与 RSS 元数据索引，正文与附件通过 `blobs/` 内容寻址去重池存储在本地文件系统。
-- **C++ FFI 原生核心**：`lib/native/` 绑定 `native/moyue_core/` 编译出的共享库，仅承接 `.zip`/`.moyue` 流式导入中计算与 I/O 密集的解压及双校验任务，保持边界窄而清晰。
+- **Flutter UI 与核心层**：`lib/app/`、`lib/features/`、`lib/widgets/`、`lib/core/` 负责界面排版、Liquid Glass 交互、纸纹/墨模式主题、左手模式适配与分块视口渲染。
+- **Dart 服务与数据层**：`lib/services/` 汇总业务逻辑，通过 SQLite（`MoyueIndexDatabase`）维护文档、书籍、章节缓存与 RSS 元数据索引，正文与附件通过 `blobs/` 内容寻址去重池存储在本地文件系统。
+- **C++ FFI 原生核心**：`lib/native/` 绑定 `native/moyue_core/` 编译出的共享库，承接 `.zip`/`.moyue` 流式导入导出、SHA-256 校验、墨模式 16 阶图像量化、Lexbor HTML/EPUB 解析与章节预处理，以及大 TXT 分块索引读取。
 - **Android 平台原生桥接**：`android/app/src/main/kotlin/` 通过 `MethodChannel` / `EventChannel` 提供 Media3/ExoPlayer 音视频及后台前台服务播放、IME 键盘逐帧动画监听、原生 WebP 压缩、系统分享接入与动态主题取色。
 
 ## 本地开发

@@ -24,17 +24,18 @@
   <a href="README.md">简体中文</a>
 </p>
 
-Moyue focuses on paper-like typography, paired with Material 3 and Liquid Glass controls. Markdown and HTML are rendered with native Flutter widgets by default, with long Markdown documents loaded in chunks and reading positions preserved. For HTML files relying on complex styles or scripts, you can enable the system WebView in Settings.
+Moyue focuses on paper-like typography, paired with Material 3 and Liquid Glass controls. Markdown, HTML, TXT, and EPUB are rendered with native Flutter widgets by default, with large documents and books loaded in chunks on demand and reading positions preserved. For HTML files relying on complex styles or scripts, you can enable the system WebView in Settings.
 
 ## Features
 
 | Feature | What You Can Do |
 | --- | --- |
-| Document Reader | Jump via table of contents, inspect EPUB footnotes, adjust font size, turn pages with paper/overlay animations or drag the progress bar, resume last reading position, and view LaTeX formulas, syntax-highlighted code blocks, zoomable lightbox images, and inline audio/video. |
-| Local Library | Organize documents and e-books in nested folders, preview long titles by horizontal scrolling, drag-and-drop to reorder or move items, search by keyword, multi-select to share, and export folders as `.moyue` packages. |
-| Document Editor | Switch between live Markdown and source modes, or edit TXT files with character encoding switching; includes a floating formatting bar (headings, list indentation, table row/column operations) and auto-save. |
+| Document Reader | Jump via table of contents, inspect EPUB footnotes, adjust font size, turn pages with paper/overlay animations or drag the progress bar, resume last reading position, toggle Markdown task checkboxes, zoom images with pinch lightbox gestures, view LaTeX formulas and syntax-highlighted code blocks, and play inline audio/video with background playback and edge-docked floating mini players. |
+| Local Library | Organize documents and e-books in nested folders, batch-import files with cancellable package import progress, long-press `+` to quickly create Markdown, preview long titles by horizontal scrolling, drag-and-drop to reorder or move with toast feedback, search by keyword, multi-select to share, and export folders as `.moyue` packages. |
+| Document Editor | Switch between live Markdown and source modes, or edit TXT files with character encoding switching; includes a floating formatting bar (headings, list indentation, table row/column add and delete) and auto-save. |
 | RSS / Atom | Subscribe to HTTPS feeds and read articles in-app. Attempt full-text web extraction when feeds only provide summaries. Cached feeds and article bodies are available offline. |
-| Reading Appearance | Switch between Light, Dark, and reading color schemes, choose paper textures (Dowling, Cotton, Xuan) with adjustable intensity, or enable Ink Mode with reduced motion and grayscale images. UI supports Simplified Chinese and English. |
+| Appearance & Ergonomics | Switch between Light, Dark, and reading color schemes, choose paper textures (Dowling, Cotton, Xuan) with adjustable intensity, enable Left-Handed Mode for one-handed ergonomics, or turn on Ink Mode with reduced motion and native 16-level grayscale images. UI supports Simplified Chinese and English. |
+| Transparent Networking & Updates | Built-in Network Policy page documents every online endpoint and trigger; Android builds check for updates on launch, display release notes, and support both dismissible and required updates. |
 
 ## Screenshots
 
@@ -74,7 +75,7 @@ Checksums for all APKs are provided in `SHA256SUMS.txt` attached to each release
 | Extension | Purpose |
 | --- | --- |
 | `.md` | Read and edit Markdown. |
-| `.txt` | Read and edit plain text documents, with character encoding switching and paged/scroll reading modes. |
+| `.txt` | Read and edit plain text documents, with character encoding switching and chunked on-demand loading for large files. |
 | `.epub` | Import and read EPUB e-books directly on-device, with metadata, TOC navigation, footnote popups, and cross-chapter bookmarks. |
 | `.html`, `.htm` | Read HTML. |
 | `.moyue`, `.zip` | Import Moyue document packages containing multiple documents and relative-path media assets (images, audio, video). |
@@ -83,23 +84,25 @@ Checksums for all APKs are provided in `SHA256SUMS.txt` attached to each release
 
 ## Where C++ Is Used
 
-Moyue includes a lightweight native C++ core library (`moyue_core`) **dedicated to accelerating streaming imports of `.zip` and `.moyue` packages**:
+Moyue includes a lightweight native C++ core library called via Dart FFI for compute- and I/O-intensive workloads:
 
-- **What it handles**: When importing large packages or archives with many attachments, a background Dart isolate calls into C++ via Dart FFI to stream-extract `STORE` and `DEFLATE` entries (using `zlib`) directly to staging files, performing **size-limit checks, CRC32, and SHA-256 hashing in a single pass** as chunks are written—eliminating extra post-write disk reads.
-- **What stays in Dart**: Package export, in-memory imports, EPUB reading, typography rendering, and RSS parsing remain in Dart/Flutter. Archive directory validation and staging filenames are still controlled strictly by Dart so untrusted paths inside archives are never passed to native file APIs.
-- **Automatic fallback**: For `BZIP2` entries, platforms without a bundled native library (such as Web, iOS, or macOS), or ABI mismatches, Moyue transparently falls back to the Dart implementation without affecting functionality.
+- **Streaming ZIP / `.moyue` import & multi-threaded export**: Powered by `zlib`. On import, a background Dart isolate stream-extracts `STORE` and `DEFLATE` entries to staging files while computing size limits, CRC32, and SHA-256 in a single pass (no post-write re-read). On export, entries are compressed in parallel batches (auto-scaled up to 4 threads) and written in original order with header backfill. Archive directory validation and staging filenames remain strictly controlled by Dart.
+- **Native HTML / EPUB parsing & chapter chunking**: Integrates offline-compiled Lexbor 3.0.0 to parse UTF-8 HTML/XHTML, prepare chunked sections for long HTML, read EPUB entries directly by central-directory offset without temp files, and clean EPUB chapters via `moyue_epub_prepare` to emit footnotes, bookmark anchors, and chunked cache payloads in one pass.
+- **Large TXT chunk indexing & range reads**: Builds byte-offset and UTF-16 code-unit indexes for continuous scrolling so large text files are read on demand without holding the entire file in memory.
+- **SHA-256 hashing & Ink Mode image quantization**: Native SHA-256 (`amosnier/sha-2`) powers image deduplication and `.moyue` manifest digest verification; Ink Mode 16-level forward grayscale quantization with Floyd–Steinberg error diffusion runs natively in C++.
+- **Fallback boundaries**: ZIP import/export (including `BZIP2`), SHA-256, HTML/EPUB parsing, and TXT chunking transparently fall back to Dart on platforms without a bundled native library (such as Web, iOS, or macOS) or ABI mismatch. Ink Mode image quantization has no Dart pixel fallback and surfaces a clear placeholder/error when the native library is unavailable.
 
-See [Moyue C++ Core Library](docs/moyue-core.md) for build steps, verification, and benchmark details.
+See [Moyue C++ Core Library](docs/moyue-core.md) (in Chinese) for build steps, API conventions, verification, and benchmark details.
 
 ## Platforms & Data
 
 | Platform | Support Status |
 | --- | --- |
-| Android | Primary development and release platform, with system file import and sharing. |
+| Android | Primary development and release platform, with system file import, sharing, and startup update checks. |
 | iOS, macOS, Windows, Linux | Project scaffolding is included in the repository; platform support is experimental. |
 | Web | Experimental build. Document contents and attachments are stored in memory and lost on page refresh. |
 
-On Android, documents, feed caches, and reading preferences are stored locally on-device, and external files are imported via the system picker or share sheet. Refreshing feeds, extracting article full text, and loading remote images will access the corresponding websites.
+On Android, documents, feed caches, and reading preferences are stored locally on-device with no analytics, ads, or cloud accounts. The built-in Network Policy page documents every online request, including update checks, RSS feeds and article extraction, remote images/audio/video, HTML WebView assets, and external links.
 
 ## Architecture
 
@@ -107,32 +110,32 @@ For developers, Moyue follows a layered **Flutter UI + Dart Services & Storage +
 
 ```mermaid
 flowchart TB
-    subgraph UI["Presentation · Flutter UI"]
+    subgraph UI["Presentation - Flutter UI"]
         App["App Shell & Navigation (lib/app/)"]
-        Features["Feature Pages (lib/features/) · Library / Reader / Editor / RSS / Settings"]
-        Widgets["Shared Widgets & Motion (lib/widgets/ · lib/core/) · Liquid Glass / Paper & Ink / Floating Media"]
+        Features["Feature Pages (lib/features/) - Library / Reader / Editor / RSS / Settings"]
+        Widgets["Shared Widgets & Motion (lib/widgets/ / lib/core/) - Liquid Glass / Paper & Ink / Left-Handed / Floating Media"]
         App --> Features
         Features --> Widgets
     end
 
-    subgraph Domain["Services · Dart Business Logic (lib/services/)"]
+    subgraph Domain["Services - Dart Business Logic (lib/services/)"]
         PkgSvc["Package Codec & Streaming I/O (package_stream / package_archive_codec)"]
-        ReaderSvc["Reading & Parsing · EPUB / TXT / HTML Preprocess / Local WebView Server / Long PNG Stitcher"]
+        ReaderSvc["Reading & Parsing - EPUB / TXT / HTML Preprocess & Chunk Cache / Local WebView Server / Long PNG Stitcher"]
         RssSvc["RSS Feed Refresh / Cache / Full-Text Extraction"]
         MediaBridge["Cross-Platform Media Abstraction (media3_player / media_kit)"]
-        SysBridge["System Integration · Share Import / IME Events / Image Compression / Dynamic Color"]
+        SysBridge["System Integration - Share Import / IME Events / Image Compression / Dynamic Color / Update Check"]
     end
 
-    subgraph Storage["Persistence · Local Storage & Index"]
-        SQLite[("SQLite Index (MoyueIndexDatabase) · Folders / Documents / Resources / Books / Feeds")]
-        FS[("Local Filesystem (StorageBackend / PackageFileStore) · Document Bodies & Deduplicated Blobs")]
+    subgraph Storage["Persistence - Local Storage & Index"]
+        SQLite[("SQLite Index (MoyueIndexDatabase) - Folders / Documents / Resources / Books / Chapter Cache / Feeds")]
+        FS[("Local Filesystem (StorageBackend / PackageFileStore) - Document Bodies & Deduplicated Blobs")]
     end
 
     subgraph Native["Native & Platform Layer"]
-        CppCore["C++ Core (native/moyue_core) · zlib Streaming Inflate + Inline CRC32 & SHA-256"]
-        DartFallback["Dart Fallback (archive) · BZIP2 / Platforms Without Native Lib"]
-        AndroidKt["Android Kotlin · Media3/ExoPlayer & Foreground Session / Keyboard Observer / WebP / Intents"]
-        DesktopMedia["Desktop & iOS Media · media_kit (Experimental)"]
+        CppCore["C++ Core (native/moyue_core) - zlib ZIP I/O & EPUB Direct Read / Lexbor HTML & EPUB Sections / TXT Index / SHA-256 / Ink Quantize"]
+        DartFallback["Dart Fallback (archive / html / crypto) - BZIP2 / Platforms Without Native Lib"]
+        AndroidKt["Android Kotlin - Media3/ExoPlayer & Foreground Session / Keyboard Observer / WebP / Intents"]
+        DesktopMedia["Desktop & iOS Media - media_kit (Experimental)"]
     end
 
     Features --> PkgSvc
@@ -148,16 +151,19 @@ flowchart TB
     RssSvc --> SQLite
     RssSvc --> FS
 
-    PkgSvc -- "Background Isolate · Dart FFI (lib/native/)" --> CppCore
+    PkgSvc -- "Background Isolate / Dart FFI (lib/native/)" --> CppCore
+    ReaderSvc -- "Dart FFI (lib/native/)" --> CppCore
+    Widgets -- "Background Isolate / Dart FFI" --> CppCore
     PkgSvc -. "BZIP2 / Fallback" .-> DartFallback
+    ReaderSvc -. "Fallback" .-> DartFallback
     MediaBridge -- "MethodChannel / EventChannel (Android)" --> AndroidKt
     SysBridge -- "MethodChannel (Android)" --> AndroidKt
     MediaBridge -. "Non-Android" .-> DesktopMedia
 ```
 
-- **Flutter UI & Core**: `lib/app/`, `lib/features/`, `lib/widgets/`, and `lib/core/` handle typography, Liquid Glass controls, Paper/Ink themes, and chunked reading views.
-- **Dart Services & Persistence**: `lib/services/` coordinates business logic, storing metadata indexes (folders, documents, books, feeds) in SQLite (`MoyueIndexDatabase`) and document contents/assets in a content-addressed `blobs/` pool on disk.
-- **C++ FFI Core**: `lib/native/` binds the shared library built from `native/moyue_core/`, keeping a narrow native boundary focused strictly on I/O- and CPU-heavy streaming `.zip`/`.moyue` extraction and digest verification.
+- **Flutter UI & Core**: `lib/app/`, `lib/features/`, `lib/widgets/`, and `lib/core/` handle typography, Liquid Glass controls, Paper/Ink themes, Left-Handed Mode layouts, and chunked viewport rendering.
+- **Dart Services & Persistence**: `lib/services/` coordinates business logic, storing metadata indexes (folders, documents, books, chapter caches, feeds) in SQLite (`MoyueIndexDatabase`) and document contents/assets in a content-addressed `blobs/` pool on disk.
+- **C++ FFI Core**: `lib/native/` binds the shared library built from `native/moyue_core/`, handling streaming `.zip`/`.moyue` import and multi-threaded export, SHA-256 hashing, native 16-level Ink Mode image quantization, Lexbor HTML/EPUB parsing and chapter preprocessing, and large TXT chunk indexing.
 - **Android Platform Bridge**: `android/app/src/main/kotlin/` exposes Media3/ExoPlayer playback with foreground media sessions, frame-synced IME keyboard animations, native WebP image compression, incoming file intents, and Material You dynamic color via platform channels.
 
 ## Local Development
