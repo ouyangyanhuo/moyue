@@ -2,16 +2,22 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/models/book_models.dart';
+import 'package:moyue_application/native/html.dart';
+import 'package:moyue_application/native/html_sections.dart';
+import 'package:moyue_application/services/book/epub_reader_engine.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
 import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/package_stores.dart';
+import 'support/reader_samples.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late DocumentPackageService service;
+  late Directory root;
   late String id;
 
   setUpAll(() {
@@ -19,7 +25,7 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
   setUp(() async {
-    final root = await Directory.systemTemp.createTemp('moyue-reader-cache-');
+    root = await Directory.systemTemp.createTemp('moyue-reader-cache-');
     addTearDown(() => root.delete(recursive: true));
     service = DocumentPackageService(store: MemoryPackageStore(root));
     addTearDown(service.close);
@@ -61,6 +67,43 @@ void main() {
     await cache.flush();
     await service.clearBookCaches();
     expect(await db.readReaderCache(id, 'D'), isNull);
+  });
+
+  test('EPUB 清空内存后从磁盘恢复分块、脚注和书签，无需重新打开文件', () async {
+    final bytes = sampleEpub(paragraphs: 80);
+    final document = await service.importFile('test.epub', bytes);
+    final book = (await service.loadBookIndex(document))!;
+    final file = await File('${root.path}/test.epub').writeAsBytes(bytes);
+    final cache = service.readerCache;
+
+    Future<BookChapterContent> read() async {
+      final engine = EpubReaderEngine.openLocalEpub(
+        book,
+        file.path,
+        cache: cache,
+      );
+      try {
+        return await engine.loadChapter(0);
+      } finally {
+        engine.dispose();
+      }
+    }
+
+    final original = await read();
+    await cache.flush();
+    cache.clearMemory();
+    await file.delete();
+    final restored = await read();
+    if (nativeHtmlAvailable) {
+      final sections = restored.epubSections as HtmlSections;
+      expect(sections.bytes, (original.epubSections as HtmlSections).bytes);
+    }
+    expect(restored.epubSections.last, original.epubSections.last);
+    expect(restored.epubAnchorSections, original.epubAnchorSections);
+    expect(restored.epubPositionIds, original.epubPositionIds);
+    expect(restored.footnotes['fn1']!.text, '脚注内容');
+    expect(restored.charCount, original.charCount);
+    expect(restored.title, original.title);
   });
 
   test('长文的分块和锚点可以从磁盘恢复', () async {

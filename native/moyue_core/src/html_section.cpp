@@ -97,7 +97,7 @@ namespace html
     }
 
     /** @brief 限定普通排版属性，跨段样式、脚注和交互标记留给完整 DOM。 */
-    bool plainAttributes(lxb_dom_node_t* node, bool epub, bool top)
+    bool plainAttributes(lxb_dom_node_t* node, bool top)
     {
         /* 内嵌锚点需要独立定位，保留完整 DOM 处理其层级。 */
         for (auto* attr = lxb_dom_interface_element(node)->first_attr; attr; attr = attr->next)
@@ -106,12 +106,6 @@ namespace html
             {
                 case LXB_DOM_ATTR_ID:
                     if (!top)
-                    {
-                        return false;
-                    }
-                    break;
-                case LXB_DOM_ATTR_CLASS:
-                    if (!epub)
                     {
                         return false;
                     }
@@ -163,7 +157,7 @@ namespace html
                 part.plain = false;
                 return LEXBOR_ACTION_STOP;
         }
-        if (!plainAttributes(node, false, false))
+        if (!plainAttributes(node, false))
         {
             part.plain = false;
             return LEXBOR_ACTION_STOP;
@@ -204,22 +198,17 @@ namespace html
         return LXB_STATUS_OK;
     }
 
-    /** @brief 标题保留原链接，EPUB 只给缺少 id 的阅读段落补连续编号。 */
-    void markParagraph(const Paragraph& part, bool epub, unsigned& nextId, std::string& anchors)
+    /** @brief 保留原标题链接，并为阅读器目录生成连续编号。 */
+    void markParagraph(const Paragraph& part, unsigned& nextId, std::string& anchors)
     {
         auto* node = part.node;
         auto id = part.id;
-        if (epub && id.empty())
-        {
-            id = "moyue-reading-block-" + std::to_string(nextId++);
-            setId(node, id);
-        }
         if (!id.empty())
         {
             writeNumber(anchors, id.size());
             anchors += id;
         }
-        if (!epub && node->local_name != LXB_TAG_P)
+        if (node->local_name != LXB_TAG_P)
         {
             /* 原标题 id 下移到首个 span，使站内链接和生成的目录同时有效。 */
             if (!id.empty())
@@ -264,6 +253,11 @@ namespace html
                     }
                     continue;
                 }
+                /* 注释不影响 EPUB 的正文层级。 */
+                if (epub && node->type == LXB_DOM_NODE_TYPE_COMMENT)
+                {
+                    continue;
+                }
                 const auto tag = node->local_name;
                 const bool container = tag == LXB_TAG_MAIN || tag == LXB_TAG_ARTICLE ||
                                        (epub && (tag == LXB_TAG_DIV || tag == LXB_TAG_SECTION));
@@ -275,7 +269,11 @@ namespace html
             }
             if (!child || !epub)
             {
-                return child ? child : root;
+                if (child)
+                {
+                    return child;
+                }
+                return root;
             }
             root = child;
         }
@@ -286,20 +284,19 @@ namespace html
  * @brief 先检查全文能否独立分块，通过后再写入定位标记，避免改变复杂文档。
  * @param out 分块数据。每块依次存储长度、可见字符数、图片数、段数、锚点和正文。
  * @param doc 已解析的 Lexbor 文档。
- * @param epub EPUB 使用书签标记，普通 HTML 使用目录标记。
  * @return 成功写入分块返回 true，否则由调用方输出原始节点流。
  */
-bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, bool epub)
+bool writeHtmlSections(std::string& out, lxb_html_document_t* doc)
 {
     using namespace html;
     auto* body = lxb_dom_interface_node(doc->body);
-    if (!body || (!epub && lxb_dom_interface_element(body)->first_attr))
+    if (!body || lxb_dom_interface_element(body)->first_attr)
     {
         return false;
     }
 
-    /* EPUB 原本就丢弃书籍样式，普通 HTML 需保留样式级联。 */
-    if (!epub && doc->head)
+    /* 外部样式和脚本需要保留完整文档。 */
+    if (doc->head)
     {
         for (auto* node = lxb_dom_interface_node(doc->head)->first_child; node; node = node->next)
         {
@@ -311,7 +308,7 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, bool epub)
         }
     }
 
-    auto* root = flowRoot(body, epub);
+    auto* root = flowRoot(body, false);
     std::vector<Paragraph> parts;
     std::unordered_set<std::string> ids;
     /* 直接文本、表格、脚注和复杂容器需要由 Dart 保留整体布局。 */
@@ -332,13 +329,12 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, bool epub)
         {
             return false;
         }
-        if (!plainAttributes(node, epub, true))
+        if (!plainAttributes(node, true))
         {
             return false;
         }
         lxb_dom_node_simple_walk(node, inspectInline, &part);
-        /* EPUB 插图须先解析相对路径，空段落不参与原有书签编号。 */
-        if (!part.plain || (epub && (part.images || !part.visible)))
+        if (!part.plain)
         {
             return false;
         }
@@ -353,7 +349,7 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, bool epub)
     }
 
     /* 与原阅读器保持相同的长文门槛。 */
-    if (parts.size() < 18 || (!epub && parts.size() < 36))
+    if (parts.size() < 36)
     {
         return false;
     }
@@ -368,8 +364,8 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, bool epub)
         std::string anchors;
         size_t end = start;
 
-        /* 普通 HTML 保留原有语义容器，EPUB 只渲染正文。 */
-        if (!epub && root != body)
+        /* 为每个独立渲染块补回原有语义容器。 */
+        if (root != body)
         {
             lxb_html_serialize_cb(root, appendHtml, &markup);
         }
@@ -379,19 +375,19 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, bool epub)
         {
             const auto& part = parts[end++];
             auto* node = part.node;
-            markParagraph(part, epub, nextId, anchors);
+            markParagraph(part, nextId, anchors);
             lxb_html_serialize_tree_cb(node, appendHtml, &markup);
             length += part.length;
             visible += part.visible;
             images += part.images;
-            if (!epub && (node->local_name != LXB_TAG_P ||
-                (end < parts.size() && parts[end].node->local_name != LXB_TAG_P)))
+            if (node->local_name != LXB_TAG_P ||
+                (end < parts.size() && parts[end].node->local_name != LXB_TAG_P))
             {
                 break;
             }
         } while (end < parts.size() && end - start < 12 && length < 4500);
 
-        if (!epub && root != body)
+        if (root != body)
         {
             markup += root->local_name == LXB_TAG_MAIN ? "</main>" : "</article>";
         }

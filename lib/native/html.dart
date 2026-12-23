@@ -9,28 +9,26 @@ import 'src/html_stub.dart' if (dart.library.ffi) 'src/html_ffi.dart' as native;
 
 bool get nativeHtmlAvailable => native.nativeHtmlAvailable;
 
-/// 保留 Dart DOM，CSS 级联、脚注和排版沿用阅读器原有规则。
-dom.Document parseReaderHtml(String html, {Set<dom.Element>? blocks}) {
+/// 目录和 CSS 级联需要完整 DOM。
+dom.Document parseReaderHtml(String html) {
   if (!nativeHtmlAvailable) return parser.parse(html);
-  return native.parse(utf8.encode(html), blocks).document!;
+  return native.parse(utf8.encode(html)).document!;
 }
 
 /// 长文优先使用原生索引。复杂排版直接使用同一次解析返回的 DOM。
 ({dom.Document? document, HtmlSections? sections}) prepareReaderHtml(
-  String html, {
-  Set<dom.Element>? epubBlocks,
-}) {
+  String html,
+) {
   if (!nativeHtmlAvailable) {
     return (document: parser.parse(html), sections: null);
   }
-  return native.parse(utf8.encode(html), epubBlocks, prepare: true);
+  return native.parse(utf8.encode(html), prepare: true);
 }
 
-/// 直接传递解压后的 XHTML。复杂布局复用本次解析产生的节点流。
+/// 直接传递解压后的 XHTML，原生端同时处理分块与整章排版。
 ({dom.Document? document, HtmlSections? sections}) prepareEpubHtml(
   Uint8List bytes,
   String baseDir,
-  Set<dom.Element>? blocks,
 ) {
   if (!nativeHtmlAvailable) {
     return (
@@ -45,5 +43,5 @@ dom.Document parseReaderHtml(String html, {Set<dom.Element>? blocks}) {
       bytes[2] == 0xbf) {
     bytes = Uint8List.sublistView(bytes, 3);
   }
-  return native.parse(bytes, blocks, baseDir: baseDir);
+  return native.parse(bytes, baseDir: baseDir);
 }

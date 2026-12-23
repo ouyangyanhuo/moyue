@@ -8,9 +8,9 @@
 char htmlElementKind(const lxb_dom_node_t* node);
 
 /** 按阅读顺序写入分块索引和正文，复杂文档保留原 DOM 交给 Dart 处理。 */
-bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, bool epub);
+bool writeHtmlSections(std::string& out, lxb_html_document_t* doc);
 
-/** @brief 生成 EPUB 章节，遇到复杂布局时保留未修改的 DOM。 */
+/** @brief 生成 EPUB 章节，不能安全拆分的正文按整章输出。 */
 bool writeEpubSections(std::string& out, lxb_html_document_t* doc, const char* baseDir);
 
 /* 两种阅读器共用的正文计数、容器识别和分块编码。 */

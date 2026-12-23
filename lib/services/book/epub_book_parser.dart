@@ -8,6 +8,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/native/html.dart';
+import 'package:moyue_application/native/html_sections.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
@@ -663,6 +664,38 @@ BookChapterContent sanitizeEpubChapter({
   chapterHref: chapterHref,
 );
 
+/// 首次解析和磁盘命中共用同一份分块索引，短章仍按整章渲染。
+BookChapterContent epubChapterFromSections(
+  HtmlSections indexed, {
+  required int chapterIndex,
+  required String title,
+  required String baseDir,
+}) {
+  return BookChapterContent(
+    chapterIndex: chapterIndex,
+    title: title,
+    charCount: indexed.charCount,
+    html: indexed.length == 1 ? indexed.first : null,
+    epubSections: indexed.length == 1 ? const [] : indexed,
+    epubAnchorSections: indexed.anchors,
+    epubPositionIds: indexed.positionIds,
+    footnotes: {
+      for (final entry in indexed.notes.entries)
+        entry.key: BookFootnote(
+          id: entry.key,
+          label: entry.value.label,
+          text: entry.value.text,
+        ),
+    },
+    baseDir: baseDir,
+  );
+}
+
+String epubChapterDirectory(String href) {
+  final directory = p.posix.dirname(href);
+  return directory == '.' ? '' : directory;
+}
+
 /// 阅读器直接使用解压后的章节字节，避免在 Dart 和 Lexbor 之间反复转码。
 BookChapterContent prepareEpubChapter({
   required int chapterIndex,
@@ -670,32 +703,19 @@ BookChapterContent prepareEpubChapter({
   required Uint8List bytes,
   required String chapterHref,
 }) {
-  final baseDir = p.posix.dirname(chapterHref) == '.'
-      ? ''
-      : p.posix.dirname(chapterHref);
-  final blocks = nativeHtmlAvailable ? <html_dom.Element>{} : null;
-  final parsed = prepareEpubHtml(bytes, baseDir, blocks);
+  final baseDir = epubChapterDirectory(chapterHref);
+  final parsed = prepareEpubHtml(bytes, baseDir);
   final indexed = parsed.sections;
   if (indexed != null) {
-    return BookChapterContent(
+    return epubChapterFromSections(
+      indexed,
       chapterIndex: chapterIndex,
       title: title,
-      charCount: indexed.charCount,
-      html: indexed.length == 1 ? indexed.first : null,
-      epubSections: indexed.length == 1 ? const [] : indexed,
-      epubAnchorSections: indexed.anchors,
-      epubPositionIds: indexed.positionIds,
-      footnotes: {
-        for (final entry in indexed.notes.entries)
-          entry.key: BookFootnote(
-            id: entry.key,
-            label: entry.value.label,
-            text: entry.value.text,
-          ),
-      },
       baseDir: baseDir,
     );
   }
+
+  // Web 和未提供 EPUB 专用接口的旧版库仍使用 DOM。
   final body = parsed.document!.body;
   if (body == null) {
     return BookChapterContent(
@@ -825,7 +845,7 @@ BookChapterContent prepareEpubChapter({
       el.attributes['style'] = cleaned;
     }
   }
-  final positionIds = _markEpubReadingBlocks(body, blocks);
+  final positionIds = _markEpubReadingBlocks(body);
   final sections = _epubSections(body);
   return BookChapterContent(
     chapterIndex: chapterIndex,
@@ -907,10 +927,7 @@ BookChapterContent prepareEpubChapter({
   return (html: html, anchors: anchors);
 }
 
-Set<String> _markEpubReadingBlocks(
-  html_dom.Element body,
-  Set<html_dom.Element>? blocks,
-) {
+Set<String> _markEpubReadingBlocks(html_dom.Element body) {
   const selector =
       'p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,pre,figcaption,'
       'td,th,div,section,article,img';
@@ -933,12 +950,7 @@ Set<String> _markEpubReadingBlocks(
 
   final mixed = <html_dom.Element>[];
   // 清洗后重新按文档顺序筛选，排除已移除的脚注，计入 SVG 转换出的新图片。
-  final candidates = blocks == null
-      ? body.querySelectorAll(selector)
-      : body
-            .querySelectorAll('*')
-            .where((e) => blocks.contains(e) || e.localName == 'img');
-  for (final element in candidates) {
+  for (final element in body.querySelectorAll(selector)) {
     final hasChildren = element.children.isNotEmpty;
     if (hasChildren &&
         element.localName == 'p' &&

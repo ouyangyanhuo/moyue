@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/native/epub.dart';
+import 'package:moyue_application/native/html_sections.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
@@ -96,9 +97,19 @@ class EpubReaderSource {
     if (_cache == null || _book?.contentHash == null) return prepare();
     return _cache.load(
       id: _book!.documentId,
-      signature: 'epub:3:${_book.contentHash}:$index:${item.href}',
+      signature: 'epub:4:${_book.contentHash}:$index:${item.href}',
       prepare: prepare,
-      encode: (chapter) => chapter.toCache(),
+      encode: (chapter) {
+        final sections = chapter.epubSections;
+        if (sections is HtmlSections) return sections.bytes;
+        return chapter.toCache();
+      },
+      decodeBytes: (bytes) => epubChapterFromSections(
+        HtmlSections(bytes),
+        chapterIndex: index,
+        title: item.title,
+        baseDir: epubChapterDirectory(item.href ?? ''),
+      ),
       characters: (chapter) =>
           chapter.htmlLength +
           chapter.footnotes.values.fold<int>(

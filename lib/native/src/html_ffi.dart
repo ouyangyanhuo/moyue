@@ -43,8 +43,7 @@ final _free = coreLibrary!
     >('moyue_html_free');
 
 ({dom.Document? document, HtmlSections? sections}) parse(
-  Uint8List bytes,
-  Set<dom.Element>? blocks, {
+  Uint8List bytes, {
   bool prepare = false,
   String? baseDir,
 }) => using((arena) {
@@ -56,7 +55,7 @@ final _free = coreLibrary!
     final directory = baseDir.toNativeUtf8(allocator: arena);
     size = _prepareEpub(input, bytes.length, directory, output);
   } else if (prepare && _canPrepare) {
-    size = _prepare(input, bytes.length, blocks == null ? 0 : 1, output);
+    size = _prepare(input, bytes.length, 0, output);
   } else {
     size = _parse(input, bytes.length, output);
   }
@@ -71,14 +70,14 @@ final _free = coreLibrary!
         sections: HtmlSections(Uint8List.fromList(result)),
       );
     }
-    return (document: _document(result, blocks), sections: null);
+    return (document: _document(result), sections: null);
   } finally {
     _free(output.value);
   }
 });
 
 /// 整份文档只跨一次 FFI 边界。节点按前序排列，斜杠回到父节点。
-dom.Document _document(Uint8List bytes, Set<dom.Element>? blocks) {
+dom.Document _document(Uint8List bytes) {
   final data = ByteData.sublistView(bytes);
   var offset = 0;
   String field() {
@@ -112,7 +111,6 @@ dom.Document _document(Uint8List bytes, Set<dom.Element>? blocks) {
           'M' => doc.createElementNS('http://www.w3.org/1998/Math/MathML', tag),
           _ => dom.Element.tag(tag),
         };
-        if (kind == 'B') blocks?.add(element);
         for (var name = field(); name.isNotEmpty; name = field()) {
           element.attributes[name] = field();
         }

@@ -138,12 +138,11 @@ namespace
  * @param size 输入的字节数。
  * @param result 返回的节点数据，由 moyue_html_free 释放。
  * @param prepare 阅读器请求分块。目录和样式表分析始终使用完整 DOM。
- * @param epub 是否按 EPUB 规则生成定位标记。
  * @param baseDir 提供章节目录时启用 EPUB 专用清洗。
  * @return 节点数据的字节数，解析失败返回 0。
  */
 static size_t parseHtml(const uint8_t* data, size_t size, uint8_t** result,
-                        bool prepare, bool epub, const char* baseDir = nullptr)
+                        bool prepare, const char* baseDir = nullptr)
 {
     auto* doc = lxb_html_document_create();
     if (!doc)
@@ -164,7 +163,7 @@ static size_t parseHtml(const uint8_t* data, size_t size, uint8_t** result,
         }
         else if (prepare)
         {
-            ready = writeHtmlSections(out, doc, epub);
+            ready = writeHtmlSections(out, doc);
         }
         /* 不支持的排版保留原文档，Dart 无需再解析一次 XHTML。 */
         if (!ready)
@@ -191,19 +190,20 @@ static size_t parseHtml(const uint8_t* data, size_t size, uint8_t** result,
 /** @brief 保持原有完整 DOM 接口供目录解析等调用方使用。 */
 size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** result)
 {
-    return parseHtml(data, size, result, false, false);
+    return parseHtml(data, size, result, false);
 }
 
 /** @brief 阅读器入口，优先输出可以逐块读取的正文。 */
 size_t moyue_html_prepare(const uint8_t* data, size_t size, uint8_t epub, uint8_t** result)
 {
-    return parseHtml(data, size, result, true, epub != 0);
+    /* 旧版 EPUB 调用方只认识节点流和 R 分块，继续返回其可读取的节点流。 */
+    return parseHtml(data, size, result, epub == 0);
 }
 
 /** @brief 使用书内目录解析插图，复用 HTML 文档的解析与内存管理。 */
 size_t moyue_epub_prepare(const uint8_t* data, size_t size, const char* baseDir, uint8_t** result)
 {
-    return parseHtml(data, size, result, true, true, baseDir);
+    return parseHtml(data, size, result, true, baseDir);
 }
 
 /**

@@ -114,7 +114,7 @@ MOYUE_API size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** re
  * @brief 将普通长文编为可独立读取的 HTML 块，复杂文档返回完整节点流。
  * @param data UTF-8 正文。
  * @param size 输入字节数。
- * @param epub 非零表示需要 EPUB 阅读位置标记。
+ * @param epub 保留旧版接口，非零时返回节点流。新章节使用 moyue_epub_prepare。
  * @param result 首字节 R 表示分块，其余沿用 moyue_html_parse 格式。
  * @return 结果字节数，调用方通过 moyue_html_free 释放结果。
  */
@@ -126,7 +126,7 @@ MOYUE_API size_t moyue_html_prepare(const uint8_t* data, size_t size, uint8_t ep
  * @param data 解压后的 XHTML 原始字节。
  * @param size 输入字节数。
  * @param baseDir 章节在书内的目录，根目录传空字符串。
- * @param result 返回章节数据或复杂排版的节点流，由 moyue_html_free 释放。
+ * @param result 返回 P 格式章节数据，无正文时返回节点流，由 moyue_html_free 释放。
  * @return 输出字节数，解析失败返回 0。
  */
 MOYUE_API size_t moyue_epub_prepare(const uint8_t* data, size_t size, const char* baseDir,

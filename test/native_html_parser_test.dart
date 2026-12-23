@@ -140,7 +140,7 @@ void main() {
         '<body><div><svg><image xlink:href="../Images/cover.jpg"/>'
         '</svg></div></body>';
     if (nativeHtmlAvailable) {
-      final result = prepareEpubHtml(utf8.encode(xhtml), 'OPS/Text', null);
+      final result = prepareEpubHtml(utf8.encode(xhtml), 'OPS/Text');
       expect(result.sections, hasLength(1));
     }
     final chapter = sanitizeEpubChapter(
@@ -156,12 +156,14 @@ void main() {
     expect(chapter.charCount, 0);
   });
 
-  test('复杂 EPUB 表格沿用未改写的节点流，图片路径只解析一次', () {
+  test('EPUB 短章表格整章保留，图片路径只解析一次', () {
     const xhtml =
         '<body><p><img src="a.png"></p>'
         '<table><tr><td id="cell">值</td></tr></table></body>';
-    final result = prepareEpubHtml(utf8.encode(xhtml), 'Text', null);
-    expect(result.document!.querySelector('img')!.attributes['src'], 'a.png');
+    if (nativeHtmlAvailable) {
+      final result = prepareEpubHtml(utf8.encode(xhtml), 'Text');
+      expect(result.sections, hasLength(1));
+    }
     final chapter = sanitizeEpubChapter(
       chapterIndex: 0,
       title: '表格',
@@ -170,6 +172,82 @@ void main() {
     );
     expect(chapter.html, contains('src="Text/a.png"'));
     expect(chapter.epubPositionIds, contains('cell'));
+  });
+
+  test('EPUB 表格、列表、图注和引用不在容器内截断，只给叶子块分配书签', () {
+    final chapter = sanitizeEpubChapter(
+      chapterIndex: 0,
+      title: '嵌套排版',
+      chapterHref: 'OPS/Text/book.xhtml',
+      rawXhtml:
+          '<body><main><article><section>${'<p>前文</p>' * 11}'
+          '<table id="table"><tr><th id="head">标题</th>'
+          '<td id="cell"><p id="long">${'中文📖' * 1200}</p></td></tr></table>'
+          '<ul id="list"><li id="parent">外层<ol><li id="child">内层</li></ol></li></ul>'
+          '<blockquote id="quote"><p id="quoted">引文</p></blockquote>'
+          '<figure><img id="img" src="../pic.png"><figcaption id="cap">图注</figcaption></figure>'
+          '<dl><dt id="term">术语</dt><dd id="def">释义</dd></dl>'
+          '<pre id="code">  a &lt; b</pre><p>尾</p></section></article></main></body>',
+    );
+    final parts = chapter.epubSections;
+    if (nativeHtmlAvailable) expect(parts, isA<HtmlSections>());
+    expect(parts, hasLength(2));
+    expect(parts.first, endsWith('</table>'));
+    expect(parts.last, startsWith('<ul id="list">'));
+    expect(parts.last, contains('src="OPS/pic.png"'));
+    expect(parts.last, contains('  a &lt; b'));
+    expect(chapter.epubAnchorSections['cell'], 0);
+    expect(chapter.epubAnchorSections['parent'], 1);
+    expect(chapter.epubPositionIds.skip(11), [
+      'head',
+      'long',
+      'child',
+      'quoted',
+      'img',
+      'cap',
+      'term',
+      'def',
+      'code',
+      'moyue-reading-block-11',
+    ]);
+  });
+
+  test('EPUB 段间不换行空格计入进度，但不创建单独的阅读块', () {
+    final chapter = sanitizeEpubChapter(
+      chapterIndex: 0,
+      title: '空格',
+      chapterHref: 'a.xhtml',
+      rawXhtml: '<body>${'<p>甲</p>&nbsp;' * 24}</body>',
+    );
+    expect(chapter.charCount, 48);
+    expect(chapter.epubSections, hasLength(2));
+    expect(chapter.epubPositionIds, hasLength(24));
+  });
+
+  test('EPUB 保留混排文字与带样式容器，纯行内正文也可恢复定位', () {
+    for (final body in [
+      '开头${'<p>正文</p>' * 25}结尾',
+      '<div class="page">开头${'<p>正文</p>' * 25}结尾</div>',
+      '开头<span>正文</span>结尾',
+    ]) {
+      final chapter = sanitizeEpubChapter(
+        chapterIndex: 0,
+        title: '混排',
+        chapterHref: 'a.xhtml',
+        rawXhtml: '<body>$body</body>',
+      );
+      expect(chapter.epubSections, isEmpty);
+      expect(chapter.html, contains('开头'));
+      expect(chapter.html, contains('结尾'));
+      expect(chapter.epubPositionIds.first, 'moyue-reading-block-0');
+      if (body.contains('class')) {
+        expect(chapter.html, contains('class="page"'));
+      }
+      if (body.contains('span')) {
+        expect(chapter.html, startsWith('<div id="moyue-reading-block-0">'));
+        expect(chapter.charCount, 6);
+      }
+    }
   });
 
   test('复杂 HTML 保留完整 DOM，不提前改写已经扫描到的标题', () {

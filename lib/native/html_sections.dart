@@ -12,7 +12,7 @@ typedef HtmlSection = ({
 
 /// 列表下标与锚点索引一致，供 EPUB 的 SliverList 按需读取。
 class HtmlSections extends ListBase<String> {
-  HtmlSections(Uint8List bytes) : byteLength = bytes.length {
+  HtmlSections(this.bytes) {
     final data = ByteData.sublistView(bytes);
     var offset = 1; // R 为通用分块，P 额外携带 EPUB 脚注和书签。
     int number() {
@@ -67,7 +67,10 @@ class HtmlSections extends ListBase<String> {
   final notes = <String, ({String label, String text})>{};
   final positionIds = <String>{};
   final anchors = <String, int>{};
-  final int byteLength;
+
+  /// 持久化时直接写入原生结果，避免遍历列表并解码全部正文。
+  final Uint8List bytes;
+  int get byteLength => bytes.length;
   int charCount = 0;
 
   @override

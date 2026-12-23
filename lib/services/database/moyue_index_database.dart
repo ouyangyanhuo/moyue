@@ -349,13 +349,14 @@ class MoyueIndexDatabase {
     ''');
   }
 
-  Future<String?> readReaderCache(String id, String key) async {
+  /// 同一列可以保存 JSON 文本或原生 EPUB 分块的 SQLite BLOB。
+  Future<Object?> readReaderCache(String id, String key) async {
     final db = await _db;
     final rows = await db.rawQuery(
       'SELECT payload FROM reader_cache WHERE document_id = ? AND signature = ?',
       [id, key],
     );
-    return rows.singleOrNull?['payload'] as String?;
+    return rows.singleOrNull?['payload'];
   }
 
   Future<void> touchReaderCache(String id, String key) async {
@@ -368,7 +369,7 @@ class MoyueIndexDatabase {
   Future<void> writeReaderCache(
     String id,
     String key,
-    String payload,
+    Object payload,
     int limit,
   ) async {
     final db = await _db;

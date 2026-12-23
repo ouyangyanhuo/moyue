@@ -410,64 +410,11 @@ namespace
         return LEXBOR_ACTION_OK;
     }
 
-    /** @brief 检查段落边界，复杂布局必须在修改文档前交给原有 DOM 流程。 */
-    bool collectElements(Node* root, std::vector<Node*>& elements)
-    {
-        for (auto* node = root->first_child; node; node = node->next)
-        {
-            /* 根节点下的直接文本不能随段间换行一起丢弃。 */
-            if (node->type == LXB_DOM_NODE_TYPE_TEXT)
-            {
-                const auto& text = lxb_dom_interface_character_data(node)->data;
-                if (!trim({reinterpret_cast<const char*>(text.data), text.length}).empty())
-                {
-                    return false;
-                }
-                continue;
-            }
-            if (node->type != LXB_DOM_NODE_TYPE_ELEMENT)
-            {
-                continue;
-            }
-            const auto tag = node->local_name;
-            const bool heading = tag >= LXB_TAG_H1 && tag <= LXB_TAG_H6;
-            if (!heading && tag != LXB_TAG_P && tag != LXB_TAG_IMG && tag != LXB_TAG_HR &&
-                tag != LXB_TAG_DIV && tag != LXB_TAG_FIGURE && tag != LXB_TAG_SVG &&
-                tag != LXB_TAG_ASIDE && tag != LXB_TAG_SCRIPT && tag != LXB_TAG_STYLE &&
-                tag != LXB_TAG_LINK)
-            {
-                return false;
-            }
-
-            const size_t start = elements.size();
-            elements.push_back(node);
-            lxb_dom_node_simple_walk(node, collect, &elements);
-            /* 独立脚注会整段移除，其内部允许使用列表和段落。 */
-            if (tag == LXB_TAG_ASIDE && !attribute(node, "id").empty() &&
-                lower(attribute(node, "epub:type")).find("footnote") != View::npos)
-            {
-                continue;
-            }
-
-            /* 正文只接受行内内容和插图，不能遗漏嵌套块的独立定位。 */
-            for (size_t i = start; i < elements.size(); ++i)
-            {
-                auto* child = elements[i];
-                const auto name = child->local_name;
-                if ((child != node && htmlElementKind(child) == 'B' && name != LXB_TAG_IMG) ||
-                    name == LXB_TAG_TABLE || name == LXB_TAG_MATH ||
-                    (name == LXB_TAG_SVG && svgSource(child).empty()))
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
     /** @brief 排版空格也可能计入字数，但全为空白的段落不应新增书签。 */
-    bool hasReadingText(View text)
+    bool hasReadingText(Node* node)
     {
+        const auto& data = lxb_dom_interface_character_data(node)->data;
+        View text(reinterpret_cast<const char*>(data.data), data.length);
         /* ASCII 之外的空白按 UTF-8 整个字符匹配，不能按字节逐个删除。 */
         constexpr View spaces = u8"\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
                                 u8"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
@@ -493,80 +440,121 @@ namespace
         return false;
     }
 
-    /* 每段保留原节点和锚点，生成书签后才序列化。 */
-    struct Part
+    /* 只记录尚未闭合的阅读块，嵌套深度由文档决定。 */
+    struct Block
     {
-        Node* node;                  /* 段落、标题或整张插图。 */
-        std::vector<Node*> anchors;  /* 文档顺序的锚点及待编号图片。 */
-        uint32_t length = 0;         /* 含空白的文本长度。 */
-        uint32_t visible = 0;        /* 用于进度的字符数。 */
-        uint32_t images = 0;         /* 图片数，包含脚注图标。 */
-        bool hasText = false;        /* 空白占位段不参与定位。 */
+        Node* node;              /* 当前段落、列表项、单元格或插图。 */
+        bool hasChild = false;   /* 子块已有自己的定位，外层不重复编号。 */
+        bool hasText = false;    /* 空白占位段不占用书签。 */
+        bool hasImage = false;   /* 含图文字段沿用旧版的延后编号顺序。 */
     };
 
-    /** @brief 在清洗后的段落中统计文字、图片并保留行内锚点。 */
-    lexbor_action_t inspect(Node* node, void* context)
+    /** @brief 退出阅读块时决定书签归属，子块的图文状态同步给外层。 */
+    void finishBlock(std::vector<Block>& stack, std::vector<Node*>& positions,
+                     std::vector<Node*>& mixed)
     {
-        auto& part = *static_cast<Part*>(context);
-        if (node->type == LXB_DOM_NODE_TYPE_TEXT)
+        const auto block = stack.back();
+        stack.pop_back();
+        auto* node = block.node;
+        /* 插图可独立定位，普通文字只标记最内层块。 */
+        const bool image = node->local_name == LXB_TAG_IMG;
+        if (image || (block.hasText && !block.hasChild))
         {
-            const auto& text = lxb_dom_interface_character_data(node)->data;
-            html::countText(text, part.length, part.visible);
-            if (!part.hasText)
-            {
-                part.hasText = hasReadingText({reinterpret_cast<const char*>(text.data), text.length});
-            }
+            positions.push_back(node);
         }
-        else if (node->type == LXB_DOM_NODE_TYPE_ELEMENT)
+        else if (node->local_name == LXB_TAG_P && block.hasText && block.hasImage)
         {
-            /* 段首可能是空段落，已有 id 仍用于链接跳转。 */
-            const bool image = node->local_name == LXB_TAG_IMG;
-            if (image || node == part.node || !attribute(node, "id").empty())
-            {
-                part.anchors.push_back(node);
-            }
-            part.images += image;
+            mixed.push_back(node);
         }
-        return LEXBOR_ACTION_OK;
+
+        /* 段落内的图片和文字可能隔着多层行内标签。 */
+        if (!stack.empty())
+        {
+            stack.back().hasImage |= image || block.hasImage;
+            stack.back().hasText |= block.hasText;
+        }
     }
 
     /**
-     * @brief 优先保留书内编号，避免生成的书签与后文锚点重名。
-     * @param parts 已移除脚注的正文。
-     * @return 按书签分配顺序排列的位置编号。
+     * @brief 按文档顺序筛选最内层阅读块，保留书籍原有的锚点。
+     * @param body 已清洗的正文，脚注已移除，封面已转换为图片。
+     * @return 书签位置编号，普通链接锚点不在其中。
      */
-    std::vector<std::string> markPositions(const std::vector<Part>& parts)
+    std::vector<std::string> markPositions(Node* body)
     {
         std::unordered_set<std::string> ids;
         std::vector<Node*> positions;
         std::vector<Node*> mixed;
-        for (const auto& part : parts)
+        std::vector<Block> stack;
+        bool hasText = false;
+
+        /* 沿父子指针迭代遍历，避免为每个外层容器反复扫描整棵子树。 */
+        auto* node = body->first_child;
+        while (node && node != body)
         {
-            /* 图片独立定位，空段与纯插图容器不占用书签编号。 */
-            for (auto* node : part.anchors)
+            if (node->type == LXB_DOM_NODE_TYPE_ELEMENT)
             {
-                const auto id = html::elementId(node);
+                /* 先收集全部 id，后面生成的书签不能与书内锚点重名。 */
+                const auto id = attribute(node, "id");
                 if (!id.empty())
                 {
-                    ids.insert(id);
+                    ids.emplace(id);
                 }
-                if (node->local_name == LXB_TAG_IMG)
+                if (htmlElementKind(node) == 'B')
                 {
-                    positions.push_back(node);
+                    if (!stack.empty())
+                    {
+                        stack.back().hasChild = true;
+                    }
+                    stack.push_back({node});
                 }
             }
-            if (!part.hasText || htmlElementKind(part.node) != 'B')
+            else if (node->type == LXB_DOM_NODE_TYPE_TEXT && hasReadingText(node))
             {
+                hasText = true;
+                if (!stack.empty())
+                {
+                    stack.back().hasText = true;
+                }
+            }
+
+            /* 先处理子节点，离开当前块时才知道它是否包含更细的定位。 */
+            if (node->first_child)
+            {
+                node = node->first_child;
                 continue;
             }
-            if (!part.images)
+            /* 一个分支结束后逐层退回，直到找到下一个兄弟节点。 */
+            while (node != body)
             {
-                positions.push_back(part.node);
+                if (!stack.empty() && stack.back().node == node)
+                {
+                    finishBlock(stack, positions, mixed);
+                }
+                if (node->next)
+                {
+                    node = node->next;
+                    break;
+                }
+                node = node->parent;
             }
-            else if (part.node->local_name == LXB_TAG_P)
+        }
+
+        /* 只有行内内容时补一个定位容器，保留原有文字与标签的先后顺序。 */
+        if (positions.empty() && hasText)
+        {
+            auto* div = lxb_dom_document_create_element(body->owner_document,
+                reinterpret_cast<const lxb_char_t*>("div"), 3, nullptr);
+            auto* wrapper = lxb_dom_interface_node(div);
+            /* 按原顺序移动所有子节点，避免复制正文。 */
+            while (body->first_child)
             {
-                mixed.push_back(part.node);
+                auto* child = body->first_child;
+                lxb_dom_node_remove(child);
+                lxb_dom_node_insert_child(wrapper, child);
             }
+            lxb_dom_node_insert_child(body, wrapper);
+            positions.push_back(wrapper);
         }
 
         /* 含图文字段最后编号，避免挤占旧版已保存的图片和后续段落书签。 */
@@ -577,6 +565,7 @@ namespace
         for (auto* node : positions)
         {
             auto id = html::elementId(node);
+            /* 同名块只让第一个保留原编号，新编号跳过全章已有的锚点。 */
             if (id.empty() || marked.count(id))
             {
                 do
@@ -626,53 +615,149 @@ namespace
         return LXB_STATUS_OK;
     }
 
-    /** @brief 短章保留原容器，长章按段落边界输出与 HTML 相同的块记录。 */
-    void writeParts(std::string& out, Node* body, const std::vector<Part>& parts)
+    /** @brief 只在正常文档流的顶层分块，表格、列表和带样式容器的子树保持完整。 */
+    bool canSplitAt(Node* node)
     {
-        const bool single = parts.size() < 18;
-        size_t start = 0;
-        do
+        switch (node->local_name)
         {
-            Section section;
-            /* 不拆短章，保持居中、换行和单章渲染方式。 */
-            if (single)
+            case LXB_TAG_P:
+            case LXB_TAG_H1:
+            case LXB_TAG_H2:
+            case LXB_TAG_H3:
+            case LXB_TAG_H4:
+            case LXB_TAG_H5:
+            case LXB_TAG_H6:
+            case LXB_TAG_PRE:
+            case LXB_TAG_BLOCKQUOTE:
+            case LXB_TAG_HR:
+            case LXB_TAG_FIGURE:
+            case LXB_TAG_DIV:
+            case LXB_TAG_MAIN:
+            case LXB_TAG_ARTICLE:
+            case LXB_TAG_SECTION:
+            case LXB_TAG_UL:
+            case LXB_TAG_OL:
+            case LXB_TAG_DL:
+            case LXB_TAG_TABLE:
+            case LXB_TAG_ASIDE:
+            case LXB_TAG_HEADER:
+            case LXB_TAG_FOOTER:
+            case LXB_TAG_NAV:
+            case LXB_TAG_IMG:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** @brief 返回可拆分的正文根，短章或混有直接文本的章节整章渲染。 */
+    Node* splitRoot(Node* body, uint32_t& spacing)
+    {
+        auto* root = html::flowRoot(body, true);
+        size_t count = 0;
+        for (auto* node = root->first_child; node; node = node->next)
+        {
+            /* 顶层裸文本与相邻元素共用一行，不能拆到不同控件。 */
+            if (node->type == LXB_DOM_NODE_TYPE_TEXT)
             {
-                lxb_html_serialize_deep_cb(body, html::appendHtml, &section.markup);
+                const auto& text = lxb_dom_interface_character_data(node)->data;
+                if (hasReadingText(node))
+                {
+                    return nullptr;
+                }
+                /* 不换行空格虽不单独渲染，仍按旧版规则计入全章进度。 */
+                uint32_t length = 0;
+                html::countText(text, length, spacing);
             }
-            while (start < parts.size())
+            else if (node->type == LXB_DOM_NODE_TYPE_ELEMENT)
             {
-                const auto& part = parts[start++];
-                section.length += part.length;
-                section.visible += part.visible;
-                section.images += part.images;
-                ++section.blocks;
-                if (single)
+                if (!canSplitAt(node))
                 {
-                    continue;
+                    return nullptr;
                 }
-                /* 所有锚点都能跳转，只有已标记的位置参与进度恢复。 */
-                for (auto* node : part.anchors)
-                {
-                    const auto id = attribute(node, "id");
-                    if (!id.empty())
-                    {
-                        writeField(section.anchors, id);
-                    }
-                }
-                lxb_html_serialize_tree_cb(part.node, appendMarkup, &section);
-                if (section.blocks >= 12 || section.units >= 4500)
-                {
-                    break;
-                }
+                ++count;
             }
-            writeNumber(out, section.length);
-            writeNumber(out, section.visible);
-            writeNumber(out, section.images);
-            writeNumber(out, section.blocks);
-            out += section.anchors;
-            writeNumber(out, 0);
-            writeField(out, section.markup);
-        } while (start < parts.size());
+        }
+        if (count < 18)
+        {
+            return nullptr;
+        }
+        return root;
+    }
+
+    /** @brief 统计块内正文和图片，记录任意深度的链接目标。 */
+    lexbor_action_t inspect(Node* node, void* context)
+    {
+        auto& section = *static_cast<Section*>(context);
+        if (node->type == LXB_DOM_NODE_TYPE_TEXT)
+        {
+            html::countText(lxb_dom_interface_character_data(node)->data,
+                            section.length, section.visible);
+        }
+        else if (node->type == LXB_DOM_NODE_TYPE_ELEMENT)
+        {
+            section.images += node->local_name == LXB_TAG_IMG;
+            const auto id = attribute(node, "id");
+            if (!id.empty())
+            {
+                writeField(section.anchors, id);
+            }
+        }
+        return LEXBOR_ACTION_OK;
+    }
+
+    /** @brief 写入 Dart 可直接读取的索引，零长度字段表示锚点列表结束。 */
+    void writeSection(std::string& out, const Section& section)
+    {
+        writeNumber(out, section.length);
+        writeNumber(out, section.visible);
+        writeNumber(out, section.images);
+        writeNumber(out, section.blocks);
+        out += section.anchors;
+        writeNumber(out, 0);
+        writeField(out, section.markup);
+    }
+
+    /** @brief 每组最多十二个顶层块，达到长度阈值后在当前元素闭合处截断。 */
+    void writeParts(std::string& out, Node* body)
+    {
+        Section section;
+        uint32_t spacing = 0;
+        auto* root = splitRoot(body, spacing);
+        if (!root)
+        {
+            /* 整章渲染时无需块间跳转，保留原文外围标签和正文中的直接文本。 */
+            lxb_dom_node_simple_walk(body, inspect, &section);
+            section.anchors.clear();
+            section.blocks = 1;
+            lxb_html_serialize_deep_cb(body, html::appendHtml, &section.markup);
+            writeSection(out, section);
+            return;
+        }
+
+        /* 只序列化完整的顶层元素，表格行和列表项始终跟随所属容器。 */
+        section.visible = spacing;
+        for (auto* node = root->first_child; node; node = node->next)
+        {
+            if (node->type != LXB_DOM_NODE_TYPE_ELEMENT)
+            {
+                continue;
+            }
+            inspect(node, &section);
+            lxb_dom_node_simple_walk(node, inspect, &section);
+            lxb_html_serialize_tree_cb(node, appendMarkup, &section);
+            ++section.blocks;
+            if (section.blocks >= 12 || section.units >= 4500)
+            {
+                writeSection(out, section);
+                section = {};
+            }
+        }
+        /* 最后一组可能不足十二段。 */
+        if (section.blocks)
+        {
+            writeSection(out, section);
+        }
     }
 } // EPUB 专用清洗与分块
 
@@ -681,7 +766,7 @@ namespace
  * @param out P 标记后依次写入脚注、书签位置和正文块。
  * @param doc 当前 XHTML 文档。
  * @param baseDir 章节在压缩包中的目录。
- * @return 成功返回 true，复杂布局返回 false 交给原 DOM 流程。
+ * @return 成功返回 true，缺少正文时返回 false。
  */
 bool writeEpubSections(std::string& out, lxb_html_document_t* doc, const char* baseDir)
 {
@@ -690,12 +775,8 @@ bool writeEpubSections(std::string& out, lxb_html_document_t* doc, const char* b
     {
         return false;
     }
-    auto* root = html::flowRoot(body, true);
     std::vector<Node*> elements;
-    if (!collectElements(root, elements))
-    {
-        return false;
-    }
+    lxb_dom_node_simple_walk(body, collect, &elements);
 
     /* 先移除干扰脚注文字的节点，再清洗样式与资源地址。 */
     for (auto* node : elements)
@@ -716,20 +797,7 @@ bool writeEpubSections(std::string& out, lxb_html_document_t* doc, const char* b
         }
     }
     const auto notes = extractNotes(elements);
-    std::vector<Part> parts;
-    /* 仅统计仍在正文中的元素，保留空段的排版占位。 */
-    for (auto* node = root->first_child; node; node = node->next)
-    {
-        if (node->type != LXB_DOM_NODE_TYPE_ELEMENT)
-        {
-            continue;
-        }
-        Part part{node, {}};
-        inspect(node, &part);
-        lxb_dom_node_simple_walk(node, inspect, &part);
-        parts.push_back(std::move(part));
-    }
-    const auto positions = markPositions(parts);
+    const auto positions = markPositions(body);
 
     /* 单独记录书签位置，避免将普通的行内链接当作可恢复的段落。 */
     out.push_back('P');
@@ -745,6 +813,6 @@ bool writeEpubSections(std::string& out, lxb_html_document_t* doc, const char* b
     {
         writeField(out, id);
     }
-    writeParts(out, body, parts);
+    writeParts(out, body);
     return true;
 }
