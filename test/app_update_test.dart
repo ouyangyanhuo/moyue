@@ -17,9 +17,10 @@ const _downloadUrl = 'https://example.com/moyue-universal.apk';
 
 http.Response _release({
   int latestBuild = 120,
-  int minimumBuild = 100,
+  int? minimumBuild = 100,
   bool forceUpdate = true,
   String downloadUrl = _downloadUrl,
+  Object? releaseNotes,
 }) => http.Response.bytes(
   utf8.encode(
     jsonEncode({
@@ -27,9 +28,10 @@ http.Response _release({
         'version': '1.1.1',
         'codename': '青竹',
         'buildNumber': latestBuild,
-        'minSupportedBuildNumber': minimumBuild,
+        'minSupportedBuildNumber': ?minimumBuild,
         'forceUpdate': forceUpdate,
         'downloadUrl': downloadUrl,
+        'releaseNotes': ?releaseNotes,
       },
     }),
   ),
@@ -153,7 +155,14 @@ void main() {
     'cold startup shows an update requirement that Back cannot dismiss',
     (tester) async {
       _installBuild(99);
-      final client = MockClient((_) async => _release());
+      final client = MockClient(
+        (_) async => _release(
+          releaseNotes: const {
+            'zh': ['新增启动更新推送', '修复已知渲染问题'],
+            'en': ['Added startup update prompts', 'Fixed rendering issues'],
+          },
+        ),
+      );
       addTearDown(client.close);
       await tester.pumpWidget(
         MoyueApp(
@@ -166,6 +175,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Update required'), findsOneWidget);
+      expect(find.text('What’s new'), findsOneWidget);
+      expect(find.text('Added startup update prompts'), findsOneWidget);
       expect(find.text('Go to download'), findsOneWidget);
       expect(find.text('Close'), findsNothing);
       await tester.binding.handlePopRoute();
@@ -174,4 +185,54 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'cold startup shows optional updates with release notes and allows closing',
+    (tester) async {
+      _installBuild(100);
+      final client = MockClient(
+        (_) async => _release(
+          forceUpdate: false,
+          releaseNotes: const ['修复悬浮播放器进度条圆角', '优化阅读器性能'],
+        ),
+      );
+      addTearDown(client.close);
+      await tester.pumpWidget(
+        MoyueApp(
+          initialLibrary: const MoyueLibrarySnapshot(),
+          updatePrompt: AppUpdatePrompt(
+            service: AppUpdateService(client: client),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Update available'), findsOneWidget);
+      expect(find.text('What’s new'), findsOneWidget);
+      expect(find.text('修复悬浮播放器进度条圆角'), findsOneWidget);
+      expect(find.text('Go to download'), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
+
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
+
+  test('forceUpdate without minSupportedBuildNumber requires latest build and parses string notes', () async {
+    _installBuild(119);
+    final client = MockClient(
+      (_) async => _release(
+        latestBuild: 120,
+        minimumBuild: null,
+        forceUpdate: true,
+        releaseNotes: '- 第一条更新\n- 第二条更新',
+      ),
+    );
+    addTearDown(client.close);
+    final check = await AppUpdateService(client: client).check();
+    expect(check.status, AppUpdateStatus.required);
+    expect(check.release?.requiredBelowBuildNumber, 120);
+    expect(check.release?.notesForLanguage('zh'), ['- 第一条更新', '- 第二条更新']);
+  });
 }

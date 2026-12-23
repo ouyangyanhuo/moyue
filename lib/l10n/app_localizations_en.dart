@@ -115,7 +115,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateAlreadyLatest => 'You’re on the latest version.';
 
   @override
+  String get updateAvailableTitle => 'Update available';
+
+  @override
   String get updateAvailable => 'A new version is available.';
+
+  @override
+  String get updateReleaseNotesTitle => 'What’s new';
 
   @override
   String get updateReleaseUnavailable =>
@@ -1487,7 +1493,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get networkUpdateCheckReason =>
-      'Fetches release metadata to notify you of new or required versions. No device identifiers, account info, or local documents are sent.';
+      'Fetches release metadata, release notes, and enforcement flags to prompt for new or required versions at launch or on demand. No device identifiers, account info, or local documents are sent.';
 
   @override
   String get networkRssFeedTitle => 'RSS feed fetch';
@@ -1545,11 +1551,41 @@ class AppLocalizationsEn extends AppLocalizations {
       'Displays linked images while reading or downloads them locally when saving RSS articles to your library.';
 
   @override
+  String get networkRemoteMediaTitle => 'Remote audio & video playback';
+
+  @override
+  String get networkRemoteMediaEndpoint =>
+      'Remote http(s):// audio and video URLs referenced in Markdown, HTML, or RSS';
+
+  @override
+  String get networkRemoteMediaTrigger =>
+      'Loading video poster or playing media';
+
+  @override
+  String get networkRemoteMediaReason =>
+      'Streams linked audio and video inside the reader and fetches the first video frame as a poster. Only URLs in your documents are contacted; background playback uses system media session APIs without uploading playback history.';
+
+  @override
+  String get networkWebViewResourcesTitle =>
+      'HTML WebView resources & local loopback';
+
+  @override
+  String get networkWebViewResourcesEndpoint =>
+      'External styles/media declared in HTML documents, plus device-only http://127.0.0.1:<port>/';
+
+  @override
+  String get networkWebViewResourcesTrigger => 'Opening HTML in WebView mode';
+
+  @override
+  String get networkWebViewResourcesReason =>
+      'When WebView HTML rendering is enabled, the system WebView loads remote assets referenced by the page; bundled local styles and media are served over a loopback-only 127.0.0.1 port that never leaves your device.';
+
+  @override
   String get networkExternalLinksTitle => 'External links';
 
   @override
   String get networkExternalLinksEndpoint =>
-      'Article links, repository links, and open-source homepages you tap';
+      'Article links, release download pages, repository links, and open-source homepages you tap';
 
   @override
   String get networkExternalLinksTrigger => 'When you tap a link';

@@ -61,6 +61,18 @@ class NetworkPolicyPage extends StatelessWidget {
         reason: l10n.networkRemoteImagesReason,
       ),
       (
+        title: l10n.networkRemoteMediaTitle,
+        endpoint: l10n.networkRemoteMediaEndpoint,
+        trigger: l10n.networkRemoteMediaTrigger,
+        reason: l10n.networkRemoteMediaReason,
+      ),
+      (
+        title: l10n.networkWebViewResourcesTitle,
+        endpoint: l10n.networkWebViewResourcesEndpoint,
+        trigger: l10n.networkWebViewResourcesTrigger,
+        reason: l10n.networkWebViewResourcesReason,
+      ),
+      (
         title: l10n.networkExternalLinksTitle,
         endpoint: l10n.networkExternalLinksEndpoint,
         trigger: l10n.networkExternalLinksTrigger,

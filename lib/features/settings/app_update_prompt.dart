@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/services/app_update_service.dart';
 import 'package:moyue_application/services/app_version_service.dart';
@@ -14,7 +15,9 @@ class AppUpdatePrompt {
 
   Future<void> checkAtStartup(BuildContext context) async {
     final result = await _check();
-    if (context.mounted && result.status == AppUpdateStatus.required) {
+    if (!context.mounted) return;
+    if (result.status == AppUpdateStatus.required ||
+        result.status == AppUpdateStatus.available) {
       await _show(context, initialResult: result);
     }
   }
@@ -34,9 +37,12 @@ class AppUpdatePrompt {
     _dialogOpen = true;
     try {
       final pending = initialResult == null ? _check() : null;
+      final barrierDismissible =
+          initialResult != null &&
+          initialResult.status != AppUpdateStatus.required;
       await showMoyueDialog<void>(
         context: context,
-        barrierDismissible: false,
+        barrierDismissible: barrierDismissible,
         builder: (_) => _UpdateDialog(
           initialResult: initialResult,
           pending: pending,
@@ -70,6 +76,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final languageCode = Localizations.localeOf(context).languageCode;
     return FutureBuilder<AppUpdateCheck>(
       initialData: widget.initialResult,
       future: _result,
@@ -81,13 +88,19 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         final hasUpdate = requiredUpdate || status == AppUpdateStatus.available;
         final current = result?.current;
         final release = result?.release;
+        final notes = hasUpdate && release != null
+            ? release.notesForLanguage(languageCode)
+            : const <String>[];
+        final titleText = switch (status) {
+          AppUpdateStatus.required => l10n.updateRequiredTitle,
+          AppUpdateStatus.available => l10n.updateAvailableTitle,
+          _ => l10n.checkForUpdates,
+        };
         return PopScope(
           canPop: !loading && !requiredUpdate,
           child: moyueAlertDialog(
             scrollable: true,
-            title: Text(
-              requiredUpdate ? l10n.updateRequiredTitle : l10n.checkForUpdates,
-            ),
+            title: Text(titleText),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,16 +127,25 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                Text(switch (status) {
-                  null => l10n.updateChecking,
-                  AppUpdateStatus.unavailable => l10n.updateReleaseUnavailable,
-                  AppUpdateStatus.latest => l10n.updateAlreadyLatest,
-                  AppUpdateStatus.available => l10n.updateAvailable,
-                  AppUpdateStatus.required => l10n.updateMinimumBuild(
-                    release!.requiredBelowBuildNumber!,
+                if (status != AppUpdateStatus.available || notes.isEmpty)
+                  Text(switch (status) {
+                    null => l10n.updateChecking,
+                    AppUpdateStatus.unavailable =>
+                      l10n.updateReleaseUnavailable,
+                    AppUpdateStatus.latest => l10n.updateAlreadyLatest,
+                    AppUpdateStatus.available => l10n.updateAvailable,
+                    AppUpdateStatus.required => l10n.updateMinimumBuild(
+                      release!.requiredBelowBuildNumber!,
+                    ),
+                    AppUpdateStatus.failed => l10n.updateCheckFailed,
+                  }),
+                if (notes.isNotEmpty) ...[
+                  if (requiredUpdate) const SizedBox(height: 12),
+                  _ReleaseNotesBox(
+                    title: l10n.updateReleaseNotesTitle,
+                    notes: notes,
                   ),
-                  AppUpdateStatus.failed => l10n.updateCheckFailed,
-                }),
+                ],
                 if (loading) ...[
                   const SizedBox(height: 12),
                   const LinearProgressIndicator(),
@@ -152,6 +174,104 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           ),
         );
       },
+    );
+  }
+}
+
+class _ReleaseNotesBox extends StatelessWidget {
+  const _ReleaseNotesBox({required this.title, required this.notes});
+
+  final String title;
+  final List<String> notes;
+
+  static final _bulletPrefix = RegExp(r'^[-*•]\s+');
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final isList =
+        notes.length > 1 ||
+        notes.any((line) => _bulletPrefix.hasMatch(line));
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: inkMode
+            ? colors.surface
+            : colors.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 12),
+        border: Border.all(
+          color: inkMode
+              ? colors.onSurface
+              : colors.outlineVariant.withValues(alpha: 0.55),
+          width: inkMode ? 1 : 0.75,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: colors.onSurface,
+            ),
+          ),
+          const SizedBox(height: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 180),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < notes.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 4),
+                    if (isList)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 7, right: 8),
+                            child: Container(
+                              width: 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: colors.onSurfaceVariant,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              notes[i].replaceFirst(_bulletPrefix, ''),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurface,
+                                height: 1.45,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        notes[i],
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurface,
+                          height: 1.45,
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

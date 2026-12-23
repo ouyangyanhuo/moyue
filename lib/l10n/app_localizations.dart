@@ -302,11 +302,23 @@ abstract class AppLocalizations {
   /// **'You’re on the latest version.'**
   String get updateAlreadyLatest;
 
+  /// No description provided for @updateAvailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available'**
+  String get updateAvailableTitle;
+
   /// No description provided for @updateAvailable.
   ///
   /// In en, this message translates to:
   /// **'A new version is available.'**
   String get updateAvailable;
+
+  /// No description provided for @updateReleaseNotesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What’s new'**
+  String get updateReleaseNotesTitle;
 
   /// No description provided for @updateReleaseUnavailable.
   ///
@@ -2711,7 +2723,7 @@ abstract class AppLocalizations {
   /// No description provided for @networkUpdateCheckReason.
   ///
   /// In en, this message translates to:
-  /// **'Fetches release metadata to notify you of new or required versions. No device identifiers, account info, or local documents are sent.'**
+  /// **'Fetches release metadata, release notes, and enforcement flags to prompt for new or required versions at launch or on demand. No device identifiers, account info, or local documents are sent.'**
   String get networkUpdateCheckReason;
 
   /// No description provided for @networkRssFeedTitle.
@@ -2810,6 +2822,54 @@ abstract class AppLocalizations {
   /// **'Displays linked images while reading or downloads them locally when saving RSS articles to your library.'**
   String get networkRemoteImagesReason;
 
+  /// No description provided for @networkRemoteMediaTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote audio & video playback'**
+  String get networkRemoteMediaTitle;
+
+  /// No description provided for @networkRemoteMediaEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote http(s):// audio and video URLs referenced in Markdown, HTML, or RSS'**
+  String get networkRemoteMediaEndpoint;
+
+  /// No description provided for @networkRemoteMediaTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading video poster or playing media'**
+  String get networkRemoteMediaTrigger;
+
+  /// No description provided for @networkRemoteMediaReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Streams linked audio and video inside the reader and fetches the first video frame as a poster. Only URLs in your documents are contacted; background playback uses system media session APIs without uploading playback history.'**
+  String get networkRemoteMediaReason;
+
+  /// No description provided for @networkWebViewResourcesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'HTML WebView resources & local loopback'**
+  String get networkWebViewResourcesTitle;
+
+  /// No description provided for @networkWebViewResourcesEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'External styles/media declared in HTML documents, plus device-only http://127.0.0.1:<port>/'**
+  String get networkWebViewResourcesEndpoint;
+
+  /// No description provided for @networkWebViewResourcesTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening HTML in WebView mode'**
+  String get networkWebViewResourcesTrigger;
+
+  /// No description provided for @networkWebViewResourcesReason.
+  ///
+  /// In en, this message translates to:
+  /// **'When WebView HTML rendering is enabled, the system WebView loads remote assets referenced by the page; bundled local styles and media are served over a loopback-only 127.0.0.1 port that never leaves your device.'**
+  String get networkWebViewResourcesReason;
+
   /// No description provided for @networkExternalLinksTitle.
   ///
   /// In en, this message translates to:
@@ -2819,7 +2879,7 @@ abstract class AppLocalizations {
   /// No description provided for @networkExternalLinksEndpoint.
   ///
   /// In en, this message translates to:
-  /// **'Article links, repository links, and open-source homepages you tap'**
+  /// **'Article links, release download pages, repository links, and open-source homepages you tap'**
   String get networkExternalLinksEndpoint;
 
   /// No description provided for @networkExternalLinksTrigger.

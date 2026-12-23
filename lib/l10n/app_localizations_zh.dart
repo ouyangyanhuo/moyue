@@ -114,7 +114,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateAlreadyLatest => '已是最新版本';
 
   @override
+  String get updateAvailableTitle => '发现新版本';
+
+  @override
   String get updateAvailable => '发现新版本';
+
+  @override
+  String get updateReleaseNotesTitle => '更新内容';
 
   @override
   String get updateReleaseUnavailable => '暂无可用的版本信息';
@@ -1408,7 +1414,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get networkUpdateCheckReason =>
-      '读取最新版本元信息以提示更新或必要安全升级，不上传设备标识、账号信息或任何本地文档数据。';
+      '读取最新版本元信息、更新内容与强制升级策略，用于启动推送新版本、手动检查及必要强制升级，不上传设备标识、账号信息或任何本地文档数据。';
 
   @override
   String get networkRssFeedTitle => 'RSS 订阅源拉取';
@@ -1462,10 +1468,38 @@ class AppLocalizationsZh extends AppLocalizations {
       '用于在阅读时显示远程插图，或在保存 RSS 文章到书库时下载图片到本地实现离线阅读。';
 
   @override
+  String get networkRemoteMediaTitle => '远程音视频播放与封面提取';
+
+  @override
+  String get networkRemoteMediaEndpoint =>
+      'Markdown、HTML 或 RSS 正文中引用的 http(s):// 音频与视频地址';
+
+  @override
+  String get networkRemoteMediaTrigger => '加载封面或点击播放';
+
+  @override
+  String get networkRemoteMediaReason =>
+      '用于在阅读器内流式播放远程音视频并提取视频首帧封面；仅请求文档包含的媒体地址，后台播放仅调用系统媒体会话接口，不向第三方上传播放记录。';
+
+  @override
+  String get networkWebViewResourcesTitle => 'HTML 网页视图资源与本地环回服务';
+
+  @override
+  String get networkWebViewResourcesEndpoint =>
+      'HTML 文档引用的外部样式与媒体资源，以及仅限本机的 http://127.0.0.1:<随机端口>/';
+
+  @override
+  String get networkWebViewResourcesTrigger => '以 WebView 模式打开 HTML';
+
+  @override
+  String get networkWebViewResourcesReason =>
+      '仅当你在阅读器中启用 WebView 渲染 HTML 时，系统 WebView 会加载页面内声明的外链资源；本地文档内的音视频与样式则通过仅限本机访问的 127.0.0.1 环回端口提供，不向外网传输数据。';
+
+  @override
   String get networkExternalLinksTitle => '外部链接跳转';
 
   @override
-  String get networkExternalLinksEndpoint => '用户主动点击的文章外链、项目仓库及开源项目主页';
+  String get networkExternalLinksEndpoint => '用户主动点击的文章外链、版本下载页、项目仓库及开源项目主页';
 
   @override
   String get networkExternalLinksTrigger => '点击外部链接';

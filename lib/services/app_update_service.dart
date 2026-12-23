@@ -13,6 +13,8 @@ class AppUpdateRelease {
     required this.codename,
     required this.downloadUrl,
     required this.requiredBelowBuildNumber,
+    this.releaseNotes = const [],
+    this.localizedReleaseNotes = const {},
   });
 
   factory AppUpdateRelease._fromJson(Map<String, dynamic> data) {
@@ -38,20 +40,76 @@ class AppUpdateRelease {
         uri.userInfo.isNotEmpty) {
       throw const FormatException('Invalid release download URL');
     }
-    if (forceUpdate &&
-        (minimumBuildNumber is! int ||
-            minimumBuildNumber <= 0 ||
-            minimumBuildNumber > buildNumber)) {
-      throw const FormatException('Invalid minimum supported build number');
+    int? requiredBelow;
+    if (forceUpdate) {
+      if (minimumBuildNumber == null) {
+        // When forceUpdate is enabled without an explicit lower bound,
+        // require updating to the published build.
+        requiredBelow = buildNumber;
+      } else if (minimumBuildNumber is! int ||
+          minimumBuildNumber <= 0 ||
+          minimumBuildNumber > buildNumber) {
+        throw const FormatException('Invalid minimum supported build number');
+      } else {
+        requiredBelow = minimumBuildNumber;
+      }
     }
+
+    final rawNotes = data['releaseNotes'] ?? data['changelog'] ?? data['notes'];
+    final parsedNotes = _parseReleaseNotes(rawNotes);
 
     return AppUpdateRelease._(
       version: version.trim(),
       buildNumber: buildNumber,
       codename: codename.trim(),
       downloadUrl: uri,
-      requiredBelowBuildNumber: forceUpdate ? minimumBuildNumber as int : null,
+      requiredBelowBuildNumber: requiredBelow,
+      releaseNotes: parsedNotes.fallback,
+      localizedReleaseNotes: parsedNotes.localized,
     );
+  }
+
+  static ({List<String> fallback, Map<String, List<String>> localized})
+  _parseReleaseNotes(Object? raw) {
+    List<String> parseLines(Object? value) {
+      if (value is String) {
+        return value
+            .split(RegExp(r'\r?\n'))
+            .map((line) => line.trim())
+            .where((line) => line.isNotEmpty)
+            .toList(growable: false);
+      }
+      if (value is List) {
+        final lines = <String>[];
+        for (final item in value) {
+          if (item is String) {
+            final trimmed = item.trim();
+            if (trimmed.isNotEmpty) lines.add(trimmed);
+          }
+        }
+        return List.unmodifiable(lines);
+      }
+      return const [];
+    }
+
+    if (raw is Map) {
+      final localized = <String, List<String>>{};
+      for (final entry in raw.entries) {
+        final key = entry.key.toString().trim().toLowerCase();
+        if (key.isEmpty) continue;
+        final lines = parseLines(entry.value);
+        if (lines.isNotEmpty) {
+          localized[key] = lines;
+        }
+      }
+      final fallback =
+          localized['zh'] ??
+          localized['en'] ??
+          (localized.isEmpty ? const <String>[] : localized.values.first);
+      return (fallback: fallback, localized: Map.unmodifiable(localized));
+    }
+
+    return (fallback: parseLines(raw), localized: const {});
   }
 
   final String version;
@@ -59,6 +117,25 @@ class AppUpdateRelease {
   final String codename;
   final Uri downloadUrl;
   final int? requiredBelowBuildNumber;
+  final List<String> releaseNotes;
+  final Map<String, List<String>> localizedReleaseNotes;
+
+  bool get hasReleaseNotes =>
+      releaseNotes.isNotEmpty || localizedReleaseNotes.isNotEmpty;
+
+  /// Returns release notes matching [languageCode] (for example `zh` or `en`),
+  /// falling back to the default notes when a localized variant is absent.
+  List<String> notesForLanguage(String languageCode) {
+    final normalized = languageCode.trim().toLowerCase();
+    if (normalized.isNotEmpty) {
+      final exact = localizedReleaseNotes[normalized];
+      if (exact != null && exact.isNotEmpty) return exact;
+      final base = normalized.split(RegExp(r'[-_]')).first;
+      final matchedBase = localizedReleaseNotes[base];
+      if (matchedBase != null && matchedBase.isNotEmpty) return matchedBase;
+    }
+    return releaseNotes;
+  }
 }
 
 class AppUpdateCheck {
