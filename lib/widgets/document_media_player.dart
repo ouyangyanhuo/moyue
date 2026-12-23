@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -1087,17 +1088,21 @@ class _VideoPlayPauseOrb extends StatelessWidget {
     }
 
     final reduced = moyueReduceMotionOf(context);
-    return GlassButton.custom(
+    final shape = LiquidRoundedSuperellipse(borderRadius: size / 2);
+    final videoSettings = _videoGlassSettings(context);
+    final useHostLayer =
+        quality == GlassQuality.premium && ui.ImageFilter.isShaderFilterSupported;
+    final button = GlassButton.custom(
       onTap: onTap ?? () {},
       enabled: onTap != null,
       label: semanticLabel,
       width: size,
       height: size,
-      shape: const LiquidOval(),
-      useOwnLayer: true,
+      shape: shape,
+      useOwnLayer: !useHostLayer,
       quality: quality,
       platformViewBackdrop: false,
-      settings: _videoGlassSettings(context),
+      settings: useHostLayer ? null : videoSettings,
       interactionScale: reduced ? 1.0 : 1.14,
       stretch: reduced ? 0.0 : 0.36,
       anchorStretch: true,
@@ -1105,6 +1110,18 @@ class _VideoPlayPauseOrb extends StatelessWidget {
       glowRadius: 1.5,
       glowBlurRadius: 16,
       child: Center(child: glyph),
+    );
+    if (!useHostLayer) return button;
+    return LiquidGlassLayer(
+      settings: videoSettings,
+      clipExpansion: EdgeInsets.zero,
+      child: LiquidGlassBlendGroup(
+        blend: 0,
+        child: GlassIsolationScope(
+          isolated: false,
+          child: button,
+        ),
+      ),
     );
   }
 }

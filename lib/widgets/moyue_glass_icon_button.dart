@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -92,26 +94,40 @@ class MoyueGlassIconButton extends StatelessWidget {
     // while an own-layer button moves inside a scrolling viewport. Keep the
     // high-quality refraction, but let only the glass shape deform in place and
     // omit that moving shadow from interactive surfaces.
-    final interactiveSettings = settings?.copyWith(
-      shadowElevation: 0,
-      shadow: const [],
-    );
+    final interactiveSettings = (settings ?? moyueGlassSettings(context))
+        .copyWith(
+          shadowElevation: 0,
+          shadow: const [],
+        );
 
     final isDark = theme.brightness == Brightness.dark;
     final reduced = moyueReduceMotionOf(context);
     final glowColor = isDark
         ? const Color(0x2EFFFFFF)
         : const Color(0x3CFFFFFF);
+    // On a square box, LiquidRoundedSuperellipse(borderRadius: size / 2)
+    // evaluates to an exact circle (Lamé n = 2.0) while taking the shader's
+    // unitGradBound fast-path and avoiding OvalBorder/Path.addOval on Impeller.
+    final shape = LiquidRoundedSuperellipse(borderRadius: size / 2);
+    // GlassButton.custom with useOwnLayer: true and interactionScale > 1.0
+    // injects a 12dp clipExpansion apron past uGeometryTexture. On Android
+    // Impeller Vulkan, liquid_glass_render.frag clamps geometryUV to [0, 1],
+    // smearing any dirty rightmost border texel of the toImageSync matte across
+    // that 10dp apron as a frosted horizontal bar. Hosting our own
+    // LiquidGlassLayer with clipExpansion: EdgeInsets.zero keeps Pass-2's clip
+    // strictly inside the matte while LiquidStretch dynamically grows the
+    // shape bounds during press/drag.
+    final useHostLayer = useOwnLayer && ui.ImageFilter.isShaderFilterSupported;
 
-    return GlassButton.custom(
+    final button = GlassButton.custom(
       onTap: onPressed ?? () {},
       enabled: enabled,
       label: semanticLabel,
       width: size,
       height: size,
-      shape: const LiquidOval(),
-      settings: interactiveSettings,
-      useOwnLayer: useOwnLayer,
+      shape: shape,
+      settings: useHostLayer ? null : interactiveSettings,
+      useOwnLayer: useHostLayer ? false : useOwnLayer,
       quality: GlassQuality.premium,
       // HCPP is disabled for Android WebView, so its TLHC texture joins this
       // same Impeller scene and can be sampled by the real premium renderer.
@@ -152,6 +168,19 @@ class MoyueGlassIconButton extends StatelessWidget {
                   child: Center(child: icon),
                 ),
               ),
+      ),
+    );
+
+    if (!useHostLayer) return button;
+    return LiquidGlassLayer(
+      settings: interactiveSettings,
+      clipExpansion: EdgeInsets.zero,
+      child: LiquidGlassBlendGroup(
+        blend: 0,
+        child: GlassIsolationScope(
+          isolated: false,
+          child: button,
+        ),
       ),
     );
   }
