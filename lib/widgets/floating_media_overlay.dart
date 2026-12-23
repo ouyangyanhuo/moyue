@@ -1166,7 +1166,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
               ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(math.max(0, radius - 0.5)),
+        borderRadius: BorderRadius.circular(math.max(0, radius - 1.0)),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -1261,21 +1261,29 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
               ),
             ),
             Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
+              left: inkMode ? 6 : 10,
+              right: inkMode ? 6 : 10,
+              bottom: inkMode ? 4 : 6,
               child: IgnorePointer(
-                child: Container(
-                  height: 3,
-                  color: inkMode
-                      ? colors.onSurface.withValues(alpha: 0.20)
-                      : Colors.white.withValues(alpha: 0.24),
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: ratio,
-                    child: Container(
-                      height: 3,
-                      color: inkMode ? colors.onSurface : Colors.white,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(inkMode ? 1 : 999),
+                  child: Container(
+                    height: 3,
+                    color: inkMode
+                        ? colors.onSurface.withValues(alpha: 0.20)
+                        : Colors.white.withValues(alpha: 0.24),
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: ratio,
+                      child: Container(
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: inkMode ? colors.onSurface : Colors.white,
+                          borderRadius: BorderRadius.circular(
+                            inkMode ? 1 : 999,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
