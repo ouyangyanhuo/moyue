@@ -358,11 +358,14 @@ ThemeData buildMoyueTheme({
         ? BottomSheetThemeData(
             elevation: 0,
             backgroundColor: scheme.surface,
+            constraints: const BoxConstraints(maxWidth: 640),
             shape: const RoundedRectangleBorder(
               borderRadius: BorderRadius.zero,
             ),
           )
-        : null,
+        : const BottomSheetThemeData(
+            constraints: BoxConstraints(maxWidth: 640),
+          ),
     filledButtonTheme: inkMode
         ? FilledButtonThemeData(
             style: FilledButton.styleFrom(

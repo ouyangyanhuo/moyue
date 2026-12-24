@@ -23,6 +23,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
@@ -509,6 +510,41 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
+    final layout = MoyueLayoutMetrics.of(context);
+    final prefLive =
+        !_isTxt &&
+        DisplayPreferencesScope.maybeOf(context)?.markdownEditorMode !=
+            MarkdownEditorMode.source;
+    final canSplitPreview = !_isTxt && layout.supportsDualPane;
+    final isSplitPreview = canSplitPreview && _mode.value == 1;
+    final editorWritable = _mode.value == 0 || isSplitPreview;
+    final desiredLive = prefLive && !isSplitPreview;
+    if (_listenersAttached && _editor.live != desiredLive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_listenersAttached) return;
+        final currentPrefLive =
+            !_isTxt &&
+            DisplayPreferencesScope.maybeOf(context)?.markdownEditorMode !=
+                MarkdownEditorMode.source;
+        final currentSplit =
+            !_isTxt && MoyueLayoutMetrics.of(context).supportsDualPane && _mode.value == 1;
+        final nextLive = currentPrefLive && !currentSplit;
+        if (_editor.live != nextLive) {
+          _editor.setLive(nextLive);
+        }
+      });
+    }
+    final singleColumnHorizontalInset = isSplitPreview
+        ? 0.0
+        : math.max(
+            0.0,
+            MoyueLayoutMetrics.centeredHorizontalInset(
+                  viewportWidth: layout.width,
+                  maxWidth: layout.readingMaxWidth,
+                  minInset: 20.0,
+                ) -
+                20.0,
+          );
     return _KeyboardStableViewport(
       child: PopScope<ReadingDocument?>(
         // 拦截系统返回：与「保存」一致，先落盘、再清理、最后退出，
@@ -540,7 +576,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                     child: Column(
                       children: [
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(22, 8, 22, 10),
+                          padding: EdgeInsets.fromLTRB(
+                            22 + singleColumnHorizontalInset,
+                            8,
+                            22 + singleColumnHorizontalInset,
+                            10,
+                          ),
                           child: ListenableBuilder(
                             listenable: Listenable.merge([
                               _dirty,
@@ -642,69 +683,106 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                               final inkMode = MoyueMotion.isInkModeOf(context);
                               final reduced = moyueReduceMotionOf(context);
                               final toPreview = _mode.value == 1;
-                              return AnimatedSwitcher(
-                                duration: inkMode
-                                    ? Duration.zero
-                                    : reduced
-                                    ? MoyueMotion.reducedFade
-                                    : MoyueMotion.duration(
-                                        context,
-                                        const Duration(milliseconds: 360),
+                              final editorCanvas = _EditorCanvas(
+                                key: const ValueKey('edit'),
+                                title: _title.value,
+                                body: _editor,
+                                plainText: _isTxt,
+                                titleHint: _titles.firstOrNull,
+                                onSuggest: _chooseTitle,
+                                menu: _selectionMenu,
+                                onTapBody: _isTxt ? (_) {} : _tapBody,
+                                onPaste: _paste,
+                                titleFocus: _titleFocus,
+                                bodyFocus: _bodyFocus,
+                                titleUndo: _titleUndo,
+                                bodyUndo: _bodyUndo,
+                                bodyScrollController: _bodyScrollController,
+                                bottomScrollClearance: _bodyScrollClearance,
+                              );
+                              if (isSplitPreview) {
+                                final colors = theme.colorScheme;
+                                return Row(
+                                  key: const ValueKey('editor-split-view'),
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(child: editorCanvas),
+                                    if (layout.hasVerticalHinge)
+                                      SizedBox(width: layout.centerSeamGap)
+                                    else
+                                      VerticalDivider(
+                                        width: 1,
+                                        thickness: 0.8,
+                                        color: colors.outlineVariant.withValues(
+                                          alpha: 0.7,
+                                        ),
                                       ),
-                                switchInCurve: MoyueMotion.continuityCurve,
-                                switchOutCurve: Curves.easeOut,
-                                transitionBuilder: (child, animation) {
-                                  if (inkMode || reduced) {
+                                    Expanded(
+                                      child: AnimatedBuilder(
+                                        animation: _body.value,
+                                        builder: (context, _) => _PreviewCanvas(
+                                          key: const ValueKey('split-preview'),
+                                          body: _body.value.text,
+                                          document: _currentDocument,
+                                          imageCache: _previewImageCache,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              }
+                              return Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: singleColumnHorizontalInset,
+                                ),
+                                child: AnimatedSwitcher(
+                                  duration: inkMode
+                                      ? Duration.zero
+                                      : reduced
+                                      ? MoyueMotion.reducedFade
+                                      : MoyueMotion.duration(
+                                          context,
+                                          const Duration(milliseconds: 360),
+                                        ),
+                                  switchInCurve: MoyueMotion.continuityCurve,
+                                  switchOutCurve: Curves.easeOut,
+                                  transitionBuilder: (child, animation) {
+                                    if (inkMode || reduced) {
+                                      return FadeTransition(
+                                        opacity: animation,
+                                        child: child,
+                                      );
+                                    }
+                                    final isIncoming =
+                                        child.key ==
+                                        ValueKey(
+                                          toPreview ? 'preview' : 'edit',
+                                        );
+                                    final direction = toPreview ? 1.0 : -1.0;
+                                    final beginOffset = isIncoming
+                                        ? Offset(0.05 * direction, 0)
+                                        : Offset(-0.04 * direction, 0);
                                     return FadeTransition(
                                       opacity: animation,
-                                      child: child,
-                                    );
-                                  }
-                                  final isIncoming =
-                                      child.key ==
-                                      ValueKey(toPreview ? 'preview' : 'edit');
-                                  final direction = toPreview ? 1.0 : -1.0;
-                                  final beginOffset = isIncoming
-                                      ? Offset(0.05 * direction, 0)
-                                      : Offset(-0.04 * direction, 0);
-                                  return FadeTransition(
-                                    opacity: animation,
-                                    child: SlideTransition(
-                                      position: Tween<Offset>(
-                                        begin: beginOffset,
-                                        end: Offset.zero,
-                                      ).animate(animation),
-                                      child: child,
-                                    ),
-                                  );
-                                },
-                                child: _mode.value == 0 || _isTxt
-                                    ? _EditorCanvas(
-                                        key: const ValueKey('edit'),
-                                        title: _title.value,
-                                        body: _editor,
-                                        plainText: _isTxt,
-                                        titleHint: _titles.firstOrNull,
-                                        onSuggest: _chooseTitle,
-                                        menu: _selectionMenu,
-                                        onTapBody: _isTxt ? (_) {} : _tapBody,
-                                        onPaste: _paste,
-
-                                        titleFocus: _titleFocus,
-                                        bodyFocus: _bodyFocus,
-                                        titleUndo: _titleUndo,
-                                        bodyUndo: _bodyUndo,
-                                        bodyScrollController:
-                                            _bodyScrollController,
-                                        bottomScrollClearance:
-                                            _bodyScrollClearance,
-                                      )
-                                    : _PreviewCanvas(
-                                        key: const ValueKey('preview'),
-                                        body: _body.value.text,
-                                        document: _currentDocument,
-                                        imageCache: _previewImageCache,
+                                      child: SlideTransition(
+                                        position: Tween<Offset>(
+                                          begin: beginOffset,
+                                          end: Offset.zero,
+                                        ).animate(animation),
+                                        child: child,
                                       ),
+                                    );
+                                  },
+                                  child: _mode.value == 0 || _isTxt
+                                      ? editorCanvas
+                                      : _PreviewCanvas(
+                                          key: const ValueKey('preview'),
+                                          body: _body.value.text,
+                                          document: _currentDocument,
+                                          imageCache: _previewImageCache,
+                                        ),
+                                ),
                               );
                             },
                           ),
@@ -771,7 +849,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                   ]),
                                   builder: (context, _) {
                                     final undo = _activeUndo;
-                                    final enabled = _mode.value == 0;
+                                    final enabled = editorWritable;
                                     return MoyueGlassActionGroup(
                                       key: const ValueKey(
                                         'editor-top-actions-pill',
@@ -875,21 +953,36 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                               child: Icon(
                                                 _mode.value == 0
                                                     ? Icons.visibility_outlined
+                                                    : isSplitPreview
+                                                    ? Icons.visibility_rounded
                                                     : Icons.edit_outlined,
-                                                key: ValueKey(_mode.value),
+                                                key: ValueKey(
+                                                  '${_mode.value}-$isSplitPreview',
+                                                ),
                                                 size: 20,
+                                                color: isSplitPreview
+                                                    ? theme.colorScheme.primary
+                                                    : null,
                                               ),
                                             ),
                                             onPressed: () {
                                               final nextMode = _mode.value == 0
                                                   ? 1
                                                   : 0;
-                                              if (nextMode == 1) {
+                                              final willSplit =
+                                                  canSplitPreview &&
+                                                  nextMode == 1;
+                                              if (nextMode == 1 && !willSplit) {
                                                 _editor.commitComposition();
                                                 FocusManager
                                                     .instance
                                                     .primaryFocus
                                                     ?.unfocus();
+                                              }
+                                              final nextLive =
+                                                  prefLive && !willSplit;
+                                              if (_editor.live != nextLive) {
+                                                _editor.setLive(nextLive);
                                               }
                                               setState(() {
                                                 _mode.value = nextMode;
@@ -933,7 +1026,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                   ),
                   _EditorKeyboardDock(
                     editor: _editor,
-                    enabled: _mode.value == 0,
+                    enabled: editorWritable,
                     showToolbar: !_isTxt,
                     forceShowForGuide: _showGuideFormatDock,
                     formatBarKey: _formatBarGuideKey,

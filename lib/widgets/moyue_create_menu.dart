@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -56,18 +57,33 @@ class MoyueMaterialSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
-    return Material(
+    final isWide = MoyueLayoutMetrics.of(context).isWide;
+    final surface = Material(
       color: inkMode ? colors.surface : colors.surfaceContainerLow,
-      elevation: inkMode ? 0 : 2,
-      shadowColor: Colors.black.withValues(alpha: 0.12),
+      elevation: inkMode ? 0 : (isWide ? 6 : 2),
+      shadowColor: Colors.black.withValues(alpha: isWide ? 0.18 : 0.12),
       clipBehavior: Clip.antiAlias,
       shape: inkMode
-          ? Border(top: BorderSide(color: colors.onSurface, width: 1.2))
-          : const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ? (isWide
+                ? RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4),
+                    side: BorderSide(color: colors.onSurface, width: 1.2),
+                  )
+                : Border(top: BorderSide(color: colors.onSurface, width: 1.2)))
+          : RoundedRectangleBorder(
+              borderRadius: isWide
+                  ? BorderRadius.circular(28)
+                  : const BorderRadius.vertical(top: Radius.circular(28)),
+              side: isWide
+                  ? BorderSide(
+                      color: colors.outlineVariant.withValues(alpha: 0.45),
+                      width: 0.8,
+                    )
+                  : BorderSide.none,
             ),
       child: SafeArea(
         top: false,
+        bottom: !isWide,
         child: Column(
           mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
           children: [
@@ -96,6 +112,17 @@ class MoyueMaterialSheet extends StatelessWidget {
             if (expand) Expanded(child: child) else child,
           ],
         ),
+      ),
+    );
+    if (!isWide) return surface;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 14),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: MoyueLayoutMetrics.modalSheetMaxWidth,
+        ),
+        child: surface,
       ),
     );
   }

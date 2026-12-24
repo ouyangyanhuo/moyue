@@ -11,6 +11,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
@@ -1165,6 +1166,245 @@ class LibraryPageState extends State<LibraryPage>
     final selectingTitle = l10n.selectedItems(_selectionCount);
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
+    final layout = MoyueLayoutMetrics.of(context);
+    final shellMetrics = MoyueShellDockMetrics.maybeOf(context);
+    final columns = layout.libraryColumns;
+    final availableWidth = math.max(
+      1.0,
+      layout.width - (shellMetrics?.leftInset ?? 0.0),
+    );
+    final contentHorizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
+      viewportWidth: availableWidth,
+      maxWidth: layout.libraryMaxWidth,
+      minInset: 16.0,
+    );
+    final bottomClearance = MoyueShellDockMetrics.bottomClearanceOf(context);
+    final totalEntries = filteredFolders.length + filtered.length;
+
+    Widget buildEntryItem(BuildContext context, int index) {
+      final canReorder = query.isEmpty;
+      if (index < filteredFolders.length) {
+        final folder = filteredFolders[index];
+        final dimmed =
+            _dragging && _activeDragFolderKeys.contains(folder.id);
+        final folderHeroTag = 'folder-title:root:${folder.id}';
+        final sourceKey = 'folder:${folder.id}';
+        bool canAcceptFolder(_LibraryMovePayload data) =>
+            !data.folders.any((item) => item.id == folder.id) &&
+            (data.documents.any(
+                  (document) => document.folderId != folder.id,
+                ) ||
+                data.folders.isNotEmpty);
+        final folderTile = Builder(
+          builder: (rowContext) => DragTarget<_LibraryMovePayload>(
+            onWillAcceptWithDetails: (details) =>
+                canAcceptFolder(details.data),
+            onMove: (details) {
+              if (!canAcceptFolder(details.data)) return;
+              final reorderable =
+                  canReorder &&
+                  details.data.documents.isEmpty &&
+                  details.data.folders.isNotEmpty;
+              final zone = _resolveFolderDropZone(
+                rowContext,
+                details,
+                canReorder: reorderable,
+              );
+              if (zone == _FolderDropZone.inside) {
+                _setHoverFolderDropInside(sourceKey, folder.id);
+              } else {
+                final gapIndex = zone == _FolderDropZone.after
+                    ? index + 1
+                    : index;
+                final valid =
+                    _wouldReorderGapChange<LibraryFolder, String>(
+                      current: _currentFolders,
+                      movingKeys: {
+                        for (final item in details.data.folders) item.id,
+                      },
+                      keyOf: (item) => item.id,
+                      gapIndex: gapIndex,
+                    );
+                _setHoverReorderGap(
+                  sourceKey: sourceKey,
+                  partition: 'folder',
+                  gapIndex: gapIndex,
+                  valid: valid,
+                );
+              }
+            },
+            onLeave: (_) => _clearHoverFrom(sourceKey),
+            onAcceptWithDetails: (details) {
+              final currentHover = _hoverState.value;
+              final reorderable =
+                  canReorder &&
+                  details.data.documents.isEmpty &&
+                  details.data.folders.isNotEmpty;
+              final _FolderDropZone zone;
+              if (currentHover.folderKey == folder.id &&
+                  currentHover.folderZone == _FolderDropZone.inside) {
+                zone = _FolderDropZone.inside;
+              } else if (reorderable &&
+                  currentHover.partition == 'folder' &&
+                  currentHover.insertGapIndex != null) {
+                zone = currentHover.insertGapIndex! > index
+                    ? _FolderDropZone.after
+                    : _FolderDropZone.before;
+              } else {
+                zone = _resolveFolderDropZone(
+                  rowContext,
+                  details,
+                  canReorder: reorderable,
+                );
+              }
+              _clearHoverState();
+              if (zone == _FolderDropZone.before ||
+                  zone == _FolderDropZone.after) {
+                unawaited(
+                  _reorderFolders(
+                    details.data.folders,
+                    folder,
+                    insertAfter: zone == _FolderDropZone.after,
+                  ),
+                );
+              } else {
+                unawaited(_moveLibraryItems(details.data, folder));
+              }
+            },
+            builder: (context, candidates, _) =>
+                ValueListenableBuilder<_DragHoverState>(
+                  valueListenable: _hoverState,
+                  builder: (context, hover, _) {
+                    final canReorderCandidate =
+                        canReorder &&
+                        candidates.any(
+                          (c) =>
+                              c != null &&
+                              c.documents.isEmpty &&
+                              c.folders.isNotEmpty,
+                        );
+                    final dropInside =
+                        candidates.isNotEmpty &&
+                        (!canReorderCandidate ||
+                            (hover.folderKey == folder.id &&
+                                hover.folderZone ==
+                                    _FolderDropZone.inside));
+                    final shiftY = dimmed
+                        ? 0.0
+                        : hover.gapShiftFor(
+                            rowPartition: 'folder',
+                            index: index,
+                          );
+                    return _ReorderRowMotion(
+                      shiftY: shiftY,
+                      swell: dropInside,
+                      showTopLine: hover.showsTopLineFor(
+                        rowPartition: 'folder',
+                        index: index,
+                      ),
+                      showBottomLine: hover.showsBottomLineFor(
+                        rowPartition: 'folder',
+                        index: index,
+                      ),
+                      child: _folderTile(
+                        id: folder.id,
+                        name: folder.name,
+                        docCount: folder.documents.length,
+                        latestUpdatedAt: _latestDocumentTime(
+                          folder.documents,
+                        ),
+                        titleHeroTag: folderHeroTag,
+                        dragData: () => _dragSelection(folder: folder),
+                        dimmed: dimmed,
+                        dropTarget: dropInside,
+                        onOpen: () {
+                          Navigator.of(context).push(
+                            moyuePageRoute<void>(
+                              context: context,
+                              builder: (_) => _FolderPage(
+                                folder: folder,
+                                initialDestinations: _currentFolders,
+                                titleHeroTag: folderHeroTag,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+          ),
+        );
+        final row = MoyueAnimatedListItem(
+          key: ValueKey('lib-folder-row-${folder.id}'),
+          itemId: 'folder:${folder.id}',
+          tracker: _reorderTracker,
+          child: _entranceActive && index < _maxEntranceAnimatedItems
+              ? _LibraryEntranceItem(
+                  animation: _initialReveal,
+                  index: index,
+                  maxAnimatedItems: _maxEntranceAnimatedItems,
+                  reduced: _entranceReduced,
+                  child: folderTile,
+                )
+              : folderTile,
+        );
+        if (index == 0) {
+          return KeyedSubtree(key: _guideFirstRowKey, child: row);
+        }
+        if (index == 1) {
+          return KeyedSubtree(key: _guideSecondRowKey, child: row);
+        }
+        return row;
+      }
+      final docIndex = index - filteredFolders.length;
+      final document = filtered[docIndex];
+      final docTile = _documentTile<_LibraryMovePayload>(
+        context,
+        document: document,
+        docIndex: docIndex,
+        docHeroTag: 'doc-title:root:${document.id}',
+        dragData: () => _dragSelection(document: document),
+        canAcceptDoc: (data) =>
+            canReorder &&
+            data.folders.isEmpty &&
+            data.documents.isNotEmpty &&
+            !data.documents.any((item) => item.id == document.id),
+        isValidReorderGap: (data, gapIndex) =>
+            _wouldReorderGapChange<ReadingDocument, String>(
+              current: _currentDocuments,
+              movingKeys: {for (final item in data.documents) item.id},
+              keyOf: (item) => item.id,
+              gapIndex: gapIndex,
+            ),
+        reorder: (data, after) => _reorderDocuments(
+          data.documents,
+          document,
+          insertAfter: after,
+        ),
+      );
+      final row = MoyueAnimatedListItem(
+        key: ValueKey('lib-doc-row-${document.id}'),
+        itemId: 'doc:${document.id}',
+        tracker: _reorderTracker,
+        child: _entranceActive && index < _maxEntranceAnimatedItems
+            ? _LibraryEntranceItem(
+                animation: _initialReveal,
+                index: index,
+                maxAnimatedItems: _maxEntranceAnimatedItems,
+                reduced: _entranceReduced,
+                child: docTile,
+              )
+            : docTile,
+      );
+      if (index == 0) {
+        return KeyedSubtree(key: _guideFirstRowKey, child: row);
+      }
+      if (index == 1) {
+        return KeyedSubtree(key: _guideSecondRowKey, child: row);
+      }
+      return row;
+    }
 
     // 标题随页面滚动正常收起；玻璃按钮固定在视口之外的浮层里
     // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
@@ -1238,6 +1478,7 @@ class LibraryPageState extends State<LibraryPage>
           SliverToBoxAdapter(
             child: FloatingPageTitle(
               title: _selecting ? selectingTitle : l10n.libraryTitle,
+              horizontalInset: math.max(22.0, contentHorizontalInset + 4.0),
             ),
           ),
           if (widget.loadFailed)
@@ -1271,286 +1512,78 @@ class LibraryPageState extends State<LibraryPage>
                   ? _previewExitOpacity
                   : const AlwaysStoppedAnimation<double>(1.0),
               sliver: SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 118),
-                sliver: SliverList.separated(
-                itemCount: filteredFolders.length + filtered.length,
-                separatorBuilder: (_, index) {
-                  bool isSelectedAt(int i) => i < filteredFolders.length
-                      ? _selectedFolderKeys.contains(filteredFolders[i].id)
-                      : _selectedIds.contains(
-                          filtered[i - filteredFolders.length].id,
-                        );
-                  if (isSelectedAt(index) || isSelectedAt(index + 1)) {
-                    return const SizedBox(height: 2);
-                  }
-                  final divider = Divider(
-                    height: 2,
-                    thickness: 0.6,
-                    indent: 8,
-                    endIndent: 8,
-                    color: theme.colorScheme.outlineVariant.withValues(
-                      alpha: 0.55,
-                    ),
-                  );
-                  if (_dragging) {
-                    return ValueListenableBuilder<_DragHoverState>(
-                      valueListenable: _hoverState,
-                      child: divider,
-                      builder: (context, hover, child) =>
-                          hover.hidesSeparatorAt(
-                            listIndex: index,
-                            folderCount: filteredFolders.length,
-                          )
-                          ? const SizedBox(height: 2)
-                          : child!,
-                    );
-                  }
-                  if (!_entranceActive || index >= _maxEntranceAnimatedItems) {
-                    return divider;
-                  }
-                  return _LibraryEntranceItem(
-                    animation: _initialReveal,
-                    index: index,
-                    maxAnimatedItems: _maxEntranceAnimatedItems,
-                    reduced: _entranceReduced,
-                    translate: false,
-                    child: divider,
-                  );
-                },
-                itemBuilder: (context, index) {
-                  final canReorder = query.isEmpty;
-                  if (index < filteredFolders.length) {
-                    final folder = filteredFolders[index];
-                    final dimmed =
-                        _dragging && _activeDragFolderKeys.contains(folder.id);
-                    final folderHeroTag = 'folder-title:root:${folder.id}';
-                    final sourceKey = 'folder:${folder.id}';
-                    bool canAcceptFolder(_LibraryMovePayload data) =>
-                        !data.folders.any((item) => item.id == folder.id) &&
-                        (data.documents.any(
-                              (document) => document.folderId != folder.id,
-                            ) ||
-                            data.folders.isNotEmpty);
-                    final folderTile = Builder(
-                      builder: (rowContext) => DragTarget<_LibraryMovePayload>(
-                        onWillAcceptWithDetails: (details) =>
-                            canAcceptFolder(details.data),
-                        onMove: (details) {
-                          if (!canAcceptFolder(details.data)) return;
-                          final reorderable =
-                              canReorder &&
-                              details.data.documents.isEmpty &&
-                              details.data.folders.isNotEmpty;
-                          final zone = _resolveFolderDropZone(
-                            rowContext,
-                            details,
-                            canReorder: reorderable,
-                          );
-                          if (zone == _FolderDropZone.inside) {
-                            _setHoverFolderDropInside(sourceKey, folder.id);
-                          } else {
-                            final gapIndex = zone == _FolderDropZone.after
-                                ? index + 1
-                                : index;
-                            final valid = _wouldReorderGapChange<
-                              LibraryFolder,
-                              String
-                            >(
-                              current: _currentFolders,
-                              movingKeys: {
-                                for (final item in details.data.folders)
-                                  item.id,
-                              },
-                              keyOf: (item) => item.id,
-                              gapIndex: gapIndex,
-                            );
-                            _setHoverReorderGap(
-                              sourceKey: sourceKey,
-                              partition: 'folder',
-                              gapIndex: gapIndex,
-                              valid: valid,
-                            );
-                          }
-                        },
-                        onLeave: (_) => _clearHoverFrom(sourceKey),
-                        onAcceptWithDetails: (details) {
-                          final currentHover = _hoverState.value;
-                          final reorderable =
-                              canReorder &&
-                              details.data.documents.isEmpty &&
-                              details.data.folders.isNotEmpty;
-                          final _FolderDropZone zone;
-                          if (currentHover.folderKey == folder.id &&
-                              currentHover.folderZone ==
-                                  _FolderDropZone.inside) {
-                            zone = _FolderDropZone.inside;
-                          } else if (reorderable &&
-                              currentHover.partition == 'folder' &&
-                              currentHover.insertGapIndex != null) {
-                            zone = currentHover.insertGapIndex! > index
-                                ? _FolderDropZone.after
-                                : _FolderDropZone.before;
-                          } else {
-                            zone = _resolveFolderDropZone(
-                              rowContext,
-                              details,
-                              canReorder: reorderable,
-                            );
-                          }
-                          _clearHoverState();
-                          if (zone == _FolderDropZone.before ||
-                              zone == _FolderDropZone.after) {
-                            unawaited(
-                              _reorderFolders(
-                                details.data.folders,
-                                folder,
-                                insertAfter: zone == _FolderDropZone.after,
-                              ),
-                            );
-                          } else {
-                            unawaited(_moveLibraryItems(details.data, folder));
-                          }
-                        },
-                        builder: (context, candidates, _) =>
-                            ValueListenableBuilder<_DragHoverState>(
-                              valueListenable: _hoverState,
-                              builder: (context, hover, _) {
-                                final canReorderCandidate =
-                                    canReorder &&
-                                    candidates.any(
-                                      (c) =>
-                                          c != null &&
-                                          c.documents.isEmpty &&
-                                          c.folders.isNotEmpty,
-                                    );
-                                final dropInside =
-                                    candidates.isNotEmpty &&
-                                    (!canReorderCandidate ||
-                                        (hover.folderKey == folder.id &&
-                                            hover.folderZone ==
-                                                _FolderDropZone.inside));
-                                final shiftY = dimmed
-                                    ? 0.0
-                                    : hover.gapShiftFor(
-                                        rowPartition: 'folder',
-                                        index: index,
-                                      );
-                                return _ReorderRowMotion(
-                                  shiftY: shiftY,
-                                  swell: dropInside,
-                                  showTopLine: hover.showsTopLineFor(
-                                    rowPartition: 'folder',
-                                    index: index,
-                                  ),
-                                  showBottomLine: hover.showsBottomLineFor(
-                                    rowPartition: 'folder',
-                                    index: index,
-                                  ),
-                                  child: _folderTile(
-                                    id: folder.id,
-                                    name: folder.name,
-                                    docCount: folder.documents.length,
-                                    latestUpdatedAt: _latestDocumentTime(folder.documents),
-                                    titleHeroTag: folderHeroTag,
-                                    dragData: () =>
-                                        _dragSelection(folder: folder),
-                                    dimmed: dimmed,
-                                    dropTarget: dropInside,
-                                    onOpen: () {
-                                      Navigator.of(context).push(
-                                        moyuePageRoute<void>(
-                                          context: context,
-                                          builder: (_) => _FolderPage(
-                                            folder: folder,
-                                            initialDestinations:
-                                                _currentFolders,
-                                            titleHeroTag: folderHeroTag,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                );
-                              },
+                padding: EdgeInsets.fromLTRB(
+                  contentHorizontalInset,
+                  4,
+                  contentHorizontalInset,
+                  bottomClearance,
+                ),
+                sliver: columns > 1
+                    ? SliverGrid.builder(
+                        gridDelegate:
+                            SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: columns,
+                              mainAxisSpacing: 10,
+                              crossAxisSpacing: 12,
+                              mainAxisExtent: 88,
                             ),
-                      ),
-                    );
-                    final row = MoyueAnimatedListItem(
-                      key: ValueKey('lib-folder-row-${folder.id}'),
-                      itemId: 'folder:${folder.id}',
-                      tracker: _reorderTracker,
-                      child:
-                          _entranceActive && index < _maxEntranceAnimatedItems
-                          ? _LibraryEntranceItem(
-                              animation: _initialReveal,
-                              index: index,
-                              maxAnimatedItems: _maxEntranceAnimatedItems,
-                              reduced: _entranceReduced,
-                              child: folderTile,
-                            )
-                          : folderTile,
-                    );
-                    if (index == 0) {
-                      return KeyedSubtree(key: _guideFirstRowKey, child: row);
-                    }
-                    if (index == 1) {
-                      return KeyedSubtree(key: _guideSecondRowKey, child: row);
-                    }
-                    return row;
-                  }
-                  final docIndex = index - filteredFolders.length;
-                  final document = filtered[docIndex];
-                  final docTile = _documentTile<_LibraryMovePayload>(
-                    context,
-                    document: document,
-                    docIndex: docIndex,
-                    docHeroTag: 'doc-title:root:${document.id}',
-                    dragData: () => _dragSelection(document: document),
-                    canAcceptDoc: (data) =>
-                        canReorder &&
-                        data.folders.isEmpty &&
-                        data.documents.isNotEmpty &&
-                        !data.documents.any(
-                          (item) => item.id == document.id,
+                        itemCount: totalEntries,
+                        itemBuilder: (context, index) => _WideLibraryGridCell(
+                          inkMode: inkMode,
+                          child: buildEntryItem(context, index),
                         ),
-                    isValidReorderGap: (data, gapIndex) =>
-                        _wouldReorderGapChange<ReadingDocument, String>(
-                          current: _currentDocuments,
-                          movingKeys: {
-                            for (final item in data.documents) item.id,
-                          },
-                          keyOf: (item) => item.id,
-                          gapIndex: gapIndex,
-                        ),
-                    reorder: (data, after) => _reorderDocuments(
-                      data.documents,
-                      document,
-                      insertAfter: after,
-                    ),
-                  );
-                  final row = MoyueAnimatedListItem(
-                    key: ValueKey('lib-doc-row-${document.id}'),
-                    itemId: 'doc:${document.id}',
-                    tracker: _reorderTracker,
-                    child: _entranceActive && index < _maxEntranceAnimatedItems
-                        ? _LibraryEntranceItem(
+                      )
+                    : SliverList.separated(
+                        itemCount: totalEntries,
+                        separatorBuilder: (_, index) {
+                          bool isSelectedAt(int i) =>
+                              i < filteredFolders.length
+                              ? _selectedFolderKeys.contains(
+                                  filteredFolders[i].id,
+                                )
+                              : _selectedIds.contains(
+                                  filtered[i - filteredFolders.length].id,
+                                );
+                          if (isSelectedAt(index) || isSelectedAt(index + 1)) {
+                            return const SizedBox(height: 2);
+                          }
+                          final divider = Divider(
+                            height: 2,
+                            thickness: 0.6,
+                            indent: 8,
+                            endIndent: 8,
+                            color: theme.colorScheme.outlineVariant.withValues(
+                              alpha: 0.55,
+                            ),
+                          );
+                          if (_dragging) {
+                            return ValueListenableBuilder<_DragHoverState>(
+                              valueListenable: _hoverState,
+                              child: divider,
+                              builder: (context, hover, child) =>
+                                  hover.hidesSeparatorAt(
+                                    listIndex: index,
+                                    folderCount: filteredFolders.length,
+                                  )
+                                  ? const SizedBox(height: 2)
+                                  : child!,
+                            );
+                          }
+                          if (!_entranceActive ||
+                              index >= _maxEntranceAnimatedItems) {
+                            return divider;
+                          }
+                          return _LibraryEntranceItem(
                             animation: _initialReveal,
                             index: index,
                             maxAnimatedItems: _maxEntranceAnimatedItems,
                             reduced: _entranceReduced,
-                            child: docTile,
-                          )
-                        : docTile,
-                  );
-                  if (index == 0) {
-                    return KeyedSubtree(key: _guideFirstRowKey, child: row);
-                  }
-                  if (index == 1) {
-                    return KeyedSubtree(key: _guideSecondRowKey, child: row);
-                  }
-                  return row;
-                },
-              ),
+                            translate: false,
+                            child: divider,
+                          );
+                        },
+                        itemBuilder: buildEntryItem,
+                      ),
               ),
             ),
         ],
@@ -2052,6 +2085,33 @@ DateTime? _latestDocumentTime(Iterable<ReadingDocument> documents) {
   return latest;
 }
 
+/// Quiet paper card frame used for 2-3 column Library & Folder grids on wide
+/// screens while keeping the exact inner selectable row geometry.
+class _WideLibraryGridCell extends StatelessWidget {
+  const _WideLibraryGridCell({required this.inkMode, required this.child});
+
+  final bool inkMode;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: inkMode ? colors.surface : colors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 16),
+        border: Border.all(
+          color: inkMode
+              ? colors.outline
+              : colors.outlineVariant.withValues(alpha: 0.55),
+          width: inkMode ? 1.0 : 0.8,
+        ),
+      ),
+      child: Center(child: child),
+    );
+  }
+}
+
 /// Unified list row frame shared by root folders and subfolders.
 /// Keeps a bare folder icon while locking row height to match [_DocumentTile].
 class _LibraryFolderRow extends StatelessWidget {
@@ -2287,21 +2347,248 @@ class _FolderPageState extends State<_FolderPage>
       for (final name in children.dirs) 'dir:$name',
       for (final doc in children.docs) 'doc:${doc.id}',
     ]);
+    final layout = MoyueLayoutMetrics.of(context);
+    final columns = layout.libraryColumns;
+    final horizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
+      viewportWidth: layout.width,
+      maxWidth: layout.libraryMaxWidth,
+      minInset: 16.0,
+    );
     final itemCount = children.dirs.length + children.docs.length;
     final currentName = _subPath.isEmpty
         ? _folder.name
         : _subPath.split('/').last;
+    Widget buildFolderEntry(BuildContext context, int index) {
+      if (index < children.dirs.length) {
+        final name = children.dirs[index];
+        final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
+        final dimmed =
+            _dragging && _activeDragFolderKeys.contains(childPath);
+        final subDirHeroTag = 'folder-title:${_folder.id}:$childPath';
+        final sourceKey = 'dir:$childPath';
+        final subDirDestination = MoveDestination.folder(
+          _folder,
+          logicalPath: childPath,
+        );
+        bool canAcceptSubDir(_FolderMovePayload data) {
+          if (data.directories.contains(childPath)) {
+            return false;
+          }
+          final canReorder =
+              data.documents.isEmpty && data.directories.isNotEmpty;
+          return canReorder || data.canMoveTo(subDirDestination);
+        }
+        return MoyueAnimatedListItem(
+          key: ValueKey('sub-dir-row-$childPath'),
+          itemId: 'dir:$name',
+          tracker: _reorderTracker,
+          child: Builder(
+            builder: (rowContext) => DragTarget<_FolderMovePayload>(
+              onWillAcceptWithDetails: (details) =>
+                  canAcceptSubDir(details.data),
+              onMove: (details) {
+                if (!canAcceptSubDir(details.data)) return;
+                final canReorder =
+                    details.data.documents.isEmpty &&
+                    details.data.directories.isNotEmpty;
+                final zone = _resolveFolderDropZone(
+                  rowContext,
+                  details,
+                  canReorder: canReorder,
+                  canMoveInside: details.data.canMoveTo(subDirDestination),
+                );
+                if (zone == _FolderDropZone.inside) {
+                  _setHoverFolderDropInside(sourceKey, childPath);
+                } else {
+                  final gapIndex = zone == _FolderDropZone.after
+                      ? index + 1
+                      : index;
+                  final movingNames = {
+                    for (final path in details.data.directories)
+                      path.split('/').last,
+                  };
+                  final valid = _wouldReorderGapChange<String, String>(
+                    current: children.dirs,
+                    movingKeys: movingNames,
+                    keyOf: (dirName) => dirName,
+                    gapIndex: gapIndex,
+                  );
+                  _setHoverReorderGap(
+                    sourceKey: sourceKey,
+                    partition: 'folder',
+                    gapIndex: gapIndex,
+                    valid: valid,
+                  );
+                }
+              },
+              onLeave: (_) => _clearHoverFrom(sourceKey),
+              onAcceptWithDetails: (details) {
+                final canReorder =
+                    details.data.documents.isEmpty &&
+                    details.data.directories.isNotEmpty;
+                final currentHover = _hoverState.value;
+                final _FolderDropZone zone;
+                if (currentHover.folderKey == childPath &&
+                    currentHover.folderZone == _FolderDropZone.inside) {
+                  zone = _FolderDropZone.inside;
+                } else if (canReorder &&
+                    currentHover.partition == 'folder' &&
+                    currentHover.insertGapIndex != null) {
+                  zone = currentHover.insertGapIndex! > index
+                      ? _FolderDropZone.after
+                      : _FolderDropZone.before;
+                } else {
+                  zone = _resolveFolderDropZone(
+                    rowContext,
+                    details,
+                    canReorder: canReorder,
+                    canMoveInside: details.data.canMoveTo(subDirDestination),
+                  );
+                }
+                _clearHoverState();
+                if (zone == _FolderDropZone.before ||
+                    zone == _FolderDropZone.after) {
+                  unawaited(
+                    _reorderSubfolders(
+                      children.dirs,
+                      details.data.directories,
+                      name,
+                      insertAfter: zone == _FolderDropZone.after,
+                    ),
+                  );
+                } else if (details.data.canMoveTo(subDirDestination)) {
+                  unawaited(_moveItems(details.data, subDirDestination));
+                }
+              },
+              builder: (context, candidates, _) =>
+                  ValueListenableBuilder<_DragHoverState>(
+                    valueListenable: _hoverState,
+                    builder: (context, hover, _) {
+                      final canReorderCandidate = candidates.any(
+                        (c) =>
+                            c != null &&
+                            c.documents.isEmpty &&
+                            c.directories.isNotEmpty,
+                      );
+                      final dropInside =
+                          candidates.isNotEmpty &&
+                          (!canReorderCandidate ||
+                              (hover.folderKey == childPath &&
+                                  hover.folderZone ==
+                                      _FolderDropZone.inside));
+                      final shiftY = dimmed
+                          ? 0.0
+                          : hover.gapShiftFor(
+                              rowPartition: 'folder',
+                              index: index,
+                            );
+                      return _ReorderRowMotion(
+                        shiftY: shiftY,
+                        swell: dropInside,
+                        showTopLine: hover.showsTopLineFor(
+                          rowPartition: 'folder',
+                          index: index,
+                        ),
+                        showBottomLine: hover.showsBottomLineFor(
+                          rowPartition: 'folder',
+                          index: index,
+                        ),
+                        child: _folderTile(
+                          id: childPath,
+                          name: name,
+                          titleHeroTag: subDirHeroTag,
+                          docCount: children.dirDocCounts[name] ?? 0,
+                          latestUpdatedAt: children.dirLatestUpdated[name],
+                          dimmed: dimmed,
+                          dropTarget: dropInside,
+                          dragData: () => _dragSelection(directory: childPath),
+                          onOpen: () {
+                            Navigator.of(context).push(
+                              moyuePageRoute<void>(
+                                context: context,
+                                builder: (_) => _FolderPage(
+                                  folder: _folder,
+                                  subPath: childPath,
+                                  initialDestinations:
+                                      widget.initialDestinations,
+                                  titleHeroTag: subDirHeroTag,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+            ),
+          ),
+        );
+      }
+      final docIndex = index - children.dirs.length;
+      final document = children.docs[docIndex];
+      return MoyueAnimatedListItem(
+        key: ValueKey('folder-doc-row-${document.id}'),
+        itemId: 'doc:${document.id}',
+        tracker: _reorderTracker,
+        child: _documentTile<_FolderMovePayload>(
+          context,
+          document: document,
+          docIndex: docIndex,
+          docHeroTag: 'doc-title:${_folder.id}:$_subPath:${document.id}',
+          dragData: () => _dragSelection(document: document),
+          canAcceptDoc: (data) =>
+              data.directories.isEmpty &&
+              data.documents.isNotEmpty &&
+              !data.documents.any((item) => item.id == document.id),
+          isValidReorderGap: (data, gapIndex) =>
+              _wouldReorderGapChange<ReadingDocument, String>(
+                current: children.docs,
+                movingKeys: {for (final item in data.documents) item.id},
+                keyOf: (item) => item.id,
+                gapIndex: gapIndex,
+              ),
+          reorder: (data, after) => _reorderFolderDocuments(
+            children.docs,
+            data.documents,
+            document,
+            insertAfter: after,
+          ),
+        ),
+      );
+    }
+
     final listContent = itemCount == 0
         ? Padding(
             padding: EdgeInsets.only(top: topInset),
             child: Center(child: Text(l10n.emptyDirectory)),
           )
+        : columns > 1
+        ? GridView.builder(
+            controller: _scrollController,
+            padding: EdgeInsets.fromLTRB(
+              horizontalInset,
+              topInset,
+              horizontalInset,
+              MediaQuery.paddingOf(context).bottom + 24,
+            ),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 12,
+              mainAxisExtent: 88,
+            ),
+            itemCount: itemCount,
+            itemBuilder: (context, index) => _WideLibraryGridCell(
+              inkMode: inkMode,
+              child: buildFolderEntry(context, index),
+            ),
+          )
         : ListView.separated(
             controller: _scrollController,
             padding: EdgeInsets.fromLTRB(
-              16,
+              horizontalInset,
               topInset,
-              16,
+              horizontalInset,
               MediaQuery.paddingOf(context).bottom + 24,
             ),
             itemCount: itemCount,
@@ -2342,214 +2629,7 @@ class _FolderPageState extends State<_FolderPage>
               }
               return divider;
             },
-            itemBuilder: (context, index) {
-              if (index < children.dirs.length) {
-                final name = children.dirs[index];
-                final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
-                final dimmed =
-                    _dragging && _activeDragFolderKeys.contains(childPath);
-                final subDirHeroTag = 'folder-title:${_folder.id}:$childPath';
-                final sourceKey = 'dir:$childPath';
-                final subDirDestination = MoveDestination.folder(
-                  _folder,
-                  logicalPath: childPath,
-                );
-                bool canAcceptSubDir(_FolderMovePayload data) {
-                  if (data.directories.contains(childPath)) {
-                    return false;
-                  }
-                  final canReorder =
-                      data.documents.isEmpty && data.directories.isNotEmpty;
-                  return canReorder || data.canMoveTo(subDirDestination);
-                }
-                return MoyueAnimatedListItem(
-                  key: ValueKey('sub-dir-row-$childPath'),
-                  itemId: 'dir:$name',
-                  tracker: _reorderTracker,
-                  child: Builder(
-                    builder: (rowContext) => DragTarget<_FolderMovePayload>(
-                      onWillAcceptWithDetails: (details) =>
-                          canAcceptSubDir(details.data),
-                      onMove: (details) {
-                        if (!canAcceptSubDir(details.data)) return;
-                        final canReorder =
-                            details.data.documents.isEmpty &&
-                            details.data.directories.isNotEmpty;
-                        final zone = _resolveFolderDropZone(
-                          rowContext,
-                          details,
-                          canReorder: canReorder,
-                          canMoveInside: details.data.canMoveTo(
-                            subDirDestination,
-                          ),
-                        );
-                        if (zone == _FolderDropZone.inside) {
-                          _setHoverFolderDropInside(sourceKey, childPath);
-                        } else {
-                          final gapIndex = zone == _FolderDropZone.after
-                              ? index + 1
-                              : index;
-                          final movingNames = {
-                            for (final path in details.data.directories)
-                              path.split('/').last,
-                          };
-                          final valid = _wouldReorderGapChange<String, String>(
-                            current: children.dirs,
-                            movingKeys: movingNames,
-                            keyOf: (dirName) => dirName,
-                            gapIndex: gapIndex,
-                          );
-                          _setHoverReorderGap(
-                            sourceKey: sourceKey,
-                            partition: 'folder',
-                            gapIndex: gapIndex,
-                            valid: valid,
-                          );
-                        }
-                      },
-                      onLeave: (_) => _clearHoverFrom(sourceKey),
-                      onAcceptWithDetails: (details) {
-                        final canReorder =
-                            details.data.documents.isEmpty &&
-                            details.data.directories.isNotEmpty;
-                        final currentHover = _hoverState.value;
-                        final _FolderDropZone zone;
-                        if (currentHover.folderKey == childPath &&
-                            currentHover.folderZone ==
-                                _FolderDropZone.inside) {
-                          zone = _FolderDropZone.inside;
-                        } else if (canReorder &&
-                            currentHover.partition == 'folder' &&
-                            currentHover.insertGapIndex != null) {
-                          zone = currentHover.insertGapIndex! > index
-                              ? _FolderDropZone.after
-                              : _FolderDropZone.before;
-                        } else {
-                          zone = _resolveFolderDropZone(
-                            rowContext,
-                            details,
-                            canReorder: canReorder,
-                            canMoveInside: details.data.canMoveTo(
-                              subDirDestination,
-                            ),
-                          );
-                        }
-                        _clearHoverState();
-                        if (zone == _FolderDropZone.before ||
-                            zone == _FolderDropZone.after) {
-                          unawaited(
-                            _reorderSubfolders(
-                              children.dirs,
-                              details.data.directories,
-                              name,
-                              insertAfter: zone == _FolderDropZone.after,
-                            ),
-                          );
-                        } else if (details.data.canMoveTo(subDirDestination)) {
-                          unawaited(_moveItems(details.data, subDirDestination));
-                        }
-                      },
-                      builder: (context, candidates, _) =>
-                          ValueListenableBuilder<_DragHoverState>(
-                            valueListenable: _hoverState,
-                            builder: (context, hover, _) {
-                              final canReorderCandidate = candidates.any(
-                                (c) =>
-                                    c != null &&
-                                    c.documents.isEmpty &&
-                                    c.directories.isNotEmpty,
-                              );
-                              final dropInside =
-                                  candidates.isNotEmpty &&
-                                  (!canReorderCandidate ||
-                                      (hover.folderKey == childPath &&
-                                          hover.folderZone ==
-                                              _FolderDropZone.inside));
-                              final shiftY = dimmed
-                                  ? 0.0
-                                  : hover.gapShiftFor(
-                                      rowPartition: 'folder',
-                                      index: index,
-                                    );
-                              return _ReorderRowMotion(
-                                shiftY: shiftY,
-                                swell: dropInside,
-                                showTopLine: hover.showsTopLineFor(
-                                  rowPartition: 'folder',
-                                  index: index,
-                                ),
-                                showBottomLine: hover.showsBottomLineFor(
-                                  rowPartition: 'folder',
-                                  index: index,
-                                ),
-                                child: _folderTile(
-                                  id: childPath,
-                                  name: name,
-                                  titleHeroTag: subDirHeroTag,
-                                  docCount: children.dirDocCounts[name] ?? 0,
-                                  latestUpdatedAt:
-                                      children.dirLatestUpdated[name],
-                                  dimmed: dimmed,
-                                  dropTarget: dropInside,
-                                  dragData: () =>
-                                      _dragSelection(directory: childPath),
-                                  onOpen: () {
-                                    Navigator.of(context).push(
-                                      moyuePageRoute<void>(
-                                        context: context,
-                                        builder: (_) => _FolderPage(
-                                          folder: _folder,
-                                          subPath: childPath,
-                                          initialDestinations:
-                                              widget.initialDestinations,
-                                          titleHeroTag: subDirHeroTag,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              );
-                            },
-                          ),
-                    ),
-                  ),
-                );
-              }
-              final docIndex = index - children.dirs.length;
-              final document = children.docs[docIndex];
-              return MoyueAnimatedListItem(
-                key: ValueKey('folder-doc-row-${document.id}'),
-                itemId: 'doc:${document.id}',
-                tracker: _reorderTracker,
-                child: _documentTile<_FolderMovePayload>(
-                  context,
-                  document: document,
-                  docIndex: docIndex,
-                  docHeroTag:
-                      'doc-title:${_folder.id}:$_subPath:${document.id}',
-                  dragData: () => _dragSelection(document: document),
-                  canAcceptDoc: (data) =>
-                      data.directories.isEmpty &&
-                      data.documents.isNotEmpty &&
-                      !data.documents.any((item) => item.id == document.id),
-                  isValidReorderGap: (data, gapIndex) =>
-                      _wouldReorderGapChange<ReadingDocument, String>(
-                        current: children.docs,
-                        movingKeys: {
-                          for (final item in data.documents) item.id,
-                        },
-                        keyOf: (item) => item.id,
-                        gapIndex: gapIndex,
-                      ),
-                  reorder: (data, after) => _reorderFolderDocuments(
-                    children.docs,
-                    data.documents,
-                    document,
-                    insertAfter: after,
-                  ),
-                ),
-              );
-            },
+            itemBuilder: buildFolderEntry,
           );
     final parentDestination = _subPath.isNotEmpty
         ? MoveDestination.folder(_folder, logicalPath: _parentSubPath)

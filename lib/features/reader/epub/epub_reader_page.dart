@@ -12,6 +12,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/reader/epub/epub_sheets.dart';
@@ -2295,6 +2296,13 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     final settings = _settings.value;
     final padding = MediaQuery.paddingOf(context);
     final viewportSize = MediaQuery.sizeOf(context);
+    final layout = MoyueLayoutMetrics.of(context);
+    final effectiveHorizontalPadding =
+        MoyueLayoutMetrics.centeredHorizontalInset(
+          viewportWidth: viewportSize.width,
+          maxWidth: layout.readingMaxWidth,
+          minInset: settings.horizontalPadding,
+        );
     final zh = _isChinese;
     final fallbackBrightness = ThemeData.estimateBrightnessForColor(
       colors.surface,
@@ -2370,9 +2378,9 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                       if (settings.showHeaderFooter)
                         Padding(
                           padding: EdgeInsets.fromLTRB(
-                            settings.horizontalPadding,
+                            effectiveHorizontalPadding,
                             2,
-                            settings.horizontalPadding,
+                            effectiveHorizontalPadding,
                             8,
                           ),
                           child: Text(
@@ -2401,6 +2409,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                                 settings: settings,
                                 bodyStyle: bodyStyle,
                                 titleStyle: titleStyle,
+                                horizontalPadding: effectiveHorizontalPadding,
                               ),
                               builder: (context, content) {
                                 final recedeRaw = (inkMode || reduced)
@@ -2468,7 +2477,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                             Positioned.fill(
                               child: InkPageTurnGuideOverlay(
                                 controller: _pageTurnGuide,
-                                horizontalInset: settings.horizontalPadding,
+                                horizontalInset: effectiveHorizontalPadding,
                               ),
                             ),
                           ],
@@ -2477,9 +2486,9 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                       if (settings.showHeaderFooter)
                         Padding(
                           padding: EdgeInsets.fromLTRB(
-                            settings.horizontalPadding,
+                            effectiveHorizontalPadding,
                             6,
-                            settings.horizontalPadding,
+                            effectiveHorizontalPadding,
                             bottomInset + 10,
                           ),
                           child: ListenableBuilder(
@@ -2809,9 +2818,12 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                           tone?.bottomAt(slot) ?? fallbackBrightness,
                         );
 
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                       _EpubFloatingSurface(
                         inkMode: inkMode,
                         borderRadius: inkMode ? 4 : 20,
@@ -3222,6 +3234,8 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                         },
                       ),
                     ],
+                  ),
+                    ),
                   );
                 },
               ),
@@ -3264,6 +3278,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     required EpubReaderSettings settings,
     required TextStyle bodyStyle,
     required TextStyle titleStyle,
+    required double horizontalPadding,
   }) {
     final chapter = _chapter;
     if (chapter == null) return const SizedBox.shrink();
@@ -3349,9 +3364,9 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         );
         Widget block(int index) => Padding(
           padding: EdgeInsets.fromLTRB(
-            settings.horizontalPadding,
+            horizontalPadding,
             index == 0 ? 8 : 0,
-            settings.horizontalPadding,
+            horizontalPadding,
             index == sections.length - 1 && isPaged ? 16 : 0,
           ),
           child: html(sections[index], section: index),
@@ -3384,9 +3399,9 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                   ] else
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(
-                        settings.horizontalPadding,
+                        horizontalPadding,
                         8,
-                        settings.horizontalPadding,
+                        horizontalPadding,
                         isPaged ? 16 : 0,
                       ),
                       sliver: (chapter.html ?? '').trim().isEmpty

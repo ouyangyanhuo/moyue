@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -263,12 +265,14 @@ class FloatingPageTitle extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.reserveActions = true,
+    this.horizontalInset,
     super.key,
   });
 
   final String title;
   final String? subtitle;
   final bool reserveActions;
+  final double? horizontalInset;
 
   @override
   Widget build(BuildContext context) {
@@ -279,14 +283,15 @@ class FloatingPageTitle extends StatelessWidget {
     final reduced = moyueReduceMotionOf(context);
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final stackBelow = leftHanded && reserveActions && (metrics?.stackTitleBelowActions ?? false);
+    final baseHorizontal = horizontalInset ?? 22.0;
     final leftInset = !leftHanded || !reserveActions || stackBelow
-        ? 22.0
-        : (metrics?.leftTitleInset ?? 76.0);
+        ? baseHorizontal
+        : math.max(baseHorizontal, metrics?.leftTitleInset ?? 76.0);
     final topInset =
         MediaQuery.paddingOf(context).top + (stackBelow ? 72.0 : 20.0);
     final rightInset = !leftHanded && reserveActions
-        ? FloatingPageShell.actionsReserve
-        : 22.0;
+        ? math.max(baseHorizontal, FloatingPageShell.actionsReserve)
+        : baseHorizontal;
 
     Widget content({required double opacity, required double titleDy}) =>
         Padding(

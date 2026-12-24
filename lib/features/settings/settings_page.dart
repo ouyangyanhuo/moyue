@@ -8,6 +8,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_switch.dart';
 import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
@@ -38,6 +39,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class SettingsPageState extends State<SettingsPage> {
+  int _selectedCategoryIndex = 0;
   static const _fontScales = <double>[0.85, 0.95, 1.0, 1.1, 1.2, 1.3, 1.4];
   static const _customColors = <int>[
     0xFFC3C6B8,
@@ -679,333 +681,509 @@ class SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final l10n = context.l10n;
     final display = DisplayPreferencesScope.of(context);
     final debug = DebugService.instance;
+    final inkMode = display.isInkMode;
+    final layout = MoyueLayoutMetrics.of(context);
+    final shellMetrics = MoyueShellDockMetrics.maybeOf(context);
+    final bottomClearance = MoyueShellDockMetrics.bottomClearanceOf(
+      context,
+      fallback: 120.0,
+    );
+    final availableWidth = math.max(
+      1.0,
+      layout.width - (shellMetrics?.leftInset ?? 0.0),
+    );
 
     return ListenableBuilder(
       listenable: debug,
-      builder: (context, _) => FloatingPageShell(
-        showSearch: false,
-        child: CustomScrollView(
-          key: const PageStorageKey('settings-scroll'),
-          slivers: [
-            SliverToBoxAdapter(
-              child: FloatingPageTitle(
-                title: l10n.settingsTitle,
-                reserveActions: false,
-              ),
-            ),
-            SliverToBoxAdapter(child: SectionLabel(l10n.displaySection)),
-            SliverToBoxAdapter(
-              child: _SettingsCard(
-                children: [
-                  _SettingSummaryTile(
-                    icon: Icons.dark_mode_outlined,
-                    title: l10n.nightMode,
-                    status: _themePreferenceLabel(
-                      context,
-                      display.themePreference,
-                    ),
-                    onTap: () => _chooseThemePreference(display),
+      builder: (context, _) {
+        final sections = <({IconData icon, String title, Widget card})>[
+          (
+            icon: Icons.palette_outlined,
+            title: l10n.displaySection,
+            card: _SettingsCard(
+              children: [
+                _SettingSummaryTile(
+                  icon: Icons.dark_mode_outlined,
+                  title: l10n.nightMode,
+                  status: _themePreferenceLabel(
+                    context,
+                    display.themePreference,
                   ),
-                  const Divider(indent: 56),
-                  _SettingSummaryTile(
-                    icon: Icons.palette_outlined,
-                    title: l10n.appColors,
-                    status: display.isInkMode
-                        ? l10n.inkPaperPalette
-                        : display.useDynamicColor &&
-                              display.dynamicColorSupported
-                        ? l10n.monetColors
-                        : l10n.customColor,
-                    managed: display.isInkMode,
-                    onTap: () => display.isInkMode
-                        ? _showInkManagedDetail(
-                            icon: Icons.palette_outlined,
-                            title: l10n.appColors,
-                          )
-                        : _showColorSettings(display),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSummaryTile(
-                    icon: Icons.opacity_rounded,
-                    title: l10n.glassOpacity,
+                  onTap: () => _chooseThemePreference(display),
+                ),
+                const Divider(indent: 56),
+                _SettingSummaryTile(
+                  icon: Icons.palette_outlined,
+                  title: l10n.appColors,
+                  status: display.isInkMode
+                      ? l10n.inkPaperPalette
+                      : display.useDynamicColor &&
+                            display.dynamicColorSupported
+                      ? l10n.monetColors
+                      : l10n.customColor,
+                  managed: display.isInkMode,
+                  onTap: () => display.isInkMode
+                      ? _showInkManagedDetail(
+                          icon: Icons.palette_outlined,
+                          title: l10n.appColors,
+                        )
+                      : _showColorSettings(display),
+                ),
+                const Divider(indent: 56),
+                _SettingSummaryTile(
+                  icon: Icons.opacity_rounded,
+                  title: l10n.glassOpacity,
+                  status: display.isInkMode
+                      ? l10n.managedByInkMode
+                      : l10n.glassOpacityDescription,
+                  managed: display.isInkMode,
+                  onTap: () => display.isInkMode
+                      ? _showInkManagedDetail(
+                          icon: Icons.opacity_rounded,
+                          title: l10n.glassOpacity,
+                        )
+                      : _showGlassOpacitySheet(display),
+                ),
+                const Divider(indent: 56),
+                ValueListenableBuilder<MoyuePaperAppearance>(
+                  valueListenable: display.paperAppearanceChanges,
+                  builder: (context, appearance, _) => _SettingSummaryTile(
+                    icon: Icons.texture_rounded,
+                    title: l10n.paperAppearance,
                     status: display.isInkMode
                         ? l10n.managedByInkMode
-                        : l10n.glassOpacityDescription,
+                        : '${_paperStyleLabel(context, appearance.style)} ${(appearance.strength * 100).round()}%',
                     managed: display.isInkMode,
                     onTap: () => display.isInkMode
                         ? _showInkManagedDetail(
-                            icon: Icons.opacity_rounded,
-                            title: l10n.glassOpacity,
+                            icon: Icons.texture_rounded,
+                            title: l10n.paperAppearance,
                           )
-                        : _showGlassOpacitySheet(display),
+                        : _showPaperAppearanceSheet(display),
                   ),
-                  const Divider(indent: 56),
-                  ValueListenableBuilder<MoyuePaperAppearance>(
-                    valueListenable: display.paperAppearanceChanges,
-                    builder: (context, appearance, _) => _SettingSummaryTile(
-                      icon: Icons.texture_rounded,
-                      title: l10n.paperAppearance,
-                      status: display.isInkMode
-                          ? l10n.managedByInkMode
-                          : '${_paperStyleLabel(context, appearance.style)} ${(appearance.strength * 100).round()}%',
-                      managed: display.isInkMode,
-                      onTap: () => display.isInkMode
-                          ? _showInkManagedDetail(
-                              icon: Icons.texture_rounded,
-                              title: l10n.paperAppearance,
-                            )
-                          : _showPaperAppearanceSheet(display),
-                    ),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSwitchTile(
-                    value: display.isInkMode,
-                    onChanged: (value) => _requestInkModeChange(display, value),
+                ),
+                const Divider(indent: 56),
+                _SettingSwitchTile(
+                  value: display.isInkMode,
+                  onChanged: (value) => _requestInkModeChange(display, value),
+                  icon: Icons.water_drop_outlined,
+                  title: l10n.inkMode,
+                  subtitle: l10n.inkModeShort,
+                  onDetails: () => _showSwitchDetail(
+                    listenable: display,
                     icon: Icons.water_drop_outlined,
                     title: l10n.inkMode,
-                    subtitle: l10n.inkModeShort,
-                    onDetails: () => _showSwitchDetail(
-                      listenable: display,
-                      icon: Icons.water_drop_outlined,
-                      title: l10n.inkMode,
-                      description: l10n.inkModeDescription,
-                      value: () => display.isInkMode,
-                      onChanged: (value) =>
-                          _requestInkModeChange(display, value),
-                    ),
+                    description: l10n.inkModeDescription,
+                    value: () => display.isInkMode,
+                    onChanged: (value) => _requestInkModeChange(display, value),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            SliverToBoxAdapter(child: SectionLabel(l10n.typographySection)),
-            SliverToBoxAdapter(
-              child: _SettingsCard(
-                children: [
-                  _SettingSummaryTile(
-                    icon: Icons.font_download_outlined,
-                    title: l10n.sansSerifFont,
-                    status: display.isInkMode
-                        ? l10n.inkTypeface
-                        : _fontFamilyLabel(context, display.appFontFamily),
-                    managed: display.isInkMode,
-                    onTap: () => display.isInkMode
-                        ? _showInkManagedDetail(
-                            icon: Icons.font_download_outlined,
-                            title: l10n.sansSerifFont,
-                          )
-                        : _chooseFontFamily(display),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSummaryTile(
-                    icon: Icons.text_fields_rounded,
-                    title: l10n.softwareFontSize,
-                    status: display.isInkMode
-                        ? l10n.managedByInkMode
-                        : '${(display.appFontScale * 100).round()}%',
-                    managed: display.isInkMode,
-                    onTap: () => display.isInkMode
-                        ? _showInkManagedDetail(
-                            icon: Icons.text_fields_rounded,
-                            title: l10n.softwareFontSize,
-                          )
-                        : _chooseFontSize(display),
-                  ),
-                ],
-              ),
+          ),
+          (
+            icon: Icons.text_fields_rounded,
+            title: l10n.typographySection,
+            card: _SettingsCard(
+              children: [
+                _SettingSummaryTile(
+                  icon: Icons.font_download_outlined,
+                  title: l10n.sansSerifFont,
+                  status: display.isInkMode
+                      ? l10n.inkTypeface
+                      : _fontFamilyLabel(context, display.appFontFamily),
+                  managed: display.isInkMode,
+                  onTap: () => display.isInkMode
+                      ? _showInkManagedDetail(
+                          icon: Icons.font_download_outlined,
+                          title: l10n.sansSerifFont,
+                        )
+                      : _chooseFontFamily(display),
+                ),
+                const Divider(indent: 56),
+                _SettingSummaryTile(
+                  icon: Icons.text_fields_rounded,
+                  title: l10n.softwareFontSize,
+                  status: display.isInkMode
+                      ? l10n.managedByInkMode
+                      : '${(display.appFontScale * 100).round()}%',
+                  managed: display.isInkMode,
+                  onTap: () => display.isInkMode
+                      ? _showInkManagedDetail(
+                          icon: Icons.text_fields_rounded,
+                          title: l10n.softwareFontSize,
+                        )
+                      : _chooseFontSize(display),
+                ),
+              ],
             ),
-            SliverToBoxAdapter(child: SectionLabel(l10n.readingSection)),
-            SliverToBoxAdapter(
-              child: _SettingsCard(
-                children: [
-                  _SettingSummaryTile(
-                    icon: Icons.auto_stories_rounded,
-                    title: l10n.markdownRenderingStyle,
-                    status: display.isInkMode
-                        ? l10n.inkReaderStyle
-                        : _markdownThemeLabel(context, display.markdownThemeId),
-                    managed: display.isInkMode,
-                    onTap: () => display.isInkMode
-                        ? _showInkManagedDetail(
-                            icon: Icons.auto_stories_rounded,
-                            title: l10n.markdownRenderingStyle,
-                          )
-                        : _chooseReaderTheme(display, code: false),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSummaryTile(
-                    icon: Icons.code_rounded,
-                    title: l10n.codeBlockAppearance,
-                    status: display.isInkMode
-                        ? l10n.inkReaderStyle
-                        : _codeThemeLabel(context, display.codeThemeId),
-                    managed: display.isInkMode,
-                    onTap: () => display.isInkMode
-                        ? _showInkManagedDetail(
-                            icon: Icons.code_rounded,
-                            title: l10n.codeBlockAppearance,
-                          )
-                        : _chooseReaderTheme(display, code: true),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSummaryTile(
-                    icon: Icons.edit_note_rounded,
-                    title: l10n.editorMode,
-                    status:
-                        display.markdownEditorMode == MarkdownEditorMode.live
-                        ? l10n.liveWriting
-                        : l10n.sourceWriting,
-                    onTap: () => _chooseEditorMode(display),
-                  ),
-                  const Divider(indent: 56),
-                  _SettingSwitchTile(
-                    value: display.htmlWebViewEnabled,
-                    onChanged: display.setHtmlWebViewEnabled,
+          ),
+          (
+            icon: Icons.auto_stories_rounded,
+            title: l10n.readingSection,
+            card: _SettingsCard(
+              children: [
+                _SettingSummaryTile(
+                  icon: Icons.auto_stories_rounded,
+                  title: l10n.markdownRenderingStyle,
+                  status: display.isInkMode
+                      ? l10n.inkReaderStyle
+                      : _markdownThemeLabel(context, display.markdownThemeId),
+                  managed: display.isInkMode,
+                  onTap: () => display.isInkMode
+                      ? _showInkManagedDetail(
+                          icon: Icons.auto_stories_rounded,
+                          title: l10n.markdownRenderingStyle,
+                        )
+                      : _chooseReaderTheme(display, code: false),
+                ),
+                const Divider(indent: 56),
+                _SettingSummaryTile(
+                  icon: Icons.code_rounded,
+                  title: l10n.codeBlockAppearance,
+                  status: display.isInkMode
+                      ? l10n.inkReaderStyle
+                      : _codeThemeLabel(context, display.codeThemeId),
+                  managed: display.isInkMode,
+                  onTap: () => display.isInkMode
+                      ? _showInkManagedDetail(
+                          icon: Icons.code_rounded,
+                          title: l10n.codeBlockAppearance,
+                        )
+                      : _chooseReaderTheme(display, code: true),
+                ),
+                const Divider(indent: 56),
+                _SettingSummaryTile(
+                  icon: Icons.edit_note_rounded,
+                  title: l10n.editorMode,
+                  status:
+                      display.markdownEditorMode == MarkdownEditorMode.live
+                      ? l10n.liveWriting
+                      : l10n.sourceWriting,
+                  onTap: () => _chooseEditorMode(display),
+                ),
+                const Divider(indent: 56),
+                _SettingSwitchTile(
+                  value: display.htmlWebViewEnabled,
+                  onChanged: display.setHtmlWebViewEnabled,
+                  icon: Icons.language_rounded,
+                  title: l10n.webReader,
+                  subtitle: l10n.webReaderShort,
+                  onDetails: () => _showSwitchDetail(
+                    listenable: display,
                     icon: Icons.language_rounded,
                     title: l10n.webReader,
-                    subtitle: l10n.webReaderShort,
-                    onDetails: () => _showSwitchDetail(
-                      listenable: display,
-                      icon: Icons.language_rounded,
-                      title: l10n.webReader,
-                      description: l10n.webReaderDescription,
-                      value: () => display.htmlWebViewEnabled,
-                      onChanged: display.setHtmlWebViewEnabled,
-                    ),
+                    description: l10n.webReaderDescription,
+                    value: () => display.htmlWebViewEnabled,
+                    onChanged: display.setHtmlWebViewEnabled,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            SliverToBoxAdapter(child: SectionLabel(l10n.generalSection)),
-            SliverToBoxAdapter(
-              child: _SettingsCard(
-                children: [
-                  _SettingSummaryTile(
-                    icon: Icons.translate_rounded,
-                    title: l10n.language,
-                    status: _localePreferenceLabel(
-                      context,
-                      display.localePreference,
-                    ),
-                    onTap: () => _chooseLocalePreference(display),
+          ),
+          (
+            icon: Icons.tune_rounded,
+            title: l10n.generalSection,
+            card: _SettingsCard(
+              children: [
+                _SettingSummaryTile(
+                  icon: Icons.translate_rounded,
+                  title: l10n.language,
+                  status: _localePreferenceLabel(
+                    context,
+                    display.localePreference,
                   ),
-                  const Divider(indent: 56),
-                  _SettingSwitchTile(
-                    value: display.leftHandedMode,
-                    onChanged: display.setLeftHandedMode,
+                  onTap: () => _chooseLocalePreference(display),
+                ),
+                const Divider(indent: 56),
+                _SettingSwitchTile(
+                  value: display.leftHandedMode,
+                  onChanged: display.setLeftHandedMode,
+                  icon: Icons.front_hand_outlined,
+                  title: l10n.leftHandedMode,
+                  subtitle: l10n.leftHandedModeShort,
+                  onDetails: () => _showSwitchDetail(
+                    listenable: display,
                     icon: Icons.front_hand_outlined,
                     title: l10n.leftHandedMode,
-                    subtitle: l10n.leftHandedModeShort,
+                    description: l10n.leftHandedModeDescription,
+                    value: () => display.leftHandedMode,
+                    onChanged: display.setLeftHandedMode,
+                    previewBuilder: (context, enabled) =>
+                        _LeftHandedLayoutPreview(leftHanded: enabled),
+                  ),
+                ),
+                const Divider(indent: 56),
+                // 墨模式开启时由墨模式接管：强制减少动态效果。
+                if (display.isInkMode)
+                  _SettingSummaryTile(
+                    icon: Icons.motion_photos_off_outlined,
+                    title: l10n.reduceMotion,
+                    status: l10n.managedByInkMode,
+                    managed: true,
+                    onTap: () => _showInkManagedDetail(
+                      icon: Icons.motion_photos_off_outlined,
+                      title: l10n.reduceMotion,
+                    ),
+                  )
+                else
+                  _SettingSwitchTile(
+                    value: display.reduceMotion,
+                    onChanged: display.setReduceMotion,
+                    icon: Icons.motion_photos_off_outlined,
+                    title: l10n.reduceMotion,
+                    subtitle: l10n.reduceMotionShort,
                     onDetails: () => _showSwitchDetail(
                       listenable: display,
-                      icon: Icons.front_hand_outlined,
-                      title: l10n.leftHandedMode,
-                      description: l10n.leftHandedModeDescription,
-                      value: () => display.leftHandedMode,
-                      onChanged: display.setLeftHandedMode,
-                      previewBuilder: (context, enabled) =>
-                          _LeftHandedLayoutPreview(leftHanded: enabled),
-                    ),
-                  ),
-                  const Divider(indent: 56),
-                  // 墨模式开启时由墨模式接管：强制减少动态效果。
-                  if (display.isInkMode)
-                    _SettingSummaryTile(
                       icon: Icons.motion_photos_off_outlined,
                       title: l10n.reduceMotion,
-                      status: l10n.managedByInkMode,
-                      managed: true,
-                      onTap: () => _showInkManagedDetail(
-                        icon: Icons.motion_photos_off_outlined,
-                        title: l10n.reduceMotion,
-                      ),
-                    )
-                  else
-                    _SettingSwitchTile(
-                      value: display.reduceMotion,
+                      description: l10n.reduceMotionDescription,
+                      value: () => display.reduceMotion,
                       onChanged: display.setReduceMotion,
-                      icon: Icons.motion_photos_off_outlined,
-                      title: l10n.reduceMotion,
-                      subtitle: l10n.reduceMotionShort,
-                      onDetails: () => _showSwitchDetail(
-                        listenable: display,
-                        icon: Icons.motion_photos_off_outlined,
-                        title: l10n.reduceMotion,
-                        description: l10n.reduceMotionDescription,
-                        value: () => display.reduceMotion,
-                        onChanged: display.setReduceMotion,
-                      ),
                     ),
-                ],
-              ),
-            ),
-            SliverToBoxAdapter(child: SectionLabel(l10n.storageSection)),
-            SliverToBoxAdapter(
-              child: _SettingsCard(
-                children: [
-                  _SettingSummaryTile(
-                    icon: Icons.compress_rounded,
-                    title: l10n.imageCompression,
-                    status: _imageCompressionLabel(
-                      context,
-                      display.imageCompressionPreset,
-                    ),
-                    onTap: () => _chooseImageCompression(display),
                   ),
-                  const Divider(indent: 56),
-                  _SettingSwitchTile(
-                    value: display.saveRssImagesLocally,
-                    onChanged: display.setSaveRssImagesLocally,
+              ],
+            ),
+          ),
+          (
+            icon: Icons.storage_outlined,
+            title: l10n.storageSection,
+            card: _SettingsCard(
+              children: [
+                _SettingSummaryTile(
+                  icon: Icons.compress_rounded,
+                  title: l10n.imageCompression,
+                  status: _imageCompressionLabel(
+                    context,
+                    display.imageCompressionPreset,
+                  ),
+                  onTap: () => _chooseImageCompression(display),
+                ),
+                const Divider(indent: 56),
+                _SettingSwitchTile(
+                  value: display.saveRssImagesLocally,
+                  onChanged: display.setSaveRssImagesLocally,
+                  icon: Icons.image_outlined,
+                  title: l10n.rssSaveImagesLocally,
+                  subtitle: l10n.rssSaveImagesLocallyShort,
+                  onDetails: () => _showSwitchDetail(
+                    listenable: display,
                     icon: Icons.image_outlined,
                     title: l10n.rssSaveImagesLocally,
-                    subtitle: l10n.rssSaveImagesLocallyShort,
-                    onDetails: () => _showSwitchDetail(
-                      listenable: display,
-                      icon: Icons.image_outlined,
-                      title: l10n.rssSaveImagesLocally,
-                      description: l10n.rssSaveImagesLocallyDescription,
-                      value: () => display.saveRssImagesLocally,
-                      onChanged: display.setSaveRssImagesLocally,
-                    ),
+                    description: l10n.rssSaveImagesLocallyDescription,
+                    value: () => display.saveRssImagesLocally,
+                    onChanged: display.setSaveRssImagesLocally,
                   ),
-                  const Divider(indent: 56),
-                  _SettingSummaryTile(
-                    icon: Icons.cleaning_services_outlined,
-                    title: l10n.clearCache,
-                    status: l10n.clearCacheSummary,
-                    onTap: _clearCache,
-                  ),
-                  const Divider(indent: 56),
-                  _DangerSettingTile(
-                    title: l10n.clearApplicationData,
-                    status: l10n.clearApplicationDataSummary,
-                    onTap: _clearApplicationData,
+                ),
+                const Divider(indent: 56),
+                _SettingSummaryTile(
+                  icon: Icons.cleaning_services_outlined,
+                  title: l10n.clearCache,
+                  status: l10n.clearCacheSummary,
+                  onTap: _clearCache,
+                ),
+                const Divider(indent: 56),
+                _DangerSettingTile(
+                  title: l10n.clearApplicationData,
+                  status: l10n.clearApplicationDataSummary,
+                  onTap: _clearApplicationData,
+                ),
+              ],
+            ),
+          ),
+          if (debug.enabled)
+            (
+              icon: Icons.bug_report_outlined,
+              title: l10n.debugSection,
+              card: _SettingsCard(
+                children: [
+                  _SettingSwitchTile(
+                    value: debug.fpsBadgeVisible,
+                    onChanged: (value) => debug.fpsBadgeVisible = value,
+                    icon: Icons.speed_rounded,
+                    title: l10n.fpsDisplay,
+                    subtitle: l10n.fpsDisplayShort,
                   ),
                 ],
               ),
             ),
-            if (debug.enabled) ...[
-              SliverToBoxAdapter(child: SectionLabel(l10n.debugSection)),
-              SliverToBoxAdapter(
-                child: _SettingsCard(
-                  children: [
-                    _SettingSwitchTile(
-                      value: debug.fpsBadgeVisible,
-                      onChanged: (value) => debug.fpsBadgeVisible = value,
-                      icon: Icons.speed_rounded,
-                      title: l10n.fpsDisplay,
-                      subtitle: l10n.fpsDisplayShort,
+        ];
+
+        if (layout.supportsDualPane) {
+          final activeIdx = _selectedCategoryIndex.clamp(
+            0,
+            sections.length - 1,
+          );
+          final active = sections[activeIdx];
+          final topInset = MediaQuery.paddingOf(context).top;
+          return FloatingPageShell(
+            showSearch: false,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 224,
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      12,
+                      topInset + 20,
+                      12,
+                      bottomClearance,
                     ),
-                  ],
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                        child: Text(
+                          l10n.settingsTitle,
+                          style: theme.textTheme.headlineLarge,
+                        ),
+                      ),
+                      for (var i = 0; i < sections.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Material(
+                            color: i == activeIdx
+                                ? (inkMode
+                                      ? colors.onSurface
+                                      : colors.primary.withValues(alpha: 0.14))
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(
+                              inkMode ? 4 : 14,
+                            ),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(
+                                inkMode ? 4 : 14,
+                              ),
+                              onTap: () =>
+                                  setState(() => _selectedCategoryIndex = i),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 11,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      sections[i].icon,
+                                      size: 19,
+                                      color: i == activeIdx
+                                          ? (inkMode
+                                                ? colors.surface
+                                                : colors.primary)
+                                          : colors.onSurfaceVariant,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        sections[i].title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: i == activeIdx
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w500,
+                                              color: i == activeIdx
+                                                  ? (inkMode
+                                                        ? colors.surface
+                                                        : colors.onSurface)
+                                                  : colors.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (layout.hasVerticalHinge)
+                  SizedBox(width: layout.centerSeamGap)
+                else
+                  VerticalDivider(
+                    width: 1,
+                    thickness: 0.8,
+                    color: colors.outlineVariant.withValues(alpha: 0.65),
+                  ),
+                Expanded(
+                  child: CustomScrollView(
+                    key: ValueKey('settings-pane-$activeIdx'),
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          8,
+                          topInset + 16,
+                          8,
+                          bottomClearance,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 640),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SectionLabel(active.title),
+                                  active.card,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final extraHorizontal =
+            MoyueLayoutMetrics.centeredHorizontalInset(
+              viewportWidth: availableWidth,
+              maxWidth: layout.singlePaneListMaxWidth,
+              minInset: 18.0,
+            ) -
+            18.0;
+
+        return FloatingPageShell(
+          showSearch: false,
+          child: CustomScrollView(
+            key: const PageStorageKey('settings-scroll'),
+            slivers: [
+              SliverToBoxAdapter(
+                child: FloatingPageTitle(
+                  title: l10n.settingsTitle,
+                  reserveActions: false,
+                  horizontalInset: 22.0 + extraHorizontal,
                 ),
               ),
+              for (final section in sections) ...[
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: extraHorizontal),
+                  sliver: SliverToBoxAdapter(child: SectionLabel(section.title)),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: extraHorizontal),
+                  sliver: SliverToBoxAdapter(child: section.card),
+                ),
+              ],
+              SliverPadding(
+                padding: EdgeInsets.only(bottom: bottomClearance),
+              ),
             ],
-            const SliverPadding(padding: EdgeInsets.only(bottom: 120)),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

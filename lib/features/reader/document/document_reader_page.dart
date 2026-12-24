@@ -12,6 +12,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
@@ -804,11 +805,17 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
         !_useNativeHtmlForDocument &&
         (display?.htmlWebViewEnabled ?? false);
     final inkDocumentLayout = inkMode && !useWebView;
+    final mediaSize = MediaQuery.sizeOf(context);
+    final layout = MoyueLayoutMetrics.of(context);
     final readerTopInset =
         MediaQuery.paddingOf(context).top + (inkDocumentLayout ? 22 : 72);
     final readerBottomInset =
         MediaQuery.paddingOf(context).bottom + (inkDocumentLayout ? 52 : 92);
-    final horizontalInset = inkDocumentLayout ? 26.0 : 24.0;
+    final horizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
+      viewportWidth: mediaSize.width,
+      maxWidth: layout.readingMaxWidth,
+      minInset: inkDocumentLayout ? 26.0 : 24.0,
+    );
     final adaptivePaper = usesAdaptiveReaderPaper(context);
     final readerSurface =
         _document.kind == DocumentKind.markdown ||
@@ -818,7 +825,6 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     final fallbackBrightness = ThemeData.estimateBrightnessForColor(
       readerSurface,
     );
-    final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
     _usesWebView = useWebView;
     _inkDocumentLayout = inkDocumentLayout;

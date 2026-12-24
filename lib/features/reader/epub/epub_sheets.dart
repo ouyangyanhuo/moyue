@@ -7,6 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/widgets/moyue_switch.dart';
 import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
 import 'package:moyue_application/models/book_models.dart';
@@ -67,6 +68,81 @@ Future<EpubNavigationSelection?> showEpubTocAndBookmarksSheet({
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   final inkMode = MoyueMotion.isInkModeOf(context);
+  final layout = MoyueLayoutMetrics.of(context);
+  if (layout.isWide) {
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    final alignment = leftHanded ? Alignment.centerRight : Alignment.centerLeft;
+    return showGeneralDialog<EpubNavigationSelection>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black.withValues(alpha: inkMode ? 0.16 : 0.24),
+      transitionDuration: inkMode
+          ? Duration.zero
+          : reduced
+          ? MoyueMotion.reducedFade
+          : MoyueMotion.duration(context, const Duration(milliseconds: 260)),
+      pageBuilder: (dialogContext, _, _) => SafeArea(
+        child: Align(
+          alignment: alignment,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: SizedBox(
+              width: math.min(
+                MoyueLayoutMetrics.epubSideDrawerWidth,
+                layout.width * 0.48,
+              ),
+              height: double.infinity,
+              child: Material(
+                color: inkMode ? colors.surface : colors.surfaceContainerLow,
+                elevation: inkMode ? 0 : 10,
+                shadowColor: Colors.black.withValues(alpha: 0.20),
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(inkMode ? 6 : 24),
+                  side: BorderSide(
+                    color: inkMode
+                        ? colors.onSurface
+                        : colors.outlineVariant.withValues(alpha: 0.55),
+                    width: inkMode ? 1.1 : 0.8,
+                  ),
+                ),
+                child: _EpubTocBookmarksSheet(
+                  index: index,
+                  currentChapterIndex: currentChapterIndex,
+                  initialBookmarks: bookmarks,
+                  onDeleteBookmark: onDeleteBookmark,
+                  sideDrawer: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      transitionBuilder: (dialogContext, animation, _, child) {
+        if (inkMode || reduced) {
+          return FadeTransition(opacity: animation, child: child);
+        }
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: MoyueMotion.continuityCurve,
+          reverseCurve: MoyueMotion.continuityCurve.flipped,
+        );
+        final beginX = leftHanded ? 0.14 : -0.14;
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: Offset(beginX, 0),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
   return showModalBottomSheet<EpubNavigationSelection>(
     context: context,
     isScrollControlled: true,
@@ -87,12 +163,14 @@ class _EpubTocBookmarksSheet extends StatefulWidget {
     required this.currentChapterIndex,
     required this.initialBookmarks,
     required this.onDeleteBookmark,
+    this.sideDrawer = false,
   });
 
   final BookIndexData index;
   final int currentChapterIndex;
   final List<BookBookmark> initialBookmarks;
   final Future<void> Function(BookBookmark bookmark) onDeleteBookmark;
+  final bool sideDrawer;
 
   @override
   State<_EpubTocBookmarksSheet> createState() => _EpubTocBookmarksSheetState();
@@ -339,25 +417,34 @@ class _EpubTocBookmarksSheetState extends State<_EpubTocBookmarksSheet> {
             },
           );
 
-    return SafeArea(
-      top: false,
-      child: SizedBox(
-        height: maxHeight,
-        child: Column(
-          children: [
-            _sheetHandle(colors, inkMode),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 12, 12),
-              child: SizedBox(
-                height: 40,
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _pageProgress,
-                  builder: (context, progress, _) {
-                    final tocActionOpacity = (1.0 - progress).clamp(0.0, 1.0);
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        _SegmentedPill(
+    final bodyColumn = Column(
+      children: [
+        if (!widget.sideDrawer)
+          _sheetHandle(colors, inkMode)
+        else
+          const SizedBox(height: 12),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            widget.sideDrawer ? 12 : 16,
+            4,
+            widget.sideDrawer ? 8 : 12,
+            12,
+          ),
+          child: SizedBox(
+            height: 40,
+            child: ValueListenableBuilder<double>(
+              valueListenable: _pageProgress,
+              builder: (context, progress, _) {
+                final tocActionOpacity = (1.0 - progress).clamp(0.0, 1.0);
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: _SegmentedPill(
                           key: const ValueKey('book-toc-tab-switcher'),
                           inkMode: inkMode,
                           progress: progress,
@@ -380,8 +467,10 @@ class _EpubTocBookmarksSheetState extends State<_EpubTocBookmarksSheet> {
                             reduced: reduced,
                           ),
                         ),
-                        const Spacer(),
-                        IgnorePointer(
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IgnorePointer(
                           ignoring: progress > 0.5,
                           child: Opacity(
                             opacity: tocActionOpacity,
@@ -455,8 +544,11 @@ class _EpubTocBookmarksSheetState extends State<_EpubTocBookmarksSheet> {
               ),
             ),
           ],
-        ),
-      ),
+        );
+    if (widget.sideDrawer) return bodyColumn;
+    return SafeArea(
+      top: false,
+      child: SizedBox(height: maxHeight, child: bodyColumn),
     );
   }
 }

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/empty_collection.dart';
@@ -68,6 +70,7 @@ class RssPageState extends State<RssPage>
   final Map<String, Uint8List> _sourceIcons = {};
   List<FeedArticle> _articles = [];
   String _query = '';
+  String? _selectedArticleId;
   String? _loadingSourceId;
   final ValueNotifier<FeedRefreshProgress?> _loadingProgress =
       ValueNotifier<FeedRefreshProgress?>(null);
@@ -414,8 +417,30 @@ class RssPageState extends State<RssPage>
     final singleSelectedSource = _selectedSourceIds.length == 1
         ? _findSourceById(_selectedSourceIds.first)
         : null;
+    final layout = MoyueLayoutMetrics.of(context);
+    final shellMetrics = MoyueShellDockMetrics.maybeOf(context);
+    final bottomClearance = MoyueShellDockMetrics.bottomClearanceOf(context);
+    final availableWidth = math.max(
+      1.0,
+      layout.width - (shellMetrics?.leftInset ?? 0.0),
+    );
+    final dualPane = layout.supportsDualPane && _sources.isNotEmpty;
+    final contentInset = dualPane
+        ? 16.0
+        : MoyueLayoutMetrics.centeredHorizontalInset(
+            viewportWidth: availableWidth,
+            maxWidth: layout.singlePaneListMaxWidth,
+            minInset: 16.0,
+          );
+    final extraHorizontal = math.max(0.0, contentInset - 16.0);
+    final FeedArticle? selectedDetailArticle = dualPane
+        ? (matchedArticles
+                  .where((a) => a.id == _selectedArticleId)
+                  .firstOrNull ??
+              matchedArticles.firstOrNull)
+        : null;
 
-    return FloatingPageShell(
+    final feedListShell = FloatingPageShell(
       searchHint: l10n.searchSubscriptions,
       onSearch: (value) => setState(() => _query = value),
       showSearch: !_selecting,
@@ -475,6 +500,7 @@ class RssPageState extends State<RssPage>
                 subtitle: _sources.isEmpty
                     ? null
                     : l10n.subscriptionCountRefresh(_sources.length),
+                horizontalInset: 22.0 + extraHorizontal,
               ),
             ),
             if (_storedFeedsFailed)
@@ -499,8 +525,10 @@ class RssPageState extends State<RssPage>
               // 最近更新 / 搜索匹配文章区块：长按多选订阅源时保持原位占位仅轻微降不透明度，
               // 避免下方订阅源列表突兀上移。
               SliverToBoxAdapter(
-                child: IgnorePointer(
-                  ignoring: _selecting,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: extraHorizontal),
+                  child: IgnorePointer(
+                    ignoring: _selecting,
                   child: AnimatedOpacity(
                     opacity: _selecting && !inkMode ? 0.45 : 1.0,
                     duration: inkMode
@@ -570,14 +598,24 @@ class RssPageState extends State<RssPage>
                                       sourceIconBytes:
                                           _sourceIcons[previewArticles[i]
                                               .sourceId],
-                                      titleHeroTag:
-                                          'rss-title:${previewArticles[i].id}',
-                                      onTap: () => _openArticleFrom(
-                                        context,
-                                        previewArticles[i],
-                                        heroTag:
-                                            'rss-title:${previewArticles[i].id}',
-                                      ),
+                                      titleHeroTag: dualPane
+                                          ? null
+                                          : 'rss-title:${previewArticles[i].id}',
+                                      onTap: () {
+                                        if (dualPane) {
+                                          setState(
+                                            () => _selectedArticleId =
+                                                previewArticles[i].id,
+                                          );
+                                        } else {
+                                          _openArticleFrom(
+                                            context,
+                                            previewArticles[i],
+                                            heroTag:
+                                                'rss-title:${previewArticles[i].id}',
+                                          );
+                                        }
+                                      },
                                     ),
                                   ),
                                 ],
@@ -643,20 +681,29 @@ class RssPageState extends State<RssPage>
                   ),
                 ),
               ),
+              ),
               SliverToBoxAdapter(
-                child: SectionLabel(
-                  l10n.sourcesSection,
-                  action: Text(
-                    '${sources.length}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: extraHorizontal),
+                  child: SectionLabel(
+                    l10n.sourcesSection,
+                    action: Text(
+                      '${sources.length}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),
               ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 118),
+                padding: EdgeInsets.fromLTRB(
+                  contentInset,
+                  0,
+                  contentInset,
+                  bottomClearance,
+                ),
                 sliver: sources.isEmpty
                     ? SliverToBoxAdapter(
                         child: _emptySources(isSearching),
@@ -728,6 +775,33 @@ class RssPageState extends State<RssPage>
           ],
         ),
       ),
+    );
+
+    if (!dualPane) return feedListShell;
+
+    final masterWidth = (availableWidth * 0.42).clamp(300.0, 380.0);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(width: masterWidth, child: feedListShell),
+        if (layout.hasVerticalHinge)
+          SizedBox(width: layout.centerSeamGap)
+        else
+          VerticalDivider(
+            width: 1,
+            thickness: 0.8,
+            color: colors.outlineVariant.withValues(alpha: 0.65),
+          ),
+        Expanded(
+          child: _RssDualPanePreview(
+            article: selectedDetailArticle,
+            inkMode: inkMode,
+            onOpenFullReader: selectedDetailArticle == null
+                ? null
+                : () => _openArticleFrom(context, selectedDetailArticle),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1630,6 +1704,113 @@ class _FeedSourceTile extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _RssDualPanePreview extends StatelessWidget {
+  const _RssDualPanePreview({
+    required this.article,
+    required this.inkMode,
+    required this.onOpenFullReader,
+  });
+
+  final FeedArticle? article;
+  final bool inkMode;
+  final VoidCallback? onOpenFullReader;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final topInset = MediaQuery.paddingOf(context).top;
+    final bottomClearance = MoyueShellDockMetrics.bottomClearanceOf(context);
+    final current = article;
+
+    if (current == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            zh ? '从左侧选择一篇文章开始阅读' : 'Select an article from the left to read',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final summaryText = current.summary.trim();
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        28,
+        topInset + 24,
+        28,
+        bottomClearance + 16,
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      current.sourceTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: inkMode ? colors.onSurface : colors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (current.author != null &&
+                      current.author!.trim().isNotEmpty) ...[
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        current.author!.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                current.title,
+                style: theme.textTheme.headlineMedium?.copyWith(height: 1.3),
+              ),
+              const SizedBox(height: 18),
+              Divider(
+                height: 1,
+                color: colors.outlineVariant.withValues(alpha: 0.6),
+              ),
+              const SizedBox(height: 18),
+              if (summaryText.isNotEmpty)
+                SelectableText(
+                  summaryText,
+                  style: theme.textTheme.bodyLarge?.copyWith(height: 1.82),
+                ),
+              const SizedBox(height: 24),
+              FilledButton.tonalIcon(
+                onPressed: onOpenFullReader,
+                icon: const Icon(Icons.menu_book_rounded, size: 18),
+                label: Text(zh ? '展开沉浸全文阅读' : 'Open full reader'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

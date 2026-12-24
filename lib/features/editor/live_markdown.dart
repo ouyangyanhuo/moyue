@@ -479,7 +479,16 @@ class LiveMarkdownController extends TextEditingController {
   final _past = <TextEditingValue>[], _future = <TextEditingValue>[];
   late TextEditingValue _last;
   late EditProjection projection;
-  final bool live;
+  bool live;
+
+  void setLive(bool value) {
+    if (live == value) return;
+    commitComposition();
+    _pending.clear();
+    onSlash?.call('');
+    live = value;
+    _rebuild(reset: true);
+  }
   bool _replaying = false;
   int _typedAt = 0;
   final _pending = <MdStyle>{};

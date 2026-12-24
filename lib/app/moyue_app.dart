@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/debug/debug_fps_overlay.dart';
@@ -21,6 +23,7 @@ import 'package:moyue_application/services/debug_service.dart';
 import 'package:moyue_application/services/incoming_file_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 
@@ -605,153 +608,250 @@ class _MoyueShellState extends State<MoyueShell> {
         const SizedBox.shrink(),
     ];
 
-    final pageBody = SafeArea(
-      top: false,
-      bottom: false,
-      child: _DirectionalTabStack(index: _selectedIndex, children: pages),
+    final layout = MoyueLayoutMetrics.of(context);
+    final dockLayout = layout.dockLayout;
+    final useVerticalDock =
+        dockLayout == MoyueDockLayout.landscapeVerticalLeft;
+    final isPortraitSplitDock =
+        dockLayout == MoyueDockLayout.portraitSplitBottom;
+    final safePadding = MediaQuery.paddingOf(context);
+    final verticalDockInset = useVerticalDock
+        ? safePadding.left + MoyueLayoutMetrics.verticalDockReserve
+        : 0.0;
+
+    final pageBody = MoyueShellDockMetrics(
+      dockLayout: dockLayout,
+      leftInset: verticalDockInset,
+      bottomScrollClearance: useVerticalDock
+          ? 28.0 + safePadding.bottom
+          : (inkMode ? 24.0 : 118.0),
+      child: useVerticalDock
+          ? Padding(
+              padding: EdgeInsets.only(left: verticalDockInset),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: true,
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: _DirectionalTabStack(
+                    index: _selectedIndex,
+                    children: pages,
+                  ),
+                ),
+              ),
+            )
+          : SafeArea(
+              top: false,
+              bottom: false,
+              child: _DirectionalTabStack(
+                index: _selectedIndex,
+                children: pages,
+              ),
+            ),
     );
 
-    final Widget shellBody = inkMode
-        ? Scaffold(
-            backgroundColor: theme.colorScheme.surface,
-            body: Stack(
-              children: [
-                const Positioned.fill(child: MoyueBackdrop()),
-                Positioned.fill(child: pageBody),
-              ],
-            ),
-            bottomNavigationBar: _InkBottomNavigationBar(
-              key: const ValueKey('ink-bottom-bar'),
-              selectedIndex: _selectedIndex,
-              onTabSelected: _selectTab,
-              onPrimaryAction: _invokePrimaryAction,
-              onPrimaryLongPress:
-                  _selectedIndex == 0 ? _invokePrimaryLongPress : null,
-              primaryActionKey: _addButtonKey,
-              leftHanded: leftHanded,
-            ),
-          )
-        : Material(
-            type: MaterialType.transparency,
-            child: Builder(
-              builder: (context) {
-                final opacity = DisplayPreferencesScope.glassOpacityOf(context);
-                return GlassScaffold(
-                  background: const MoyueBackdrop(),
-                  // GlassScaffold uses this color for its bottom edge fade even
-                  // when a custom background widget is present. Supplying the
-                  // active surface keeps the dock mask dark in night mode.
-                  backgroundColor: theme.colorScheme.surface,
-                  // The package's texture-capture fade can retain a light
-                  // background frame across a runtime theme change. Moyue uses
-                  // an explicit theme-aware overlay below the dock instead.
-                  bottomEdgeFade: false,
-                  bodyOverlays: [
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: 132 + MediaQuery.paddingOf(context).bottom,
-                      child: const _MoyueDockEdgeFade(),
-                    ),
+    final Widget shellBody;
+    if (useVerticalDock) {
+      final verticalDock = Positioned(
+        left: safePadding.left + MoyueLayoutMetrics.verticalDockOuterInset,
+        top: safePadding.top + 12,
+        bottom: safePadding.bottom + 12,
+        child: Center(
+          child: _MoyueVerticalDock(
+            key: const ValueKey('moyue-vertical-dock'),
+            selectedIndex: _selectedIndex,
+            onTabSelected: _selectTab,
+            onPrimaryAction: _invokePrimaryAction,
+            onPrimaryLongPress:
+                _selectedIndex == 0 ? _invokePrimaryLongPress : null,
+            primaryActionKey: _addButtonKey,
+            inkMode: inkMode,
+          ),
+        ),
+      );
+      shellBody = inkMode
+          ? Scaffold(
+              backgroundColor: theme.colorScheme.surface,
+              body: Stack(
+                children: [
+                  const Positioned.fill(child: MoyueBackdrop()),
+                  Positioned.fill(child: pageBody),
+                  verticalDock,
+                ],
+              ),
+            )
+          : Material(
+              type: MaterialType.transparency,
+              child: GlassBackdropGroup.hoisted(
+                backdrop: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const Positioned.fill(child: MoyueBackdrop()),
+                    Positioned.fill(child: pageBody),
                   ],
-                  statusBarStyle: theme.brightness == Brightness.dark
-                      ? GlassStatusBarStyle.light
-                      : GlassStatusBarStyle.dark,
-                  bottomBar: GlassTabBar.bottom(
-                    tabs: [
-                      GlassTab(
-                        icon: const Icon(Icons.menu_book_outlined),
-                        activeIcon: const Icon(Icons.menu_book_rounded),
-                        label: l10n.readingTab,
-                        semanticLabel: l10n.readingTab,
-                      ),
-                      GlassTab(
-                        icon: const Icon(Icons.rss_feed_outlined),
-                        activeIcon: const Icon(Icons.rss_feed_rounded),
-                        label: l10n.subscriptionsTab,
-                        semanticLabel: l10n.subscriptionsTab,
-                      ),
-                      GlassTab(
-                        icon: const Icon(Icons.tune_outlined),
-                        activeIcon: const Icon(Icons.tune_rounded),
-                        label: l10n.settingsTab,
-                        semanticLabel: l10n.settingsTab,
-                      ),
-                    ],
-                    selectedIndex: _selectedIndex,
-                    onTabSelected: _selectTab,
-                    settings: LiquidGlassSettings(
-                      ambientRim: 1,
-                      thickness: 30,
-                      blur: 3,
-                      chromaticAberration: 0.45,
-                      lightIntensity: 0.4,
-                      refractiveIndex: 1.59,
-                      saturation: 0.7,
-                      ambientStrength: 1,
-                      fresnelStrength: 1,
-                      lightAngle: 2.356,
-                      glowIntensity: 0.75,
-                      shadowElevation: 0,
-                      edgeAbsorption: 0.06,
-                      shadow: moyueGlassShadow(opacity),
-                      glassColor: moyueGlassTint(theme.brightness, opacity),
-                    ),
-                    quality: GlassQuality.premium,
-                    glowDuration: display.effectiveReduceMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 300),
-                    extraButton: GlassTabBarExtraButton(
-                      icon: SizedBox(
-                        key: _addButtonKey,
-                        width: 64,
-                        height: 64,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onLongPress: _selectedIndex == 0
-                              ? _invokePrimaryLongPress
-                              : null,
-                          child: Center(
-                            child: _MorphingActionIcon(
-                              icon: _selectedIndex == 2
-                                  ? Icons.info_outline_rounded
-                                  : Icons.add_rounded,
-                            ),
-                          ),
+                ),
+                overlay: Positioned.fill(
+                  child: Stack(children: [verticalDock]),
+                ),
+              ),
+            );
+    } else if (inkMode) {
+      shellBody = Scaffold(
+        backgroundColor: theme.colorScheme.surface,
+        body: Stack(
+          children: [
+            const Positioned.fill(child: MoyueBackdrop()),
+            Positioned.fill(child: pageBody),
+          ],
+        ),
+        bottomNavigationBar: _InkBottomNavigationBar(
+          key: const ValueKey('ink-bottom-bar'),
+          selectedIndex: _selectedIndex,
+          onTabSelected: _selectTab,
+          onPrimaryAction: _invokePrimaryAction,
+          onPrimaryLongPress:
+              _selectedIndex == 0 ? _invokePrimaryLongPress : null,
+          primaryActionKey: _addButtonKey,
+          leftHanded: leftHanded,
+          splitWide: isPortraitSplitDock,
+        ),
+      );
+    } else {
+      final horizontalPad = isPortraitSplitDock ? 22.0 : 16.0;
+      final splitSpacing = isPortraitSplitDock
+          ? math.max(
+              12.0,
+              layout.width -
+                  horizontalPad * 2 -
+                  MoyueLayoutMetrics.portraitDockPillWidth -
+                  64.0,
+            )
+          : 8.0;
+      shellBody = Material(
+        type: MaterialType.transparency,
+        child: Builder(
+          builder: (context) {
+            final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+            return GlassScaffold(
+              background: const MoyueBackdrop(),
+              // GlassScaffold uses this color for its bottom edge fade even
+              // when a custom background widget is present. Supplying the
+              // active surface keeps the dock mask dark in night mode.
+              backgroundColor: theme.colorScheme.surface,
+              // The package's texture-capture fade can retain a light
+              // background frame across a runtime theme change. Moyue uses
+              // an explicit theme-aware overlay below the dock instead.
+              bottomEdgeFade: false,
+              bodyOverlays: [
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 132 + safePadding.bottom,
+                  child: const _MoyueDockEdgeFade(),
+                ),
+              ],
+              statusBarStyle: theme.brightness == Brightness.dark
+                  ? GlassStatusBarStyle.light
+                  : GlassStatusBarStyle.dark,
+              bottomBar: GlassTabBar.bottom(
+                tabs: [
+                  GlassTab(
+                    icon: const Icon(Icons.menu_book_outlined),
+                    activeIcon: const Icon(Icons.menu_book_rounded),
+                    label: l10n.readingTab,
+                    semanticLabel: l10n.readingTab,
+                  ),
+                  GlassTab(
+                    icon: const Icon(Icons.rss_feed_outlined),
+                    activeIcon: const Icon(Icons.rss_feed_rounded),
+                    label: l10n.subscriptionsTab,
+                    semanticLabel: l10n.subscriptionsTab,
+                  ),
+                  GlassTab(
+                    icon: const Icon(Icons.tune_outlined),
+                    activeIcon: const Icon(Icons.tune_rounded),
+                    label: l10n.settingsTab,
+                    semanticLabel: l10n.settingsTab,
+                  ),
+                ],
+                selectedIndex: _selectedIndex,
+                onTabSelected: _selectTab,
+                settings: LiquidGlassSettings(
+                  ambientRim: 1,
+                  thickness: 30,
+                  blur: 3,
+                  chromaticAberration: 0.45,
+                  lightIntensity: 0.4,
+                  refractiveIndex: 1.59,
+                  saturation: 0.7,
+                  ambientStrength: 1,
+                  fresnelStrength: 1,
+                  lightAngle: 2.356,
+                  glowIntensity: 0.75,
+                  shadowElevation: 0,
+                  edgeAbsorption: 0.06,
+                  shadow: moyueGlassShadow(opacity),
+                  glassColor: moyueGlassTint(theme.brightness, opacity),
+                ),
+                quality: GlassQuality.premium,
+                glowDuration: display.effectiveReduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 300),
+                extraButton: GlassTabBarExtraButton(
+                  icon: SizedBox(
+                    key: _addButtonKey,
+                    width: 64,
+                    height: 64,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onLongPress: _selectedIndex == 0
+                          ? _invokePrimaryLongPress
+                          : null,
+                      child: Center(
+                        child: _MorphingActionIcon(
+                          icon: _selectedIndex == 2
+                              ? Icons.info_outline_rounded
+                              : Icons.add_rounded,
                         ),
                       ),
-                      label: switch (_selectedIndex) {
-                        0 => l10n.createOrImport,
-                        1 => l10n.addSubscription,
-                        _ => l10n.aboutMoyue,
-                      },
-                      size: 64,
-                      placement: leftHanded
-                          ? GlassExtraButtonPlacement.left
-                          : GlassExtraButtonPlacement.right,
-                      onTap: _invokePrimaryAction,
                     ),
-                    barHeight: 64,
-                    horizontalPadding: 16,
-                    verticalPadding: 14,
-                    indicatorColor: theme.colorScheme.primary.withValues(
-                      alpha: 0.2,
-                    ),
-                    selectedIconColor: theme.colorScheme.onSurface,
-                    selectedLabelColor: theme.colorScheme.onSurface,
-                    unselectedIconColor: theme.colorScheme.onSurfaceVariant,
-                    unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
-                    labelFontSize: 11,
                   ),
-                  body: Material(
-                    type: MaterialType.transparency,
-                    child: pageBody,
-                  ),
-                );
-              },
-            ),
-          );
+                  label: switch (_selectedIndex) {
+                    0 => l10n.createOrImport,
+                    1 => l10n.addSubscription,
+                    _ => l10n.aboutMoyue,
+                  },
+                  size: 64,
+                  placement: leftHanded
+                      ? GlassExtraButtonPlacement.left
+                      : GlassExtraButtonPlacement.right,
+                  onTap: _invokePrimaryAction,
+                ),
+                barHeight: 64,
+                horizontalPadding: horizontalPad,
+                verticalPadding: 14,
+                spacing: splitSpacing,
+                enableBlend: !isPortraitSplitDock,
+                indicatorColor: theme.colorScheme.primary.withValues(
+                  alpha: 0.2,
+                ),
+                selectedIconColor: theme.colorScheme.onSurface,
+                selectedLabelColor: theme.colorScheme.onSurface,
+                unselectedIconColor: theme.colorScheme.onSurfaceVariant,
+                unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
+                labelFontSize: 11,
+              ),
+              body: Material(
+                type: MaterialType.transparency,
+                child: pageBody,
+              ),
+            );
+          },
+        ),
+      );
+    }
 
     return PopScope<void>(
       canPop: _exitArmed && !_showHomeGuide,
@@ -850,6 +950,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
     this.onPrimaryLongPress,
     this.primaryActionKey,
     this.leftHanded = false,
+    this.splitWide = false,
     super.key,
   });
 
@@ -859,6 +960,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
   final VoidCallback? onPrimaryLongPress;
   final Key? primaryActionKey;
   final bool leftHanded;
+  final bool splitWide;
 
   @override
   Widget build(BuildContext context) {
@@ -922,6 +1024,59 @@ class _InkBottomNavigationBar extends StatelessWidget {
       ),
     );
 
+    final tabItems = [
+      for (var i = 0; i < items.length; i++)
+        Expanded(
+          child: InkWell(
+            onTap: () => onTabSelected(i),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (selectedIndex == i)
+                  Positioned(
+                    top: 0,
+                    left: 20,
+                    right: 20,
+                    child: Container(
+                      height: 2,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      selectedIndex == i
+                          ? items[i].activeIcon
+                          : items[i].icon,
+                      size: 22,
+                      color: selectedIndex == i
+                          ? colors.onSurface
+                          : colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      items[i].label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 11,
+                        fontWeight: selectedIndex == i
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: selectedIndex == i
+                            ? colors.onSurface
+                            : colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+    ];
+
     return Material(
       color: colors.surface,
       elevation: 0,
@@ -934,71 +1089,239 @@ class _InkBottomNavigationBar extends StatelessWidget {
           child: SizedBox(
             height: 60,
             child: Row(
-              children: [
-                if (leftHanded) ...[
-                  primaryAction,
-                  Container(
-                    width: 1,
-                    height: 26,
-                    color: colors.onSurface.withValues(alpha: 0.22),
-                  ),
-                ],
-                for (var i = 0; i < items.length; i++)
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => onTabSelected(i),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          if (selectedIndex == i)
-                            Positioned(
-                              top: 0,
-                              left: 20,
-                              right: 20,
-                              child: Container(
-                                height: 2,
-                                color: colors.onSurface,
-                              ),
+              children: splitWide
+                  ? (leftHanded
+                        ? [
+                            primaryAction,
+                            const Spacer(),
+                            SizedBox(
+                              width: MoyueLayoutMetrics.portraitDockPillWidth,
+                              child: Row(children: tabItems),
                             ),
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                selectedIndex == i
-                                    ? items[i].activeIcon
-                                    : items[i].icon,
-                                size: 22,
-                                color: selectedIndex == i
-                                    ? colors.onSurface
-                                    : colors.onSurfaceVariant,
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                items[i].label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 11,
-                                  fontWeight: selectedIndex == i
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: selectedIndex == i
-                                      ? colors.onSurface
-                                      : colors.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (!leftHanded) primaryAction,
-              ],
+                            const SizedBox(width: 12),
+                          ]
+                        : [
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: MoyueLayoutMetrics.portraitDockPillWidth,
+                              child: Row(children: tabItems),
+                            ),
+                            const Spacer(),
+                            primaryAction,
+                          ])
+                  : [
+                      if (leftHanded) ...[
+                        primaryAction,
+                        Container(
+                          width: 1,
+                          height: 26,
+                          color: colors.onSurface.withValues(alpha: 0.22),
+                        ),
+                      ],
+                      ...tabItems,
+                      if (!leftHanded) primaryAction,
+                    ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Slim 60dp left floating vertical navigation dock for landscape wide screens
+/// (unfolded foldables in book posture & tablets in landscape).
+class _MoyueVerticalDock extends StatelessWidget {
+  const _MoyueVerticalDock({
+    required this.selectedIndex,
+    required this.onTabSelected,
+    required this.onPrimaryAction,
+    this.onPrimaryLongPress,
+    this.primaryActionKey,
+    required this.inkMode,
+    super.key,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onTabSelected;
+  final VoidCallback onPrimaryAction;
+  final VoidCallback? onPrimaryLongPress;
+  final Key? primaryActionKey;
+  final bool inkMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = AppLocalizations.of(context);
+    final items = [
+      (
+        icon: Icons.menu_book_outlined,
+        activeIcon: Icons.menu_book_rounded,
+        label: l10n.readingTab,
+      ),
+      (
+        icon: Icons.rss_feed_outlined,
+        activeIcon: Icons.rss_feed_rounded,
+        label: l10n.subscriptionsTab,
+      ),
+      (
+        icon: Icons.tune_outlined,
+        activeIcon: Icons.tune_rounded,
+        label: l10n.settingsTab,
+      ),
+    ];
+    final actionLabel = switch (selectedIndex) {
+      0 => l10n.createOrImport,
+      1 => l10n.addSubscription,
+      _ => l10n.aboutMoyue,
+    };
+    final actionIcon = selectedIndex == 2
+        ? Icons.info_outline_rounded
+        : Icons.add_rounded;
+
+    Widget buildTabButton(int index) {
+      final selected = selectedIndex == index;
+      final item = items[index];
+      final fg = inkMode
+          ? (selected ? colors.surface : colors.onSurfaceVariant)
+          : (selected ? colors.onSurface : colors.onSurfaceVariant);
+      final bg = selected
+          ? (inkMode
+                ? colors.onSurface
+                : colors.primary.withValues(alpha: 0.20))
+          : Colors.transparent;
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: item.label,
+        child: Tooltip(
+          message: item.label,
+          child: InkWell(
+            onTap: () => onTabSelected(index),
+            borderRadius: BorderRadius.circular(inkMode ? 4 : 24),
+            child: AnimatedContainer(
+              duration: inkMode
+                  ? Duration.zero
+                  : moyueMotionDuration(
+                      context,
+                      const Duration(milliseconds: 180),
+                    ),
+              curve: MoyueMotion.inPlaceCurve,
+              width: 50,
+              height: 54,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(inkMode ? 4 : 24),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    selected ? item.activeIcon : item.icon,
+                    size: 21,
+                    color: fg,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: fg,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final tabsColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(height: 4),
+          buildTabButton(i),
+        ],
+      ],
+    );
+
+    if (inkMode) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Material(
+            color: colors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+              side: BorderSide(color: colors.onSurface, width: 1.1),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: tabsColumn,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Semantics(
+            button: true,
+            label: actionLabel,
+            child: Material(
+              color: colors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+                side: BorderSide(color: colors.onSurface, width: 1.1),
+              ),
+              child: InkWell(
+                onTap: onPrimaryAction,
+                onLongPress: onPrimaryLongPress,
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  key: primaryActionKey,
+                  width: 54,
+                  height: 54,
+                  child: Icon(actionIcon, size: 24, color: colors.onSurface),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final glassSettings = moyueGlassSettings(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GlassContainer(
+          width: MoyueLayoutMetrics.verticalDockWidth,
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 5),
+          shape: const LiquidRoundedSuperellipse(borderRadius: 30),
+          useOwnLayer: true,
+          quality: GlassQuality.premium,
+          settings: glassSettings,
+          child: tabsColumn,
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          key: primaryActionKey,
+          width: 56,
+          height: 56,
+          child: MoyueGlassIconButton(
+            icon: _MorphingActionIcon(icon: actionIcon),
+            onPressed: onPrimaryAction,
+            onLongPress: onPrimaryLongPress,
+            semanticLabel: actionLabel,
+            size: 56,
+            useOwnLayer: true,
+            settings: glassSettings,
+          ),
+        ),
+      ],
     );
   }
 }
