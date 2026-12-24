@@ -20,6 +20,7 @@ class FloatingPageShell extends StatefulWidget {
     this.showSearch = true,
     this.trailing,
     this.trailingActionCount = 0,
+    this.actionsHorizontalInset,
     super.key,
   });
 
@@ -28,6 +29,9 @@ class FloatingPageShell extends StatefulWidget {
 
   /// [trailing] 中包含的操作按钮个数，用于在左手模式下精确计算标题避让宽度。
   final int trailingActionCount;
+
+  /// 宽屏居中版心时操作浮层的水平边距，默认 18.0。
+  final double? actionsHorizontalInset;
 
   final String? searchHint;
   final ValueChanged<String>? onSearch;
@@ -108,6 +112,7 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
             ],
     );
 
+    final actionEdgeInset = widget.actionsHorizontalInset ?? 18.0;
     final actionsOverlay = Positioned(
       top: 0,
       left: leftHanded ? 0 : null,
@@ -116,8 +121,8 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
         bottom: false,
         child: Padding(
           padding: leftHanded
-              ? const EdgeInsets.fromLTRB(18, 16, 0, 0)
-              : const EdgeInsets.fromLTRB(0, 16, 18, 0),
+              ? EdgeInsets.fromLTRB(actionEdgeInset, 16, 0, 0)
+              : EdgeInsets.fromLTRB(0, 16, actionEdgeInset, 0),
           child: _MaterializeGlassActionSwitcher(
             inkMode: inkMode,
             reduced: reduced,
@@ -149,7 +154,7 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
         (hasSearch ? 1 : 0);
     final stackTitleBelowActions = leftHanded && activeActionCount >= 3;
     final leftTitleInset = leftHanded && activeActionCount > 0 && !stackTitleBelowActions
-        ? 18.0 + activeActionCount * 44.0 + (activeActionCount - 1) * 8.0 + 14.0
+        ? actionEdgeInset + activeActionCount * 44.0 + (activeActionCount - 1) * 8.0 + 14.0
         : null;
 
     return _FloatingShellMetricsScope(
@@ -290,7 +295,7 @@ class FloatingPageTitle extends StatelessWidget {
     final topInset =
         MediaQuery.paddingOf(context).top + (stackBelow ? 72.0 : 20.0);
     final rightInset = !leftHanded && reserveActions
-        ? math.max(baseHorizontal, FloatingPageShell.actionsReserve)
+        ? baseHorizontal + FloatingPageShell.actionsReserve - 22.0
         : baseHorizontal;
 
     Widget content({required double opacity, required double titleDy}) =>

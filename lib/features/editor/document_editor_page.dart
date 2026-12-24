@@ -803,7 +803,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                     child: SafeArea(
                       bottom: false,
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        padding: EdgeInsets.fromLTRB(
+                          12 + singleColumnHorizontalInset,
+                          8,
+                          12 + singleColumnHorizontalInset,
+                          0,
+                        ),
                         child: SizedBox(
                           height: 44,
                           child: Builder(

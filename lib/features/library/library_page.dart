@@ -1414,6 +1414,7 @@ class LibraryPageState extends State<LibraryPage>
           searchHint: l10n.searchDocuments,
           onSearch: (value) => setState(() => _query = value),
           showSearch: !_selecting,
+          actionsHorizontalInset: math.max(18.0, contentHorizontalInset),
           trailingActionCount: _selecting
               ? (_selectionCount == 1 ? 4 : 3)
               : 0,
@@ -2728,7 +2729,12 @@ class _FolderPageState extends State<_FolderPage>
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                padding: EdgeInsets.fromLTRB(
+                  math.max(12.0, horizontalInset),
+                  8,
+                  math.max(12.0, horizontalInset),
+                  0,
+                ),
                 child: FloatingDocumentHeader(
                   titleKey: _folderTitleKey,
                   title: _selecting

@@ -2735,6 +2735,13 @@ class _EpubReaderPageState extends State<EpubReaderPage>
             child: readerViewportStack,
           );
 
+    final headerHorizontalInset = layout.isWide
+        ? MoyueLayoutMetrics.centeredHorizontalInset(
+            viewportWidth: viewportSize.width,
+            maxWidth: layout.readingMaxWidth + 120.0,
+            minInset: 12.0,
+          )
+        : 12.0;
     final chromeOverlay = Positioned.fill(
       child: Stack(
         fit: StackFit.expand,
@@ -2754,7 +2761,12 @@ class _EpubReaderPageState extends State<EpubReaderPage>
               child: SafeArea(
                 bottom: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  padding: EdgeInsets.fromLTRB(
+                    headerHorizontalInset,
+                    8,
+                    headerHorizontalInset,
+                    0,
+                  ),
                   child: ValueListenableBuilder<ReaderOverlayTone?>(
                     valueListenable: overlayTone,
                     builder: (context, tone, _) {

@@ -655,19 +655,17 @@ class _MoyueShellState extends State<MoyueShell> {
     if (useVerticalDock) {
       final verticalDock = Positioned(
         left: safePadding.left + MoyueLayoutMetrics.verticalDockOuterInset,
-        top: safePadding.top + 12,
-        bottom: safePadding.bottom + 12,
-        child: Center(
-          child: _MoyueVerticalDock(
-            key: const ValueKey('moyue-vertical-dock'),
-            selectedIndex: _selectedIndex,
-            onTabSelected: _selectTab,
-            onPrimaryAction: _invokePrimaryAction,
-            onPrimaryLongPress:
-                _selectedIndex == 0 ? _invokePrimaryLongPress : null,
-            primaryActionKey: _addButtonKey,
-            inkMode: inkMode,
-          ),
+        top: safePadding.top + 16,
+        bottom: safePadding.bottom + 18,
+        child: _MoyueVerticalDock(
+          key: const ValueKey('moyue-vertical-dock'),
+          selectedIndex: _selectedIndex,
+          onTabSelected: _selectTab,
+          onPrimaryAction: _invokePrimaryAction,
+          onPrimaryLongPress:
+              _selectedIndex == 0 ? _invokePrimaryLongPress : null,
+          primaryActionKey: _addButtonKey,
+          inkMode: inkMode,
         ),
       );
       shellBody = inkMode
@@ -1253,7 +1251,7 @@ class _MoyueVerticalDock extends StatelessWidget {
 
     if (inkMode) {
       return Column(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Material(
             color: colors.surface,
@@ -1266,7 +1264,6 @@ class _MoyueVerticalDock extends StatelessWidget {
               child: tabsColumn,
             ),
           ),
-          const SizedBox(height: 12),
           Semantics(
             button: true,
             label: actionLabel,
@@ -1295,7 +1292,7 @@ class _MoyueVerticalDock extends StatelessWidget {
 
     final glassSettings = moyueGlassSettings(context);
     return Column(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         GlassContainer(
           width: MoyueLayoutMetrics.verticalDockWidth,
@@ -1306,7 +1303,6 @@ class _MoyueVerticalDock extends StatelessWidget {
           settings: glassSettings,
           child: tabsColumn,
         ),
-        const SizedBox(height: 12),
         SizedBox(
           key: primaryActionKey,
           width: 56,

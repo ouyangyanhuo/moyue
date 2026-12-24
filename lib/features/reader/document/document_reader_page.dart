@@ -826,6 +826,13 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       readerSurface,
     );
     final mediaPadding = MediaQuery.paddingOf(context);
+    final chromeHorizontalInset = layout.isWide
+        ? MoyueLayoutMetrics.centeredHorizontalInset(
+            viewportWidth: mediaSize.width,
+            maxWidth: layout.readingMaxWidth + 120.0,
+            minInset: 12.0,
+          )
+        : 12.0;
     _usesWebView = useWebView;
     _inkDocumentLayout = inkDocumentLayout;
     _layout = [
@@ -1270,10 +1277,10 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
                                     child: SafeArea(
                                       bottom: false,
                                       child: Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          12,
+                                        padding: EdgeInsets.fromLTRB(
+                                          chromeHorizontalInset,
                                           8,
-                                          12,
+                                          chromeHorizontalInset,
                                           0,
                                         ),
                                         child: ValueListenableBuilder<
@@ -1339,8 +1346,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
                                   ),
                                 ),
                                 Positioned(
-                                  left: 12,
-                                  right: 12,
+                                  left: chromeHorizontalInset,
+                                  right: chromeHorizontalInset,
                                   bottom:
                                       MediaQuery.paddingOf(context).bottom + 12,
                                   height: 64,
