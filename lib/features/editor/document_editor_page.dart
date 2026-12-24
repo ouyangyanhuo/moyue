@@ -173,6 +173,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   final UndoHistoryController _bodyUndo = UndoHistoryController();
   bool _lastEditedTitle = false;
   final ScrollController _bodyScrollController = ScrollController();
+  final ScrollController _previewScrollController = ScrollController();
+  bool _syncingSplitScroll = false;
   final ValueNotifier<double> _bodyScrollClearance = ValueNotifier(0);
   final ValueNotifier<double> _rawKeyboardInset = ValueNotifier(0);
   ReadingDocument? _currentDocument;
@@ -491,6 +493,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     _titleUndo.dispose();
     _bodyUndo.dispose();
     _bodyScrollController.dispose();
+    _previewScrollController.dispose();
     _bodyScrollClearance.dispose();
     _rawKeyboardInset.dispose();
     _previewImageCache.clear();
@@ -504,6 +507,67 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     _characters.dispose();
     _dirty.dispose();
     super.dispose();
+  }
+
+  bool _handleSplitScroll(
+    ScrollNotification notification, {
+    required bool fromEditor,
+  }) {
+    if (_syncingSplitScroll ||
+        notification.depth != 0 ||
+        notification.metrics.axis != Axis.vertical ||
+        notification is! ScrollUpdateNotification) {
+      return false;
+    }
+    final target = fromEditor
+        ? _previewScrollController
+        : _bodyScrollController;
+    if (!target.hasClients) return false;
+    final src = notification.metrics;
+    final dst = target.position;
+    final srcExtent = src.maxScrollExtent - src.minScrollExtent;
+    final dstExtent = dst.maxScrollExtent - dst.minScrollExtent;
+    if (srcExtent <= 0 || dstExtent <= 0) return false;
+    final fraction = ((src.pixels - src.minScrollExtent) / srcExtent).clamp(
+      0.0,
+      1.0,
+    );
+    final targetPixels = dst.minScrollExtent + fraction * dstExtent;
+    if ((dst.pixels - targetPixels).abs() < 0.5) return false;
+    _syncingSplitScroll = true;
+    try {
+      target.jumpTo(targetPixels);
+    } finally {
+      _syncingSplitScroll = false;
+    }
+    return false;
+  }
+
+  void _syncPreviewToEditorOnce() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_bodyScrollController.hasClients ||
+          !_previewScrollController.hasClients) {
+        return;
+      }
+      final src = _bodyScrollController.position;
+      final dst = _previewScrollController.position;
+      final srcExtent = src.maxScrollExtent - src.minScrollExtent;
+      final dstExtent = dst.maxScrollExtent - dst.minScrollExtent;
+      if (srcExtent <= 0 || dstExtent <= 0) return;
+      final fraction = ((src.pixels - src.minScrollExtent) / srcExtent).clamp(
+        0.0,
+        1.0,
+      );
+      _syncingSplitScroll = true;
+      try {
+        _previewScrollController.jumpTo(
+          dst.minScrollExtent + fraction * dstExtent,
+        );
+      } finally {
+        _syncingSplitScroll = false;
+      }
+    });
   }
 
   @override
@@ -707,7 +771,18 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    Expanded(child: editorCanvas),
+                                    Expanded(
+                                      child: NotificationListener<
+                                        ScrollNotification
+                                      >(
+                                        onNotification: (n) =>
+                                            _handleSplitScroll(
+                                              n,
+                                              fromEditor: true,
+                                            ),
+                                        child: editorCanvas,
+                                      ),
+                                    ),
                                     if (layout.hasVerticalHinge)
                                       SizedBox(width: layout.centerSeamGap)
                                     else
@@ -719,13 +794,28 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                         ),
                                       ),
                                     Expanded(
-                                      child: AnimatedBuilder(
-                                        animation: _body.value,
-                                        builder: (context, _) => _PreviewCanvas(
-                                          key: const ValueKey('split-preview'),
-                                          body: _body.value.text,
-                                          document: _currentDocument,
-                                          imageCache: _previewImageCache,
+                                      child: NotificationListener<
+                                        ScrollNotification
+                                      >(
+                                        onNotification: (n) =>
+                                            _handleSplitScroll(
+                                              n,
+                                              fromEditor: false,
+                                            ),
+                                        child: AnimatedBuilder(
+                                          animation: _body.value,
+                                          builder: (context, _) =>
+                                              _PreviewCanvas(
+                                                key: const ValueKey(
+                                                  'split-preview',
+                                                ),
+                                                body: _body.value.text,
+                                                document: _currentDocument,
+                                                imageCache: _previewImageCache,
+                                                controller:
+                                                    _previewScrollController,
+                                                bottomPadding: 88,
+                                              ),
                                         ),
                                       ),
                                     ),
@@ -992,6 +1082,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                               setState(() {
                                                 _mode.value = nextMode;
                                               });
+                                              if (willSplit) {
+                                                _syncPreviewToEditorOnce();
+                                              }
                                             },
                                             semanticLabel: _mode.value == 0
                                                 ? l10n.preview
@@ -1764,19 +1857,24 @@ class _PreviewCanvas extends StatelessWidget {
     required this.body,
     required this.document,
     required this.imageCache,
+    this.controller,
+    this.bottomPadding = 36,
     super.key,
   });
   final String body;
   final ReadingDocument? document;
   final ReaderImageSessionCache imageCache;
+  final ScrollController? controller;
+  final double bottomPadding;
 
   @override
   Widget build(BuildContext context) {
     final media = DocumentMediaBindings.forDocument(document);
     final preview = Markdown(
+      controller: controller,
       data: body,
       selectable: true,
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
+      padding: EdgeInsets.fromLTRB(24, 12, 24, bottomPadding),
       inlineSyntaxes: [
         MediaInlineSyntax(),
         ...buildMoyueMarkdownInlineSyntaxes(),
