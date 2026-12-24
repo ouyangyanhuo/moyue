@@ -418,6 +418,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     return _DeferredLongPressDraggable<P>(
       buildData: dragData,
       onDragStartMetrics: (offset, width) {
+        _dragStartOffsetX = offset.dx;
         _dragStartOffsetY = offset.dy;
         _dragFeedbackWidth = width;
       },
@@ -483,10 +484,12 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     required bool Function(P) canAcceptDoc,
     required bool Function(P, int gapIndex) isValidReorderGap,
     required Future<void> Function(P, bool) reorder,
+    bool horizontal = false,
   }) {
     final dimmed = _dragging && _activeDragDocumentIds.contains(document.id);
     final progress = _progress.watch(document.id);
     final sourceKey = 'doc:${document.id}';
+    final inkMode = MoyueMotion.isInkModeOf(context);
     final draggableDoc = _draggableRow(
       dragData: dragData,
       selection: _selectedIds,
@@ -506,6 +509,9 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
         ghost: ghost,
       ),
     );
+    final cellChild = horizontal
+        ? _WideLibraryGridCell(inkMode: inkMode, child: draggableDoc)
+        : draggableDoc;
     return Builder(
       builder: (rowContext) => DragTarget<P>(
         onWillAcceptWithDetails: (details) => canAcceptDoc(details.data),
@@ -513,7 +519,8 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
           if (!canAcceptDoc(details.data)) return;
           final insertAfter = _resolveInsertAfter(
             rowContext,
-            details.offset.dy,
+            details.offset,
+            horizontal: horizontal,
           );
           final gapIndex = insertAfter ? docIndex + 1 : docIndex;
           _setHoverReorderGap(
@@ -530,7 +537,11 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
               currentHover.partition == 'doc' &&
                   currentHover.insertGapIndex != null
               ? currentHover.insertGapIndex! > docIndex
-              : _resolveInsertAfter(rowContext, details.offset.dy);
+              : _resolveInsertAfter(
+                  rowContext,
+                  details.offset,
+                  horizontal: horizontal,
+                );
           _clearHoverState();
           unawaited(reorder(details.data, insertAfter));
         },
@@ -538,30 +549,32 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
             ValueListenableBuilder<_DragHoverState>(
               valueListenable: _hoverState,
               builder: (context, hover, child) {
-                final shiftY = dimmed
+                final shift = dimmed
                     ? 0.0
                     : hover.gapShiftFor(rowPartition: 'doc', index: docIndex);
                 return _ReorderRowMotion(
-                  shiftY: shiftY,
+                  shift: shift,
+                  horizontal: horizontal,
                   swell: false,
-                  showTopLine: hover.showsTopLineFor(
+                  showLeadingLine: hover.showsTopLineFor(
                     rowPartition: 'doc',
                     index: docIndex,
                   ),
-                  showBottomLine: hover.showsBottomLineFor(
+                  showTrailingLine: hover.showsBottomLineFor(
                     rowPartition: 'doc',
                     index: docIndex,
                   ),
                   child: child!,
                 );
               },
-              child: draggableDoc,
+              child: cellChild,
             ),
       ),
     );
   }
 
   double get _dragBottomInset;
+  double _dragStartOffsetX = 0;
   double _dragStartOffsetY = 0;
   double? _dragFeedbackWidth;
   String? _hoverSourceKey;
@@ -592,12 +605,23 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     );
   }
 
-  double _rowPointerFraction(BuildContext rowContext, double feedbackTopGlobalY) {
+  double _rowPointerFraction(
+    BuildContext rowContext,
+    Offset feedbackTopLeftGlobal, {
+    bool horizontal = false,
+  }) {
     final renderObject = rowContext.findRenderObject();
     if (renderObject is! RenderBox || !renderObject.hasSize) return 0.5;
+    if (horizontal) {
+      final width = renderObject.size.width;
+      if (width <= 0) return 0.5;
+      final pointerX = feedbackTopLeftGlobal.dx + _dragStartOffsetX;
+      final localX = renderObject.globalToLocal(Offset(pointerX, 0)).dx;
+      return (localX / width).clamp(0.0, 1.0);
+    }
     final height = renderObject.size.height;
     if (height <= 0) return 0.5;
-    final pointerY = feedbackTopGlobalY + _dragStartOffsetY;
+    final pointerY = feedbackTopLeftGlobal.dy + _dragStartOffsetY;
     final localY = renderObject.globalToLocal(Offset(0, pointerY)).dy;
     return (localY / height).clamp(0.0, 1.0);
   }
@@ -607,19 +631,34 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     DragTargetDetails<Object> details, {
     required bool canReorder,
     bool canMoveInside = true,
+    bool horizontal = false,
   }) {
     if (!canReorder) return _FolderDropZone.inside;
-    final fraction = _rowPointerFraction(rowContext, details.offset.dy);
+    final fraction = _rowPointerFraction(
+      rowContext,
+      details.offset,
+      horizontal: horizontal,
+    );
     if (!canMoveInside) {
       return fraction < 0.5 ? _FolderDropZone.before : _FolderDropZone.after;
     }
-    if (fraction < 0.28) return _FolderDropZone.before;
-    if (fraction > 0.72) return _FolderDropZone.after;
+    final edgeBand = horizontal ? 0.26 : 0.28;
+    if (fraction < edgeBand) return _FolderDropZone.before;
+    if (fraction > 1.0 - edgeBand) return _FolderDropZone.after;
     return _FolderDropZone.inside;
   }
 
-  bool _resolveInsertAfter(BuildContext rowContext, double fallbackGlobalY) =>
-      _rowPointerFraction(rowContext, fallbackGlobalY) >= 0.5;
+  bool _resolveInsertAfter(
+    BuildContext rowContext,
+    Offset feedbackTopLeftGlobal, {
+    bool horizontal = false,
+  }) =>
+      _rowPointerFraction(
+        rowContext,
+        feedbackTopLeftGlobal,
+        horizontal: horizontal,
+      ) >=
+      0.5;
 
   void _setHoverFolderDropInside(String sourceKey, String folderId) {
     _hoverSourceKey = sourceKey;
@@ -669,6 +708,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
 
   void _endDrag() {
     _edgeAutoScroller.stop();
+    _dragStartOffsetX = 0;
     _dragStartOffsetY = 0;
     _dragFeedbackWidth = null;
     _hoverSourceKey = null;
@@ -757,17 +797,19 @@ class _DragEdgeAutoScroller {
 /// - Animated insertion hairline fades and extends cleanly without layout reflow
 class _ReorderRowMotion extends StatelessWidget {
   const _ReorderRowMotion({
-    required this.shiftY,
+    required this.shift,
     required this.swell,
-    required this.showTopLine,
-    required this.showBottomLine,
+    required this.showLeadingLine,
+    required this.showTrailingLine,
     required this.child,
+    this.horizontal = false,
   });
 
-  final double shiftY;
+  final double shift;
+  final bool horizontal;
   final bool swell;
-  final bool showTopLine;
-  final bool showBottomLine;
+  final bool showLeadingLine;
+  final bool showTrailingLine;
   final Widget child;
 
   @override
@@ -776,7 +818,7 @@ class _ReorderRowMotion extends StatelessWidget {
     final reduced = moyueReduceMotionOf(context);
     final motionDisabled = inkMode || reduced;
     final targetScale = (!motionDisabled && swell) ? 1.015 : 1.0;
-    final targetShift = motionDisabled ? 0.0 : shiftY;
+    final targetShift = motionDisabled ? 0.0 : shift;
     final duration = motionDisabled
         ? Duration.zero
         : const Duration(milliseconds: 120);
@@ -788,8 +830,10 @@ class _ReorderRowMotion extends StatelessWidget {
       tween: Tween<double>(end: targetShift),
       duration: duration,
       curve: Curves.easeOutCubic,
-      builder: (context, dy, inner) =>
-          Transform.translate(offset: Offset(0, dy), child: inner),
+      builder: (context, delta, inner) => Transform.translate(
+        offset: horizontal ? Offset(delta, 0) : Offset(0, delta),
+        child: inner,
+      ),
       child: TweenAnimationBuilder<double>(
         tween: Tween<double>(end: targetScale),
         duration: duration,
@@ -801,8 +845,9 @@ class _ReorderRowMotion extends StatelessWidget {
     );
 
     return _ReorderInsertionOverlay(
-      showTop: showTopLine,
-      showBottom: showBottomLine,
+      showLeading: showLeadingLine,
+      showTrailing: showTrailingLine,
+      horizontal: horizontal,
       child: movedChild,
     );
   }
@@ -810,18 +855,20 @@ class _ReorderRowMotion extends StatelessWidget {
 
 class _ReorderInsertionOverlay extends StatelessWidget {
   const _ReorderInsertionOverlay({
-    required this.showTop,
-    required this.showBottom,
+    required this.showLeading,
+    required this.showTrailing,
     required this.child,
+    this.horizontal = false,
   });
 
-  final bool showTop;
-  final bool showBottom;
+  final bool showLeading;
+  final bool showTrailing;
+  final bool horizontal;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    if (!showTop && !showBottom) {
+    if (!showLeading && !showTrailing) {
       // Always keep the same Stack wrapper around child so toggling insertion
       // lines never reparents or unmounts stateful descendants.
       return Stack(clipBehavior: Clip.none, children: [child]);
@@ -835,10 +882,49 @@ class _ReorderInsertionOverlay extends StatelessWidget {
         ? colors.onSurface
         : colors.onSurface.withValues(alpha: dark ? 0.80 : 0.72);
 
-    Widget indicator({required bool top}) {
+    Widget indicator({required bool leading}) {
+      if (horizontal) {
+        final bar = Container(
+          key: ValueKey(
+            leading ? 'reorder-insert-line-left' : 'reorder-insert-line-right',
+          ),
+          width: 2.5,
+          decoration: BoxDecoration(
+            color: lineColor,
+            borderRadius: BorderRadius.circular(1.5),
+          ),
+        );
+        return Positioned(
+          top: 10,
+          bottom: 10,
+          left: leading ? -7.25 : null,
+          right: leading ? null : -7.25,
+          child: IgnorePointer(
+            child: inkMode || reduced
+                ? bar
+                : TweenAnimationBuilder<double>(
+                    key: ValueKey(
+                      leading ? 'anim-line-left' : 'anim-line-right',
+                    ),
+                    tween: Tween<double>(begin: 0.0, end: 1.0),
+                    duration: const Duration(milliseconds: 110),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, t, built) => Opacity(
+                      opacity: t,
+                      child: Transform.scale(
+                        scaleY: 0.78 + 0.22 * t,
+                        alignment: Alignment.center,
+                        child: built,
+                      ),
+                    ),
+                    child: bar,
+                  ),
+          ),
+        );
+      }
       final bar = Container(
         key: ValueKey(
-          top ? 'reorder-insert-line-top' : 'reorder-insert-line-bottom',
+          leading ? 'reorder-insert-line-top' : 'reorder-insert-line-bottom',
         ),
         height: 2,
         decoration: BoxDecoration(
@@ -849,13 +935,13 @@ class _ReorderInsertionOverlay extends StatelessWidget {
       return Positioned(
         left: 10,
         right: 10,
-        top: top ? 0 : null,
-        bottom: top ? null : -2,
+        top: leading ? 0 : null,
+        bottom: leading ? null : -2,
         child: IgnorePointer(
           child: inkMode || reduced
               ? bar
               : TweenAnimationBuilder<double>(
-                  key: ValueKey(top ? 'anim-line-top' : 'anim-line-bottom'),
+                  key: ValueKey(leading ? 'anim-line-top' : 'anim-line-bottom'),
                   tween: Tween<double>(begin: 0.0, end: 1.0),
                   duration: const Duration(milliseconds: 110),
                   curve: Curves.easeOutCubic,
@@ -877,8 +963,8 @@ class _ReorderInsertionOverlay extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         child,
-        if (showTop) indicator(top: true),
-        if (showBottom) indicator(top: false),
+        if (showLeading) indicator(leading: true),
+        if (showTrailing) indicator(leading: false),
       ],
     );
   }
@@ -1169,6 +1255,7 @@ class LibraryPageState extends State<LibraryPage>
     final layout = MoyueLayoutMetrics.of(context);
     final shellMetrics = MoyueShellDockMetrics.maybeOf(context);
     final columns = layout.libraryColumns;
+    final isGrid = columns > 1;
     final availableWidth = math.max(
       1.0,
       layout.width - (shellMetrics?.leftInset ?? 0.0),
@@ -1209,6 +1296,7 @@ class LibraryPageState extends State<LibraryPage>
                 rowContext,
                 details,
                 canReorder: reorderable,
+                horizontal: isGrid,
               );
               if (zone == _FolderDropZone.inside) {
                 _setHoverFolderDropInside(sourceKey, folder.id);
@@ -1255,6 +1343,7 @@ class LibraryPageState extends State<LibraryPage>
                   rowContext,
                   details,
                   canReorder: reorderable,
+                  horizontal: isGrid,
                 );
               }
               _clearHoverState();
@@ -1289,47 +1378,52 @@ class LibraryPageState extends State<LibraryPage>
                             (hover.folderKey == folder.id &&
                                 hover.folderZone ==
                                     _FolderDropZone.inside));
-                    final shiftY = dimmed
+                    final shift = dimmed
                         ? 0.0
                         : hover.gapShiftFor(
                             rowPartition: 'folder',
                             index: index,
                           );
-                    return _ReorderRowMotion(
-                      shiftY: shiftY,
-                      swell: dropInside,
-                      showTopLine: hover.showsTopLineFor(
-                        rowPartition: 'folder',
-                        index: index,
-                      ),
-                      showBottomLine: hover.showsBottomLineFor(
-                        rowPartition: 'folder',
-                        index: index,
-                      ),
-                      child: _folderTile(
-                        id: folder.id,
-                        name: folder.name,
-                        docCount: folder.documents.length,
-                        latestUpdatedAt: _latestDocumentTime(
-                          folder.documents,
-                        ),
-                        titleHeroTag: folderHeroTag,
-                        dragData: () => _dragSelection(folder: folder),
-                        dimmed: dimmed,
-                        dropTarget: dropInside,
-                        onOpen: () {
-                          Navigator.of(context).push(
-                            moyuePageRoute<void>(
-                              context: context,
-                              builder: (_) => _FolderPage(
-                                folder: folder,
-                                initialDestinations: _currentFolders,
-                                titleHeroTag: folderHeroTag,
-                              ),
+                    final folderWidget = _folderTile(
+                      id: folder.id,
+                      name: folder.name,
+                      docCount: folder.documents.length,
+                      latestUpdatedAt: _latestDocumentTime(folder.documents),
+                      titleHeroTag: folderHeroTag,
+                      dragData: () => _dragSelection(folder: folder),
+                      dimmed: dimmed,
+                      dropTarget: dropInside,
+                      onOpen: () {
+                        Navigator.of(context).push(
+                          moyuePageRoute<void>(
+                            context: context,
+                            builder: (_) => _FolderPage(
+                              folder: folder,
+                              initialDestinations: _currentFolders,
+                              titleHeroTag: folderHeroTag,
                             ),
-                          );
-                        },
+                          ),
+                        );
+                      },
+                    );
+                    return _ReorderRowMotion(
+                      shift: shift,
+                      horizontal: isGrid,
+                      swell: dropInside,
+                      showLeadingLine: hover.showsTopLineFor(
+                        rowPartition: 'folder',
+                        index: index,
                       ),
+                      showTrailingLine: hover.showsBottomLineFor(
+                        rowPartition: 'folder',
+                        index: index,
+                      ),
+                      child: isGrid
+                          ? _WideLibraryGridCell(
+                              inkMode: inkMode,
+                              child: folderWidget,
+                            )
+                          : folderWidget,
                     );
                   },
                 ),
@@ -1364,6 +1458,7 @@ class LibraryPageState extends State<LibraryPage>
         document: document,
         docIndex: docIndex,
         docHeroTag: 'doc-title:root:${document.id}',
+        horizontal: isGrid,
         dragData: () => _dragSelection(document: document),
         canAcceptDoc: (data) =>
             canReorder &&
@@ -1519,7 +1614,7 @@ class LibraryPageState extends State<LibraryPage>
                   contentHorizontalInset,
                   bottomClearance,
                 ),
-                sliver: columns > 1
+                sliver: isGrid
                     ? SliverGrid.builder(
                         gridDelegate:
                             SliverGridDelegateWithFixedCrossAxisCount(
@@ -1529,10 +1624,7 @@ class LibraryPageState extends State<LibraryPage>
                               mainAxisExtent: 88,
                             ),
                         itemCount: totalEntries,
-                        itemBuilder: (context, index) => _WideLibraryGridCell(
-                          inkMode: inkMode,
-                          child: buildEntryItem(context, index),
-                        ),
+                        itemBuilder: buildEntryItem,
                       )
                     : SliverList.separated(
                         itemCount: totalEntries,
@@ -1594,7 +1686,12 @@ class LibraryPageState extends State<LibraryPage>
           Positioned(
             left: 16,
             right: 16,
-            bottom: MediaQuery.paddingOf(context).bottom + 88,
+            bottom:
+                MediaQuery.paddingOf(context).bottom +
+                (shellMetrics?.dockLayout ==
+                        MoyueDockLayout.landscapeVerticalLeft
+                    ? 18
+                    : 88),
             child: Center(
               child: _DragBarReveal(
                 inkMode: inkMode,
@@ -2350,6 +2447,7 @@ class _FolderPageState extends State<_FolderPage>
     ]);
     final layout = MoyueLayoutMetrics.of(context);
     final columns = layout.libraryColumns;
+    final isGrid = columns > 1;
     final horizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
       viewportWidth: layout.width,
       maxWidth: layout.libraryMaxWidth,
@@ -2397,6 +2495,7 @@ class _FolderPageState extends State<_FolderPage>
                   details,
                   canReorder: canReorder,
                   canMoveInside: details.data.canMoveTo(subDirDestination),
+                  horizontal: isGrid,
                 );
                 if (zone == _FolderDropZone.inside) {
                   _setHoverFolderDropInside(sourceKey, childPath);
@@ -2444,6 +2543,7 @@ class _FolderPageState extends State<_FolderPage>
                     details,
                     canReorder: canReorder,
                     canMoveInside: details.data.canMoveTo(subDirDestination),
+                    horizontal: isGrid,
                   );
                 }
                 _clearHoverState();
@@ -2477,47 +2577,53 @@ class _FolderPageState extends State<_FolderPage>
                               (hover.folderKey == childPath &&
                                   hover.folderZone ==
                                       _FolderDropZone.inside));
-                      final shiftY = dimmed
+                      final shift = dimmed
                           ? 0.0
                           : hover.gapShiftFor(
                               rowPartition: 'folder',
                               index: index,
                             );
-                      return _ReorderRowMotion(
-                        shiftY: shiftY,
-                        swell: dropInside,
-                        showTopLine: hover.showsTopLineFor(
-                          rowPartition: 'folder',
-                          index: index,
-                        ),
-                        showBottomLine: hover.showsBottomLineFor(
-                          rowPartition: 'folder',
-                          index: index,
-                        ),
-                        child: _folderTile(
-                          id: childPath,
-                          name: name,
-                          titleHeroTag: subDirHeroTag,
-                          docCount: children.dirDocCounts[name] ?? 0,
-                          latestUpdatedAt: children.dirLatestUpdated[name],
-                          dimmed: dimmed,
-                          dropTarget: dropInside,
-                          dragData: () => _dragSelection(directory: childPath),
-                          onOpen: () {
-                            Navigator.of(context).push(
-                              moyuePageRoute<void>(
-                                context: context,
-                                builder: (_) => _FolderPage(
-                                  folder: _folder,
-                                  subPath: childPath,
-                                  initialDestinations:
-                                      widget.initialDestinations,
-                                  titleHeroTag: subDirHeroTag,
-                                ),
+                      final subFolderWidget = _folderTile(
+                        id: childPath,
+                        name: name,
+                        titleHeroTag: subDirHeroTag,
+                        docCount: children.dirDocCounts[name] ?? 0,
+                        latestUpdatedAt: children.dirLatestUpdated[name],
+                        dimmed: dimmed,
+                        dropTarget: dropInside,
+                        dragData: () => _dragSelection(directory: childPath),
+                        onOpen: () {
+                          Navigator.of(context).push(
+                            moyuePageRoute<void>(
+                              context: context,
+                              builder: (_) => _FolderPage(
+                                folder: _folder,
+                                subPath: childPath,
+                                initialDestinations: widget.initialDestinations,
+                                titleHeroTag: subDirHeroTag,
                               ),
-                            );
-                          },
+                            ),
+                          );
+                        },
+                      );
+                      return _ReorderRowMotion(
+                        shift: shift,
+                        horizontal: isGrid,
+                        swell: dropInside,
+                        showLeadingLine: hover.showsTopLineFor(
+                          rowPartition: 'folder',
+                          index: index,
                         ),
+                        showTrailingLine: hover.showsBottomLineFor(
+                          rowPartition: 'folder',
+                          index: index,
+                        ),
+                        child: isGrid
+                            ? _WideLibraryGridCell(
+                                inkMode: inkMode,
+                                child: subFolderWidget,
+                              )
+                            : subFolderWidget,
                       );
                     },
                   ),
@@ -2536,6 +2642,7 @@ class _FolderPageState extends State<_FolderPage>
           document: document,
           docIndex: docIndex,
           docHeroTag: 'doc-title:${_folder.id}:$_subPath:${document.id}',
+          horizontal: isGrid,
           dragData: () => _dragSelection(document: document),
           canAcceptDoc: (data) =>
               data.directories.isEmpty &&
@@ -2563,7 +2670,7 @@ class _FolderPageState extends State<_FolderPage>
             padding: EdgeInsets.only(top: topInset),
             child: Center(child: Text(l10n.emptyDirectory)),
           )
-        : columns > 1
+        : isGrid
         ? GridView.builder(
             controller: _scrollController,
             padding: EdgeInsets.fromLTRB(
@@ -2579,10 +2686,7 @@ class _FolderPageState extends State<_FolderPage>
               mainAxisExtent: 88,
             ),
             itemCount: itemCount,
-            itemBuilder: (context, index) => _WideLibraryGridCell(
-              inkMode: inkMode,
-              child: buildFolderEntry(context, index),
-            ),
+            itemBuilder: buildFolderEntry,
           )
         : ListView.separated(
             controller: _scrollController,
