@@ -124,12 +124,17 @@ class MoyueLayoutMetrics {
     return double.infinity;
   }
 
-  /// Centered maximum width for single-column Library / RSS / Settings views.
-  double get libraryMaxWidth {
-    if (libraryColumns >= 3) return 1040.0;
-    if (libraryColumns == 2) return 780.0;
+  /// Unified maximum content width shared by all three root tabs
+  /// (Library, Subscriptions, Settings) so switching tabs never shifts
+  /// the page title or outer content edges horizontally.
+  double get rootTabMaxWidth {
+    if (isExpanded) return 1040.0;
+    if (isWide) return 780.0;
     return double.infinity;
   }
+
+  /// Centered maximum width for Library and Folder grids.
+  double get libraryMaxWidth => rootTabMaxWidth;
 
   double get singlePaneListMaxWidth => isWide ? 680.0 : double.infinity;
 
