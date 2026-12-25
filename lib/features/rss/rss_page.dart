@@ -425,14 +425,16 @@ class RssPageState extends State<RssPage>
       layout.width - (shellMetrics?.leftInset ?? 0.0),
     );
     final dualPane = layout.supportsDualPane && _sources.isNotEmpty;
-    final contentInset = dualPane
-        ? 16.0
-        : MoyueLayoutMetrics.centeredHorizontalInset(
-            viewportWidth: availableWidth,
-            maxWidth: layout.singlePaneListMaxWidth,
-            minInset: 16.0,
-          );
+    final rootInset = MoyueLayoutMetrics.centeredHorizontalInset(
+      viewportWidth: availableWidth,
+      maxWidth: layout.rootTabMaxWidth,
+      minInset: 16.0,
+    );
+    final contentInset = dualPane ? 16.0 : rootInset;
     final extraHorizontal = math.max(0.0, contentInset - 16.0);
+    final titleHorizontalInset = dualPane
+        ? (layout.hasVerticalHinge ? 22.0 : 20.0)
+        : math.max(22.0, contentInset + 4.0);
     final FeedArticle? selectedDetailArticle = dualPane
         ? (matchedArticles
                   .where((a) => a.id == _selectedArticleId)
@@ -501,7 +503,7 @@ class RssPageState extends State<RssPage>
                 subtitle: _sources.isEmpty
                     ? null
                     : l10n.subscriptionCountRefresh(_sources.length),
-                horizontalInset: 22.0 + extraHorizontal,
+                horizontalInset: titleHorizontalInset,
               ),
             ),
             if (_storedFeedsFailed)
@@ -526,7 +528,7 @@ class RssPageState extends State<RssPage>
                 hasScrollBody: false,
                 child: _emptySources(
                   false,
-                  horizontalInset: 22.0 + extraHorizontal,
+                  horizontalInset: titleHorizontalInset,
                   bottomInset: bottomClearance,
                 ),
               )
@@ -809,11 +811,7 @@ class RssPageState extends State<RssPage>
 
     final dualOuterInset = layout.hasVerticalHinge
         ? 0.0
-        : MoyueLayoutMetrics.centeredHorizontalInset(
-            viewportWidth: availableWidth,
-            maxWidth: 1180.0,
-            minInset: 0.0,
-          );
+        : math.max(0.0, rootInset - 16.0);
     final effectiveDualWidth = math.max(
       1.0,
       availableWidth - dualOuterInset * 2,
