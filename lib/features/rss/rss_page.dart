@@ -506,21 +506,29 @@ class RssPageState extends State<RssPage>
             ),
             if (_storedFeedsFailed)
               SliverToBoxAdapter(
-                child: ListTile(
-                  leading: const Icon(Icons.error_outline_rounded),
-                  title: Text(l10n.rssStoredFeedsFailed),
-                  trailing: TextButton(
-                    onPressed: _readingStoredFeeds
-                        ? null
-                        : () => unawaited(_storedFeedLoad = _loadStoredFeeds()),
-                    child: Text(l10n.retryOperation),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: extraHorizontal),
+                  child: ListTile(
+                    leading: const Icon(Icons.error_outline_rounded),
+                    title: Text(l10n.rssStoredFeedsFailed),
+                    trailing: TextButton(
+                      onPressed: _readingStoredFeeds
+                          ? null
+                          : () =>
+                                unawaited(_storedFeedLoad = _loadStoredFeeds()),
+                      child: Text(l10n.retryOperation),
+                    ),
                   ),
                 ),
               ),
             if (_sources.isEmpty && !isSearching && !_storedFeedsFailed)
               SliverFillRemaining(
                 hasScrollBody: false,
-                child: _emptySources(false),
+                child: _emptySources(
+                  false,
+                  horizontalInset: 22.0 + extraHorizontal,
+                  bottomInset: bottomClearance,
+                ),
               )
             else if (!_storedFeedsFailed || _sources.isNotEmpty) ...[
               // 最近更新 / 搜索匹配文章区块：长按多选订阅源时保持原位占位仅轻微降不透明度，
@@ -593,30 +601,49 @@ class RssPageState extends State<RssPage>
                                     ),
                                     itemId: 'art:${previewArticles[i].id}',
                                     tracker: _articleReorderTracker,
-                                    child: RssArticleRow(
-                                      article: previewArticles[i],
-                                      showSource: true,
-                                      sourceIconBytes:
-                                          _sourceIcons[previewArticles[i]
-                                              .sourceId],
-                                      titleHeroTag: dualPane
-                                          ? null
-                                          : 'rss-title:${previewArticles[i].id}',
-                                      onTap: () {
-                                        if (dualPane) {
-                                          setState(
-                                            () => _selectedArticleId =
-                                                previewArticles[i].id,
-                                          );
-                                        } else {
-                                          _openArticleFrom(
-                                            context,
-                                            previewArticles[i],
-                                            heroTag:
-                                                'rss-title:${previewArticles[i].id}',
-                                          );
-                                        }
-                                      },
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color:
+                                            dualPane &&
+                                                selectedDetailArticle?.id ==
+                                                    previewArticles[i].id
+                                            ? (inkMode
+                                                  ? colors.onSurface.withValues(
+                                                      alpha: 0.08,
+                                                    )
+                                                  : colors.primary.withValues(
+                                                      alpha: 0.10,
+                                                    ))
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(
+                                          inkMode ? 4 : 12,
+                                        ),
+                                      ),
+                                      child: RssArticleRow(
+                                        article: previewArticles[i],
+                                        showSource: true,
+                                        sourceIconBytes:
+                                            _sourceIcons[previewArticles[i]
+                                                .sourceId],
+                                        titleHeroTag: dualPane
+                                            ? null
+                                            : 'rss-title:${previewArticles[i].id}',
+                                        onTap: () {
+                                          if (dualPane) {
+                                            setState(
+                                              () => _selectedArticleId =
+                                                  previewArticles[i].id,
+                                            );
+                                          } else {
+                                            _openArticleFrom(
+                                              context,
+                                              previewArticles[i],
+                                              heroTag:
+                                                  'rss-title:${previewArticles[i].id}',
+                                            );
+                                          }
+                                        },
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -780,29 +807,43 @@ class RssPageState extends State<RssPage>
 
     if (!dualPane) return feedListShell;
 
-    final masterWidth = (availableWidth * 0.42).clamp(300.0, 380.0);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(width: masterWidth, child: feedListShell),
-        if (layout.hasVerticalHinge)
-          SizedBox(width: layout.centerSeamGap)
-        else
-          VerticalDivider(
-            width: 1,
-            thickness: 0.8,
-            color: colors.outlineVariant.withValues(alpha: 0.65),
+    final dualOuterInset = layout.hasVerticalHinge
+        ? 0.0
+        : MoyueLayoutMetrics.centeredHorizontalInset(
+            viewportWidth: availableWidth,
+            maxWidth: 1180.0,
+            minInset: 0.0,
+          );
+    final effectiveDualWidth = math.max(
+      1.0,
+      availableWidth - dualOuterInset * 2,
+    );
+    final masterWidth = (effectiveDualWidth * 0.42).clamp(300.0, 380.0);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: dualOuterInset),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(width: masterWidth, child: feedListShell),
+          if (layout.hasVerticalHinge)
+            SizedBox(width: layout.centerSeamGap)
+          else
+            VerticalDivider(
+              width: 1,
+              thickness: 0.8,
+              color: colors.outlineVariant.withValues(alpha: 0.65),
+            ),
+          Expanded(
+            child: _RssDualPanePreview(
+              article: selectedDetailArticle,
+              inkMode: inkMode,
+              onOpenFullReader: selectedDetailArticle == null
+                  ? null
+                  : () => _openArticleFrom(context, selectedDetailArticle),
+            ),
           ),
-        Expanded(
-          child: _RssDualPanePreview(
-            article: selectedDetailArticle,
-            inkMode: inkMode,
-            onOpenFullReader: selectedDetailArticle == null
-                ? null
-                : () => _openArticleFrom(context, selectedDetailArticle),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1353,7 +1394,11 @@ class RssPageState extends State<RssPage>
     }
   }
 
-  Widget _emptySources(bool hasQuery) {
+  Widget _emptySources(
+    bool hasQuery, {
+    double horizontalInset = 22.0,
+    double bottomInset = 120.0,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
@@ -1378,6 +1423,8 @@ class RssPageState extends State<RssPage>
       icon: const Icon(Icons.add_rounded, size: 18),
       label: l10n.addRssSubscription,
       onPressed: showAddSource,
+      horizontalInset: horizontalInset,
+      bottomInset: bottomInset,
     );
   }
 }

@@ -2701,9 +2701,27 @@ class _EpubReaderPageState extends State<EpubReaderPage>
 
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final viewportWidth = math.max(1.0, viewportSize.width);
-    final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
-    final topActionXRatio = ((viewportWidth - 12.0 - 22.0) / viewportWidth)
-        .clamp(0.65, 0.97);
+    final headerHorizontalInset = layout.isWide
+        ? MoyueLayoutMetrics.centeredHorizontalInset(
+            viewportWidth: viewportSize.width,
+            maxWidth: layout.readingMaxWidth + 120.0,
+            minInset: 12.0,
+          )
+        : 12.0;
+    final topLeadingXRatio =
+        ((headerHorizontalInset + 22.0) / viewportWidth).clamp(0.03, 0.45);
+    final topActionXRatio =
+        ((viewportWidth - headerHorizontalInset - 22.0) / viewportWidth)
+            .clamp(0.55, 0.97);
+    final bottomBarWidth = math.min(520.0, math.max(1.0, viewportWidth - 28.0));
+    final bottomBarLeft = (viewportWidth - bottomBarWidth) / 2;
+    final bottomSlotXRatios = [
+      for (final slot in const [0.16, 0.39, 0.61, 0.84])
+        ((bottomBarLeft + bottomBarWidth * slot) / viewportWidth).clamp(
+          0.03,
+          0.97,
+        ),
+    ];
     final dockSampleY = (viewportSize.height - bottomInset - 14 - 28).clamp(
       0.0,
       viewportSize.height,
@@ -2730,18 +2748,11 @@ class _EpubReaderPageState extends State<EpubReaderPage>
             sampleRevision: sampleRevision,
             topLeadingXRatio: topLeadingXRatio,
             topActionXRatio: topActionXRatio,
-            bottomSlotXRatios: const [0.16, 0.39, 0.61, 0.84],
+            bottomSlotXRatios: bottomSlotXRatios,
             onChanged: updateOverlayTone,
             child: readerViewportStack,
           );
 
-    final headerHorizontalInset = layout.isWide
-        ? MoyueLayoutMetrics.centeredHorizontalInset(
-            viewportWidth: viewportSize.width,
-            maxWidth: layout.readingMaxWidth + 120.0,
-            minInset: 12.0,
-          )
-        : 12.0;
     final chromeOverlay = Positioned.fill(
       child: Stack(
         fit: StackFit.expand,

@@ -9,11 +9,18 @@ Widget buildEmptyCollection(
   required VoidCallback? onPressed,
   Key? actionKey,
   Widget? extraActions,
+  double horizontalInset = 22,
+  double bottomInset = 120,
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   return Padding(
-    padding: const EdgeInsets.fromLTRB(22, 28, 22, 120),
+    padding: EdgeInsets.fromLTRB(
+      horizontalInset,
+      28,
+      horizontalInset,
+      bottomInset,
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

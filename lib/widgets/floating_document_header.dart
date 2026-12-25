@@ -5,6 +5,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/expandable_glass_search.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
@@ -20,6 +21,7 @@ Widget buildSecondaryPage(
   required Widget scrollBody,
   required Widget header,
   Key? backdropKey,
+  double headerHorizontalInset = 12,
 }) {
   final surface = Theme.of(context).colorScheme.surface;
   final content = Stack(
@@ -54,7 +56,12 @@ Widget buildSecondaryPage(
               child: SafeArea(
                 bottom: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  padding: EdgeInsets.fromLTRB(
+                    headerHorizontalInset,
+                    8,
+                    headerHorizontalInset,
+                    0,
+                  ),
                   child: header,
                 ),
               ),
@@ -108,11 +115,19 @@ Widget buildDocumentInfoPage(
       ),
     );
   }
+  final layout = MoyueLayoutMetrics.of(context);
   return buildSecondaryPage(
     context,
     inkMode: false,
     scrollBody: scrollBody,
     backdropKey: ValueKey('$pageId-chrome-backdrop-group'),
+    headerHorizontalInset: layout.isWide
+        ? MoyueLayoutMetrics.centeredHorizontalInset(
+            viewportWidth: layout.width,
+            maxWidth: layout.singlePaneListMaxWidth,
+            minInset: 12.0,
+          )
+        : 12.0,
     header: FloatingDocumentHeader(title: title, onBack: back),
   );
 }

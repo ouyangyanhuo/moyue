@@ -303,6 +303,7 @@ class _DragHoverState {
     this.folderZone,
     this.partition,
     this.insertGapIndex,
+    this.anchorIndex,
   });
 
   static const empty = _DragHoverState();
@@ -315,19 +316,38 @@ class _DragHoverState {
 
   /// Partition index immediately AFTER the active insertion gap (`0..len`).
   /// Single-owner rule:
-  /// - `gap == 0` is drawn only as row 0's top indicator.
-  /// - `gap == k` (`k >= 1`) is drawn only as row `k - 1`'s bottom indicator.
-  /// Neighbor at `insertGapIndex - 1` nudges up (-3px);
-  /// neighbor at `insertGapIndex` nudges down (+3px).
+  /// - In vertical lists: `gap == 0` draws on row 0's top; `gap == k` (`k >= 1`)
+  ///   draws on row `k - 1`'s bottom.
+  /// - In multi-column grids: [anchorIndex] keeps the single vertical bar on
+  ///   the hovered card's edge even across row wraps (never drawing two bars).
   final int? insertGapIndex;
+  final int? anchorIndex;
 
   bool get isEmpty => folderKey == null && insertGapIndex == null;
 
-  bool showsTopLineFor({required String rowPartition, required int index}) =>
-      partition == rowPartition && insertGapIndex == 0 && index == 0;
+  bool showsTopLineFor({
+    required String rowPartition,
+    required int index,
+    bool horizontal = false,
+  }) {
+    if (partition != rowPartition || insertGapIndex == null) return false;
+    if (horizontal && anchorIndex != null) {
+      return insertGapIndex == index && anchorIndex == index;
+    }
+    return insertGapIndex == 0 && index == 0;
+  }
 
-  bool showsBottomLineFor({required String rowPartition, required int index}) =>
-      partition == rowPartition && insertGapIndex == index + 1;
+  bool showsBottomLineFor({
+    required String rowPartition,
+    required int index,
+    bool horizontal = false,
+  }) {
+    if (partition != rowPartition || insertGapIndex == null) return false;
+    if (horizontal && anchorIndex != null) {
+      return insertGapIndex == index + 1 && anchorIndex == index;
+    }
+    return insertGapIndex == index + 1;
+  }
 
   bool hidesSeparatorAt({required int listIndex, required int folderCount}) {
     final gap = insertGapIndex;
@@ -354,11 +374,12 @@ class _DragHoverState {
       other.folderKey == folderKey &&
       other.folderZone == folderZone &&
       other.partition == partition &&
-      other.insertGapIndex == insertGapIndex;
+      other.insertGapIndex == insertGapIndex &&
+      other.anchorIndex == anchorIndex;
 
   @override
   int get hashCode =>
-      Object.hash(folderKey, folderZone, partition, insertGapIndex);
+      Object.hash(folderKey, folderZone, partition, insertGapIndex, anchorIndex);
 }
 
 // Both lists use the same drag coordinates, hover state and edge scrolling.
@@ -527,6 +548,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
             sourceKey: sourceKey,
             partition: 'doc',
             gapIndex: gapIndex,
+            anchorIndex: docIndex,
             valid: isValidReorderGap(details.data, gapIndex),
           );
         },
@@ -559,10 +581,12 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
                   showLeadingLine: hover.showsTopLineFor(
                     rowPartition: 'doc',
                     index: docIndex,
+                    horizontal: horizontal,
                   ),
                   showTrailingLine: hover.showsBottomLineFor(
                     rowPartition: 'doc',
                     index: docIndex,
+                    horizontal: horizontal,
                   ),
                   child: child!,
                 );
@@ -675,6 +699,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     required String partition,
     required int gapIndex,
     required bool valid,
+    int? anchorIndex,
   }) {
     _hoverSourceKey = sourceKey;
     if (!valid) {
@@ -686,6 +711,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     final next = _DragHoverState(
       partition: partition,
       insertGapIndex: gapIndex,
+      anchorIndex: anchorIndex,
     );
     if (_hoverState.value == next) return;
     _selectionClick();
@@ -1265,6 +1291,7 @@ class LibraryPageState extends State<LibraryPage>
       maxWidth: layout.libraryMaxWidth,
       minInset: 16.0,
     );
+    final titleHorizontalInset = math.max(22.0, contentHorizontalInset + 4.0);
     final bottomClearance = MoyueShellDockMetrics.bottomClearanceOf(context);
     final totalEntries = filteredFolders.length + filtered.length;
 
@@ -1317,6 +1344,7 @@ class LibraryPageState extends State<LibraryPage>
                   sourceKey: sourceKey,
                   partition: 'folder',
                   gapIndex: gapIndex,
+                  anchorIndex: index,
                   valid: valid,
                 );
               }
@@ -1413,10 +1441,12 @@ class LibraryPageState extends State<LibraryPage>
                       showLeadingLine: hover.showsTopLineFor(
                         rowPartition: 'folder',
                         index: index,
+                        horizontal: isGrid,
                       ),
                       showTrailingLine: hover.showsBottomLineFor(
                         rowPartition: 'folder',
                         index: index,
+                        horizontal: isGrid,
                       ),
                       child: isGrid
                           ? _WideLibraryGridCell(
@@ -1574,22 +1604,31 @@ class LibraryPageState extends State<LibraryPage>
           SliverToBoxAdapter(
             child: FloatingPageTitle(
               title: _selecting ? selectingTitle : l10n.libraryTitle,
-              horizontalInset: math.max(22.0, contentHorizontalInset + 4.0),
+              horizontalInset: titleHorizontalInset,
             ),
           ),
           if (widget.loadFailed)
             SliverToBoxAdapter(
-              child: ListTile(
-                leading: const Icon(Icons.error_outline_rounded),
-                title: Text(l10n.libraryLoadFailed),
-                trailing: TextButton(
-                  onPressed: widget.onRetry,
-                  child: Text(l10n.retryOperation),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: math.max(0.0, contentHorizontalInset - 16.0),
+                ),
+                child: ListTile(
+                  leading: const Icon(Icons.error_outline_rounded),
+                  title: Text(l10n.libraryLoadFailed),
+                  trailing: TextButton(
+                    onPressed: widget.onRetry,
+                    child: Text(l10n.retryOperation),
+                  ),
                 ),
               ),
             ),
           if (widget.loading)
-            const SliverToBoxAdapter(child: _LibraryLoadingPlaceholder())
+            SliverToBoxAdapter(
+              child: _LibraryLoadingPlaceholder(
+                horizontalInset: titleHorizontalInset,
+              ),
+            )
           else if (widget.loadFailed &&
               filtered.isEmpty &&
               filteredFolders.isEmpty)
@@ -1599,7 +1638,11 @@ class LibraryPageState extends State<LibraryPage>
               opacity: _initialReveal,
               sliver: SliverFillRemaining(
                 hasScrollBody: false,
-                child: _emptyLibrary(query.isNotEmpty),
+                child: _emptyLibrary(
+                  query.isNotEmpty,
+                  horizontalInset: titleHorizontalInset,
+                  bottomInset: bottomClearance,
+                ),
               ),
             )
           else
@@ -2103,13 +2146,22 @@ class LibraryPageState extends State<LibraryPage>
     }
   }
 
-  Widget _emptyLibrary(bool hasQuery) {
+  Widget _emptyLibrary(
+    bool hasQuery, {
+    double horizontalInset = 22.0,
+    double bottomInset = 120.0,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
     if (hasQuery) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(22, 32, 22, 120),
+        padding: EdgeInsets.fromLTRB(
+          horizontalInset,
+          32,
+          horizontalInset,
+          bottomInset,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2133,6 +2185,8 @@ class LibraryPageState extends State<LibraryPage>
       actionKey: const ValueKey('open-sample-document-button'),
       onPressed: _creatingSample ? null : _openSampleDocument,
       label: l10n.createSampleDocument,
+      horizontalInset: horizontalInset,
+      bottomInset: bottomInset,
       icon: _creatingSample
           ? const SizedBox.square(
               dimension: 16,
@@ -2517,6 +2571,7 @@ class _FolderPageState extends State<_FolderPage>
                     sourceKey: sourceKey,
                     partition: 'folder',
                     gapIndex: gapIndex,
+                    anchorIndex: index,
                     valid: valid,
                   );
                 }
@@ -4165,7 +4220,9 @@ class _LibraryEntranceItem extends StatelessWidget {
 }
 
 class _LibraryLoadingPlaceholder extends StatelessWidget {
-  const _LibraryLoadingPlaceholder();
+  const _LibraryLoadingPlaceholder({this.horizontalInset = 28.0});
+
+  final double horizontalInset;
 
   @override
   Widget build(BuildContext context) {
@@ -4180,7 +4237,12 @@ class _LibraryLoadingPlaceholder extends StatelessWidget {
     );
     return ExcludeSemantics(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(28, 4, 28, 12),
+        padding: EdgeInsets.fromLTRB(
+          horizontalInset,
+          4,
+          horizontalInset,
+          12,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

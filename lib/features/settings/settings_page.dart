@@ -1021,11 +1021,20 @@ class SettingsPageState extends State<SettingsPage> {
           );
           final active = sections[activeIdx];
           final topInset = MediaQuery.paddingOf(context).top;
+          final dualOuterInset = layout.hasVerticalHinge
+              ? 0.0
+              : MoyueLayoutMetrics.centeredHorizontalInset(
+                  viewportWidth: availableWidth,
+                  maxWidth: 1000.0,
+                  minInset: 0.0,
+                );
           return FloatingPageShell(
             showSearch: false,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: dualOuterInset),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                 SizedBox(
                   width: 224,
                   child: ListView(
@@ -1143,6 +1152,7 @@ class SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ],
+            ),
             ),
           );
         }

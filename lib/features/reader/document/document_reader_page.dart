@@ -858,20 +858,39 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     ].join(':');
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final viewportWidth = math.max(1.0, mediaSize.width);
-    final topLeadingXRatio = ((12.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final topLeadingXRatio =
+        ((chromeHorizontalInset + 22.0) / viewportWidth).clamp(0.03, 0.45);
     final topActionXRatio = leftHanded
-        ? ((12.0 + 52.0 + 22.0) / viewportWidth).clamp(0.08, 0.50)
-        : ((viewportWidth - 12.0 - 22.0) / viewportWidth).clamp(0.65, 0.97);
+        ? ((chromeHorizontalInset + 52.0 + 22.0) / viewportWidth).clamp(
+            0.08,
+            0.55,
+          )
+        : ((viewportWidth - chromeHorizontalInset - 22.0) / viewportWidth)
+            .clamp(0.55, 0.97);
     final bottomSlotXRatios = useWebView
         ? <double>[
-            ((12.0 + 4.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),
-            ((12.0 + 4.0 + 44.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),
+            ((chromeHorizontalInset + 4.0 + 22.0) / viewportWidth).clamp(
+              0.03,
+              0.97,
+            ),
+            ((chromeHorizontalInset + 4.0 + 44.0 + 22.0) / viewportWidth).clamp(
+              0.03,
+              0.97,
+            ),
           ]
         : <double>[
-            ((12.0 + 4.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),
-            ((12.0 + 4.0 + 44.0 + 22.0) / viewportWidth).clamp(0.03, 0.97),
-            ((12.0 + 4.0 + 44.0 * 2 + 22.0) / viewportWidth).clamp(0.03, 0.97),
-            ((12.0 + 4.0 + 44.0 * 3 + 22.0) / viewportWidth).clamp(0.03, 0.97),
+            ((chromeHorizontalInset + 4.0 + 22.0) / viewportWidth).clamp(
+              0.03,
+              0.97,
+            ),
+            ((chromeHorizontalInset + 4.0 + 44.0 + 22.0) / viewportWidth).clamp(
+              0.03,
+              0.97,
+            ),
+            ((chromeHorizontalInset + 4.0 + 44.0 * 2 + 22.0) / viewportWidth)
+                .clamp(0.03, 0.97),
+            ((chromeHorizontalInset + 4.0 + 44.0 * 3 + 22.0) / viewportWidth)
+                .clamp(0.03, 0.97),
           ];
     final bodyReady = (_document.contentLoaded || _txtSource != null) &&
         _progressReady &&

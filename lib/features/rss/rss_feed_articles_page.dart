@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -243,6 +244,13 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
         (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
         (theme.extension<MoyueInkTheme>()?.enabled ?? false);
     final mediaQuery = MediaQuery.of(context);
+    final layout = MoyueLayoutMetrics.of(context);
+    final contentHorizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
+      viewportWidth: layout.width,
+      maxWidth: layout.singlePaneListMaxWidth,
+      minInset: 16.0,
+    );
+    final extraHorizontal = contentHorizontalInset - 16.0;
     final topInset = mediaQuery.padding.top + (inkMode ? 60.0 : 66.0);
     final bottomInset = mediaQuery.padding.bottom + 36.0;
     final backTooltip = MaterialLocalizations.of(context).backButtonTooltip;
@@ -302,7 +310,12 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
               if (isSingleSource && source != null && failureMessage != null)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
+                    padding: EdgeInsets.fromLTRB(
+                      22 + extraHorizontal,
+                      4,
+                      22 + extraHorizontal,
+                      8,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -362,7 +375,12 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(22, 28, 22, bottomInset),
+                    padding: EdgeInsets.fromLTRB(
+                      22 + extraHorizontal,
+                      28,
+                      22 + extraHorizontal,
+                      bottomInset,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -424,26 +442,31 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
               else ...[
                 for (var s = 0; s < sections.length; s++) ...[
                   SliverToBoxAdapter(
-                    child: SectionLabel(
-                      sections[s].label,
-                      action: s == 0
-                          ? Text(
-                              '${articles.length}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            )
-                          : null,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: extraHorizontal,
+                      ),
+                      child: SectionLabel(
+                        sections[s].label,
+                        action: s == 0
+                            ? Text(
+                                '${articles.length}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              )
+                            : null,
+                      ),
                     ),
                   ),
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
-                      16,
+                      contentHorizontalInset,
                       0,
-                      16,
+                      contentHorizontalInset,
                       s == sections.length - 1 ? bottomInset : 4,
                     ),
                     sliver: SliverList.separated(
@@ -488,6 +511,9 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
           context,
           inkMode: inkMode,
           scrollBody: scrollBody,
+          headerHorizontalInset: layout.isWide
+              ? contentHorizontalInset
+              : 12.0,
           header: inkMode
               ? InkDocumentHeader(
                   title: title,

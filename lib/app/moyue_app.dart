@@ -721,6 +721,7 @@ class _MoyueShellState extends State<MoyueShell> {
           ? math.max(
               12.0,
               layout.width -
+                  safePadding.horizontal -
                   horizontalPad * 2 -
                   MoyueLayoutMetrics.portraitDockPillWidth -
                   64.0,

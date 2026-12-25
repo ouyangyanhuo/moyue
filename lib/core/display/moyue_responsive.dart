@@ -112,7 +112,7 @@ class MoyueLayoutMetrics {
 
   /// Adaptive column count for Library and Folder grids.
   int get libraryColumns {
-    if (width >= expandedBreakpoint) return 3;
+    if (isExpanded) return 3;
     if (isWide) return 2;
     return 1;
   }
