@@ -1014,6 +1014,12 @@ class SettingsPageState extends State<SettingsPage> {
             ),
         ];
 
+        final rootInset = MoyueLayoutMetrics.centeredHorizontalInset(
+          viewportWidth: availableWidth,
+          maxWidth: layout.rootTabMaxWidth,
+          minInset: 16.0,
+        );
+
         if (layout.supportsDualPane) {
           final activeIdx = _selectedCategoryIndex.clamp(
             0,
@@ -1023,11 +1029,7 @@ class SettingsPageState extends State<SettingsPage> {
           final topInset = MediaQuery.paddingOf(context).top;
           final dualOuterInset = layout.hasVerticalHinge
               ? 0.0
-              : MoyueLayoutMetrics.centeredHorizontalInset(
-                  viewportWidth: availableWidth,
-                  maxWidth: 1000.0,
-                  minInset: 0.0,
-                );
+              : math.max(0.0, rootInset - 16.0);
           return FloatingPageShell(
             showSearch: false,
             child: Padding(
@@ -1035,135 +1037,126 @@ class SettingsPageState extends State<SettingsPage> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                SizedBox(
-                  width: 224,
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      12,
-                      topInset + 20,
-                      12,
-                      bottomClearance,
-                    ),
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                        child: Text(
-                          l10n.settingsTitle,
-                          style: theme.textTheme.headlineLarge,
-                        ),
+                  SizedBox(
+                    width: 232,
+                    child: ListView(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        topInset + 20,
+                        12,
+                        bottomClearance,
                       ),
-                      for (var i = 0; i < sections.length; i++)
+                      children: [
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Material(
-                            color: i == activeIdx
-                                ? (inkMode
-                                      ? colors.onSurface
-                                      : colors.primary.withValues(alpha: 0.14))
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(
-                              inkMode ? 4 : 14,
-                            ),
-                            child: InkWell(
+                          padding: const EdgeInsets.fromLTRB(4, 0, 12, 16),
+                          child: Text(
+                            l10n.settingsTitle,
+                            style: theme.textTheme.headlineLarge,
+                          ),
+                        ),
+                        for (var i = 0; i < sections.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Material(
+                              color: i == activeIdx
+                                  ? (inkMode
+                                        ? colors.onSurface
+                                        : colors.primary.withValues(
+                                            alpha: 0.14,
+                                          ))
+                                  : Colors.transparent,
                               borderRadius: BorderRadius.circular(
                                 inkMode ? 4 : 14,
                               ),
-                              onTap: () =>
-                                  setState(() => _selectedCategoryIndex = i),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 11,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(
+                                  inkMode ? 4 : 14,
                                 ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      sections[i].icon,
-                                      size: 19,
-                                      color: i == activeIdx
-                                          ? (inkMode
-                                                ? colors.surface
-                                                : colors.primary)
-                                          : colors.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        sections[i].title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: i == activeIdx
-                                                  ? FontWeight.w700
-                                                  : FontWeight.w500,
-                                              color: i == activeIdx
-                                                  ? (inkMode
-                                                        ? colors.surface
-                                                        : colors.onSurface)
-                                                  : colors.onSurfaceVariant,
-                                            ),
+                                onTap: () =>
+                                    setState(() => _selectedCategoryIndex = i),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 11,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        sections[i].icon,
+                                        size: 19,
+                                        color: i == activeIdx
+                                            ? (inkMode
+                                                  ? colors.surface
+                                                  : colors.primary)
+                                            : colors.onSurfaceVariant,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          sections[i].title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                fontWeight: i == activeIdx
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                                color: i == activeIdx
+                                                    ? (inkMode
+                                                          ? colors.surface
+                                                          : colors.onSurface)
+                                                    : colors.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                if (layout.hasVerticalHinge)
-                  SizedBox(width: layout.centerSeamGap)
-                else
-                  VerticalDivider(
-                    width: 1,
-                    thickness: 0.8,
-                    color: colors.outlineVariant.withValues(alpha: 0.65),
-                  ),
-                Expanded(
-                  child: CustomScrollView(
-                    key: ValueKey('settings-pane-$activeIdx'),
-                    slivers: [
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          8,
-                          topInset + 16,
-                          8,
-                          bottomClearance,
-                        ),
-                        sliver: SliverToBoxAdapter(
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 640),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  SectionLabel(active.title),
-                                  active.card,
-                                ],
-                              ),
+                  if (layout.hasVerticalHinge)
+                    SizedBox(width: layout.centerSeamGap)
+                  else
+                    VerticalDivider(
+                      width: 1,
+                      thickness: 0.8,
+                      color: colors.outlineVariant.withValues(alpha: 0.65),
+                    ),
+                  Expanded(
+                    child: CustomScrollView(
+                      key: ValueKey('settings-pane-$activeIdx'),
+                      slivers: [
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            12,
+                            topInset + 16,
+                            0,
+                            bottomClearance,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SectionLabel(active.title),
+                                active.card,
+                              ],
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
             ),
           );
         }
 
-        final extraHorizontal =
-            MoyueLayoutMetrics.centeredHorizontalInset(
-              viewportWidth: availableWidth,
-              maxWidth: layout.singlePaneListMaxWidth,
-              minInset: 18.0,
-            ) -
-            18.0;
+        final extraHorizontal = math.max(0.0, rootInset - 18.0);
 
         return FloatingPageShell(
           showSearch: false,
@@ -1174,7 +1167,7 @@ class SettingsPageState extends State<SettingsPage> {
                 child: FloatingPageTitle(
                   title: l10n.settingsTitle,
                   reserveActions: false,
-                  horizontalInset: 22.0 + extraHorizontal,
+                  horizontalInset: math.max(22.0, rootInset + 4.0),
                 ),
               ),
               for (final section in sections) ...[
