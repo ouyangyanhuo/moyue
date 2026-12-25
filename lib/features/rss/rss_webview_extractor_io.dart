@@ -40,10 +40,9 @@ class RssWebViewExtractorHost extends StatefulWidget {
 class _RssWebViewExtractorHostState extends State<RssWebViewExtractorHost> {
   WebViewController? _controller;
   Timer? _timeoutTimer;
-  Timer? _extractTimer;
   bool _completed = false;
-  bool _extracting = false;
-  int _pageFinishCount = 0;
+  int _navigation = 0;
+  int _finishedPages = 0;
 
   @override
   void initState() {
@@ -66,9 +65,10 @@ class _RssWebViewExtractorHostState extends State<RssWebViewExtractorHost> {
         )
         ..setNavigationDelegate(
           NavigationDelegate(
+            onPageStarted: (_) => _navigation++,
             onPageFinished: (_) {
-              _pageFinishCount++;
-              _scheduleExtract();
+              _finishedPages++;
+              unawaited(_runReadability(++_navigation));
             },
             onWebResourceError: (error) {
               if (error.isForMainFrame == true) {
@@ -84,44 +84,70 @@ class _RssWebViewExtractorHostState extends State<RssWebViewExtractorHost> {
     }
   }
 
-  void _scheduleExtract() {
-    if (_completed || _extracting) return;
-    _extractTimer?.cancel();
-    // Wait briefly so SPA frameworks (React/Vue/Next) can hydrate the DOM.
-    final delay = _pageFinishCount <= 1
-        ? const Duration(milliseconds: 850)
-        : const Duration(milliseconds: 500);
-    _extractTimer = Timer(delay, () => unawaited(_runReadability()));
+  bool _active(int page) => mounted && !_completed && page == _navigation;
+
+  // 只探测正文容器，避免导航栏或页脚的字数让空壳页面提前结束等待。
+  static const _probe = '''
+    (function () {
+      var root = document.querySelector(
+        '#js_content, .rich_media_content, [itemprop="articleBody"], article, main, [role="main"], .post-content, .article-content'
+      );
+      return root ? (root.innerText || '').trim().length : 0;
+    })()
+  ''';
+
+  /// 正文连续两次稳定即可开始。无语义容器的页面沿用原来的等待上限。
+  Future<int> _waitForBody(
+    WebViewController controller,
+    int page,
+    int milliseconds, {
+    int previous = 0,
+  }) async {
+    final watch = Stopwatch()..start();
+    var length = 0;
+    while (_active(page)) {
+      final raw = await controller.runJavaScriptReturningResult(_probe);
+      final current = int.tryParse(raw.toString()) ?? 0;
+      if (current >= 180 && current == length && current > previous) break;
+      length = current;
+      final remaining = milliseconds - watch.elapsedMilliseconds;
+      if (remaining <= 0 || !_active(page)) break;
+      await Future<void>.delayed(
+        Duration(milliseconds: remaining.clamp(1, 120)),
+      );
+      if (watch.elapsedMilliseconds >= milliseconds) break;
+    }
+    return length;
   }
 
-  Future<void> _runReadability() async {
-    if (_completed || _extracting || !mounted) return;
+  Future<void> _runReadability(int page) async {
     final controller = _controller;
-    if (controller == null) return;
-    _extracting = true;
+    if (controller == null || !_active(page)) return;
     try {
+      final initial = await _waitForBody(
+        controller,
+        page,
+        _finishedPages == 1 ? 850 : 500,
+      );
+      if (!_active(page)) return;
       final script = await rootBundle.loadString('assets/scripts/readability.js');
-      if (_completed || !mounted) return;
+      if (!_active(page)) return;
       await controller.runJavaScript(script);
+      if (!_active(page)) return;
       var parsed = await _evaluateExtract(controller);
-      // Retry once after an extra delay if an SPA is still loading article body.
-      if (!_completed &&
-          mounted &&
-          (parsed == null || parsed.textLength < 140)) {
-        await Future<void>.delayed(const Duration(milliseconds: 1200));
-        if (_completed || !mounted) return;
-        await controller.runJavaScript(script);
+      // SPA 首次只返回占位内容时，等待正文增长，再复用已注入的脚本。
+      if (_active(page) && (parsed == null || parsed.textLength < 140)) {
+        await _waitForBody(controller, page, 1200, previous: initial);
+        if (!_active(page)) return;
         final retry = await _evaluateExtract(controller);
         if (retry != null &&
             (parsed == null || retry.textLength > parsed.textLength)) {
           parsed = retry;
         }
       }
-      _finish(parsed);
+      if (_active(page)) _finish(parsed);
     } on Object {
-      _finish(null);
-    } finally {
-      _extracting = false;
+      if (_active(page)) _finish(null);
     }
   }
 
@@ -170,7 +196,6 @@ class _RssWebViewExtractorHostState extends State<RssWebViewExtractorHost> {
     if (_completed) return;
     _completed = true;
     _timeoutTimer?.cancel();
-    _extractTimer?.cancel();
     if (mounted) {
       widget.onCompleted(result);
     }
@@ -180,7 +205,6 @@ class _RssWebViewExtractorHostState extends State<RssWebViewExtractorHost> {
   void dispose() {
     _completed = true;
     _timeoutTimer?.cancel();
-    _extractTimer?.cancel();
     super.dispose();
   }
 

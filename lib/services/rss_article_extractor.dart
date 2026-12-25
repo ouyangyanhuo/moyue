@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:html/dom.dart' as dom;
@@ -6,33 +7,52 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/rss_reader_models.dart';
+import 'package:moyue_application/native/rss.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 
 typedef PreparedFeedContent = ({RssReaderArticle? article, bool substantial});
 
-PreparedFeedContent _prepareEmbeddedInBackground(FeedArticle article) {
-  final extractor = RssArticleExtractor();
-  try {
-    return extractor._prepareEmbedded(article);
-  } finally {
-    extractor.dispose();
-  }
-}
+// 后台只接收可传递的数据。解析器在发起 HTTP 请求时才创建客户端。
+PreparedFeedContent _prepareEmbeddedInBackground(
+  ({FeedArticle article, bool native}) data,
+) => RssArticleExtractor(useNative: data.native)._prepareEmbedded(data.article);
 
-/// Pure-Dart Readability-style extractor for RSS articles and web pages.
-///
-/// Works in two stages:
-/// 1. Parses full-text RSS/Atom HTML directly without extra network requests
-///    when the feed already ships the complete article body.
-/// 2. Otherwise fetches the article URL over HTTP, strips page chrome/ads/nav,
-///    scores candidate content containers, and converts the article into clean
-///    reading blocks (paragraphs, headings, quotes, lists, code, and images).
+RssReaderArticle _extractWebContent(
+  ({
+    String html,
+    FeedArticle article,
+    Uri url,
+    String title,
+    String author,
+    bool native,
+  }) data,
+) => RssArticleExtractor(useNative: data.native).extractFromFragmentHtml(
+  html: data.html,
+  fallbackArticle: data.article,
+  baseUrl: data.url,
+  titleOverride: data.title,
+  authorOverride: data.author,
+  origin: RssContentOrigin.webViewReadability,
+);
+
+RssReaderArticle _extractPage(
+  ({Uint8List bytes, FeedArticle article, Uri url, bool native}) data,
+) => RssArticleExtractor(useNative: data.native).extractFromDocumentHtml(
+  html: decodeImportedText(data.bytes),
+  fallbackArticle: data.article,
+  baseUrl: data.url,
+  origin: RssContentOrigin.httpReadability,
+);
+
+/// 原生平台由 Lexbor 选取正文，Web 和未加载原生库的平台沿用 Dart DOM。
 class RssArticleExtractor {
-  RssArticleExtractor({http.Client? client})
-    : _client = client ?? http.Client(),
+  RssArticleExtractor({http.Client? client, bool useNative = true})
+    : _client = client,
+      _useNative = useNative && nativeRssAvailable,
       _ownsClient = client == null;
 
-  final http.Client _client;
+  http.Client? _client;
+  final bool _useNative;
   final bool _ownsClient;
 
   static const _stripTags = {
@@ -116,7 +136,7 @@ class RssArticleExtractor {
     }
     return compute(
       _prepareEmbeddedInBackground,
-      article,
+      (article: article, native: _useNative),
       debugLabel: 'Prepare RSS article',
     );
   }
@@ -126,20 +146,23 @@ class RssArticleExtractor {
     if (extracted == null || extracted.blocks.isEmpty) {
       return (article: null, substantial: false);
     }
-    final textLength = extracted.textLength;
-    final cjkCount = RegExp(r'[\u4e00-\u9fff]').allMatches(
-      extracted.blocks.where((b) => !b.isImage).map((b) => b.text).join(),
-    ).length;
-    final effectiveLength = textLength + cjkCount;
-    final lastText = extracted.blocks
-        .where((block) => !block.isImage)
-        .map((block) => block.text.trim())
-        .where((text) => text.isNotEmpty)
-        .lastOrNull;
-    final looksTruncated =
-        lastText != null &&
-        _truncationTeaserPattern.hasMatch(lastText) &&
-        effectiveLength < 1000;
+    // 中文按两个单位计入。超过截断判断上限后，不再拼接或扫描后续正文。
+    var effectiveLength = 0;
+    var lastText = '';
+    for (final block in extracted.blocks) {
+      if (block.isImage) continue;
+      final text = block.text.trim();
+      if (text.isEmpty) continue;
+      lastText = text;
+      effectiveLength += text.length;
+      if (effectiveLength >= 1000) break;
+      for (final unit in text.codeUnits) {
+        if (unit >= 0x4e00 && unit <= 0x9fff) effectiveLength++;
+      }
+      if (effectiveLength >= 1000) break;
+    }
+    final looksTruncated = effectiveLength < 1000 &&
+        _truncationTeaserPattern.hasMatch(lastText);
     final raw = article.contentHtml ?? '';
     final hasStructure =
         extracted.blocks.length >= 3 ||
@@ -173,7 +196,7 @@ class RssArticleExtractor {
     final link = article.link;
     if (link == null) return null;
     try {
-      final response = await _client
+      final response = await (_client ??= http.Client())
           .get(
             link,
             headers: const {
@@ -188,17 +211,48 @@ class RssArticleExtractor {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return null;
       }
-      final html = decodeImportedText(response.bodyBytes);
-      if (html.trim().isEmpty) return null;
+      final url = response.request?.url ?? link;
+      final bytes = response.bodyBytes;
+      if (bytes.isEmpty) return null;
+      // 大网页的字符集解码、解析和内容块组装在同一后台任务内完成。
+      if (bytes.length >= backgroundDocumentTextThreshold) {
+        return await compute(
+          _extractPage,
+          (bytes: bytes, article: article, url: url, native: _useNative),
+          debugLabel: 'Extract RSS page',
+        );
+      }
       return extractFromDocumentHtml(
-        html: html,
-        baseUrl: response.request?.url ?? link,
+        html: decodeImportedText(bytes),
+        baseUrl: url,
         fallbackArticle: article,
         origin: RssContentOrigin.httpReadability,
       );
     } on Object {
       return null;
     }
+  }
+
+  /// 动态网页只传正文和元数据到后台，避免捕获 WebView 控制器。
+  Future<RssReaderArticle> prepareWebContent({
+    required String html,
+    required FeedArticle article,
+    required Uri url,
+    required String title,
+    required String author,
+  }) async {
+    final data = (
+      html: html,
+      article: article,
+      url: url,
+      title: title,
+      author: author,
+      native: _useNative,
+    );
+    if (html.length < backgroundDocumentTextThreshold) {
+      return _extractWebContent(data);
+    }
+    return compute(_extractWebContent, data, debugLabel: 'Extract RSS fragment');
   }
 
   /// Extracts a clean [RssReaderArticle] from a full HTML document (fetched via
@@ -211,48 +265,18 @@ class RssArticleExtractor {
     String? titleOverride,
     String? authorOverride,
   }) {
-    final document = html_parser.parse(html);
-    final metaTitle = _extractMetaTitle(document);
-    final metaAuthor = _extractMetaAuthor(document);
-    final effectiveTitle = _pickTitle(
-      preferred: titleOverride,
-      articleTitle: fallbackArticle.title,
-      metaTitle: metaTitle,
-      sourceTitle: fallbackArticle.sourceTitle,
-    );
-    final effectiveAuthor =
-        _cleanText(authorOverride) ??
-        _cleanText(fallbackArticle.author) ??
-        metaAuthor;
-
-    final body = document.body;
-    if (body == null) {
-      return RssReaderArticle.fromSummaryFallback(fallbackArticle);
-    }
-
-    _normalizeMathElements(body);
-    _pruneNoise(body);
-    final contentRoot = _selectMainContainer(body) ?? body;
-    final blocks = _extractBlocks(
-      contentRoot,
-      baseUrl: baseUrl ?? fallbackArticle.link,
-      articleTitle: effectiveTitle,
-    );
-
-    return RssReaderArticle(
-      articleId: fallbackArticle.id,
-      title: effectiveTitle,
-      sourceTitle: fallbackArticle.sourceTitle,
-      author: effectiveAuthor,
-      publishedAt: fallbackArticle.publishedAt,
-      link: baseUrl ?? fallbackArticle.link,
-      blocks: blocks,
-      origin: origin,
+    return _extract(
+      html,
+      fallbackArticle,
+      origin,
+      baseUrl: baseUrl,
+      titleOverride: titleOverride,
+      authorOverride: authorOverride,
+      fragment: false,
     );
   }
 
-  /// Extracts clean [RssContentBlock]s directly from an HTML fragment (such as
-  /// RSS `<content:encoded>` or Readability.js `contentHtml`).
+  /// 订阅全文和深度提取返回的片段已经选定正文，保留所有有效段落。
   RssReaderArticle extractFromFragmentHtml({
     required String html,
     required FeedArticle fallbackArticle,
@@ -261,32 +285,69 @@ class RssArticleExtractor {
     String? titleOverride,
     String? authorOverride,
   }) {
-    final fragment = html_parser.parseFragment(html);
-    final wrapper = dom.Element.tag('div');
-    for (final node in fragment.nodes.toList(growable: false)) {
-      wrapper.append(node);
+    return _extract(
+      html,
+      fallbackArticle,
+      origin,
+      baseUrl: baseUrl,
+      titleOverride: titleOverride,
+      authorOverride: authorOverride,
+      fragment: true,
+    );
+  }
+
+  RssReaderArticle _extract(
+    String html,
+    FeedArticle article,
+    RssContentOrigin origin, {
+    Uri? baseUrl,
+    String? titleOverride,
+    String? authorOverride,
+    required bool fragment,
+  }) {
+    RssBlockReader? reader;
+    dom.Element? root;
+    String? metaTitle;
+    String? metaAuthor;
+    if (_useNative) {
+      reader = RssBlockReader(html, fragment: fragment);
+      metaTitle = reader.field();
+      metaAuthor = _cleanText(reader.field());
+    } else {
+      if (fragment) {
+        root = dom.Element.tag('div');
+        final nodes = html_parser.parseFragment(html).nodes.toList(growable: false);
+        for (final node in nodes) {
+          root.append(node);
+        }
+      } else {
+        final document = html_parser.parse(html);
+        metaTitle = _extractMetaTitle(document);
+        metaAuthor = _extractMetaAuthor(document);
+        root = document.body;
+        if (root == null) return RssReaderArticle.fromSummaryFallback(article);
+      }
+      _normalizeMathElements(root);
+      _pruneNoise(root, keepHeaderTags: fragment);
+      if (!fragment) root = _selectMainContainer(root) ?? root;
     }
-    _normalizeMathElements(wrapper);
-    _pruneNoise(wrapper, keepHeaderTags: true);
-    final effectiveTitle = _pickTitle(
+    final title = _pickTitle(
       preferred: titleOverride,
-      articleTitle: fallbackArticle.title,
-      metaTitle: null,
-      sourceTitle: fallbackArticle.sourceTitle,
+      articleTitle: article.title,
+      metaTitle: metaTitle,
+      sourceTitle: article.sourceTitle,
     );
-    final blocks = _extractBlocks(
-      wrapper,
-      baseUrl: baseUrl ?? fallbackArticle.link,
-      articleTitle: effectiveTitle,
-    );
+    final url = baseUrl ?? article.link;
     return RssReaderArticle(
-      articleId: fallbackArticle.id,
-      title: effectiveTitle,
-      sourceTitle: fallbackArticle.sourceTitle,
-      author: _cleanText(authorOverride) ?? _cleanText(fallbackArticle.author),
-      publishedAt: fallbackArticle.publishedAt,
-      link: baseUrl ?? fallbackArticle.link,
-      blocks: blocks,
+      articleId: article.id,
+      title: title,
+      sourceTitle: article.sourceTitle,
+      author: _cleanText(authorOverride) ??
+          _cleanText(article.author) ??
+          metaAuthor,
+      publishedAt: article.publishedAt,
+      link: url,
+      blocks: _extractBlocks(root, reader, baseUrl: url, articleTitle: title),
       origin: origin,
     );
   }
@@ -649,7 +710,8 @@ class RssArticleExtractor {
   }
 
   List<RssContentBlock> _extractBlocks(
-    dom.Element root, {
+    dom.Element? root,
+    RssBlockReader? reader, {
     required Uri? baseUrl,
     required String articleTitle,
   }) {
@@ -696,13 +758,13 @@ class RssArticleExtractor {
       }
     }
 
-    void emitImage(dom.Element img, {String? captionOverride}) {
-      final resolved = _resolveImageUrl(img, baseUrl);
+    void addImage(Map<Object, String> attributes, String? captionOverride) {
+      final resolved = _resolveImageUrl(attributes, baseUrl);
       if (resolved == null) return;
       final caption =
           _cleanText(captionOverride) ??
-          _cleanText(img.attributes['alt']) ??
-          _cleanText(img.attributes['title']) ??
+          _cleanText(attributes['alt']) ??
+          _cleanText(attributes['title']) ??
           '';
       blocks.add(
         RssContentBlock(
@@ -712,6 +774,40 @@ class RssArticleExtractor {
         ),
       );
     }
+
+    void emitHeading(String raw, int level) {
+      final text = _cleanParagraph(raw);
+      if (text.isEmpty) return;
+      if (!skippedInitialTitle &&
+          blocks.isEmpty &&
+          _normalizeForCompare(text) == normalizedTitle) {
+        skippedInitialTitle = true;
+        return;
+      }
+      blocks.add(
+        RssContentBlock(
+          type: RssBlockType.heading,
+          text: text,
+          level: level.clamp(1, 4),
+        ),
+      );
+    }
+
+    void emitQuote(String raw) {
+      final text = raw
+          .split('\n')
+          .map(_cleanParagraph)
+          .where((line) => line.isNotEmpty)
+          .join('\n');
+      if (text.isNotEmpty) {
+        blocks.add(
+          RssContentBlock(type: RssBlockType.blockquote, text: text),
+        );
+      }
+    }
+
+    void emitImage(dom.Element img, {String? captionOverride}) =>
+        addImage(img.attributes, captionOverride);
 
     void walk(dom.Element element) {
       if (element.attributes.containsKey('data-moyue-math-block')) {
@@ -727,22 +823,7 @@ class RssArticleExtractor {
 
       switch (tag) {
         case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
-          final text = _cleanParagraph(_textWithBreaks(element));
-          if (text.isEmpty) return;
-          if (!skippedInitialTitle &&
-              blocks.isEmpty &&
-              _normalizeForCompare(text) == normalizedTitle) {
-            skippedInitialTitle = true;
-            return;
-          }
-          final level = int.tryParse(tag.substring(1)) ?? 2;
-          blocks.add(
-            RssContentBlock(
-              type: RssBlockType.heading,
-              text: text,
-              level: level.clamp(1, 4),
-            ),
-          );
+          emitHeading(_textWithBreaks(element), int.parse(tag.substring(1)));
           return;
 
         case 'pre':
@@ -759,16 +840,7 @@ class RssArticleExtractor {
           return;
 
         case 'blockquote':
-          final text = _textWithBreaks(element)
-              .split('\n')
-              .map(_cleanParagraph)
-              .where((line) => line.isNotEmpty)
-              .join('\n');
-          if (text.isNotEmpty) {
-            blocks.add(
-              RssContentBlock(type: RssBlockType.blockquote, text: text),
-            );
-          }
+          emitQuote(_textWithBreaks(element));
           return;
 
         case 'ul' || 'ol':
@@ -894,7 +966,60 @@ class RssArticleExtractor {
       flushInline();
     }
 
-    walk(root);
+    if (reader == null) {
+      walk(root!);
+      return _deduplicateBlocks(blocks);
+    }
+
+    // F 和 K 只附加行内内容，块结束时再统一处理标题、空白和公式。
+    final inline = StringBuffer();
+    while (reader.hasNext) {
+      final tag = reader.tag();
+      if (tag == 'F' || tag == 'K') {
+        inline.write(reader.field());
+        final raw = reader.field();
+        inline.write(tag == 'F' ? _wrapInlineLatex(raw) : _wrapInlineCode(raw));
+        continue;
+      }
+      if (tag == 'D') {
+        blocks.add(const RssContentBlock(type: RssBlockType.divider));
+        continue;
+      }
+      var text = reader.field();
+      if (inline.isNotEmpty) {
+        text = '$inline$text';
+        inline.clear();
+      }
+      switch (tag) {
+        case 'P':
+          emitTextParagraphs(text);
+        case 'Q':
+          emitQuote(text);
+        case 'M':
+          emitMathBlock(text);
+        case 'I':
+          addImage(reader.image(), text);
+        case 'C':
+          final language = _codeLanguage(reader.codeLanguages());
+          final code = text.trimRight();
+          if (code.isNotEmpty) {
+            blocks.add(RssContentBlock(
+              type: RssBlockType.codeBlock,
+              text: code,
+              language: language,
+            ));
+          }
+        case 'O' || 'U':
+          blocks.add(RssContentBlock(
+            type: RssBlockType.listItem,
+            text: _cleanParagraph(text),
+            ordered: tag == 'O',
+            level: reader.number(),
+          ));
+        default:
+          emitHeading(text, int.parse(tag));
+      }
+    }
     return _deduplicateBlocks(blocks);
   }
 
@@ -1086,20 +1211,25 @@ class RssArticleExtractor {
       element,
       if (element.parent != null) element.parent!,
     ];
-    for (final node in candidates) {
+    return _codeLanguage(candidates.map((node) => node.attributes));
+  }
+
+  String? _codeLanguage(Iterable<Map<Object, String>> candidates) {
+    for (final attributes in candidates) {
       for (final attr in const ['data-lang', 'data-language', 'data-code-lang']) {
-        final value = _cleanCodeLanguage(node.attributes[attr]);
+        final value = _cleanCodeLanguage(attributes[attr]);
         if (value != null) return value;
       }
-      final className = node.attributes['class'] ?? '';
+      final className = attributes['class'] ?? '';
       if (className.isEmpty) continue;
       final match = _codeLanguagePattern.firstMatch(className);
       if (match != null) {
         final value = _cleanCodeLanguage(match.group(1));
         if (value != null) return value;
       }
-      if (node.classes.contains('highlight')) {
-        for (final token in node.classes) {
+      final classes = className.split(RegExp(r'\s+'));
+      if (classes.contains('highlight')) {
+        for (final token in classes) {
           final lower = token.toLowerCase();
           if (_ignoredCodeClasses.contains(lower)) continue;
           final value = _cleanCodeLanguage(token);
@@ -1166,23 +1296,23 @@ class RssArticleExtractor {
     return buffer.toString().replaceAll('\r\n', '\n').trimRight();
   }
 
-  String? _resolveImageUrl(dom.Element img, Uri? baseUrl) {
-    final width = int.tryParse(img.attributes['width'] ?? '');
-    final height = int.tryParse(img.attributes['height'] ?? '');
+  String? _resolveImageUrl(Map<Object, String> attributes, Uri? baseUrl) {
+    final width = int.tryParse(attributes['width'] ?? '');
+    final height = int.tryParse(attributes['height'] ?? '');
     if ((width != null && width > 0 && width <= 32) ||
         (height != null && height > 0 && height <= 32)) {
       return null;
     }
 
     final candidates = <String?>[
-      img.attributes['data-src'],
-      img.attributes['data-original'],
-      img.attributes['data-actualsrc'],
-      img.attributes['data-lazy-src'],
-      img.attributes['data-url'],
-      _pickSrcsetUrl(img.attributes['data-srcset']),
-      _pickSrcsetUrl(img.attributes['srcset']),
-      img.attributes['src'],
+      attributes['data-src'],
+      attributes['data-original'],
+      attributes['data-actualsrc'],
+      attributes['data-lazy-src'],
+      attributes['data-url'],
+      _pickSrcsetUrl(attributes['data-srcset']),
+      _pickSrcsetUrl(attributes['srcset']),
+      attributes['src'],
     ];
 
     String? chosen;
@@ -1209,7 +1339,7 @@ class RssArticleExtractor {
     }
 
     final urlString = uri.toString();
-    final marker = '${img.attributes['class'] ?? ''} ${img.attributes['alt'] ?? ''} $urlString';
+    final marker = '${attributes['class'] ?? ''} ${attributes['alt'] ?? ''} $urlString';
     if (_noiseImagePattern.hasMatch(marker) &&
         width != null &&
         width < 120) {
@@ -1316,6 +1446,6 @@ class RssArticleExtractor {
   }
 
   void dispose() {
-    if (_ownsClient) _client.close();
+    if (_ownsClient) _client?.close();
   }
 }

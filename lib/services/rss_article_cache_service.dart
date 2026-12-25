@@ -60,10 +60,18 @@ class RssArticleCacheService {
     }
   }
 
+  // 订阅全文写入前已通过中文长度、结构和截断检查。旧缓存里的短网页仍需重试。
+  RssReaderArticle? _restore(RssReaderArticle article) {
+    if (article.origin != RssContentOrigin.feedFullText && !article.isSubstantial) {
+      return null;
+    }
+    return article.copyWith(origin: RssContentOrigin.cache);
+  }
+
   Future<RssReaderArticle?> readArticle(String articleId) async {
     final cached = _memory[articleId];
     if (cached != null) {
-      return cached.copyWith(origin: RssContentOrigin.cache);
+      return _restore(cached);
     }
     try {
       final raw = await _store
@@ -73,7 +81,7 @@ class RssArticleCacheService {
       final parsed = RssReaderArticle.decodeJson(raw);
       if (parsed == null) return null;
       _memory[articleId] = parsed;
-      return parsed.copyWith(origin: RssContentOrigin.cache);
+      return _restore(parsed);
     } on Object {
       return null;
     }

@@ -111,6 +111,17 @@ MOYUE_API int moyue_ink_quantize(uint8_t* pixels, uint32_t width, uint32_t heigh
 MOYUE_API size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** result);
 
 /**
+ * @brief 解析 RSS 正文，按阅读顺序返回标题、作者和内容块。
+ * @param data     UTF-8 网页或正文片段。
+ * @param size     输入字节数。
+ * @param fragment 0 表示网页，1 表示已选定正文的片段。
+ * @param result   连续结果缓冲区，调用方用 moyue_html_free 释放。
+ * @return 成功返回缓冲区字节数，解析失败返回 0。
+ */
+MOYUE_API size_t moyue_rss_extract(const uint8_t* data, size_t size, uint8_t fragment,
+                                  uint8_t** result);
+
+/**
  * @brief 将普通长文编为可独立读取的 HTML 块，复杂文档返回完整节点流。
  * @param data UTF-8 正文。
  * @param size 输入字节数。

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show Timeline;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:http/http.dart' as http;
@@ -283,29 +285,50 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     final generation = ++_extractGeneration;
     _cancelWebViewExtraction();
 
+    // 在 DevTools 中按同一次加载的累计耗时定位网络、提取或首帧延迟。
+    final watch = kReleaseMode ? null : (Stopwatch()..start());
+    void mark(String stage) {
+      if (watch == null) return;
+      Timeline.instantSync(
+        'RSS $stage',
+        arguments: {'elapsedUs': watch.elapsedMicroseconds},
+      );
+    }
+
+    void showArticle(RssReaderArticle article) {
+      setState(() {
+        _readerArticle = article;
+        _stage = _ExtractionStage.idle;
+        _extractionFailed = false;
+      });
+      if (watch != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && generation == _extractGeneration) {
+            mark('first frame ${article.origin.name}');
+          }
+        });
+      }
+      if (article.origin != RssContentOrigin.cache) {
+        unawaited(_cache.writeArticle(article));
+      }
+    }
+
     // L0: Local cache (unless refreshing or explicitly requesting deep extract).
     if (!forceRefresh && !preferDeepExtract) {
       final cached = await _cache.readArticle(widget.article.id);
       if (!mounted || generation != _extractGeneration) return;
-      if (cached != null && cached.isSubstantial) {
-        setState(() {
-          _readerArticle = cached;
-          _stage = _ExtractionStage.idle;
-          _extractionFailed = false;
-        });
+      mark('cache');
+      if (cached != null) {
+        showArticle(cached);
         return;
       }
 
       // L1: RSS/Atom embedded full text.
       final prepared = await _prepareEmbedded();
       if (!mounted || generation != _extractGeneration) return;
+      mark('feed');
       if (prepared.article case final embedded? when prepared.substantial) {
-        setState(() {
-          _readerArticle = embedded;
-          _stage = _ExtractionStage.idle;
-          _extractionFailed = false;
-        });
-        unawaited(_cache.writeArticle(embedded));
+        showArticle(embedded);
         return;
       }
     }
@@ -330,7 +353,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
 
     RssReaderArticle? bestResult;
 
-    // L2: Pure-Dart HTTP Readability extraction.
+    // L2: 先尝试静态网页正文。
     if (!preferDeepExtract) {
       if (mounted && generation == _extractGeneration) {
         setState(() {
@@ -340,16 +363,12 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
       }
       final httpResult = await _extractor.fetchAndExtract(widget.article);
       if (!mounted || generation != _extractGeneration) return;
+      mark('HTTP');
       if (httpResult != null && httpResult.textLength > 0) {
         bestResult = httpResult;
       }
       if (httpResult != null && httpResult.isSubstantial) {
-        setState(() {
-          _readerArticle = httpResult;
-          _stage = _ExtractionStage.idle;
-          _extractionFailed = false;
-        });
-        unawaited(_cache.writeArticle(httpResult));
+        showArticle(httpResult);
         return;
       }
     }
@@ -365,25 +384,22 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
       }
       final webPayload = await _runWebViewExtraction(link, generation);
       if (!mounted || generation != _extractGeneration) return;
+      mark('WebView');
       if (webPayload != null && webPayload.contentHtml.trim().isNotEmpty) {
-        final webArticle = _extractor.extractFromFragmentHtml(
+        final webArticle = await _extractor.prepareWebContent(
           html: webPayload.contentHtml,
-          baseUrl: webPayload.finalUrl ?? link,
-          fallbackArticle: widget.article,
-          origin: RssContentOrigin.webViewReadability,
-          titleOverride: webPayload.title,
-          authorOverride: webPayload.byline,
+          url: webPayload.finalUrl ?? link,
+          article: widget.article,
+          title: webPayload.title,
+          author: webPayload.byline,
         );
+        if (!mounted || generation != _extractGeneration) return;
+        mark('fragment');
         if (webArticle.textLength > (bestResult?.textLength ?? 0)) {
           bestResult = webArticle;
         }
         if (webArticle.isSubstantial) {
-          setState(() {
-            _readerArticle = webArticle;
-            _stage = _ExtractionStage.idle;
-            _extractionFailed = false;
-          });
-          unawaited(_cache.writeArticle(webArticle));
+          showArticle(webArticle);
           return;
         }
       }
@@ -400,6 +416,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                 embeddedFallback.imageCount > 0))
         ? embeddedFallback.copyWith(origin: RssContentOrigin.summaryFallback)
         : RssReaderArticle.fromSummaryFallback(widget.article);
+    // 未通过完整性检查的结果只展示，不覆盖先前成功提取的缓存。
     final chosen =
         bestResult != null &&
             bestResult.blocks.isNotEmpty &&
@@ -415,9 +432,6 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
       _stage = _ExtractionStage.idle;
       _extractionFailed = chosen.origin == RssContentOrigin.summaryFallback;
     });
-    if (chosen.origin != RssContentOrigin.summaryFallback) {
-      unawaited(_cache.writeArticle(chosen));
-    }
   }
 
   Future<RssWebViewExtractResult?> _runWebViewExtraction(

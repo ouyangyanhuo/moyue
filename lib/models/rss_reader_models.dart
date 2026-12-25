@@ -94,11 +94,19 @@ class RssReaderArticle {
 
   int get imageCount => blocks.where((block) => block.isImage).length;
 
-  bool get isSubstantial =>
-      textLength >= 180 ||
-      (textLength >= 80 &&
-          blocks.where((b) => !b.isImage && b.text.trim().length >= 16).length >=
-              2);
+  /// 一次遍历判断网页正文是否足够，长文达到阈值后即可结束。
+  bool get isSubstantial {
+    var length = 0;
+    var paragraphs = 0;
+    for (final block in blocks) {
+      if (block.isImage) continue;
+      final size = block.text.trim().length;
+      length += size;
+      if (size >= 16) paragraphs++;
+      if (length >= 180 || (length >= 80 && paragraphs >= 2)) return true;
+    }
+    return false;
+  }
 
   RssReaderArticle copyWith({
     String? title,
