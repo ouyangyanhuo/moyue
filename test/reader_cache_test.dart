@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/models/book_models.dart';
@@ -118,13 +119,48 @@ void main() {
     final first = await load(
       '<article><h1>第一章</h1>${'<p>段落</p>' * 90}<p id="tail">末尾</p></article>',
     );
+    expect(first.bytes.first, (nativeHtmlAvailable ? 'R' : 'H').codeUnitAt(0));
     await service.readerCache.flush();
     service.readerCache.clearMemory();
+    const key =
+        'html:3:long:360.0:'
+        '$defaultReportPeriod:$defaultReportWeights:$defaultReportAuthor:';
+    final db = await service.index;
+    final payload = await db.readReaderCache(id, key);
+    expect(payload, isA<Uint8List>());
+    expect(payload, first.bytes);
     final restored = await load('');
     expect(restored.sections.last.html, first.sections.last.html);
     expect(restored.sections.last.html, contains('</article>'));
     expect(restored.anchorSections['tail'], restored.sections.length - 1);
-    expect(restored.html, first.html);
+    expect(restored.bytes, first.bytes);
+
+    // 损坏记录应按原文重新生成，不把残缺数据交给渲染器。
+    await service.readerCache.flush();
+    service.readerCache.clearMemory();
+    await db.writeReaderCache(id, key, Uint8List.fromList([0x52, 1]), 1024);
+    final rebuilt = await load('<p>重新生成</p>');
+    expect(rebuilt.sections.single.html, contains('重新生成'));
+  });
+
+  test('HTML 的 512 KiB 单条缓存上限按字节计算', () async {
+    final cache = service.readerCache;
+    Future<Uint8List> load(int size) => cache.load<Uint8List>(
+      id: id,
+      signature: 'size-$size',
+      prepare: () async => Uint8List(size),
+      encode: (bytes) => bytes,
+      byteLength: (bytes) => bytes.length,
+      decodeBytes: (bytes) => bytes,
+    );
+    const limit = 512 * 1024;
+    await load(limit);
+    final over = await load(limit + 1);
+    expect(await load(limit + 1), same(over));
+    await cache.flush();
+    final db = await service.index;
+    expect(await db.readReaderCache(id, 'size-$limit'), isA<Uint8List>());
+    expect(await db.readReaderCache(id, 'size-${limit + 1}'), isNull);
   });
 
   test('HTML 重新打开时复用分块，样式、宽度和正文变化均使旧结果失效', () async {
@@ -134,7 +170,7 @@ void main() {
       String title = '正文',
     }) => NativeHtmlPreprocessor.prepareDocument(
       data:
-          '<link rel="stylesheet" href="style.css"><h1>$title</h1><p>二</p><p id="last">三</p>',
+          '<LINK rel="stylesheet" href="style.css"><h1>$title</h1><p>二</p><p id="last">三</p>',
       viewportWidth: width,
       documentId: id,
       fingerprint: title,
@@ -146,15 +182,16 @@ void main() {
     await service.readerCache.flush();
     service.readerCache.clearMemory();
     final disk = await load();
-    expect(disk.html, first.html);
+    expect(disk.bytes, first.bytes);
+    expect(disk.bytes.first, 'H'.codeUnitAt(0));
     expect(disk.anchorSections, first.anchorSections);
     expect(disk.anchorSections['moyue-heading-0'], 0);
     expect(disk.sections.length, 3);
     color = 'blue';
     final updated = await load();
-    expect(updated.html, contains('color:blue'));
+    expect(updated.sections.first.html, contains('color:blue'));
     expect(await load(width: 500), isNot(same(updated)));
-    expect((await load(title: '新正文')).html, contains('新正文'));
+    expect((await load(title: '新正文')).sections.first.html, contains('新正文'));
     await service.clearBookCaches();
     expect(await load(), isNot(same(updated)));
   });

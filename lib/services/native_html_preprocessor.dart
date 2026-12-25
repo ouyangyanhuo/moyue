@@ -1,7 +1,4 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
-
 import 'package:html/dom.dart' as dom;
 import 'package:moyue_application/native/hash.dart';
 import 'package:moyue_application/native/html.dart';
@@ -10,77 +7,42 @@ import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 
 class PreparedNativeHtml {
-  const PreparedNativeHtml(this._html, this.sections, this.anchorSections);
-  final String? _html;
-  String get html =>
-      _html ??
-      '<html><head></head><body>${sections.map((s) => s.content).join()}</body></html>';
-  final List<NativeHtmlSection> sections;
-  final Map<String, int> anchorSections;
+  PreparedNativeHtml(this._index);
 
-  int get cacheCharacters {
-    var size = _html?.length ?? 0;
-    for (final section in sections) {
-      final bytes = section._bytes;
-      if (bytes != null) {
-        size += (bytes.length + 1) ~/ 2;
-      } else if (!identical(section._html, _html)) {
-        size += section._html!.length;
-      }
+  factory PreparedNativeHtml.fromBytes(Uint8List bytes) {
+    if (bytes.length <= 1 || (bytes.first != 0x52 && bytes.first != 0x48)) {
+      throw const FormatException('无效的 HTML 分块缓存');
     }
-    return size;
+    return PreparedNativeHtml(HtmlSections(bytes));
   }
 
-  Map<String, Object?> toCache() => {
-    'html': _html,
-    'sections': [
-      for (final s in sections)
-        [
-          sections.length == 1 ? null : s._html ?? s,
-          s.textLength,
-          s.images,
-          s.blocks,
-        ],
-    ],
-    'anchors': anchorSections,
-  };
+  final HtmlSections _index;
+  Uint8List get bytes => _index.bytes;
+  List<HtmlSection> get sections => _index.parts;
+  Map<String, int> get anchorSections => _index.anchors;
 
-  factory PreparedNativeHtml.fromCache(Map<String, dynamic> data) =>
-      PreparedNativeHtml(data['html'], [
-        for (final s in data['sections'])
-          NativeHtmlSection(
-            s[0] ?? data['html'],
-            s[1],
-            s[2],
-            s[3],
-            fragment: data['html'] == null,
-          ),
-      ], Map<String, int>.from(data['anchors']));
-}
+  // 只根据分块元数据累计阅读长度，纯图片块也占一个位置。
+  late final _offsets = _sectionOffsets();
 
-class NativeHtmlSection {
-  const NativeHtmlSection(
-    this._html,
-    this.textLength,
-    this.images,
-    this.blocks, {
-    this.fragment = false,
-  }) : _bytes = null;
-  NativeHtmlSection.indexed(HtmlSection part)
-    : _html = null,
-      _bytes = part.bytes,
-      fragment = true,
-      textLength = part.textLength,
-      images = part.images,
-      blocks = part.blocks;
-  final String? _html;
-  final Uint8List? _bytes;
-  final bool fragment;
-  String get content => _html ?? utf8.decode(_bytes!);
-  String get html => fragment ? '<html><body>$content</body></html>' : content;
-  // jsonEncode 在缓存写入的后台 isolate 中执行。
-  String toJson() => content;
-  final int textLength, images, blocks;
+  List<int> _sectionOffsets() {
+    final offsets = <int>[0];
+    for (final part in sections) {
+      offsets.add(offsets.last + (part.textLength > 0 ? part.textLength : 1));
+    }
+    return offsets;
+  }
+
+  double fractionForAnchor(int index, double intra) {
+    final length = _offsets[index + 1] - _offsets[index];
+    return (_offsets[index] + intra * length) / _offsets.last;
+  }
+
+  int indexForFraction(double fraction) {
+    if (fraction <= 0) return 0;
+    final target = fraction * _offsets.last;
+    final end = _offsets.indexWhere((offset) => offset > target);
+    return end < 0 ? sections.length - 1 : end - 1;
+  }
 }
 
 typedef _HtmlPreparation = ({
@@ -98,6 +60,8 @@ typedef _HtmlPreparation = ({
 class NativeHtmlPreprocessor {
   const NativeHtmlPreprocessor._();
 
+  static final _linkTag = RegExp(r'<link\b', caseSensitive: false);
+
   static Future<PreparedNativeHtml> prepareDocument({
     required String data,
     required double viewportWidth,
@@ -109,7 +73,7 @@ class NativeHtmlPreprocessor {
     final styles = <String, Uint8List>{};
     dom.Document? parsed;
     final styleHashes = <String>[];
-    if (resourceLoader != null && data.toLowerCase().contains('<link')) {
+    if (resourceLoader != null && _linkTag.hasMatch(data)) {
       // 从同一棵 DOM 读取外部样式并应用级联。重开时复用样式路径列表。
       Future<List<String>> findLinks() async {
         parsed = data.length < 24000
@@ -171,12 +135,12 @@ class NativeHtmlPreprocessor {
     return cache.load<PreparedNativeHtml>(
       id: documentId,
       signature:
-          'html:2:$fingerprint:$viewportWidth:'
+          'html:3:$fingerprint:$viewportWidth:'
           '$defaultReportPeriod:$defaultReportWeights:$defaultReportAuthor:${styleHashes.join(",")}',
       prepare: prepare,
-      encode: (value) => value.toCache(),
-      characters: (value) => value.cacheCharacters,
-      decode: PreparedNativeHtml.fromCache,
+      encode: (value) => value.bytes,
+      byteLength: (value) => value.bytes.length,
+      decodeBytes: PreparedNativeHtml.fromBytes,
     );
   }
 
@@ -197,9 +161,7 @@ class NativeHtmlPreprocessor {
         : null;
     final indexed = parsed?.sections;
     if (indexed != null) {
-      return PreparedNativeHtml(null, [
-        for (final part in indexed.parts) NativeHtmlSection.indexed(part),
-      ], indexed.anchors);
+      return PreparedNativeHtml(indexed);
     }
     final document = request.parsed ?? parsed!.document!;
     for (final link in document.querySelectorAll(
@@ -222,7 +184,6 @@ class NativeHtmlPreprocessor {
   }
 
   static PreparedNativeHtml _sections(dom.Document document) {
-    final html = document.outerHtml;
     final body = document.body;
     final parts = <dom.Element>[];
     // Only split normal block flow. Flex/grid/table/custom interactive groups
@@ -274,27 +235,25 @@ class NativeHtmlPreprocessor {
         parts.add(container.clone(false)..append(section.clone(true)));
       }
     }
-    final sections = <NativeHtmlSection>[];
-    final anchors = <String, int>{};
-    void index(dom.Element element, int section) {
-      for (final node in [element, ...element.querySelectorAll('[id]')]) {
-        if (node.id.isEmpty) continue;
-        anchors.putIfAbsent(node.id, () => section);
+    final writer = HtmlSectionWriter();
+    Iterable<String> ids(dom.Element element) sync* {
+      if (element.id.isNotEmpty) yield element.id;
+      for (final child in element.querySelectorAll('[id]')) {
+        if (child.id.isNotEmpty) yield child.id;
       }
     }
 
     if (parts.length < 3) {
-      if (body != null) index(body, 0);
-      sections.add(
-        NativeHtmlSection(
-          html,
-          body?.text.length ?? 0,
-          body?.querySelectorAll('img').length ?? 0,
-          1,
-        ),
+      // 只有不可拆分的布局需要序列化完整文档。
+      writer.add(
+        document.outerHtml,
+        textLength: body?.text.length ?? 0,
+        images: body?.querySelectorAll('img').length ?? 0,
+        blocks: 1,
+        anchors: body == null ? const [] : ids(body),
       );
     } else {
-      // 连续的普通段落共用一个延迟渲染组件。标题、表格、交互容器仍独立定位。
+      // 逐块编码，避免同时驻留整篇 HTML 和所有分块的字符串。
       for (var i = 0; i < parts.length;) {
         final wrapper = body!.clone(false);
         final groupParagraphs = parts.length >= 36 && parts[i].localName == 'p';
@@ -303,27 +262,25 @@ class NativeHtmlPreprocessor {
         final start = i;
         do {
           final part = parts[i++];
-          index(part, sections.length);
           length += part.text.length;
           images += part.querySelectorAll('img').length;
           if (part.localName == 'img') images++;
-          wrapper.append(part.clone(true));
+          wrapper.append(part);
         } while (groupParagraphs &&
             i < parts.length &&
             parts[i].localName == 'p' &&
             i - start < 12 &&
             length < 4500);
-        sections.add(
-          NativeHtmlSection(
-            '<html>${wrapper.outerHtml}</html>',
-            length,
-            images,
-            i - start,
-          ),
+        writer.add(
+          '<html>${wrapper.outerHtml}</html>',
+          textLength: length,
+          images: images,
+          blocks: i - start,
+          anchors: ids(wrapper),
         );
       }
     }
-    return PreparedNativeHtml(html, sections, anchors);
+    return PreparedNativeHtml(writer.finish());
   }
 
   static void _addHeadingAnchors(dom.Document document) {

@@ -8,6 +8,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:moyue_application/features/reader/document/native_html_view.dart';
 import 'package:moyue_application/features/reader/document/webview_html_view.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
+import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
 
 void main() {
@@ -16,11 +17,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SingleChildScrollView(
-            child: NativeHtmlView(
-              key: key,
-              data: '<h1>开始</h1>${'<p>中文段落</p>' * 360}<h2 id="last">末尾标题</h2>',
-            ),
+          body: NativeHtmlView(
+            key: key,
+            data: '<h1>开始</h1>${'<p>中文段落</p>' * 360}<h2 id="last">末尾标题</h2>',
           ),
         ),
       ),
@@ -40,6 +39,43 @@ void main() {
     expect(find.byType(HtmlWidget).evaluate().length, lessThan(15));
   });
 
+  testWidgets('旧进度或排版改变时按全文比例定位，向前滚动仍可阅读', (tester) async {
+    final html = List.generate(
+      100,
+      (i) =>
+          '<section><h2>标题${i.toString().padLeft(2, '0')}</h2><p>内容</p></section>',
+    ).join();
+    for (final savedIndex in [null, 5]) {
+      final key = GlobalKey<NativeHtmlViewState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NativeHtmlView(
+              key: key,
+              data: html,
+              layout: 'new',
+              padding: const EdgeInsets.only(top: 60),
+              takeProgress: () => ReadingProgress(
+                layout: 'old',
+                textScale: 1,
+                offset: 600,
+                extent: 1000,
+                sectionIndex: savedIndex,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(key.currentState!.captureAnchor()!.sectionIndex, 60);
+      expect(find.text('标题60', findRichText: true), findsOneWidget);
+      expect(find.text('标题00', findRichText: true), findsNothing);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(key.currentState!.captureAnchor()!.sectionIndex, lessThan(60));
+    }
+  });
+
   for (final source in [
     'missing.png',
     'file:///missing.png',
@@ -50,11 +86,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SingleChildScrollView(
-              child: NativeHtmlView(
-                data: '<p>保留正文</p><img src="$source">',
-                resourceLoader: (_) async => null,
-              ),
+            body: NativeHtmlView(
+              data: '<p>保留正文</p><img src="$source">',
+              resourceLoader: (_) async => null,
             ),
           ),
         ),
@@ -69,13 +103,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SingleChildScrollView(
-            child: NativeHtmlView(
-              data:
-                  '<link rel="stylesheet" href="gone.css"><p>正文仍可阅读</p>'
-                  '<img src="gone.png" width="160" height="90">',
-              resourceLoader: (_) async => throw StateError('resource missing'),
-            ),
+          body: NativeHtmlView(
+            data:
+                '<link rel="stylesheet" href="gone.css"><p>正文仍可阅读</p>'
+                '<img src="gone.png" width="160" height="90">',
+            resourceLoader: (_) async => throw StateError('resource missing'),
           ),
         ),
       ),
@@ -146,10 +178,8 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: SingleChildScrollView(
-            child: NativeHtmlView(
-              data: '<h1>原生 HTML</h1><p>支持 <strong>强调</strong> 排版。</p>',
-            ),
+          body: NativeHtmlView(
+            data: '<h1>原生 HTML</h1><p>支持 <strong>强调</strong> 排版。</p>',
           ),
         ),
       ),
@@ -200,7 +230,7 @@ void main() {
         <script>throw new Error('Flutter 不应执行脚本')</script>
       ''',
     );
-    final document = html_parser.parse(prepared.html);
+    final document = html_parser.parse(prepared.sections.map((s) => s.html).join());
     final grid = document.querySelector('.grid')!;
     expect(grid.attributes['data-moyue-grid-columns'], '1');
     expect(grid.children.first.attributes['style'], contains('color:#d1410c'));
@@ -232,7 +262,7 @@ void main() {
       data: report + grid * 600,
       viewportWidth: 390,
     );
-    final document = html_parser.parse(prepared.html);
+    final document = html_parser.parse(prepared.sections.map((s) => s.html).join());
     expect(document.querySelectorAll('script,style'), isEmpty);
     expect(
       document.querySelectorAll('[data-moyue-grid-columns]'),
@@ -258,9 +288,7 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: SingleChildScrollView(
-            child: NativeHtmlView(data: charts),
-          ),
+          body: NativeHtmlView(data: charts),
         ),
       ),
     );

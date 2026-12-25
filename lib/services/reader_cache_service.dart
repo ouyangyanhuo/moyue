@@ -52,11 +52,15 @@ class ReaderCacheService {
     required String id,
     required String signature,
     required Future<T> Function() prepare,
-    required T Function(Map<String, dynamic>) decode,
+    T Function(Map<String, dynamic>)? decode,
     required Object Function(T) encode,
     T Function(Uint8List)? decodeBytes,
-    required int Function(T) characters,
+    int Function(T)? characters,
+    int Function(T)? byteLength,
   }) async {
+    // 原生分块按缓冲区实际字节数计费，字符串沿用 UTF-16 估算。
+    final sizeOf = byteLength ?? characters!;
+    final unitBytes = byteLength == null ? 2 : 1;
     final key = (id, signature);
     final hit = _recent.remove(key);
     if (hit != null) {
@@ -76,10 +80,10 @@ class ReaderCacheService {
           final data = json.length < 256 * 1024
               ? _parse(json)
               : await compute(_parse, json);
-          value = decode(data);
+          value = decode!(data);
         }
         if (generation == _generation) {
-          _remember(key, value, characters(value) * 2);
+          _remember(key, value, sizeOf(value) * unitBytes);
           // 更新淘汰顺序会触发 SQLite 写盘，不让正文等待写事务。
           _writes = _writes.then((_) => _save(key, null, generation));
         }
@@ -91,8 +95,9 @@ class ReaderCacheService {
     final value = await prepare();
     // 先把正文交给阅读器。原书和进度不依赖缓存写入成功。
     if (generation == _generation) {
-      final size = characters(value);
-      _remember(key, value, size * 2);
+      final size = sizeOf(value);
+      _remember(key, value, size * unitBytes);
+      // BLOB 按字节限制，JSON 仍按字符预筛，写入前再检查序列化长度。
       if (size <= 512 * 1024) {
         _writes = _writes.then(
           (_) => _save(key, () => encode(value), generation),

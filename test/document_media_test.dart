@@ -166,13 +166,15 @@ void main() {
     (tester) async {
       final reads = <String>[];
       await tester.pumpWidget(
-        _page(
-          NativeHtmlView(
-            data: '<audio controls src="x.mp3"></audio><video controls src="https://example.org/v.mp4"></video>',
-            mediaLoader: (source) async {
-              reads.add(source);
-              return null;
-            },
+        MaterialApp(
+          home: Scaffold(
+            body: NativeHtmlView(
+              data: '<audio controls src="x.mp3"></audio><video controls src="https://example.org/v.mp4"></video>',
+              mediaLoader: (source) async {
+                reads.add(source);
+                return null;
+              },
+            ),
           ),
         ),
       );
@@ -186,6 +188,43 @@ void main() {
       expect(find.byType(MissingResourcePlaceholder), findsOneWidget);
     },
   );
+
+  testWidgets('HTML 同源视频分块独立，离屏卸载后返回复用原标识', (tester) async {
+    final key = GlobalKey<NativeHtmlViewState>();
+    const videoTag =
+        '<video controls src="movie.mp4" poster="poster.png"></video>';
+    var requests = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NativeHtmlView(
+            key: key,
+            data: '$videoTag${'<p>长篇正文</p>' * 150}<h2>末尾</h2>$videoTag',
+            resourceLoader: (_) async => null,
+            mediaLoader: (source) async {
+              requests++;
+              return null;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final video = find.byType(DocumentMediaPlayer, skipOffstage: false);
+    expect(video, findsOneWidget);
+    final first = tester.widget<DocumentMediaPlayer>(video).instanceKey;
+    final firstElement = tester.element(video);
+    final pending = key.currentState!.scrollToHeading(0);
+    await tester.pumpAndSettle();
+    expect(await pending, isTrue);
+    expect(firstElement.mounted, isFalse);
+    expect(tester.widget<DocumentMediaPlayer>(video).instanceKey, isNot(first));
+    key.currentState!.jumpToSection(0);
+    await tester.pumpAndSettle();
+    expect(video, findsOneWidget);
+    expect(tester.widget<DocumentMediaPlayer>(video).instanceKey, first);
+    expect(requests, 0);
+  });
 
   testWidgets(
     'Switching players invalidates stale loads and refuses arbitrary URI schemes',

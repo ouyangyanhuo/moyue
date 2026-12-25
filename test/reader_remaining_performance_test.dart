@@ -151,7 +151,7 @@ void main() {
     expect(result.sections, hasLength(1));
   });
 
-  testWidgets('HTML 按需展开目录目标、已阅章节常驻，且全选可复制末尾', (tester) async {
+  testWidgets('HTML 目录跳转回收远处块，全选可复制末尾并恢复虚拟化', (tester) async {
     String? copied;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -165,21 +165,16 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     final key = GlobalKey<NativeHtmlViewState>();
-    final scroll = ScrollController();
-    addTearDown(scroll.dispose);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SingleChildScrollView(
-            controller: scroll,
-            child: NativeHtmlView(
-              key: key,
-              data: List.generate(
-                50,
-                (i) =>
-                    '<section><h2>Chapter $i</h2><p>${'Text for reading. ' * 12}</p></section>',
-              ).join(),
-            ),
+          body: NativeHtmlView(
+            key: key,
+            data: List.generate(
+              50,
+              (i) =>
+                  '<section><h2>Chapter $i</h2><p>${'Text for reading. ' * 12}</p></section>',
+            ).join(),
           ),
         ),
       ),
@@ -193,13 +188,20 @@ void main() {
     }
     expect(await jump, isTrue);
     expect(find.text('Chapter 49', findRichText: true), findsOneWidget);
-    final visited = find.byType(HtmlWidget).evaluate().length;
-    scroll.jumpTo(0);
+    expect(find.text('Chapter 0', findRichText: true), findsNothing);
+    expect(find.byType(HtmlWidget).evaluate().length, lessThan(15));
+    key.currentState!.jumpToSection(0);
     await tester.pumpAndSettle();
-    expect(
-      find.byType(HtmlWidget).evaluate().length,
-      greaterThanOrEqualTo(visited),
-    );
+    expect(find.text('Chapter 49', findRichText: true), findsNothing);
+    expect(find.byType(HtmlWidget).evaluate().length, initial);
+
+    // 真实滚动也必须回收首块，不能只在重定位列表时释放。
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1700));
+    await tester.pumpAndSettle();
+    expect(find.text('Chapter 0', findRichText: true), findsNothing);
+    expect(find.byType(HtmlWidget).evaluate().length, lessThan(15));
+    final before = key.currentState!.captureAnchor()!;
+    expect(before.sectionIndex, greaterThan(0));
 
     final areaFinder = find.byType(SelectionArea).first;
     final area = tester.widget<SelectionArea>(areaFinder);
@@ -223,6 +225,12 @@ void main() {
     await tester.pump();
     expect(copied, contains('Chapter 0'));
     expect(copied, contains('Chapter 49'));
+    region.clearSelection();
+    await tester.pumpAndSettle();
+    expect(find.byType(HtmlWidget).evaluate().length, lessThan(15));
+    final after = key.currentState!.captureAnchor()!;
+    expect(after.sectionIndex, before.sectionIndex);
+    expect(after.sectionOffset, closeTo(before.sectionOffset, 1));
     await tester.pumpWidget(const SizedBox());
     expect(tester.takeException(), isNull);
   });

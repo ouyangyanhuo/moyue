@@ -32,11 +32,14 @@ void main() {
     expect(result.sections.last.images, 1);
     expect(result.sections.first.html, contains('id="title"'));
     expect(result.sections[1].html, contains('中&amp;📖'));
-    final cached = PreparedNativeHtml.fromCache(
-      jsonDecode(jsonEncode(result.toCache())),
-    );
+    final cached = PreparedNativeHtml.fromBytes(result.bytes);
     expect(cached.sections.last.html, result.sections.last.html);
-    expect(cached.html, result.html);
+    expect(cached.anchorSections, result.anchorSections);
+    // ByteBuffer 的包装对象可以不同，块与原始缓存必须共享同一段数据。
+    final part = cached.sections[1].bytes;
+    final offset = part.offsetInBytes - cached.bytes.offsetInBytes;
+    cached.bytes[offset] = 0;
+    expect(part.first, 0);
   });
 
   test('长 XHTML 保留 UTF-16 计数、跨块书签和底部锚点', () {
@@ -286,7 +289,7 @@ void main() {
       viewportWidth: 400,
       resourceLoader: (path) async => utf8.encode('h1 { color: red; }'),
     );
-    expect(result.html, contains('color:red'));
+    expect(result.sections.first.html, contains('color:red'));
     expect(result.anchorSections['moyue-heading-0'], 0);
     expect(result.sections.length, lessThan(300));
     expect(result.anchorSections['tail'], result.sections.length - 1);

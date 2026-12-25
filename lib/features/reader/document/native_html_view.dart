@@ -13,7 +13,10 @@ import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
-import 'package:moyue_application/widgets/lazy_html_section.dart';
+import 'package:moyue_application/services/reading_progress_service.dart';
+
+import 'reader_chunk_viewport.dart';
+import 'reader_scroll_controller.dart';
 
 /// 把 HTML/CSS 映射成原生 Flutter widget 树，不创建 WebView。
 ///
@@ -29,7 +32,12 @@ class NativeHtmlView extends StatefulWidget {
     this.documentId,
     this.fingerprint,
     this.imageCache,
-    this.onContentAvailable,
+    this.controller,
+    this.padding = EdgeInsets.zero,
+    this.layout = '',
+    this.takeProgress,
+    this.onSelectionChanged,
+    this.onNavigate,
     super.key,
   });
 
@@ -41,20 +49,36 @@ class NativeHtmlView extends StatefulWidget {
   final String? documentId;
   final String? fingerprint;
   final ReaderImageSessionCache? imageCache;
-  final VoidCallback? onContentAvailable;
+  final ReaderScrollController? controller;
+  final EdgeInsets padding;
+  final String layout;
+  final ReadingProgress? Function()? takeProgress;
+  final ValueChanged<bool>? onSelectionChanged;
+  final VoidCallback? onNavigate;
 
   @override
   State<NativeHtmlView> createState() => NativeHtmlViewState();
 }
 
 class NativeHtmlViewState extends State<NativeHtmlView> {
-  List<GlobalKey<HtmlWidgetState>> _htmlKeys = const [];
+  ReaderScrollController? _localController;
+  ReaderScrollController get _controller =>
+      widget.controller ?? (_localController ??= ReaderScrollController());
+
+  // 只保留视口附近的块。字号或主题变化时可直接复用这些块的正文。
+  final _mounted = <int, ({GlobalKey<HtmlWidgetState> key, String html})>{};
+  late final _viewport = ReaderChunkViewport(onUnmount: _mounted.remove);
+  int _center = 0;
+  int _generation = 0;
+  double? _pendingFraction;
+  ReaderChunkAnchor? _beforeSelectAll;
+  bool get selectingAll => _beforeSelectAll != null;
+  bool _hasSelection = false;
   final Map<String, Future<Uint8List?>> _resourceFutures = {};
   Future<PreparedNativeHtml>? _preparedData;
   Object? _preparedSignature;
   PreparedNativeHtml? _prepared;
-  List<GlobalKey<LazyHtmlSectionState>> _sectionKeys = const [];
-  bool _selectAllExpanded = false;
+
   final Set<String> _engineAnchors = {};
   int _period = defaultReportPeriod;
   String _weightSet = defaultReportWeights;
@@ -67,12 +91,71 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
         oldWidget.resourceCacheKey != widget.resourceCacheKey) {
       _preparedSignature = null;
       _prepared = null;
-      _selectAllExpanded = false;
+      _beforeSelectAll = null;
       _resourceFutures.clear();
       _period = defaultReportPeriod;
       _weightSet = defaultReportWeights;
       _authorIndex = defaultReportAuthor;
     }
+  }
+
+  @override
+  void dispose() {
+    _localController?.dispose();
+    super.dispose();
+  }
+
+  ReaderChunkAnchor? captureAnchor() {
+    if (selectingAll) return _beforeSelectAll;
+    final data = _prepared;
+    if (data == null) return null;
+    return _viewport.captureAnchor(
+      controller: _controller,
+      topInset: widget.padding.top,
+      anchor: _center,
+      count: data.sections.length,
+      fractionForAnchor: data.fractionForAnchor,
+    );
+  }
+
+  // 双向列表以目标块为原点，跳转时不用排版它前面的所有正文。
+  void _setCenter(int index, double offset) {
+    _center = index;
+    _generation++;
+    _viewport.clear();
+    _mounted.clear();
+    _controller.restoreAnchor(
+      index == 0 ? offset : offset - widget.padding.top,
+    );
+  }
+
+  void jumpToSection(int index, {double sectionOffset = 0}) {
+    setState(() {
+      _beforeSelectAll = null;
+      _setCenter(index, sectionOffset);
+    });
+  }
+
+  void _restore(PreparedNativeHtml data) {
+    final progress = widget.takeProgress?.call();
+    final saved = progress?.sectionIndex;
+    if (progress != null && data.sections.length == 1 && saved == null) {
+      // 旧版整体滚动记录可直接用于不可拆分的单块文档。
+      _setCenter(0, 0);
+      _controller.restore(progress, widget.layout);
+    } else if (progress != null &&
+        saved != null &&
+        progress.layout == widget.layout) {
+      _setCenter(
+        saved.clamp(0, data.sections.length - 1),
+        progress.sectionOffset,
+      );
+    } else {
+      // 旧记录没有分块下标，换行宽度变化后也只能按全文比例定位。
+      final fraction = _pendingFraction ?? progress?.fraction ?? 0;
+      _setCenter(data.indexForFraction(fraction), 0);
+    }
+    _pendingFraction = null;
   }
 
   Future<bool> scrollToHeading(int index) async {
@@ -88,16 +171,18 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
     if (!mounted || !identical(_prepared, prepared)) return false;
     final section = prepared.anchorSections[anchor];
     if (section == null) return false;
-    _sectionKeys[section].currentState?.ensureLoaded();
-    await _layoutFrame();
-    if (!mounted || !identical(_prepared, prepared)) return false;
-    final target = _sectionKeys[section].currentContext;
-    if (target == null || !target.mounted) return false;
-    await Scrollable.ensureVisible(target, alignment: 0.05);
-    if (!mounted || !identical(_prepared, prepared)) return false;
+    widget.onNavigate?.call();
+    if (!_mounted.containsKey(section)) {
+      jumpToSection(section);
+      await _layoutFrame();
+      if (!mounted || !identical(_prepared, prepared)) return false;
+    }
+    // 块挂载后再由 HtmlWidget 精确定位段内 id。
     _engineAnchors.add(anchor);
     try {
-      return await _htmlKeys[section].currentState?.scrollToAnchor(anchor) ??
+      return await _mounted[section]?.key.currentState?.scrollToAnchor(
+            anchor,
+          ) ??
           false;
     } finally {
       _engineAnchors.remove(anchor);
@@ -110,13 +195,80 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
   }
 
   Future<void> _selectAll(SelectableRegionState region) async {
+    final anchor = captureAnchor();
+    if (anchor == null) return;
     region.clearSelection();
-    setState(() => _selectAllExpanded = true);
+    setState(() {
+      _beforeSelectAll = anchor;
+      _viewport.clear();
+      _mounted.clear();
+    });
     for (var frame = 0; frame < 3; frame++) {
       await _layoutFrame();
-      if (!mounted || !region.mounted) return;
+      if (!mounted || !region.mounted || !selectingAll) return;
+      if (frame == 0) {
+        final target = _mounted[anchor.sectionIndex]?.key.currentContext;
+        if (target != null && target.mounted) {
+          await Scrollable.ensureVisible(target);
+        }
+      }
     }
     region.selectAll(SelectionChangedCause.toolbar);
+  }
+
+  // 等系统复制动作结束，再收起全选时临时展开的正文。
+  void _selectionChanged(bool selected) {
+    _hasSelection = selected;
+    widget.onSelectionChanged?.call(_hasSelection);
+    if (_hasSelection || !selectingAll) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final anchor = _beforeSelectAll;
+      if (!mounted || _hasSelection || anchor == null) return;
+      jumpToSection(anchor.sectionIndex, sectionOffset: anchor.sectionOffset);
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  Widget _buildSection(BuildContext context, int index) {
+    final block = _mounted.putIfAbsent(
+      index,
+      () => (
+        key: GlobalKey<HtmlWidgetState>(),
+        html: _prepared!.sections[index].html,
+      ),
+    );
+    return RepaintBoundary(
+      child: _htmlWidget(context, block.html, key: block.key, section: index),
+    );
+  }
+
+  Widget _body(PreparedNativeHtml data) {
+    final padding = widget.padding;
+    if (selectingAll) {
+      return SingleChildScrollView(
+        controller: _controller,
+        padding: padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: List.generate(
+            data.sections.length,
+            (i) => _buildSection(context, i),
+          ),
+        ),
+      );
+    }
+    return _viewport.build(
+      key: ValueKey(_generation),
+      controller: _controller,
+      anchor: _center,
+      count: data.sections.length,
+      topInset: padding.top,
+      bottomInset: padding.bottom,
+      itemBuilder: (context, i) => Padding(
+        padding: EdgeInsets.only(left: padding.left, right: padding.right),
+        child: _buildSection(context, i),
+      ),
+    );
   }
 
   @override
@@ -129,7 +281,8 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
     );
     if (_preparedSignature != signature) {
       _preparedSignature = signature;
-      _selectAllExpanded = false;
+      _pendingFraction = captureAnchor()?.fraction;
+      _beforeSelectAll = null;
       _preparedData = NativeHtmlPreprocessor.prepareDocument(
         cache: widget.documentId == null
             ? null
@@ -145,29 +298,25 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
       future: _preparedData,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          widget.onContentAvailable?.call();
-          return SelectionArea(child: _htmlWidget(context, widget.data));
+          return SingleChildScrollView(
+            controller: _controller,
+            padding: widget.padding,
+            child: SelectionArea(child: _htmlWidget(context, widget.data)),
+          );
         }
         final data = snapshot.data;
-        if (data == null) {
+        if (data == null || snapshot.connectionState != ConnectionState.done) {
           return const Padding(
             padding: EdgeInsets.symmetric(vertical: 28),
             child: Center(child: CircularProgressIndicator.adaptive()),
           );
         }
-        widget.onContentAvailable?.call();
         if (!identical(_prepared, data)) {
           _prepared = data;
-          _htmlKeys = List.generate(
-            data.sections.length,
-            (_) => GlobalKey<HtmlWidgetState>(),
-          );
-          _sectionKeys = List.generate(
-            data.sections.length,
-            (_) => GlobalKey<LazyHtmlSectionState>(),
-          );
+          _restore(data);
         }
         return SelectionArea(
+          onSelectionChanged: (value) => _selectionChanged(value != null),
           contextMenuBuilder: (context, region) {
             TextSelectionToolbarAnchors anchors;
             try {
@@ -185,8 +334,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
               anchors: anchors,
               buttonItems: [
                 for (final item in region.contextMenuButtonItems)
-                  item.type == ContextMenuButtonType.selectAll &&
-                          !_selectAllExpanded
+                  item.type == ContextMenuButtonType.selectAll && !selectingAll
                       ? ContextMenuButtonItem(
                           type: ContextMenuButtonType.selectAll,
                           onPressed: () => unawaited(_selectAll(region)),
@@ -195,29 +343,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
               ],
             );
           },
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var index = 0; index < data.sections.length; index++)
-                LazyHtmlSection(
-                  key: _sectionKeys[index],
-                  eager: index == 0 || _selectAllExpanded,
-                  estimatedHeight:
-                      (data.sections[index].textLength /
-                                  (width / 9).clamp(12, 120) *
-                                  28 +
-                              data.sections[index].images * 200 +
-                              // 每个段落都有自己的行高和上下间距。
-                              data.sections[index].blocks * 40)
-                          .clamp(80, 6000),
-                  builder: (context) => _htmlWidget(
-                    context,
-                    data.sections[index].html,
-                    key: _htmlKeys[index],
-                  ),
-                ),
-            ],
-          ),
+          child: _body(data),
         );
       },
     );
@@ -235,6 +361,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
         return null;
       }
     }
+
     // Only coalesce in-flight requests. The session LRU owns completed bytes.
     final pending = read();
     _resourceFutures[source] = pending;
@@ -245,7 +372,12 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
     });
   }
 
-  HtmlWidget _htmlWidget(BuildContext context, String data, {Key? key}) {
+  HtmlWidget _htmlWidget(
+    BuildContext context,
+    String data, {
+    Key? key,
+    int section = 0,
+  }) {
     final theme = Theme.of(context);
     return HtmlWidget(
       data,
@@ -264,7 +396,8 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
       ],
       customStylesBuilder: (element) =>
           _elementStyles(context, element.localName),
-      customWidgetBuilder: (element) => _customElement(context, element),
+      customWidgetBuilder: (element) =>
+          _customElement(context, element, section),
       onTapUrl: (url) async {
         final uri = Uri.tryParse(url);
         if (uri != null && !uri.hasScheme && uri.fragment.isNotEmpty) {
@@ -297,7 +430,8 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
     onInteraction: widget.onMediaInteraction,
   );
 
-  String _domInstanceKey(dom.Element element) {
+  // 分块内的 DOM 路径可能重复。加入块号，避免同一媒体在不同位置串用播放状态。
+  String _domInstanceKey(dom.Element element, int section) {
     final segments = <int>[];
     dom.Node? current = element;
     while (current != null) {
@@ -306,12 +440,19 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
       segments.add(parent.nodes.indexOf(current));
       current = parent;
     }
-    return 'html:${segments.reversed.join('.')}';
+    return 'html:$section:${segments.reversed.join('.')}';
   }
 
-  Widget? _customElement(BuildContext context, dom.Element element) {
+  Widget? _customElement(
+    BuildContext context,
+    dom.Element element,
+    int section,
+  ) {
     if (element.localName == 'audio' || element.localName == 'video') {
-      return _media.fromElement(element, instanceKey: _domInstanceKey(element));
+      return _media.fromElement(
+        element,
+        instanceKey: _domInstanceKey(element, section),
+      );
     }
     if (element.classes.contains('segmented')) {
       final periodButtons = element.querySelectorAll('[data-period]');

@@ -11,6 +11,7 @@ import 'package:moyue_application/features/reader/document/chunked_markdown_view
 import 'package:moyue_application/features/reader/document/markdown_chunk_preparation.dart';
 import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
+import 'package:moyue_application/features/reader/document/native_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -294,11 +295,14 @@ void main() {
     await open(doc);
     await tester.drag(_verticalScroll(), const Offset(0, -800));
     await tester.pumpAndSettle();
-    final before = _position(tester).pixels;
+    // 双向列表以恢复块为原点，直接检查屏幕上同一段文字的位置。
+    final paragraph = find.textContaining('HTML 第 21 段', findRichText: true);
+    final before = tester.getTopLeft(paragraph).dy;
+    expect(before, inInclusiveRange(0, 600));
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
     await open(doc);
-    expect(_position(tester).pixels, closeTo(before, 2));
+    expect(tester.getTopLeft(paragraph).dy, closeTo(before, 2));
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
     await open(doc.copyWith(id: 'another-html'));
@@ -576,8 +580,10 @@ void main() {
     await waitUntilScrollable();
     await tester.drag(_verticalScroll(), const Offset(0, -900));
     await tester.pumpAndSettle();
-    final htmlPixels = _position(tester).pixels;
-    expect(htmlPixels, greaterThan(600));
+    final htmlAnchor = tester
+        .state<NativeHtmlViewState>(find.byType(NativeHtmlView))
+        .captureAnchor()!;
+    expect(htmlAnchor.sectionIndex, greaterThan(0));
 
     await tester.tapAt(center);
     await tester.pumpAndSettle();
@@ -587,11 +593,11 @@ void main() {
     await tester.tap(find.text('打开 HTML'));
     await tester.pump();
     await waitUntilScrollable();
-    expect(
-      _position(tester).pixels,
-      closeTo(htmlPixels, 4),
-      reason: 'HTML route reopen should restore',
-    );
+    final restoredHtml = tester
+        .state<NativeHtmlViewState>(find.byType(NativeHtmlView))
+        .captureAnchor()!;
+    expect(restoredHtml.sectionIndex, htmlAnchor.sectionIndex);
+    expect(restoredHtml.sectionOffset, closeTo(htmlAnchor.sectionOffset, 4));
   });
 
   testWidgets('超长含代码块 Markdown 深度滚动后退出再打开不会回到顶部', (tester) async {

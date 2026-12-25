@@ -9,8 +9,12 @@ typedef ReaderChunkAnchor = ({
   double fraction,
 });
 
-/// Markdown 与 TXT 共用双向列表和锚点计算，只追踪已挂载的块。
+/// Markdown、TXT 与 HTML 共用的双向列表，仅追踪已挂载的块。
 class ReaderChunkViewport {
+  ReaderChunkViewport({this.onUnmount});
+
+  // HTML 离开视口缓存区时同步释放解码后的正文和锚点 Key。
+  final ValueChanged<int>? onUnmount;
   final Key _centerKey = const ValueKey('chunked-center');
   final _mountedChunks = <int, BuildContext>{};
 
@@ -119,6 +123,7 @@ class ReaderChunkViewport {
   void _unregisterChunk(int index, BuildContext ctx) {
     if (identical(_mountedChunks[index], ctx)) {
       _mountedChunks.remove(index);
+      onUnmount?.call(index);
     }
   }
 

@@ -433,11 +433,11 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     return restore;
   }
 
-  void _prepareNativeRestore() {
+  // HTML 需要等正文索引就绪后才能把旧进度映射到分块。
+  ReadingProgress? _takeHtmlProgress() {
     final progress = _restoreProgress;
-    if (progress == null) return;
     _restoreProgress = null;
-    _scrollController.restore(progress, _layout);
+    return progress;
   }
 
   void _prepareTextRestore({
@@ -483,6 +483,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   }
 
   ReaderChunkAnchor? _captureTextAnchor() =>
+      _htmlKey.currentState?.captureAnchor() ??
       _txtKey.currentState?.captureAnchor() ??
       _chunkedMarkdownKey.currentState?.captureAnchor();
 
@@ -559,7 +560,10 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   }
 
   void _recordNativePosition({ReaderChunkAnchor? anchor}) {
-    if (_expandedMarkdownSelection) return;
+    if (_expandedMarkdownSelection ||
+        _htmlKey.currentState?.selectingAll == true) {
+      return;
+    }
     if (widget.readOnly ||
         !_progressReady ||
         !_userNavigated ||
@@ -664,7 +668,9 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       // A fast drag can end before RenderSliverList mounts the newly-entered
       // chunk; re-capture after layout so sectionIndex/sectionOffset are exact.
       if (_userNavigated &&
-          (_txtSource != null || _chunkedMarkdownKey.currentState != null)) {
+          (_txtSource != null ||
+              _chunkedMarkdownKey.currentState != null ||
+              _htmlKey.currentState != null)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_userNavigated) return;
           _recordNativePosition();
@@ -1024,7 +1030,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
                 }
               },
             )
-          : SingleChildScrollView(
+          : NativeHtmlView(
+              key: _htmlKey,
               controller: _scrollController,
               padding: EdgeInsets.fromLTRB(
                 horizontalInset,
@@ -1032,20 +1039,20 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
                 horizontalInset,
                 readerBottomInset,
               ),
-              child: NativeHtmlView(
-                key: _htmlKey,
-                data: _document.content,
-                documentId: _document.folderId == null ? null : _document.id,
-                fingerprint: _contentHash,
-                resourceCacheKey: _document.id,
-                mediaLoader: (source) =>
-                    MoyueStorageService.instance.linkedMedia(_document, source),
-                onMediaInteraction: _suppressChromeToggle,
-                imageCache: _imageCache,
-                onContentAvailable: _prepareNativeRestore,
-                resourceLoader: (source) => MoyueStorageService.instance
-                    .readLinkedResource(_document, source),
-              ),
+              layout: _layout,
+              takeProgress: _takeHtmlProgress,
+              onSelectionChanged: (value) => _hasActiveSelection = value,
+              onNavigate: _takeOverReading,
+              data: _document.content,
+              documentId: _document.folderId == null ? null : _document.id,
+              fingerprint: _contentHash,
+              resourceCacheKey: _document.id,
+              mediaLoader: (source) =>
+                  MoyueStorageService.instance.linkedMedia(_document, source),
+              onMediaInteraction: _suppressChromeToggle,
+              imageCache: _imageCache,
+              resourceLoader: (source) => MoyueStorageService.instance
+                  .readLinkedResource(_document, source),
             ),
     );
     final interactiveContent = useWebView
@@ -1478,7 +1485,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   }
 
   Object? _captureFloatingMediaReturnAnchor() {
-    final chunked = _chunkedMarkdownKey.currentState?.captureAnchor();
+    final chunked = _htmlKey.currentState?.captureAnchor() ??
+        _chunkedMarkdownKey.currentState?.captureAnchor();
     if (chunked != null) return chunked;
     if (_scrollController.hasClients) return _scrollController.offset;
     return null;
@@ -1486,6 +1494,14 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
 
   Future<void> _jumpToFloatingMediaReturnAnchor(Object? anchor) async {
     if (anchor is ReaderChunkAnchor) {
+      final html = _htmlKey.currentState;
+      if (html != null) {
+        html.jumpToSection(
+          anchor.sectionIndex,
+          sectionOffset: anchor.sectionOffset,
+        );
+        return;
+      }
       _chunkedMarkdownKey.currentState?.jumpToSection(
         anchor.sectionIndex,
         sectionOffset: anchor.sectionOffset,
@@ -1926,7 +1942,9 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     if (!_scrollController.hasClients) return;
     final length = _document.content.length;
     final ratio = length == 0 ? 0.0 : heading.offset / length;
-    final offset = _scrollController.position.maxScrollExtent * ratio;
+    final position = _scrollController.position;
+    final offset = position.minScrollExtent +
+        (position.maxScrollExtent - position.minScrollExtent) * ratio;
     if (reduceMotion) {
       _scrollController.jumpTo(offset);
     } else {
