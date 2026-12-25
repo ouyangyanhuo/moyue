@@ -35,6 +35,13 @@ class MoyueLayoutMetrics {
   static const double verticalDockWidth = 60.0;
   static const double verticalDockOuterInset = 12.0;
   static const double verticalDockReserve = 78.0;
+
+  /// Maximum horizontal distance from the content center to the left edge of
+  /// the vertical dock. Devices under ~13" (<= 1280dp landscape) never hit
+  /// this cap and keep the dock pinned to the left edge; larger screens
+  /// (> 13" tablets / desktop monitors) keep the dock anchored comfortably
+  /// alongside the centered content instead of drifting to the far bezel.
+  static const double verticalDockMaxDistanceFromCenter = 668.0;
   static const double modalSheetMaxWidth = 480.0;
   static const double epubSideDrawerWidth = 360.0;
 
@@ -137,6 +144,14 @@ class MoyueLayoutMetrics {
   double get libraryMaxWidth => rootTabMaxWidth;
 
   double get singlePaneListMaxWidth => isWide ? 680.0 : double.infinity;
+
+  /// Left offset for the slim vertical dock in landscape wide mode.
+  double verticalDockLeft({required double safeLeft}) {
+    final minLeft = safeLeft + verticalDockOuterInset;
+    final bodyLeftInset = safeLeft + verticalDockReserve;
+    final bodyCenterX = bodyLeftInset + math.max(0.0, width - bodyLeftInset) / 2;
+    return math.max(minLeft, bodyCenterX - verticalDockMaxDistanceFromCenter);
+  }
 
   /// Horizontal inset that centers content of [maxWidth] inside [viewportWidth]
   /// while guaranteeing at least [minInset] on both sides.

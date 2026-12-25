@@ -654,7 +654,7 @@ class _MoyueShellState extends State<MoyueShell> {
     final Widget shellBody;
     if (useVerticalDock) {
       final verticalDock = Positioned(
-        left: safePadding.left + MoyueLayoutMetrics.verticalDockOuterInset,
+        left: layout.verticalDockLeft(safeLeft: safePadding.left),
         top: safePadding.top + 16,
         bottom: safePadding.bottom + 18,
         child: _MoyueVerticalDock(
