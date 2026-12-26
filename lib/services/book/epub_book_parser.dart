@@ -2,14 +2,16 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:flutter/foundation.dart' show compute;
 import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/models/book_models.dart';
+import 'package:moyue_application/native/epub.dart';
 import 'package:moyue_application/native/html.dart';
 import 'package:moyue_application/native/html_sections.dart';
 import 'package:moyue_application/services/database/index_models.dart';
+import 'package:moyue_application/services/package_import_task.dart';
+import 'package:moyue_application/services/package_import_worker.dart';
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
@@ -76,48 +78,52 @@ String? normalizeEpubPath(String rawPath) {
   return (path: normalizeEpubPath(joined), fragment: fragment);
 }
 
-Map<String, ArchiveFile> indexEpubArchiveFiles(Archive archive) {
-  final map = <String, ArchiveFile>{};
-  for (final file in archive.files) {
-    if (!file.isFile) continue;
-    final norm = normalizeEpubPath(file.name);
-    if (norm != null) {
-      map[norm] = file;
+/// 导入和阅读共用中央目录。只有真正读取某个文件时才访问其本地头。
+Map<String, ZipFileHeader> openEpubArchive(InputStream input) {
+  final entries = <String, ZipFileHeader>{};
+  var count = 0;
+  for (final header in ZipDirectory().headers(input)) {
+    if (++count > 8000) {
+      throw const DocumentFailure(
+        DocumentFailureReason.packageTooLarge,
+        'EPUB 文件包含过多条目，超出导入上限。',
+      );
     }
+    if (header.filename.endsWith('/') || header.filename.endsWith('\\')) continue;
+    final path = normalizeEpubPath(header.filename);
+    if (path != null) entries[path] = header;
   }
-  return map;
+  return entries;
 }
 
-Uint8List? readEpubArchiveBytes(
-  Map<String, ArchiveFile> files,
-  String? path,
-) {
+ZipFileHeader? _findHeader(Map<String, ZipFileHeader> entries, String? path) {
   if (path == null || path.isEmpty) return null;
-  final direct = files[path];
-  if (direct != null) return _archiveFileBytes(direct);
-  final lower = path.toLowerCase();
-  for (final entry in files.entries) {
-    if (entry.key.toLowerCase() == lower) {
-      return _archiveFileBytes(entry.value);
+  var header = entries[path];
+  if (header == null) {
+    final lower = path.toLowerCase();
+    for (final entry in entries.entries) {
+      if (entry.key.toLowerCase() == lower) {
+        header = entry.value;
+        break;
+      }
     }
   }
-  return null;
+  return header;
 }
 
-Uint8List _archiveFileBytes(ArchiveFile file) {
-  // Streaming to an output keeps inflated entries out of ArchiveFile's cache.
+Uint8List? readEpubArchiveBytes(Map<String, ZipFileHeader> entries, String? path) =>
+    _readHeader(_findHeader(entries, path));
+
+Uint8List? _readHeader(ZipFileHeader? header) {
+  final file = header?.file;
+  if (file == null) return null;
   final output = OutputMemoryStream();
-  file.writeContent(output);
+  file.decompress(output);
   return output.getBytes();
 }
 
 String _decodeXmlBytes(Uint8List bytes) {
-  if (bytes.length >= 3 &&
-      bytes[0] == 0xef &&
-      bytes[1] == 0xbb &&
-      bytes[2] == 0xbf) {
-    return utf8.decode(bytes.sublist(3), allowMalformed: true);
-  }
+  // utf8.decode 自动跳过开头的 BOM。
   return utf8.decode(bytes, allowMalformed: true);
 }
 
@@ -135,42 +141,33 @@ String? _attrByLocal(XmlElement element, String local) {
   return null;
 }
 
-Map<String, EpubEntry> epubDirectory(Iterable<ZipFileHeader> headers) {
-  final entries = <String, EpubEntry>{};
-  for (final header in headers) {
-    if (header.filename.endsWith('/')) continue;
-    final path = normalizeEpubPath(header.filename);
-    if (path == null) continue;
-    entries[path] = (
-      offset: header.localHeaderOffset,
-      method: header.compressionMethod,
-      compressed: header.compressedSize,
-      size: header.uncompressedSize,
-      crc: header.crc32,
-    );
-  }
-  return entries;
-}
+EpubEntry _entry(ZipFileHeader header) => (
+  offset: header.localHeaderOffset,
+  method: header.compressionMethod,
+  compressed: header.compressedSize,
+  size: header.uncompressedSize,
+  crc: header.crc32,
+);
 
-ParsedEpubBook _parseEpubSync((Uint8List, String) request) {
+Map<String, EpubEntry> epubDirectory(Map<String, ZipFileHeader> files) =>
+    files.map((path, header) => MapEntry(path, _entry(header)));
+
+Future<ParsedEpubBook> _parseEpub(
+  (Uint8List, String) request,
+  ArchiveProgress? progress,
+) async {
   final (bytes, fallbackTitle) = request;
-  final Archive archive;
-  final decoder = ZipDecoder();
+  final Map<String, ZipFileHeader> files;
   try {
-    archive = decoder.decodeBytes(bytes);
+    files = openEpubArchive(InputMemoryStream(bytes));
+  } on DocumentFailure {
+    rethrow;
   } on Object catch (error) {
     throw DocumentFailure(
       DocumentFailureReason.invalidArchive,
       '无法解析 EPUB 电子书包：$error',
     );
   }
-  if (archive.files.length > 8000) {
-    throw const DocumentFailure(
-      DocumentFailureReason.packageTooLarge,
-      'EPUB 文件包含过多条目，超出导入上限。',
-    );
-  }
-  final files = indexEpubArchiveFiles(archive);
 
   // 1. Locate OPF package document from META-INF/container.xml.
   String? opfPath;
@@ -291,7 +288,7 @@ ParsedEpubBook _parseEpubSync((Uint8List, String) request) {
   }
 
   // 4. Spine
-  final spineHrefs = <String>[];
+  final spinePaths = <String>{};
   String? spineTocId;
   for (final spineEl in _descendantsByLocal(opfDoc, 'spine')) {
     spineTocId ??= _attrByLocal(spineEl, 'toc')?.trim();
@@ -302,22 +299,21 @@ ParsedEpubBook _parseEpubSync((Uint8List, String) request) {
       if (idref == null) continue;
       final item = manifest[idref];
       if (item == null) continue;
-      if (!spineHrefs.contains(item.href)) {
-        spineHrefs.add(item.href);
-      }
+      spinePaths.add(item.href);
     }
   }
   if (spineTocId != null && manifest.containsKey(spineTocId)) {
     ncxHref = manifest[spineTocId]!.href;
   }
-  if (spineHrefs.isEmpty) {
+  if (spinePaths.isEmpty) {
     // Fallback to XHTML manifest entries in declared order.
     for (final item in manifest.values) {
       if (item.mediaType.contains('html') || item.mediaType.contains('xhtml')) {
-        spineHrefs.add(item.href);
+        spinePaths.add(item.href);
       }
     }
   }
+  final spineHrefs = spinePaths.toList();
   if (spineHrefs.isEmpty) {
     throw const DocumentFailure(
       DocumentFailureReason.invalidArchive,
@@ -363,43 +359,10 @@ ParsedEpubBook _parseEpubSync((Uint8List, String) request) {
     tocTitleByIndex.putIfAbsent(flat.chapterIndex, () => flat.title);
   }
 
-  final spine = <BookSpineItem>[];
-  var totalChars = 0;
-  final headingPattern = RegExp(
-    r'<(?:h[1-3]|title)\b[^>]*>(.*?)</(?:h[1-3]|title)>',
-    caseSensitive: false,
-    dotAll: true,
+  final spine = await _scanSpine(
+    bytes, files, spineHrefs, tocTitleByIndex, progress,
   );
-  for (var i = 0; i < spineHrefs.length; i++) {
-    final href = spineHrefs[i];
-    final chapterBytes = readEpubArchiveBytes(files, href);
-    var charCount = 0;
-    String? detectedTitle;
-    if (chapterBytes != null) {
-      final rawHtml = _decodeXmlBytes(chapterBytes);
-      charCount = _fastHtmlVisibleCharCount(rawHtml);
-      if (!tocTitleByIndex.containsKey(i)) {
-        final match = headingPattern.firstMatch(rawHtml);
-        if (match != null) {
-          final candidate = _stripHtml(match.group(1) ?? '');
-          if (candidate.isNotEmpty && candidate.length <= 60) {
-            detectedTitle = candidate;
-          }
-        }
-      }
-    }
-    totalChars += charCount;
-    final chapterTitle =
-        tocTitleByIndex[i] ?? detectedTitle ?? '第 ${i + 1} 章';
-    spine.add(
-      BookSpineItem(
-        index: i,
-        title: chapterTitle,
-        charCount: charCount,
-        href: href,
-      ),
-    );
-  }
+  final totalChars = spine.fold<int>(0, (sum, item) => sum + item.charCount);
 
   if (toc.isEmpty) {
     toc = [
@@ -419,7 +382,7 @@ ParsedEpubBook _parseEpubSync((Uint8List, String) request) {
   }
 
   return ParsedEpubBook(
-    entries: epubDirectory(decoder.directory.fileHeaders),
+    entries: epubDirectory(files),
     title: title,
     author: authors.isEmpty ? null : authors.join(' / '),
     description: description,
@@ -429,6 +392,78 @@ ParsedEpubBook _parseEpubSync((Uint8List, String) request) {
     spine: spine,
     toc: toc,
   );
+}
+
+/// 短章节合批，单个大章节独占一批。批次之间让出事件循环接收取消请求。
+Future<List<BookSpineItem>> _scanSpine(
+  Uint8List bytes,
+  Map<String, ZipFileHeader> files,
+  List<String> paths,
+  Map<int, String> titles,
+  ArchiveProgress? progress,
+) async {
+  final spine = <BookSpineItem>[];
+  void append(int chars, String? heading) {
+    final index = spine.length;
+    var title = titles[index];
+    if (title == null && heading != null) {
+      final candidate = _stripHtml(heading);
+      if (candidate.isNotEmpty && candidate.length <= 60) title = candidate;
+    }
+    spine.add(
+      BookSpineItem(
+        index: index,
+        href: paths[index],
+        title: title ?? '第 ${index + 1} 章',
+        charCount: chars,
+      ),
+    );
+  }
+
+  final batch = <({EpubEntry entry, bool needTitle})>[];
+  var batchBytes = 0;
+  Future<void> flush() async {
+    if (batch.isEmpty) return;
+    try {
+      for (final result in scanNativeEpub(bytes, batch)) {
+        append(result.chars, result.heading);
+      }
+    } on FormatException catch (error) {
+      throw DocumentFailure(DocumentFailureReason.invalidArchive, error.message);
+    }
+    batch.clear();
+    batchBytes = 0;
+    await progress?.entry(spine.length, paths.length);
+  }
+
+  for (var i = 0; i < paths.length; i++) {
+    final header = _findHeader(files, paths[i]);
+    if (header != null &&
+        nativeEpubScanAvailable &&
+        (header.compressionMethod == 0 || header.compressionMethod == 8)) {
+      final entry = _entry(header);
+      final cost = entry.compressed + entry.size;
+      if (batch.length >= 256 || batchBytes + cost > 8 * 1024 * 1024) {
+        await flush();
+      }
+      batch.add((entry: entry, needTitle: !titles.containsKey(i)));
+      batchBytes += cost;
+      continue;
+    }
+
+    // Web、旧版动态库和其他压缩方式仍按原有顺序读取。
+    if (batch.isNotEmpty) await flush();
+    final chapter = _readHeader(header);
+    if (chapter == null) {
+      append(0, null);
+    } else {
+      final result = _scanHtml(_decodeXmlBytes(chapter), !titles.containsKey(i));
+      append(result.chars, result.heading);
+    }
+    await progress?.entry(spine.length, paths.length);
+  }
+  await flush();
+  return spine;
 }
 
 List<BookTocEntry> _parseEpub3Nav(
@@ -597,45 +632,53 @@ int _countNonWhitespace(String text) {
   return count;
 }
 
-/// Fast single-pass visible character counter for XHTML chapter bodies without
-/// allocating a full DOM tree during EPUB import.
-int _fastHtmlVisibleCharCount(String html) {
-  final lower = html.toLowerCase();
-  final bodyStart = lower.indexOf('<body');
-  var i = bodyStart >= 0 ? bodyStart : 0;
-  final end = lower.indexOf('</body', i);
-  final limit = end >= 0 ? end : html.length;
-  var inTag = false;
-  var count = 0;
-  while (i < limit) {
-    final u = html.codeUnitAt(i);
-    if (u == 0x3c) {
-      // Skip <style> / <script> blocks cleanly.
-      if (i + 6 < limit) {
-        final peek = lower.substring(i, i + 7);
-        if (peek.startsWith('<style')) {
-          final close = lower.indexOf('</style', i + 6);
-          if (close >= 0) {
-            i = close + 7;
-            continue;
-          }
-        } else if (peek.startsWith('<script')) {
-          final close = lower.indexOf('</script', i + 7);
-          if (close >= 0) {
-            i = close + 8;
-            continue;
-          }
-        }
-      }
-      inTag = true;
-    } else if (u == 0x3e) {
-      inTag = false;
-    } else if (!inTag && u > 0x20 && u != 0x3000) {
-      count++;
+/// Web 与旧版动态库按标签边界扫描，跳过注释、脚本和样式。
+/// 属性值可能包含大于号，只有引号外的右尖括号才结束标签。
+final _epubTag = RegExp(
+  r'''<!--.*?-->|<(/?)([!?\w:-]+)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>''',
+  dotAll: true,
+);
+
+({int chars, String? heading}) _scanHtml(String html, bool needTitle) {
+  var chars = 0;
+  var start = 0;
+  var inBody = false;
+  String? hidden;
+  int? headingStart;
+  String? heading;
+
+  void countUntil(int end) {
+    for (var i = start; i < end; i++) {
+      final unit = html.codeUnitAt(i);
+      if (unit > 0x20 && unit != 0x3000) chars++;
     }
-    i++;
   }
-  return count;
+
+  for (final tag in _epubTag.allMatches(html)) {
+    final name = tag[2]?.toLowerCase();
+    final close = tag[1] == '/';
+    if (hidden == null) countUntil(tag.start);
+    start = tag.end;
+    if (hidden != null) {
+      if (close && name == hidden) hidden = null;
+      continue;
+    }
+    if (name == 'body') {
+      if (close) return (chars: chars, heading: heading);
+      if (!inBody) chars = 0;
+      inBody = true;
+    } else if (name == 'style' || name == 'script') {
+      if (!close && html[tag.end - 2] != '/') hidden = name;
+    } else if (needTitle && const {'title', 'h1', 'h2', 'h3'}.contains(name)) {
+      if (!close) headingStart ??= tag.end;
+      if (close && headingStart != null) {
+        heading = html.substring(headingStart, tag.start);
+        needTitle = false;
+      }
+    }
+  }
+  if (hidden == null) countUntil(html.length);
+  return (chars: chars, heading: heading);
 }
 
 String _extensionForImage(String href, String? mediaType) {
@@ -704,7 +747,21 @@ BookChapterContent prepareEpubChapter({
   required String chapterHref,
 }) {
   final baseDir = epubChapterDirectory(chapterHref);
-  final parsed = prepareEpubHtml(bytes, baseDir);
+  return buildEpubChapter(
+    prepareEpubHtml(bytes, baseDir),
+    chapterIndex: chapterIndex,
+    title: title,
+    baseDir: baseDir,
+  );
+}
+
+/// 本地文件和内存书籍共用章节组装与脚注处理。
+BookChapterContent buildEpubChapter(
+  ({html_dom.Document? document, HtmlSections? sections}) parsed, {
+  required int chapterIndex,
+  required String title,
+  required String baseDir,
+}) {
   final indexed = parsed.sections;
   if (indexed != null) {
     return epubChapterFromSections(
@@ -1000,13 +1057,11 @@ String _sanitizeInlineStyle(String rawStyle) {
 Future<ParsedEpubBook> parseEpubBookBytes({
   required Uint8List bytes,
   required String fallbackTitle,
-}) async {
-  if (bytes.length < 128 * 1024) {
-    return _parseEpubSync((bytes, fallbackTitle));
+  PackageImportTask? task,
+}) {
+  final input = (bytes, fallbackTitle);
+  if (task == null && bytes.length < 128 * 1024) {
+    return _parseEpub(input, null);
   }
-  return compute(
-    _parseEpubSync,
-    (bytes, fallbackTitle),
-    debugLabel: 'Parse EPUB book',
-  );
+  return runArchiveWorker(task, input, _parseEpub);
 }

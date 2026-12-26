@@ -30,7 +30,7 @@ class EpubReaderSource {
   bool _closed = false;
 
   Map<String, ZipFileHeader> get _files =>
-      _inlineFiles ??= _openArchive(InputMemoryStream(_bytes!));
+      _inlineFiles ??= openEpubArchive(InputMemoryStream(_bytes!));
 
   bool _useWorker(String? path) {
     if (kIsWeb) return false;
@@ -90,7 +90,7 @@ class EpubReaderSource {
     if (_closed) throw StateError('EPUB reader is closed');
     final request = (item, index);
     if (!_useWorker(item.href)) {
-      return _readChapter(_readEntry(_files, item.href), request);
+      return _readChapter(readEpubArchiveBytes(_files, item.href), request);
     }
     Future<BookChapterContent> prepare() async =>
         (await _read(item.href, request))! as BookChapterContent;
@@ -125,7 +125,7 @@ class EpubReaderSource {
     final normalized = normalizeEpubPath(path);
     if (normalized == null) return null;
     if (!_useWorker(normalized)) {
-      return _readEntry(_files, normalized);
+      return readEpubArchiveBytes(_files, normalized);
     }
     final data = await _read(normalized, normalized);
     return (data as TransferableTypedData?)?.materialize().asUint8List();
@@ -142,39 +142,6 @@ class EpubReaderSource {
       );
     }
   }
-}
-
-// ZipDecoder.decodeStream accesses each entry's local header eagerly. Keep
-// the central-directory handles lazy so opening a book doesn't seek to every image.
-Map<String, ZipFileHeader> _openArchive(InputStream input) {
-  final entries = <String, ZipFileHeader>{};
-  var count = 0;
-  for (final header in ZipDirectory().headers(input)) {
-    if (++count > 8000) throw const FormatException('Too many EPUB entries');
-    if (header.filename.endsWith('/')) continue;
-    final path = normalizeEpubPath(header.filename);
-    if (path != null) entries[path] = header;
-  }
-  return entries;
-}
-
-Uint8List? _readEntry(Map<String, ZipFileHeader> entries, String? path) {
-  if (path == null || path.isEmpty) return null;
-  var header = entries[path];
-  if (header == null) {
-    final lower = path.toLowerCase();
-    for (final entry in entries.entries) {
-      if (entry.key.toLowerCase() == lower) {
-        header = entry.value;
-        break;
-      }
-    }
-  }
-  final file = header?.file;
-  if (file == null) return null;
-  final output = OutputMemoryStream();
-  file.decompress(output);
-  return output.getBytes();
 }
 
 BookChapterContent _readChapter(
@@ -197,21 +164,13 @@ void _serveEpub((SendPort, Object) startup) {
   final (reply, data) = startup;
   // 已有定位信息的本地 EPUB 不必打开 Dart 文件流或重新遍历中央目录。
   InputFileStream? input;
-  late final files = _openArchive(
+  late final files = openEpubArchive(
     data is String
         ? (input = InputFileStream(data, bufferSize: 16384))
         : InputMemoryStream(
             (data as TransferableTypedData).materialize().asUint8List(),
           ),
   );
-  Uint8List? read(String? name, EpubEntry? entry) {
-    if (data is String &&
-        entry != null &&
-        (entry.method == 0 || entry.method == 8)) {
-      return readNativeEpub(data, entry);
-    }
-    return _readEntry(files, name);
-  }
   final requests = ReceivePort();
   reply.send(requests.sendPort);
   requests.listen((message) {
@@ -223,24 +182,40 @@ void _serveEpub((SendPort, Object) startup) {
     final (int id, Object request) = message as (int, Object);
     try {
       if (request == #directory) {
-        reply.send((id, epubDirectory(files.values), null));
+        reply.send((id, epubDirectory(files), null));
         return;
       }
       final (target, entry) = request as (Object, EpubEntry?);
+      final indexed =
+          data is String &&
+          entry != null &&
+          (entry.method == 0 || entry.method == 8);
       if (target is String) {
-        final data = read(target, entry);
+        final bytes = indexed
+            ? readNativeEpub(data, entry)
+            : readEpubArchiveBytes(files, target);
         reply.send((
           id,
-          data == null ? null : TransferableTypedData.fromList([data]),
+          bytes == null ? null : TransferableTypedData.fromList([bytes]),
           null,
         ));
       } else {
-        final chapter = target as (BookSpineItem, int);
-        reply.send((
-          id,
-          _readChapter(read(chapter.$1.href, entry), chapter),
-          null,
-        ));
+        final (item, index) = target as (BookSpineItem, int);
+        if (indexed && nativeEpubChapterAvailable) {
+          final baseDir = epubChapterDirectory(item.href ?? '');
+          final chapter = buildEpubChapter(
+            readNativeEpubChapter(data, entry, baseDir),
+            chapterIndex: index,
+            title: item.title,
+            baseDir: baseDir,
+          );
+          reply.send((id, chapter, null));
+          return;
+        }
+        final bytes = indexed
+            ? readNativeEpub(data, entry)
+            : readEpubArchiveBytes(files, item.href);
+        reply.send((id, _readChapter(bytes, (item, index)), null));
       }
     } on Object catch (error, stack) {
       reply.send((id, null, RemoteError(error.toString(), stack.toString())));
