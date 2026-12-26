@@ -5,7 +5,7 @@
 - **ZIP / `.moyue` 流式解压与多线程导出**（`archive.cpp`、`archive_writer.cpp`，依赖 `zlib`）
 - **文件与内存 SHA-256**（`hash.cpp`、`third_party/sha256/sha-256.c`）
 - **墨模式 16 阶图像量化**（`ink_image.cpp`）
-- **HTML / EPUB 原生解析、按偏移直读与章节分块**（`html.cpp`、`html_section.cpp`、`epub_section.cpp`、`epub.cpp`、`third_party/lexbor/`）
+- **HTML / EPUB 原生解析、按偏移直读与章节分块**（`html.cpp`、`html_section.cpp`、`epub_section.cpp`、`epub.cpp`、`epub_scan.cpp`、`third_party/lexbor/`）
 - **大 TXT 分块索引与按段读取**（`txt.cpp`）
 
 动态库按需加载，每个 isolate 独立缓存。纯内存 ZIP 编解码与 Web 平台沿用 Dart 实现。
@@ -55,10 +55,14 @@
 
 ## HTML / EPUB 原生解析与章节分块
 
+使用 `flutter test tool/reader_benchmark.dart -r expanded` 并传入下方的动态库参数。可附加 `--dart-define=EPUB_SAMPLE=<本地 EPUB 路径>` 测量指定书籍的索引耗时。基准预热一次，取七次中位数，计时不含 Flutter 排版和绘制。
+
 HTML 与 EPUB 解析集成离线逐文件编译的 [Lexbor v3.0.0](https://github.com/lexbor/lexbor/releases/tag/v3.0.0)（源码位于 `native/moyue_core/third_party/lexbor/`，完整许可收录在 `assets/licenses/bundled_projects.txt`），由 `lib/native/html.dart` 与 `lib/native/epub.dart` 绑定：
 
 - **通用 HTML 解析（`moyue_html_parse`）**：解析 UTF-8 HTML / XHTML，按 DOM 顺序编码输出节点与属性字节流，调用方通过 `moyue_html_free` 释放。
 - **长 HTML 分块预准备（`moyue_html_prepare`）**：普通长正文编为以首字节 `R` 标识的独立 HTML 分块供视口按需读取；依赖复杂排版的文档沿用同一次解析返回的完整节点流。
+- **EPUB 导入扫描**（`moyue_epub_scan`）由 Dart 读取中央目录、书目和目录标题，按书脊顺序传入 STORE 或 DEFLATE 数据。每批最多 256 章，压缩与原文长度合计以 8 MiB 为预算，超出预算的单章单独处理。C++ 校验长度和 CRC32，按 UTF-16 码元统计正文，跳过标签、脚本、样式、注释、ASCII 空白和全角空格。实体按源码长度统计。缺少目录标题时返回首个标题片段。导入任务在批次之间处理取消。
+- **本地章节直读**（`moyue_epub_read_chapter`）在阅读 isolate 中一次调用完成按偏移读取、校验、解压和 Lexbor 解析。Dart 只接收章节分块或节点流，继续使用 `epub:4` 缓存。插图等资源仍按字节读取。
 - **EPUB 按偏移直读（`moyue_epub_read`，依赖 `zlib`）**：依据中央目录记录的本地头偏移、压缩方式（`STORE` / `DEFLATE`）、长度与 CRC32 直接从原书读取章节或资源字节，不产生临时文件。
 - **EPUB 章节清洗与分块（`moyue_epub_prepare`）**：接收解压后的 XHTML 原始字节与章节书内目录 `baseDir`，一次性完成正文清洗，提取脚注、书签位置与图片路径并输出 `P` 格式分块数据（供持久化章节缓存 `epub:4` 原生字节直写与按需解码）；无正文时回退返回节点流。
 - **自动回退**：原生库或符号不可用时自动回退至 Dart 的 `html` / `archive` 实现。
@@ -74,7 +78,7 @@ HTML 与 EPUB 解析集成离线逐文件编译的 [Lexbor v3.0.0](https://githu
 ## 构建
 
 - Android 使用 Flutter 指定的 NDK 和 Android SDK CMake 3.22.1。正常运行 `flutter build apk` 即可，Gradle 负责按 ABI 编译和打包。缺少 CMake 时可在 Android Studio 的 SDK Manager 中安装对应版本。
-- Windows 和 Linux 使用 CMake 查找 zlib，未找到开发库时定义 `MOYUE_NO_ARCHIVE`，仍构建 ABI 查询、SHA-256、墨模式图像量化、Lexbor HTML/EPUB 解析与 TXT 分块索引接口（仅 `archive.cpp`、`archive_writer.cpp` 与 `epub.cpp` 依赖 zlib 和 Threads）。可用 `-DZLIB_ROOT=...` 指定安装目录。Windows 建议使用静态 zlib，动态链接时需同时部署 zlib DLL。Android 直接链接 NDK 提供的 zlib。
+- Windows 和 Linux 使用 CMake 查找 zlib，未找到开发库时定义 `MOYUE_NO_ARCHIVE`，仍构建 ABI 查询、SHA-256、墨模式图像量化、Lexbor HTML/EPUB 解析与 TXT 分块索引接口（仅 `archive.cpp`、`archive_writer.cpp`、`epub.cpp` 与 `epub_scan.cpp` 依赖 zlib 和 Threads）。可用 `-DZLIB_ROOT=...` 指定安装目录。Windows 建议使用静态 zlib，动态链接时需同时部署 zlib DLL。Android 直接链接 NDK 提供的 zlib。
 - Web、iOS、macOS 暂时返回不可用。库缺失、找不到版本符号或版本不兼容时，`isAvailable` 也返回 `false`。
 
 ## 验证
