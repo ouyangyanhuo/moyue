@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
@@ -1293,6 +1294,68 @@ class _MoyueGlassBottomDock extends StatelessWidget {
 
 typedef _DockTabItem = ({IconData icon, IconData activeIcon, String label});
 
+/// Keep one clock running across pointer updates. Restarting animateWith on
+/// each move can leave every frame at t=0 until the finger stops moving.
+class _DockSpring extends ChangeNotifier {
+  _DockSpring(TickerProvider vsync, this.value) : _target = value {
+    _ticker = vsync.createTicker(_tick);
+  }
+
+  late final Ticker _ticker;
+  double value;
+  double velocity = 0;
+  double _target;
+  late SpringDescription _spring;
+  SpringSimulation? _simulation;
+  Duration _previous = Duration.zero;
+  Duration _start = Duration.zero;
+
+  void springTo(double target, SpringDescription spring) {
+    if (_target == target && (!_ticker.isActive || _spring == spring)) return;
+    _target = target;
+    _spring = spring;
+    // Multiple pointer samples in a frame only need one new simulation.
+    _simulation = null;
+    if (!_ticker.isActive) {
+      _previous = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  void _tick(Duration elapsed) {
+    if (_simulation == null) {
+      _start = _previous;
+      _simulation = SpringSimulation(_spring, value, _target, velocity);
+    }
+    _previous = elapsed;
+    final seconds =
+        (elapsed - _start).inMicroseconds / Duration.microsecondsPerSecond;
+    final simulation = _simulation!;
+    if (simulation.isDone(seconds)) {
+      jumpTo(_target);
+      return;
+    }
+    value = simulation.x(seconds);
+    velocity = simulation.dx(seconds);
+    notifyListeners();
+  }
+
+  void jumpTo(double target) {
+    if (!_ticker.isActive && value == target) return;
+    _ticker.stop();
+    _simulation = null;
+    _target = value = target;
+    velocity = 0;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+}
+
 class _MoyueGlassTabPill extends StatefulWidget {
   const _MoyueGlassTabPill({
     required this.items,
@@ -1325,29 +1388,14 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     duration: const Duration(milliseconds: 240),
   );
 
-  late final AnimationController _position = AnimationController.unbounded(
-    vsync: this,
-    value: widget.selectedIndex.toDouble(),
-  );
-  late final AnimationController _lift = AnimationController.unbounded(
-    vsync: this,
-    value: 0,
-  );
+  late final _position = _DockSpring(this, widget.selectedIndex.toDouble());
+  late final _lift = _DockSpring(this, 0);
+  late final _motion = Listenable.merge([_position, _lift]);
 
   final ValueNotifier<int?> _dragIndex = ValueNotifier<int?>(null);
   int? _activePointer;
   double? _pointerDownX;
   bool _dragging = false;
-
-  void _animate(
-    AnimationController controller,
-    double target,
-    SpringDescription spring,
-  ) {
-    controller.animateWith(
-      SpringSimulation(spring, controller.value, target, controller.velocity),
-    );
-  }
 
   @override
   void didUpdateWidget(covariant _MoyueGlassTabPill oldWidget) {
@@ -1355,9 +1403,9 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     if (oldWidget.selectedIndex != widget.selectedIndex && !_dragging) {
       final reduced = moyueReduceMotionOf(context);
       if (reduced) {
-        _position.value = widget.selectedIndex.toDouble();
+        _position.jumpTo(widget.selectedIndex.toDouble());
       } else {
-        _animate(_position, widget.selectedIndex.toDouble(), _slideSpring);
+        _position.springTo(widget.selectedIndex.toDouble(), _slideSpring);
       }
     }
   }
@@ -1392,9 +1440,9 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     final idx = _indexAt(event.localPosition.dx, totalWidth);
     _dragIndex.value = idx;
     if (!reduced) {
-      _animate(_lift, 1.0, _liftSpring);
+      _lift.springTo(1, _liftSpring);
       if (idx != widget.selectedIndex) {
-        _animate(_position, idx.toDouble(), _slideSpring);
+        _position.springTo(idx.toDouble(), _slideSpring);
       }
     }
   }
@@ -1421,9 +1469,9 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
       _dragIndex.value = idx;
     }
     if (reduced) {
-      _position.value = idx.toDouble();
+      _position.jumpTo(idx.toDouble());
     } else if (_dragging) {
-      _animate(_position, raw, _dragSpring);
+      _position.springTo(raw, _dragSpring);
     }
   }
 
@@ -1440,11 +1488,11 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     _dragging = false;
     _dragIndex.value = null;
     if (reduced) {
-      _position.value = target.toDouble();
-      _lift.value = 0;
+      _position.jumpTo(target.toDouble());
+      _lift.jumpTo(0);
     } else {
-      _animate(_position, target.toDouble(), _slideSpring);
-      _animate(_lift, 0, _liftSpring);
+      _position.springTo(target.toDouble(), _slideSpring);
+      _lift.springTo(0, _liftSpring);
     }
     widget.onTabSelected(target);
   }
@@ -1456,12 +1504,85 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     _dragging = false;
     _dragIndex.value = null;
     if (reduced) {
-      _position.value = widget.selectedIndex.toDouble();
-      _lift.value = 0;
+      _position.jumpTo(widget.selectedIndex.toDouble());
+      _lift.jumpTo(0);
     } else {
-      _animate(_position, widget.selectedIndex.toDouble(), _slideSpring);
-      _animate(_lift, 0, _liftSpring);
+      _position.springTo(widget.selectedIndex.toDouble(), _slideSpring);
+      _lift.springTo(0, _liftSpring);
     }
+  }
+
+  Widget _buildIndicator({
+    required double slotWidth,
+    required double totalWidth,
+    required ColorScheme colors,
+    required prism.LiquidGlassStyle lensStyle,
+    required bool reduced,
+    required double pixelRatio,
+  }) {
+    const height = _barHeight - 2 * _barPadding;
+    final corridor = (Offset.zero & Size(totalWidth, _barHeight)).inflate(24);
+    // Filter subpixel spring noise from the constraints, never the position.
+    final steps = pixelRatio * 4;
+    double snap(double delta) => (delta * steps).roundToDouble() / steps;
+
+    return OverflowBox(
+      alignment: Alignment.topLeft,
+      minWidth: 0,
+      maxWidth: double.infinity,
+      minHeight: 0,
+      maxHeight: double.infinity,
+      child: ListenableBuilder(
+        listenable: _motion,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: colors.primary.withValues(alpha: 0.20),
+            shape: const StadiumBorder(),
+          ),
+        ),
+        builder: (context, platter) {
+          final lift = _lift.value.clamp(0.0, 1.0);
+          final raised = !reduced && lift > 0.01;
+          final growth = raised ? 10 * lift : 0.0;
+          final stretch = raised
+              ? (_position.velocity.abs() * 0.04).clamp(0.0, 0.18)
+              : 0.0;
+          final width =
+              slotWidth + snap(growth + (slotWidth + growth) * stretch);
+          final lensHeight =
+              height + snap(growth - (height + growth) * stretch * 0.22);
+          final center = _barPadding + (_position.value + 0.5) * slotWidth;
+          final offset = Offset(
+            center - width / 2,
+            (_barHeight - lensHeight) / 2,
+          );
+
+          // Translation changes paint only. The glass samples the same strip
+          // of the bar even as the lens moves and changes shape.
+          return Transform.translate(
+            offset: offset,
+            child: SizedBox(
+              width: width,
+              height: lensHeight,
+              child: raised
+                  ? prism.LiquidGlass(
+                      style: lift == 1 ? lensStyle : lensStyle.scale(lift),
+                      hold: corridor.shift(-offset),
+                      steadyFrost: true,
+                      shadows: [
+                        BoxShadow(
+                          color: colors.shadow.withValues(alpha: 0.14 * lift),
+                          blurRadius: 14,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    )
+                  : platter,
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -1471,6 +1592,7 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     final reduced = moyueReduceMotionOf(context);
     final outerStyle = moyuePrismRegularStyle(context);
     final lensStyle = moyuePrismLensStyle(context);
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final ancestorHold = MoyueGlassMotionHold.of(context);
 
     return LayoutBuilder(
@@ -1519,80 +1641,13 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
                     Positioned.fill(
                       child: RepaintBoundary(
                         child: IgnorePointer(
-                          child: ListenableBuilder(
-                            listenable: Listenable.merge([_position, _lift]),
-                            builder: (context, _) {
-                              final lift = _lift.value.clamp(0.0, 1.0);
-                              if (lift <= 0.01) {
-                                final left =
-                                    _barPadding + _position.value * slotWidth;
-                                return Stack(
-                                  children: [
-                                    Positioned(
-                                      left: left,
-                                      top: _barPadding,
-                                      width: slotWidth,
-                                      height: _barHeight - _barPadding * 2,
-                                      child: DecoratedBox(
-                                        decoration: ShapeDecoration(
-                                          color: colors.primary.withValues(
-                                            alpha: 0.20,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              }
-                              final speedStretch = reduced
-                                  ? 0.0
-                                  : (_position.velocity.abs() * 0.04).clamp(
-                                      0.0,
-                                      0.18,
-                                    );
-                              final lensW =
-                                  (slotWidth + 10 * lift) * (1 + speedStretch);
-                              final lensH =
-                                  (_barHeight - _barPadding * 2 + 10 * lift) *
-                                  (1 - speedStretch * 0.22);
-                              final centerX =
-                                  _barPadding +
-                                  (_position.value + 0.5) * slotWidth;
-                              final lensLeft = centerX - lensW / 2;
-                              final lensTop = (_barHeight - lensH) / 2;
-                              final corridorHold = Rect.fromLTRB(
-                                -lensLeft - 24,
-                                -lensTop - 24,
-                                totalWidth - lensLeft + 24,
-                                _barHeight - lensTop + 24,
-                              );
-                              return Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  Positioned(
-                                    left: lensLeft,
-                                    top: lensTop,
-                                    width: lensW,
-                                    height: lensH,
-                                    child: prism.LiquidGlass(
-                                      style: lensStyle.scale(lift),
-                                      hold: corridorHold,
-                                      steadyFrost: true,
-                                      shadows: [
-                                        BoxShadow(
-                                          color: colors.shadow.withValues(
-                                            alpha: 0.14 * lift,
-                                          ),
-                                          blurRadius: 14,
-                                          offset: const Offset(0, 4),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              );
-                            },
+                          child: _buildIndicator(
+                            slotWidth: slotWidth,
+                            totalWidth: totalWidth,
+                            colors: colors,
+                            lensStyle: lensStyle,
+                            reduced: reduced,
+                            pixelRatio: pixelRatio,
                           ),
                         ),
                       ),

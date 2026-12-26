@@ -339,6 +339,78 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final hz in [60, 120]) {
+    testWidgets('Dock 在 $hz Hz 连续拖动时持续跟手，反向后松手吸附，取消时回到原位', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2608);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await tester.pumpWidget(
+        MoyueApp(display: display, initialLibrary: const MoyueLibrarySnapshot()),
+      );
+      await tester.pumpAndSettle();
+
+      final dock = find.byKey(const ValueKey('moyue-glass-bottom-dock'));
+      Finder icon(IconData data) =>
+          find.descendant(of: dock, matching: find.byIcon(data));
+      final start = tester.getCenter(icon(Icons.menu_book_rounded));
+      final middle = tester.getCenter(icon(Icons.rss_feed_outlined));
+      final end = tester.getCenter(icon(Icons.tune_outlined));
+      final lens = find.descendant(
+        of: dock,
+        matching: find.byWidgetPredicate(
+          (w) => w is prism.LiquidGlass && w.style.refraction < 0,
+        ),
+      );
+      final frame = Duration(microseconds: (1e6 / hz).round());
+      final gesture = await tester.startGesture(start);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(lens).dx, closeTo(start.dx, 0.1));
+      final captures = prism.LiquidGlassDebug.atlasRecorders;
+      var size = tester.getSize(lens);
+      var sizeChanges = 0;
+
+      // Two touch samples per frame. No idle frames for a restarted ticker
+      // to catch up, including when the finger reverses direction.
+      Future<void> slide(Offset from, Offset to, int frames) async {
+        for (var step = 1; step <= frames; step++) {
+          await gesture.moveTo(Offset.lerp(from, to, (step - 0.5) / frames)!);
+          final finger = Offset.lerp(from, to, step / frames)!;
+          await gesture.moveTo(finger);
+          await tester.pump(frame);
+          expect(tester.getCenter(lens).dx, closeTo(finger.dx, 24));
+          final nextSize = tester.getSize(lens);
+          if (size != nextSize) sizeChanges++;
+          size = nextSize;
+        }
+      }
+
+      await slide(start, end, hz ~/ 2);
+      await slide(end, middle, hz ~/ 4);
+      // Most frames of a steady drag should translate without resizing.
+      expect(sizeChanges, lessThan((hz ~/ 2 + hz ~/ 4) / 2));
+      expect(prism.LiquidGlassDebug.atlasRecorders, captures);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(lens, findsNothing);
+      expect(icon(Icons.rss_feed_rounded), findsOneWidget);
+
+      final cancelled = await tester.startGesture(middle);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(lens).dx, closeTo(middle.dx, 0.1));
+      await cancelled.moveTo(end);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(lens).dx, closeTo(end.dx, 0.1));
+      await cancelled.cancel();
+      await tester.pumpAndSettle();
+      expect(lens, findsNothing);
+      expect(icon(Icons.rss_feed_rounded), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('Dock 横向滑动与编辑器键盘开合期间保持零 contrast 烘焙且不逐帧重拍图集', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
