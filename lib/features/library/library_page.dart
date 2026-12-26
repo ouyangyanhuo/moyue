@@ -89,7 +89,8 @@ Future<void> _pickAndImport(
           extension,
         );
         if (!context.mounted) break;
-        final task = isPackage ? PackageImportTask() : null;
+        final isEpub = extension == 'epub';
+        final task = isPackage || isEpub ? PackageImportTask(isEpub: isEpub) : null;
         VoidCallback? hideProgress;
         try {
           if (task != null) {
@@ -98,13 +99,11 @@ Future<void> _pickAndImport(
               task,
               batch: isBatch ? l10n.importingFilesProgress(i + 1, total) : null,
             );
-          } else if (isBatch || extension == 'epub') {
+          } else if (isBatch) {
             showingProgress = true;
             showMoyueSnackBar(
               context,
-              isBatch
-                  ? l10n.importingFilesProgress(i + 1, total)
-                  : l10n.importingBook,
+              l10n.importingFilesProgress(i + 1, total),
               autoDismiss: false,
               owner: toastOwner,
             );

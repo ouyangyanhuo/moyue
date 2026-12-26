@@ -754,6 +754,7 @@ class DocumentPackageService {
   }
 
   Future<({String title, BookRecord book})> _prepareBookRecord({
+    PackageImportTask? task,
     required String documentId,
     required DocumentKind kind,
     required String fallbackTitle,
@@ -763,6 +764,7 @@ class DocumentPackageService {
   }) async {
     if (kind == DocumentKind.epub) {
       final parsed = await parseEpubBookBytes(
+        task: task,
         bytes: bytes,
         fallbackTitle: fallbackTitle,
       );
@@ -1043,6 +1045,7 @@ class DocumentPackageService {
   }
 
   Future<ReadingDocument> importIntoFolder({
+    PackageImportTask? task,
     required LibraryFolder folder,
     required String fileName,
     required Uint8List bytes,
@@ -1087,6 +1090,7 @@ class DocumentPackageService {
     BookRecord? bookRecord;
     if (kind.isBook) {
       final prepared = await _prepareBookRecord(
+        task: task,
         documentId: documentId,
         kind: kind,
         fallbackTitle: title,
@@ -1110,6 +1114,7 @@ class DocumentPackageService {
       updatedAt: now,
       origin: origin,
     );
+    task?.progress(ImportStage.saving);
     await (await index).insertDocument(
       document: record,
       book: bookRecord,
@@ -1191,6 +1196,7 @@ class DocumentPackageService {
       }
       return _importEntries(
         sourceName: fileName,
+        task: task,
         entries: PackagePayload.memory(entries, {path: ?contentHash}),
         single: true,
         attachResourcesToPrimary: attachedImages.isNotEmpty,
@@ -1253,6 +1259,7 @@ class DocumentPackageService {
     if (_isDocument(fileName)) {
       return [
         await importIntoFolder(
+          task: task,
           folder: folder,
           fileName: fileName,
           bytes: bytes,
@@ -1377,6 +1384,7 @@ class DocumentPackageService {
       if (bytes != null) {
         task?.check();
         final prepared = await _prepareBookRecord(
+          task: task,
           documentId: documentId,
           kind: entryKind,
           fallbackTitle: entryName,

@@ -116,7 +116,8 @@ class IncomingFileService extends ChangeNotifier {
     final isPackage = DocumentImportPolicy.packageExtensions.contains(
       extension,
     );
-    final task = isPackage ? PackageImportTask() : null;
+    final isEpub = extension == 'epub';
+    final task = isPackage || isEpub ? PackageImportTask(isEpub: isEpub) : null;
     if (task != null) {
       _importTask = task;
       notifyListeners();
@@ -135,9 +136,11 @@ class IncomingFileService extends ChangeNotifier {
           path: file.path,
         );
       } else {
-        final bytes = await readIncomingFile(file.path, extension);
+        final reading = readIncomingFile(file.path, extension);
+        final bytes = task == null ? await reading : await task.read(reading);
         await MoyueStorageService.instance.importDocumentPackage(
           fileName: file.name,
+          task: task,
           bytes: bytes,
         );
       }

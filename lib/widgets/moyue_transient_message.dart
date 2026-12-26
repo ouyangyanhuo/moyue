@@ -116,6 +116,8 @@ VoidCallback showPackageImportProgress(
         builder: (context, _) {
           final strings = context.l10n;
           var message = switch (task.stage) {
+            ImportStage.reading || ImportStage.inspecting || ImportStage.extracting
+                when task.isEpub => strings.importingBook,
             ImportStage.reading => strings.importingPackage,
             ImportStage.inspecting => strings.importInspecting,
             ImportStage.extracting => strings.importExtracting,

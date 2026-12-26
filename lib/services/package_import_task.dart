@@ -21,7 +21,7 @@ class ImportCancelled implements Exception {
 
 /// 一个文档包对应一个任务，由发起导入的一方在清理完成后释放。
 class PackageImportTask extends ChangeNotifier with WidgetsBindingObserver {
-  PackageImportTask() {
+  PackageImportTask({this.isEpub = false}) {
     final binding = WidgetsBinding.instance;
     binding.addObserver(this);
     didChangeAppLifecycleState(
@@ -30,6 +30,7 @@ class PackageImportTask extends ChangeNotifier with WidgetsBindingObserver {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
+  final bool isEpub;
   late final Timer _timer;
   final _elapsed = Stopwatch()..start();
   final _refresh = Stopwatch()..start();
