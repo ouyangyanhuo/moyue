@@ -17,6 +17,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
+import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -409,6 +410,93 @@ void main() {
       expect(icon(Icons.rss_feed_rounded), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+  }
+
+  for (final (name, expanded, count, height, width) in [
+    ('EPUB 底栏', true, 4, 54.0, 40.0),
+    ('编辑器右上角', false, 5, 44.0, 40.0),
+    ('文档阅读工具栏', false, 4, 48.0, 44.0),
+  ]) {
+    for (final hz in [60, 120]) {
+      testWidgets('$name 在 $hz Hz 连续拖动时跟手，拖出再返回只触发松手项', (tester) async {
+        tester.view.physicalSize = const Size(1200, 2608);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final display = MoyueDisplayPreferences();
+        addTearDown(display.dispose);
+        final triggered = <int>[];
+        await tester.pumpWidget(
+          DisplayPreferencesScope(
+            controller: display,
+            child: MaterialApp(
+              builder: (_, child) => MoyuePrismHost(inkMode: false, child: child!),
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: expanded ? 348 : null,
+                    child: MoyueGlassActionGroup(
+                      expandSlots: expanded,
+                      horizontalPadding: expanded ? 6 : 4,
+                      height: height,
+                      itemWidth: width,
+                      actions: [
+                        for (var i = 0; i < count; i++)
+                          MoyueGlassGroupAction(
+                            key: ValueKey(i),
+                            icon: const Icon(Icons.book),
+                            semanticLabel: 'Action $i',
+                            label: expanded ? '$i' : null,
+                            onPressed: count == 5 && i == 1
+                                ? null
+                                : () => triggered.add(i),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final lens = find.byWidgetPredicate(
+          (w) => w is prism.LiquidGlass && w.style.refraction < 0,
+        );
+        Offset slot(int i) => tester.getCenter(find.byKey(ValueKey(i)));
+        final start = slot(0);
+        final end = slot(count - 1);
+        final gesture = await tester.startGesture(start);
+        await tester.pumpAndSettle();
+        final frame = Duration(microseconds: (1e6 / hz).round());
+        final captures = prism.LiquidGlassDebug.atlasRecorders;
+        var previous = tester.getSize(lens);
+        var changes = 0;
+        for (var i = 1; i <= hz ~/ 2; i++) {
+          final finger = Offset.lerp(start, end, i * 2 / hz)!;
+          await gesture.moveTo(finger);
+          await tester.pump(frame);
+          expect(tester.getCenter(lens).dx, closeTo(finger.dx, 30));
+          final size = tester.getSize(lens);
+          if (size != previous) changes++;
+          previous = size;
+        }
+        expect(changes, lessThan(hz ~/ 4));
+        expect(prism.LiquidGlassDebug.atlasRecorders, captures);
+        await gesture.moveTo(end + const Offset(0, 100));
+        await tester.pump(frame);
+        await tester.pump(const Duration(milliseconds: 48));
+        await gesture.moveTo(start);
+        await tester.pumpAndSettle();
+        expect(tester.getCenter(lens).dx, closeTo(slot(0).dx, 1));
+        expect(triggered, isEmpty);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(triggered, [0]);
+        expect(lens, findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
   }
 
   testWidgets('Dock 横向滑动与编辑器键盘开合期间保持零 contrast 烘焙且不逐帧重拍图集', (tester) async {
