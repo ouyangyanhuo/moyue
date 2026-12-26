@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -12,6 +11,8 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/document_media.dart';
+import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Active audio/video playback session hosted above a scrolling reader page so
 /// playback survives widget unmounting (e.g. segmented Markdown chunks) and
@@ -618,10 +619,8 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
           position: _slideCurve.drive(
             Tween(begin: hiddenOffset, end: Offset.zero),
           ),
-          child: GlassMaterializeTransition(
-            animation: _presence,
-            scaleFrom: 1.0,
-            contentSigma: 0.0,
+          child: prism.LiquidGlassFade(
+            opacity: _presence,
             child: floatingChild,
           ),
         ),
@@ -819,21 +818,16 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
       );
     }
 
-    final settings = moyueGlassSettings(context).copyWith(
-      shadowElevation: 0,
-      shadow: const [],
-    );
-
-    return GlassContainer(
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    return SizedBox(
       width: width,
       height: height,
-      useOwnLayer: true,
-      quality: GlassQuality.premium,
-      platformViewBackdrop: false,
-      settings: settings,
-      shape: LiquidRoundedSuperellipse(borderRadius: height / 2),
-      padding: EdgeInsets.zero,
-      child: innerContent,
+      child: prism.LiquidGlass(
+        style: moyuePrismRegularStyle(context),
+        borderRadius: BorderRadius.circular(height / 2),
+        shadows: moyueGlassShadow(opacity),
+        child: innerContent,
+      ),
     );
   }
 
@@ -1070,19 +1064,16 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
         );
       }
 
-      return GlassContainer(
+      final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+      return SizedBox(
         width: width,
         height: height,
-        useOwnLayer: true,
-        quality: GlassQuality.premium,
-        platformViewBackdrop: false,
-        settings: moyueGlassSettings(context).copyWith(
-          shadowElevation: 0,
-          shadow: const [],
+        child: prism.LiquidGlass(
+          style: moyuePrismRegularStyle(context),
+          borderRadius: BorderRadius.circular(height / 2),
+          shadows: moyueGlassShadow(opacity),
+          child: earContent,
         ),
-        shape: LiquidRoundedSuperellipse(borderRadius: height / 2),
-        padding: EdgeInsets.zero,
-        child: earContent,
       );
     }
 
@@ -1091,12 +1082,12 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
       context,
       const Duration(milliseconds: 200),
     );
-    final videoGlass = moyueGlassSettings(context).copyWith(
-      glassColor: const Color(0xFF1A1917).withValues(alpha: 0.48),
-      shadowElevation: 0,
-      shadow: const [],
-      platformViewFallbackColor: Colors.black,
-    );
+    final videoGlassStyle = prism.LiquidGlassStyle.regular(
+      prism.ColorScheme.fromSeed(
+        seedColor: colors.primary,
+        brightness: Brightness.dark,
+      ),
+    ).copyWith(tint: const Color(0xFF1A1917).withValues(alpha: 0.48));
 
     Widget miniOrb({
       required IconData icon,
@@ -1126,21 +1117,13 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
           ),
         );
       }
-      return GlassIconButton(
-        icon: Icon(icon),
+      return MoyueGlassIconButton(
+        icon: Icon(icon, size: iconSize),
         onPressed: onTap,
         size: size,
-        iconSize: iconSize,
-        iconColor: Colors.white,
         semanticLabel: label,
-        shape: GlassIconButtonShape.circle,
-        useOwnLayer: true,
-        quality: GlassQuality.standard,
-        platformViewBackdrop: false,
-        settings: videoGlass,
-        interactionScale: reduced ? 1.0 : 1.10,
-        glowColor: const Color(0x34FFFFFF),
-        glowRadius: 12,
+        style: videoGlassStyle,
+        foregroundColor: Colors.white,
       );
     }
 

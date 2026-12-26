@@ -1,25 +1,25 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
+import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_glass_slider.dart';
 import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:moyue_application/widgets/floating_media_overlay.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 const List<double> _playbackRates = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
@@ -63,15 +63,16 @@ Future<double?> _showPlaybackSpeedSheet(
   );
 }
 
-LiquidGlassSettings _videoGlassSettings(BuildContext context) {
+prism.LiquidGlassStyle _videoGlassStyle(BuildContext context) {
   final opacity = DisplayPreferencesScope.glassOpacityOf(context);
-  return moyueGlassSettings(context).copyWith(
-    glassColor: const Color(0xFF1A1917).withValues(
-      alpha: (opacity * 0.50 + 0.22).clamp(0.24, 0.56),
+  final darkScheme = prism.ColorScheme.fromSeed(
+    seedColor: Theme.of(context).colorScheme.primary,
+    brightness: Brightness.dark,
+  );
+  return prism.LiquidGlassStyle.regular(darkScheme).copyWith(
+    tint: const Color(0xFF1A1917).withValues(
+      alpha: (opacity * 0.50 + 0.24).clamp(0.24, 0.58),
     ),
-    shadowElevation: 0,
-    shadow: const [],
-    platformViewFallbackColor: Colors.black,
   );
 }
 
@@ -571,7 +572,6 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
               mainAxisSize: MainAxisSize.min,
               children: [
                 _VideoGlassPillButton(
-                  quality: GlassQuality.standard,
                   inkMode: inkMode,
                   height: 40,
                   onTap: _start,
@@ -649,7 +649,6 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
                       alignment: Alignment.centerLeft,
                       child: _VideoGlassTitleBadge(
                         title: explicitTitle,
-                        quality: GlassQuality.standard,
                         inkMode: inkMode,
                       ),
                     ),
@@ -659,7 +658,6 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
                     size: 58,
                     playing: false,
                     loading: isLoading,
-                    quality: GlassQuality.standard,
                     inkMode: inkMode,
                     semanticLabel: context.l10n.playVideo,
                     onTap: isLoading ? null : _start,
@@ -781,14 +779,12 @@ class _VideoPosterFrame extends StatelessWidget {
 class _VideoGlassTitleBadge extends StatelessWidget {
   const _VideoGlassTitleBadge({
     required this.title,
-    required this.quality,
     required this.inkMode,
     this.height = 32,
     this.maxWidth = 200,
   });
 
   final String title;
-  final GlassQuality quality;
   final bool inkMode;
   final double height;
   final double maxWidth;
@@ -847,17 +843,16 @@ class _VideoGlassTitleBadge extends StatelessWidget {
       );
     }
 
-    return GlassContainer(
+    return SizedBox(
       width: pillWidth,
       height: height,
-      useOwnLayer: true,
-      quality: quality,
-      platformViewBackdrop: false,
-      settings: _videoGlassSettings(context),
-      shape: LiquidRoundedSuperellipse(borderRadius: height / 2),
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      alignment: Alignment.center,
-      child: titleContent,
+      child: prism.LiquidGlass(
+        style: _videoGlassStyle(context),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: Center(child: titleContent),
+        ),
+      ),
     );
   }
 }
@@ -868,7 +863,6 @@ class _VideoGlassOrbIconButton extends StatelessWidget {
     required this.semanticLabel,
     required this.onPressed,
     required this.size,
-    required this.quality,
     required this.inkMode,
     this.iconSize,
     super.key,
@@ -878,7 +872,6 @@ class _VideoGlassOrbIconButton extends StatelessWidget {
   final String semanticLabel;
   final VoidCallback? onPressed;
   final double size;
-  final GlassQuality quality;
   final bool inkMode;
   final double? iconSize;
 
@@ -908,22 +901,13 @@ class _VideoGlassOrbIconButton extends StatelessWidget {
         ),
       );
     }
-    final reduced = moyueReduceMotionOf(context);
-    return GlassIconButton(
-      icon: Icon(icon),
+    return MoyueGlassIconButton(
+      icon: Icon(icon, size: resolvedIconSize),
       onPressed: onPressed,
       size: size,
-      iconSize: resolvedIconSize,
-      iconColor: Colors.white,
       semanticLabel: semanticLabel,
-      shape: GlassIconButtonShape.circle,
-      useOwnLayer: true,
-      quality: quality,
-      platformViewBackdrop: false,
-      settings: _videoGlassSettings(context),
-      interactionScale: reduced ? 1.0 : 1.12,
-      glowColor: const Color(0x38FFFFFF),
-      glowRadius: 18,
+      style: _videoGlassStyle(context),
+      foregroundColor: Colors.white,
     );
   }
 }
@@ -933,7 +917,6 @@ class _VideoGlassPillButton extends StatelessWidget {
     required this.child,
     required this.onTap,
     required this.label,
-    required this.quality,
     required this.inkMode,
     this.height = 34,
   });
@@ -941,7 +924,6 @@ class _VideoGlassPillButton extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap;
   final String label;
-  final GlassQuality quality;
   final bool inkMode;
   final double height;
 
@@ -972,23 +954,30 @@ class _VideoGlassPillButton extends StatelessWidget {
       );
     }
     final reduced = moyueReduceMotionOf(context);
-    return GlassButton.custom(
-      onTap: onTap ?? () {},
-      enabled: onTap != null,
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
       label: label,
-      height: height,
-      shape: LiquidRoundedSuperellipse(borderRadius: height / 2),
-      useOwnLayer: true,
-      quality: quality,
-      platformViewBackdrop: false,
-      settings: _videoGlassSettings(context),
-      interactionScale: reduced ? 1.0 : 1.08,
-      stretch: reduced ? 0.0 : 0.22,
-      glowColor: const Color(0x34FFFFFF),
-      glowRadius: 1.4,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Center(child: child),
+      onTap: onTap,
+      child: prism.ElasticPress(
+        enabled: enabled && !reduced,
+        maxGrowth: 6,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: onTap,
+          child: SizedBox(
+            height: height,
+            child: prism.LiquidGlass(
+              style: _videoGlassStyle(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Center(child: child),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -999,7 +988,6 @@ class _VideoPlayPauseOrb extends StatelessWidget {
     required this.size,
     required this.playing,
     required this.loading,
-    required this.quality,
     required this.inkMode,
     required this.semanticLabel,
     required this.onTap,
@@ -1008,7 +996,6 @@ class _VideoPlayPauseOrb extends StatelessWidget {
   final double size;
   final bool playing;
   final bool loading;
-  final GlassQuality quality;
   final bool inkMode;
   final String semanticLabel;
   final VoidCallback? onTap;
@@ -1087,41 +1074,13 @@ class _VideoPlayPauseOrb extends StatelessWidget {
       );
     }
 
-    final reduced = moyueReduceMotionOf(context);
-    final shape = LiquidRoundedSuperellipse(borderRadius: size / 2);
-    final videoSettings = _videoGlassSettings(context);
-    final useHostLayer =
-        quality == GlassQuality.premium && ui.ImageFilter.isShaderFilterSupported;
-    final button = GlassButton.custom(
-      onTap: onTap ?? () {},
-      enabled: onTap != null,
-      label: semanticLabel,
-      width: size,
-      height: size,
-      shape: shape,
-      useOwnLayer: !useHostLayer,
-      quality: quality,
-      platformViewBackdrop: false,
-      settings: useHostLayer ? null : videoSettings,
-      interactionScale: reduced ? 1.0 : 1.14,
-      stretch: reduced ? 0.0 : 0.36,
-      anchorStretch: true,
-      glowColor: const Color(0x3CFFFFFF),
-      glowRadius: 1.5,
-      glowBlurRadius: 16,
-      child: Center(child: glyph),
-    );
-    if (!useHostLayer) return button;
-    return LiquidGlassLayer(
-      settings: videoSettings,
-      clipExpansion: EdgeInsets.zero,
-      child: LiquidGlassBlendGroup(
-        blend: 0,
-        child: GlassIsolationScope(
-          isolated: false,
-          child: button,
-        ),
-      ),
+    return MoyueGlassIconButton(
+      icon: glyph,
+      onPressed: onTap,
+      size: size,
+      semanticLabel: semanticLabel,
+      style: _videoGlassStyle(context),
+      foregroundColor: Colors.white,
     );
   }
 }
@@ -1146,7 +1105,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
   bool _visible = true;
   bool _sheetOpen = false;
   double? _dragFraction;
-  double? _lastSliderLocalX;
   double _volumeBeforeMute = 100.0;
 
   bool _playing = false;
@@ -1279,9 +1237,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
     required double displayFraction,
     required double thumbRadius,
     required bool fullscreen,
-    required GlassQuality quality,
     required bool inkMode,
-    required bool reduced,
   }) {
     final maxMs = _duration.inMilliseconds.toDouble();
     final canSeek = maxMs > 0;
@@ -1322,81 +1278,37 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isRtl = Directionality.of(context) == TextDirection.rtl;
-        double fractionForLocalX(double localX) {
-          final trackWidth = math.max(1.0, constraints.maxWidth - thumbRadius * 2);
-          final raw = ((localX - thumbRadius) / trackWidth).clamp(0.0, 1.0);
-          return isRtl ? 1.0 - raw : raw;
-        }
-
-        return Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: (e) => _lastSliderLocalX = e.localPosition.dx,
-          onPointerMove: (e) => _lastSliderLocalX = e.localPosition.dx,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapUp: canSeek
-                ? (details) {
-                    final target = fractionForLocalX(details.localPosition.dx);
-                    unawaited(
-                      _player.seek(
-                        Duration(milliseconds: (target * maxMs).round()),
-                      ),
-                    );
-                    _scheduleAutoHide();
-                  }
-                : null,
-            child: GlassSlider(
-              value: displayFraction.clamp(0.0, 1.0),
-              activeColor: Colors.white,
-              inactiveColor: Colors.white.withValues(alpha: 0.28),
-              thumbColor: Colors.white,
-              trackHeight: trackHeight,
-              thumbRadius: thumbRadius,
-              useOwnLayer: true,
-              // Match Settings glass-opacity slider settings & default premium
-              // lens quality so dragging shows the same crisp specular rim.
-              settings: moyueGlassSettings(context),
-              interactionBehavior: reduced
-                  ? GlassInteractionBehavior.none
-                  : GlassInteractionBehavior.full,
-              onChangeStart: canSeek
-                  ? (v) {
-                      _hideTimer?.cancel();
-                      final localX = _lastSliderLocalX;
-                      final initial = localX != null
-                          ? fractionForLocalX(localX)
-                          : v;
-                      setState(() => _dragFraction = initial);
-                    }
-                  : null,
-              onChanged: canSeek
-                  ? (v) => setState(() => _dragFraction = v)
-                  : null,
-              onChangeEnd: canSeek
-                  ? (v) {
-                      _lastSliderLocalX = null;
-                      setState(() => _dragFraction = null);
-                      unawaited(
-                        _player.seek(
-                          Duration(milliseconds: (v * maxMs).round()),
-                        ),
-                      );
-                      _scheduleAutoHide();
-                    }
-                  : null,
-            ),
-          ),
-        );
-      },
+    return MoyueGlassSlider(
+      value: displayFraction.clamp(0.0, 1.0),
+      activeColor: Colors.white,
+      inactiveColor: Colors.white.withValues(alpha: 0.28),
+      thumbColor: Colors.white,
+      trackHeight: trackHeight,
+      thumbRadius: thumbRadius,
+      height: thumbRadius * 2 + 16.0,
+      onChangeStart: canSeek
+          ? (v) {
+              _hideTimer?.cancel();
+              setState(() => _dragFraction = v);
+            }
+          : null,
+      onChanged: canSeek ? (v) => setState(() => _dragFraction = v) : null,
+      onChangeEnd: canSeek
+          ? (v) {
+              setState(() => _dragFraction = null);
+              unawaited(
+                _player.seek(
+                  Duration(milliseconds: (v * maxMs).round()),
+                ),
+              );
+              _scheduleAutoHide();
+            }
+          : null,
     );
   }
 
   Widget _buildBottomDock({
     required bool fullscreen,
-    required GlassQuality quality,
     required bool inkMode,
     required bool reduced,
     required Duration fadeDuration,
@@ -1423,8 +1335,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
     );
     final totalStyle = timeStyle?.copyWith(color: totalColor);
     final dockRadius = inkMode ? 4.0 : (fullscreen ? 24.0 : 20.0);
-    // GlassSlider positions its thumb assuming total height == thumbRadius * 2 + 16.
-    // Matching that exact height keeps the thumb and track on the exact same line.
     final thumbRadius = fullscreen ? 13.0 : 10.0;
     final sliderHeight = thumbRadius * 2 + 16.0;
 
@@ -1440,9 +1350,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
                     displayFraction: displayFraction,
                     thumbRadius: thumbRadius,
                     fullscreen: true,
-                    quality: quality,
                     inkMode: inkMode,
-                    reduced: reduced,
                   ),
                 ),
                 Row(
@@ -1472,9 +1380,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
                       displayFraction: displayFraction,
                       thumbRadius: thumbRadius,
                       fullscreen: false,
-                      quality: quality,
                       inkMode: inkMode,
-                      reduced: reduced,
                     ),
                   ),
                 ),
@@ -1500,9 +1406,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
 
     final hiddenOffset = reduced ? Offset.zero : const Offset(0, 0.25);
 
-    // Sibling GlassContainer behind GlassSlider: GlassContainer dissolves
-    // through MoyueFloatingGlassMotion (shader visibility, zero OpacityLayer
-    // so Impeller never flashes black), while foreground content fades in sync.
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -1512,13 +1415,9 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
             hiddenOffset: hiddenOffset,
             duration: fadeDuration,
             child: IgnorePointer(
-              child: GlassContainer(
-                useOwnLayer: true,
-                quality: quality,
-                platformViewBackdrop: false,
-                settings: _videoGlassSettings(context),
-                shape: LiquidRoundedSuperellipse(borderRadius: dockRadius),
-                padding: EdgeInsets.zero,
+              child: prism.LiquidGlass(
+                style: _videoGlassStyle(context),
+                borderRadius: BorderRadius.circular(dockRadius),
                 child: const SizedBox.expand(),
               ),
             ),
@@ -1545,7 +1444,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
   @override
   Widget build(BuildContext context) {
     final fullscreen = widget.state.isFullscreen();
-    final quality = fullscreen ? GlassQuality.premium : GlassQuality.standard;
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
     final l10n = context.l10n;
@@ -1570,7 +1468,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
               : l10n.enterFullscreen,
           size: topBtnSize,
           iconSize: fullscreen ? 21 : 17,
-          quality: quality,
           inkMode: inkMode,
           onPressed: () {
             if (fullscreen) {
@@ -1590,7 +1487,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
                     title: widget.title,
                     height: topBtnSize,
                     maxWidth: math.min(240.0, constraints.maxWidth),
-                    quality: quality,
                     inkMode: inkMode,
                   ),
                 ),
@@ -1601,7 +1497,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
           const Spacer(),
         _VideoGlassPillButton(
           height: topBtnSize,
-          quality: quality,
           inkMode: inkMode,
           label: l10n.playbackSpeed,
           onTap: _openSpeedMenu,
@@ -1621,7 +1516,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
           semanticLabel: muted ? l10n.unmuteAudio : l10n.muteAudio,
           size: topBtnSize,
           iconSize: fullscreen ? 20 : 17,
-          quality: quality,
           inkMode: inkMode,
           onPressed: _toggleMute,
         ),
@@ -1637,7 +1531,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
             semanticLabel: l10n.rewind10s,
             size: 50,
             iconSize: 26,
-            quality: quality,
             inkMode: inkMode,
             onPressed: () => _seekRelative(const Duration(seconds: -10)),
           ),
@@ -1647,7 +1540,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
           size: fullscreen ? 68 : 54,
           playing: _playing,
           loading: _buffering,
-          quality: quality,
           inkMode: inkMode,
           semanticLabel: _playing ? l10n.pauseMedia : l10n.playVideo,
           onTap: () {
@@ -1662,7 +1554,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
             semanticLabel: l10n.forward10s,
             size: 50,
             iconSize: 26,
-            quality: quality,
             inkMode: inkMode,
             onPressed: () => _seekRelative(const Duration(seconds: 10)),
           ),
@@ -1672,7 +1563,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
 
     final bottomDock = _buildBottomDock(
       fullscreen: fullscreen,
-      quality: quality,
       inkMode: inkMode,
       reduced: reduced,
       fadeDuration: fadeDuration,
@@ -1745,7 +1635,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
                 size: fullscreen ? 64 : 52,
                 playing: _playing,
                 loading: true,
-                quality: quality,
                 inkMode: inkMode,
                 semanticLabel: l10n.audioBuffering,
                 onTap: null,
@@ -1797,7 +1686,6 @@ class _AudioCardState extends State<_AudioCard> {
   static const double _cardHeight = 108;
 
   double? _dragMs;
-  double? _lastSliderLocalX;
   bool _buttonPressed = false;
   bool _playing = false;
   bool _buffering = false;
@@ -2311,7 +2199,6 @@ class _AudioCardState extends State<_AudioCard> {
     required bool dark,
   }) {
     final colors = Theme.of(context).colorScheme;
-    final reduced = moyueReduceMotionOf(context);
     const thumbRadius = 10.0;
     const sliderHeight = thumbRadius * 2 + 16.0;
 
@@ -2357,78 +2244,32 @@ class _AudioCardState extends State<_AudioCard> {
 
     return SizedBox(
       height: sliderHeight,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isRtl = Directionality.of(context) == TextDirection.rtl;
-          double fractionForLocalX(double localX) {
-            final trackWidth = math.max(
-              1.0,
-              constraints.maxWidth - thumbRadius * 2,
-            );
-            final raw = ((localX - thumbRadius) / trackWidth).clamp(0.0, 1.0);
-            return isRtl ? 1.0 - raw : raw;
-          }
-
-          return Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (e) => _lastSliderLocalX = e.localPosition.dx,
-            onPointerMove: (e) => _lastSliderLocalX = e.localPosition.dx,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapUp: canSeek
-                  ? (details) {
-                      final target = fractionForLocalX(
-                        details.localPosition.dx,
-                      );
-                      setState(() => _dragMs = null);
-                      unawaited(
-                        widget.player?.seek(
-                          Duration(milliseconds: (target * maxMs).round()),
-                        ),
-                      );
-                    }
-                  : null,
-              child: GlassSlider(
-                value: playedRatio.clamp(0.0, 1.0),
-                activeColor: colors.onSurface,
-                inactiveColor: colors.onSurface.withValues(
-                  alpha: dark ? 0.16 : 0.12,
-                ),
-                thumbColor: Colors.white,
-                trackHeight: 5,
-                thumbRadius: thumbRadius,
-                useOwnLayer: true,
-                settings: moyueGlassSettings(context),
-                interactionBehavior: reduced
-                    ? GlassInteractionBehavior.none
-                    : GlassInteractionBehavior.full,
-                onChangeStart: canSeek
-                    ? (v) {
-                        final localX = _lastSliderLocalX;
-                        final initial = localX != null
-                            ? fractionForLocalX(localX)
-                            : v;
-                        setState(() => _dragMs = initial * maxMs);
-                      }
-                    : null,
-                onChanged: canSeek
-                    ? (v) => setState(() => _dragMs = v * maxMs)
-                    : null,
-                onChangeEnd: canSeek
-                    ? (v) {
-                        _lastSliderLocalX = null;
-                        setState(() => _dragMs = null);
-                        unawaited(
-                          widget.player?.seek(
-                            Duration(milliseconds: (v * maxMs).round()),
-                          ),
-                        );
-                      }
-                    : null,
-              ),
-            ),
-          );
-        },
+      child: MoyueGlassSlider(
+        value: playedRatio.clamp(0.0, 1.0),
+        activeColor: colors.onSurface,
+        inactiveColor: colors.onSurface.withValues(
+          alpha: dark ? 0.16 : 0.12,
+        ),
+        thumbColor: Colors.white,
+        trackHeight: 5,
+        thumbRadius: thumbRadius,
+        height: sliderHeight,
+        onChangeStart: canSeek
+            ? (v) => setState(() => _dragMs = v * maxMs)
+            : null,
+        onChanged: canSeek
+            ? (v) => setState(() => _dragMs = v * maxMs)
+            : null,
+        onChangeEnd: canSeek
+            ? (v) {
+                setState(() => _dragMs = null);
+                unawaited(
+                  widget.player?.seek(
+                    Duration(milliseconds: (v * maxMs).round()),
+                  ),
+                );
+              }
+            : null,
       ),
     );
   }
