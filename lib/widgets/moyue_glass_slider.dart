@@ -69,6 +69,8 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
 
   bool _dragging = false;
   double? _lastDragValue;
+  bool _isRtl = false;
+  bool _reduceMotion = false;
 
   bool get _enabled => widget.onChanged != null;
   double get _span => widget.max - widget.min;
@@ -78,7 +80,15 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
       : ((_effectiveValue - widget.min) / _span).clamp(0.0, 1.0);
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isRtl = Directionality.of(context) == TextDirection.rtl;
+    _reduceMotion = moyueReduceMotionOf(context);
+  }
+
+  @override
   void dispose() {
+    _dragging = false;
     _lift.dispose();
     _liftController.dispose();
     super.dispose();
@@ -96,33 +106,36 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
   double _normalizedFromDx(double dx, double width, double inset) {
     final trackSpan = math.max(1.0, width - inset * 2);
     final raw = (dx - inset) / trackSpan;
-    return Directionality.of(context) == TextDirection.rtl ? 1.0 - raw : raw;
+    return _isRtl ? 1.0 - raw : raw;
   }
 
   void _beginInteraction(double localDx, double width, double inset) {
-    if (!_enabled) return;
+    if (!mounted || !_enabled) return;
+    final next = _snap(_normalizedFromDx(localDx, width, inset));
+    if (_dragging) {
+      _updateInteraction(localDx, width, inset);
+      return;
+    }
     _dragging = true;
-    final reduced = moyueReduceMotionOf(context);
-    if (reduced) {
+    if (_reduceMotion) {
       _liftController.value = 1.0;
     } else {
       _liftController.forward();
     }
-    final next = _snap(_normalizedFromDx(localDx, width, inset));
     setState(() => _lastDragValue = next);
     widget.onChangeStart?.call(next);
-    if (next != widget.value) {
+    if (mounted && next != widget.value) {
       widget.onChanged?.call(next);
     }
   }
 
   void _updateInteraction(double localDx, double width, double inset) {
-    if (!_enabled) return;
+    if (!mounted || !_enabled) return;
     final next = _snap(_normalizedFromDx(localDx, width, inset));
     if (next != _lastDragValue) {
       setState(() => _lastDragValue = next);
     }
-    if (next != widget.value) {
+    if (mounted && next != widget.value) {
       widget.onChanged?.call(next);
     }
   }
@@ -130,8 +143,10 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
   void _endInteraction() {
     if (!_dragging) return;
     _dragging = false;
-    final reduced = moyueReduceMotionOf(context);
-    if (reduced) {
+    // GestureRecognizer.dispose() may invoke onHorizontalDragCancel while this
+    // widget is deactivating/disposing; never touch context or setState then.
+    if (!mounted) return;
+    if (_reduceMotion) {
       _liftController.value = 0.0;
     } else {
       _liftController.reverse();
@@ -142,12 +157,14 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
   }
 
   void _stepBy(int delta) {
-    if (!_enabled) return;
+    if (!mounted || !_enabled) return;
     final step = 1.0 / (widget.divisions ?? 10);
     final next = _snap(_normalized + step * delta);
     if (next != widget.value) {
       widget.onChanged?.call(next);
-      widget.onChangeEnd?.call(next);
+      if (mounted) {
+        widget.onChangeEnd?.call(next);
+      }
     }
   }
 
@@ -200,22 +217,30 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
                 behavior: HitTestBehavior.opaque,
                 excludeFromSemantics: true,
                 dragStartBehavior: DragStartBehavior.down,
-                onTapDown: _enabled
-                    ? (d) =>
-                          _beginInteraction(d.localPosition.dx, totalWidth, thumbInset)
+                onHorizontalDragDown: _enabled
+                    ? (d) => _beginInteraction(
+                        d.localPosition.dx,
+                        totalWidth,
+                        thumbInset,
+                      )
                     : null,
-                onTapUp: _enabled ? (_) => _endInteraction() : null,
-                onTapCancel: _enabled ? _endInteraction : null,
                 onHorizontalDragStart: _enabled
-                    ? (d) =>
-                          _beginInteraction(d.localPosition.dx, totalWidth, thumbInset)
+                    ? (d) => _beginInteraction(
+                        d.localPosition.dx,
+                        totalWidth,
+                        thumbInset,
+                      )
                     : null,
                 onHorizontalDragUpdate: _enabled
-                    ? (d) =>
-                          _updateInteraction(d.localPosition.dx, totalWidth, thumbInset)
+                    ? (d) => _updateInteraction(
+                        d.localPosition.dx,
+                        totalWidth,
+                        thumbInset,
+                      )
                     : null,
                 onHorizontalDragEnd: _enabled ? (_) => _endInteraction() : null,
                 onHorizontalDragCancel: _enabled ? _endInteraction : null,
+                onTapUp: _enabled ? (_) => _endInteraction() : null,
                 child: AnimatedBuilder(
                   animation: _lift,
                   builder: (context, _) {

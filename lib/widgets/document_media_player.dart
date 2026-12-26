@@ -1303,13 +1303,20 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
       height: thumbRadius * 2 + 16.0,
       onChangeStart: canSeek
           ? (v) {
+              if (!mounted) return;
               _hideTimer?.cancel();
               setState(() => _dragFraction = v);
             }
           : null,
-      onChanged: canSeek ? (v) => setState(() => _dragFraction = v) : null,
+      onChanged: canSeek
+          ? (v) {
+              if (!mounted) return;
+              setState(() => _dragFraction = v);
+            }
+          : null,
       onChangeEnd: canSeek
           ? (v) {
+              if (!mounted) return;
               setState(() => _dragFraction = null);
               unawaited(
                 _player.seek(
@@ -1467,7 +1474,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
 
   @override
   Widget build(BuildContext context) {
-    final fullscreen = widget.state.isFullscreen();
+    final fullscreen = isFullscreen(context);
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
     final l10n = context.l10n;
@@ -1495,9 +1502,9 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
           inkMode: inkMode,
           onPressed: () {
             if (fullscreen) {
-              unawaited(widget.state.exitFullscreen());
+              unawaited(exitFullscreen(context));
             } else {
-              unawaited(widget.state.enterFullscreen());
+              unawaited(enterFullscreen(context));
             }
           },
         ),
@@ -2279,13 +2286,20 @@ class _AudioCardState extends State<_AudioCard> {
         thumbRadius: thumbRadius,
         height: sliderHeight,
         onChangeStart: canSeek
-            ? (v) => setState(() => _dragMs = v * maxMs)
+            ? (v) {
+                if (!mounted) return;
+                setState(() => _dragMs = v * maxMs);
+              }
             : null,
         onChanged: canSeek
-            ? (v) => setState(() => _dragMs = v * maxMs)
+            ? (v) {
+                if (!mounted) return;
+                setState(() => _dragMs = v * maxMs);
+              }
             : null,
         onChangeEnd: canSeek
             ? (v) {
+                if (!mounted) return;
                 setState(() => _dragMs = null);
                 unawaited(
                   widget.player?.seek(

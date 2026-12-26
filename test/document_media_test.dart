@@ -4,11 +4,13 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/features/reader/shared/document_media_bindings.dart';
 import 'package:moyue_application/features/reader/document/native_html_view.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/package_archive_codec.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
+import 'package:moyue_application/widgets/moyue_glass_slider.dart';
 import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:moyue_application/widgets/document_media_player.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
@@ -256,4 +258,74 @@ void main() {
       expect(find.byType(MissingResourcePlaceholder), findsOneWidget);
     },
   );
+
+  testWidgets('MoyueGlassSlider 连续拖动仅触发一次起止回调，且拖动中卸载不报已停用祖先异常', (
+    tester,
+  ) async {
+    var value = 0.2;
+    var starts = 0;
+    var ends = 0;
+    var mounted = true;
+    late StateSetter rebuildHost;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MoyuePrismHost(inkMode: false, child: child!),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setHostState) {
+              rebuildHost = setHostState;
+              if (!mounted) return const SizedBox.shrink();
+              return Center(
+                child: SizedBox(
+                  width: 300,
+                  child: MoyueGlassSlider(
+                    value: value,
+                    onChangeStart: (_) => starts++,
+                    onChanged: (v) => setHostState(() => value = v),
+                    onChangeEnd: (v) {
+                      ends++;
+                      setHostState(() => value = v);
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final rect = tester.getRect(find.byType(MoyueGlassSlider));
+    final drag = await tester.startGesture(
+      Offset(rect.left + 40, rect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await drag.moveTo(Offset(rect.left + 140, rect.center.dy));
+    await tester.pump(const Duration(milliseconds: 50));
+    await drag.moveTo(Offset(rect.left + 220, rect.center.dy));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(starts, 1);
+    expect(ends, 0);
+    expect(value, greaterThan(0.5));
+
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(starts, 1);
+    expect(ends, 1);
+
+    // 拖动中途滑块被卸载（如播放器退出全屏或切小窗），GestureRecognizer 取消回调不能访问已停用祖先
+    final unmountDrag = await tester.startGesture(
+      Offset(rect.left + 100, rect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 32));
+    await unmountDrag.moveTo(Offset(rect.left + 180, rect.center.dy));
+    await tester.pump(const Duration(milliseconds: 32));
+    rebuildHost(() => mounted = false);
+    await tester.pumpAndSettle();
+    await unmountDrag.up();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }
