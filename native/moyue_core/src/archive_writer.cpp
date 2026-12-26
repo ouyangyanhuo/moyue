@@ -1,13 +1,12 @@
 #include "moyue_core.h"
+#include "parallel_entries.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <memory>
 #include <new>
-#include <thread>
 #include <vector>
 #include <zlib.h>
 
@@ -514,70 +513,6 @@ namespace
         /* 同时受硬件、任务数量和四线程上限约束，至少保留调用线程。 */
         return std::max(1u, std::min({requested, 4u, count, std::thread::hardware_concurrency()}));
     }
-
-    /**
-     * @brief 并行压缩一批连续条目，所有线程结束后由调用线程按序写出。
-     * @param batch   本批首个条目的地址。
-     * @param count   批次条目数。
-     * @param threads 包含调用线程在内的线程上限。
-     * @return 全部完成返回 MOYUE_OK，失败返回工作线程报告的错误码。
-     */
-    int parallel(Entry* batch, size_t count, unsigned threads)
-    {
-        std::atomic<size_t> next{0};      // 下一个待领取的条目索引
-        std::atomic<int> error{MOYUE_OK}; // 线程间共享的错误码
-
-        /**
-         * @brief 领取尚未处理的条目，每个结果区只由领取该条目的线程写入。
-         */
-        auto worker = [&]
-        {
-            /* 任一线程报告错误后，其他线程停止领取新任务。 */
-            while (!error.load())
-            {
-                const auto i = next.fetch_add(1, std::memory_order_relaxed);
-
-                /* 索引达到条目数时，本批任务已全部分配。 */
-                if (i >= count)
-                {
-                    return;
-                }
-
-                /* 编码失败时发布错误码，让其他线程结束循环。 */
-                if (int status = encode(batch[i], nullptr))
-                {
-                    error = status;
-                }
-            }
-        };
-        std::thread workers[3];
-
-        /* 启动线程可能失败。保留已启动的线程，统一在后面等待其退出。 */
-        try
-        {
-            /* 调用线程也执行 worker，因此最多再启动三个工作线程。 */
-            for (unsigned i = 1; i < threads && i < count; ++i)
-            {
-                workers[i - 1] = std::thread(worker);
-            }
-        }
-        catch (const std::exception&)
-        {
-            error = MOYUE_IO_ERROR;
-        }
-        worker();
-
-        /* 等待实际启动的线程，确保读取结果或释放批次前不再有并发写入。 */
-        for (auto& t : workers)
-        {
-            /* 线程数不足四个或启动失败时，部分槽位为空。 */
-            if (t.joinable())
-            {
-                t.join();
-            }
-        }
-        return error.load();
-    }
 } // 匿名命名空间结束
 
 /* 一次 ZIP 导出的完整状态，包含输出目标和按写入顺序登记的条目。 */
@@ -683,8 +618,13 @@ struct MoyueWriter
             /* 至少两个条目才可并行。自动调度时跳过过小的批次。 */
             if (end - i >= 2 && (requested || !tiny))
             {
+                /** @brief 按批内索引压缩，各条目的输出独立于工作线程编号。 */
+                auto compress = [&](size_t index, unsigned)
+                {
+                    return encode(entries[i + index], nullptr);
+                };
                 /* 整个批次成功后才按登记顺序写入 ZIP。 */
-                if (int error = parallel(entries.data() + i, end - i, threads))
+                if (int error = parallelEntries(end - i, threads, compress))
                 {
                     return error;
                 }
