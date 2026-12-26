@@ -113,6 +113,7 @@ void main() {
     final body = find.byType(TextField).last;
     final surface = find.byKey(const ValueKey('editor-writing-surface'));
     final dock = find.byKey(const ValueKey('keyboard-format-dock'));
+    final formatBar = find.byKey(const ValueKey('editor-glass-format-bar'));
     final originalBounds = tester.getRect(surface);
 
     // 标题框回车（next）直接跳到正文聚焦
@@ -133,12 +134,17 @@ void main() {
       expect(tester.getRect(surface), originalBounds);
       expect(dock, findsOneWidget);
       expect(tester.getBottomLeft(dock).dy, closeTo(932 - (step + 10), 0.5));
+      expect(
+        tester.getBottomLeft(formatBar).dy,
+        closeTo(932 - (step + 10), 0.5),
+      );
     }
 
     await emit('settled', 300);
     await tester.pump();
     expect(dock, findsOneWidget);
     expect(tester.getBottomLeft(dock).dy, closeTo(622, 0.5));
+    expect(tester.getBottomLeft(formatBar).dy, closeTo(622, 0.5));
     expect(tester.getRect(surface), originalBounds);
     // TextField 自身不再叠加键盘高度的 contentPadding 裁剪遮罩
     expect(
@@ -157,6 +163,7 @@ void main() {
     await tester.pump();
     expect(dock, findsOneWidget);
     expect(tester.getBottomLeft(dock).dy, closeTo(932 - 130, 0.5));
+    expect(tester.getBottomLeft(formatBar).dy, closeTo(932 - 130, 0.5));
     await emit('settled', 0);
     await tester.pump();
     expect(dock, findsNothing);

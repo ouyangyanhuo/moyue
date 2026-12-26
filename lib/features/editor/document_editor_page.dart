@@ -2201,6 +2201,7 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
               const {MdStyle.list, MdStyle.ordered, MdStyle.task}.contains,
             );
         return Center(
+          heightFactor: 1.0,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: Column(
