@@ -7,7 +7,8 @@ import 'package:archive/archive.dart';
 import 'package:charset/charset.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:moyue_application/widgets/moyue_glass_slider.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
@@ -839,7 +840,7 @@ void main() {
       expect(
         find.descendant(
           of: switcherFinder,
-          matching: find.byType(GlassSegmentedControl),
+          matching: find.byType(prism.SegmentedControl<int>),
         ),
         findsOneWidget,
       );
@@ -2166,10 +2167,10 @@ void main() {
       );
       expect(
         tester
-            .widget<GlassSlider>(
+            .widget<MoyueGlassSlider>(
               find.descendant(
                 of: find.byKey(const ValueKey('book-progress-slider')),
-                matching: find.byType(GlassSlider),
+                matching: find.byType(MoyueGlassSlider),
               ),
             )
             .activeColor,
@@ -2263,38 +2264,31 @@ void main() {
         inkMode: inkMode,
       );
 
-      // 普通模式：工具栏进度条使用与设置页玻璃透度同款配置的 GlassSlider
+      // 普通模式：工具栏进度条使用与设置页玻璃透度同款配置的 MoyueGlassSlider
       await tester.pumpWidget(buildApp());
       await tester.pumpAndSettle();
       final glassSliderFinder = find.descendant(
         of: find.byKey(const ValueKey('book-progress-slider')),
-        matching: find.byType(GlassSlider),
+        matching: find.byType(MoyueGlassSlider),
       );
       expect(glassSliderFinder, findsOneWidget);
-      final glassSlider = tester.widget<GlassSlider>(glassSliderFinder);
+      final glassSlider = tester.widget<MoyueGlassSlider>(glassSliderFinder);
       expect(glassSlider.trackHeight, 6);
       expect(glassSlider.thumbRadius, 14);
-      expect(glassSlider.useOwnLayer, isTrue);
-      expect(glassSlider.settings, isNotNull);
-      expect(glassSlider.quality, isNull);
-      // GlassSlider 不能位于 GlassContainer 子树内部，否则会被 avoidsRefraction 降级失去高光反射
+      // 进度条不能包裹在 prism.LiquidGlass 内部（外层底板作为兄弟节点绘制）
       expect(
         find.ancestor(
           of: glassSliderFinder,
-          matching: find.byType(GlassContainer),
+          matching: find.byType(prism.LiquidGlass),
         ),
         findsNothing,
       );
-      final inheritedGlass = tester
-          .element(glassSliderFinder)
-          .dependOnInheritedWidgetOfExactType<InheritedLiquidGlass>();
-      expect(inheritedGlass?.avoidsRefraction ?? false, isFalse);
 
-      // 墨水模式：工具栏进度条回退为平面 Material Slider，不渲染 GlassSlider
+      // 墨水模式：工具栏进度条回退为平面 Material Slider，不渲染 MoyueGlassSlider
       display.setMode(ReadingDisplayMode.ink);
       await tester.pumpWidget(buildApp(inkMode: true));
       await tester.pumpAndSettle();
-      expect(find.byType(GlassSlider), findsNothing);
+      expect(find.byType(MoyueGlassSlider), findsNothing);
       expect(
         find.byKey(const ValueKey('book-progress-slider')),
         findsOneWidget,

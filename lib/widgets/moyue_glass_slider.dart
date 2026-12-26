@@ -72,9 +72,10 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
 
   bool get _enabled => widget.onChanged != null;
   double get _span => widget.max - widget.min;
+  double get _effectiveValue => _dragging ? (_lastDragValue ?? widget.value) : widget.value;
   double get _normalized => _span <= 0
       ? 0.0
-      : ((widget.value - widget.min) / _span).clamp(0.0, 1.0);
+      : ((_effectiveValue - widget.min) / _span).clamp(0.0, 1.0);
 
   @override
   void dispose() {
@@ -108,7 +109,7 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
       _liftController.forward();
     }
     final next = _snap(_normalizedFromDx(localDx, width, inset));
-    _lastDragValue = next;
+    setState(() => _lastDragValue = next);
     widget.onChangeStart?.call(next);
     if (next != widget.value) {
       widget.onChanged?.call(next);
@@ -118,7 +119,9 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
   void _updateInteraction(double localDx, double width, double inset) {
     if (!_enabled) return;
     final next = _snap(_normalizedFromDx(localDx, width, inset));
-    _lastDragValue = next;
+    if (next != _lastDragValue) {
+      setState(() => _lastDragValue = next);
+    }
     if (next != widget.value) {
       widget.onChanged?.call(next);
     }
@@ -134,7 +137,7 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
       _liftController.reverse();
     }
     final endVal = _lastDragValue ?? widget.value;
-    _lastDragValue = null;
+    setState(() => _lastDragValue = null);
     widget.onChangeEnd?.call(endVal);
   }
 

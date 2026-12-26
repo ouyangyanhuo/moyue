@@ -3,12 +3,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/widgets/moyue_switch.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -1252,35 +1252,22 @@ class _SegmentedPill extends StatelessWidget {
         slotWidth * count + itemGap * math.max(0, count - 1);
 
     if (!inkMode && count >= 2 && count <= 6) {
-      final isDark = theme.brightness == Brightness.dark;
+      final targetHeight = math.max(36.0, height);
       final glassTotalWidth = slotWidth * count + outerPadding * 2;
       return SizedBox(
         width: glassTotalWidth,
-        child: GlassSegmentedControl(
-          segments: [for (final label in items) GlassSegment(label: label)],
-          selectedIndex: selectedIndex.clamp(0, count - 1),
-          onSegmentSelected: onSelected,
-          height: math.max(36.0, height),
-          borderRadius: 9999.0,
-          padding: EdgeInsets.all(outerPadding),
-          selectedTextStyle: baseStyle.copyWith(
-            fontWeight: FontWeight.w600,
-            color: colors.onSurface,
+        height: targetHeight,
+        child: FittedBox(
+          fit: BoxFit.fitHeight,
+          child: SizedBox(
+            width: glassTotalWidth * (44.0 / targetHeight),
+            height: 44.0,
+            child: prism.SegmentedControl<int>(
+              segments: [for (var i = 0; i < count; i++) (i, items[i])],
+              value: selectedIndex.clamp(0, count - 1),
+              onChanged: onSelected,
+            ),
           ),
-          unselectedTextStyle: baseStyle.copyWith(
-            fontWeight: FontWeight.w500,
-            color: colors.onSurfaceVariant,
-          ),
-          backgroundColor: colors.onSurface.withValues(
-            alpha: isDark ? 0.12 : 0.065,
-          ),
-          indicatorColor: isDark ? colors.surfaceContainerHigh : colors.surface,
-          useOwnLayer: true,
-          quality: GlassQuality.premium,
-          settings: moyueGlassSettings(context),
-          interactionBehavior: reduced
-              ? GlassInteractionBehavior.none
-              : GlassInteractionBehavior.full,
         ),
       );
     }
@@ -1437,28 +1424,39 @@ class _StepButton extends StatelessWidget {
     }
     final reduced = moyueReduceMotionOf(context);
     final enabled = onPressed != null;
-    final glassSettings = moyueGlassSettings(
-      context,
-    ).copyWith(shadowElevation: 0, shadow: const []);
-    return GlassButton.custom(
-      onTap: onPressed ?? () {},
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    return Semantics(
+      button: true,
       enabled: enabled,
       label: label,
-      width: 48,
-      height: 34,
-      shape: const LiquidRoundedSuperellipse(borderRadius: 17),
-      useOwnLayer: true,
-      quality: GlassQuality.premium,
-      settings: glassSettings,
-      interactionScale: reduced ? 1.0 : 1.08,
-      stretch: reduced ? 0.0 : 0.42,
-      child: Text(
-        label,
-        style: theme.textTheme.labelLarge?.copyWith(
-          fontWeight: FontWeight.w600,
-          color: enabled
-              ? colors.onSurface
-              : colors.onSurface.withValues(alpha: 0.34),
+      onTap: onPressed,
+      child: prism.ElasticPress(
+        enabled: enabled && !reduced,
+        maxGrowth: 6,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: onPressed,
+          child: SizedBox(
+            width: 48,
+            height: 34,
+            child: prism.LiquidGlass(
+              style: moyuePrismRegularStyle(context),
+              borderRadius: BorderRadius.circular(17),
+              shadows: moyueGlassShadow(opacity),
+              child: Center(
+                child: Text(
+                  label,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: enabled
+                        ? colors.onSurface
+                        : colors.onSurface.withValues(alpha: 0.34),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

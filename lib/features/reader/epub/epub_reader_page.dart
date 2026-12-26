@@ -8,9 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/widgets/moyue_glass_slider.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
@@ -283,7 +284,6 @@ class _EpubReaderPageState extends State<EpubReaderPage>
 
   // Progress slider live scrubbing + undo-jump anchor
   double? _sliderPreviewFraction;
-  double? _lastGlassSliderLocalX;
   double _lastScrubFraction = 0.0;
   int _scrubMotionDirection = 0;
   bool _scrubMotionVertical = false;
@@ -3057,105 +3057,30 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 2,
                                         ),
-                                        child: LayoutBuilder(
-                                          builder: (context, constraints) {
-                                            double fractionForLocalX(
-                                              double localX,
-                                            ) {
-                                              final trackWidth = math.max(
-                                                1.0,
-                                                constraints.maxWidth -
-                                                    thumbRadius * 2,
-                                              );
-                                              final isRtl =
-                                                  Directionality.of(context) ==
-                                                  TextDirection.rtl;
-                                              final raw =
-                                                  ((localX - thumbRadius) /
-                                                          trackWidth)
-                                                      .clamp(0.0, 1.0);
-                                              return isRtl ? 1.0 - raw : raw;
-                                            }
-
-                                            return Listener(
-                                              behavior: HitTestBehavior.opaque,
-                                              onPointerDown: (e) =>
-                                                  _lastGlassSliderLocalX =
-                                                      e.localPosition.dx,
-                                              onPointerMove: (e) =>
-                                                  _lastGlassSliderLocalX =
-                                                      e.localPosition.dx,
-                                              child: GestureDetector(
-                                                key: const ValueKey(
-                                                  'book-progress-slider',
-                                                ),
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTapUp: (details) {
-                                                  final target =
-                                                      fractionForLocalX(
-                                                        details
-                                                            .localPosition
-                                                            .dx,
-                                                      );
-                                                  _onSliderChangeStart(
-                                                    displayFraction,
-                                                    fromTap: true,
-                                                  );
-                                                  _onSliderChanged(target);
-                                                  _onSliderChangeEnd(target);
-                                                },
-                                                child: GlassSlider(
-                                                  value: displayFraction,
-                                                  label: zh
-                                                      ? '阅读进度'
-                                                      : 'Reading progress',
-                                                  semanticFormatterCallback:
-                                                      (v) =>
-                                                          '${(v * 100).toStringAsFixed(1)}%',
-                                                  activeColor:
-                                                      sliderActiveColor,
-                                                  inactiveColor:
-                                                      sliderInactiveColor,
-                                                  thumbColor: Colors.white,
-                                                  trackHeight: 6,
-                                                  thumbRadius: thumbRadius,
-                                                  useOwnLayer: true,
-                                                  settings: moyueGlassSettings(
-                                                    context,
-                                                  ),
-                                                  interactionBehavior: reduced
-                                                      ? GlassInteractionBehavior
-                                                            .none
-                                                      : GlassInteractionBehavior
-                                                            .full,
-                                                  onChangeStart: (v) {
-                                                    _onSliderChangeStart(v);
-                                                    final localX =
-                                                        _lastGlassSliderLocalX;
-                                                    if (localX != null) {
-                                                      final initialTarget =
-                                                          fractionForLocalX(
-                                                            localX,
-                                                          );
-                                                      _onSliderChanged(
-                                                        initialTarget,
-                                                      );
-                                                      // Sync GlassSlider's value once on drag start for
-                                                      // single-step drags where onUpdate hasn't fired yet.
-                                                      _toolbarProgress.value++;
-                                                    }
-                                                  },
-                                                  onChanged: _onSliderChanged,
-                                                  onChangeEnd: (v) {
-                                                    _lastGlassSliderLocalX =
-                                                        null;
-                                                    _onSliderChangeEnd(v);
-                                                  },
-                                                ),
-                                              ),
-                                            );
-                                          },
+                                        child: SizedBox(
+                                          key: const ValueKey(
+                                            'book-progress-slider',
+                                          ),
+                                          child: MoyueGlassSlider(
+                                            value: displayFraction,
+                                            label: zh
+                                                ? '阅读进度'
+                                                : 'Reading progress',
+                                            semanticFormatterCallback: (v) =>
+                                                '${(v * 100).toStringAsFixed(1)}%',
+                                            activeColor: sliderActiveColor,
+                                            inactiveColor: sliderInactiveColor,
+                                            thumbColor: Colors.white,
+                                            trackHeight: 6,
+                                            thumbRadius: thumbRadius,
+                                            onChangeStart: (v) {
+                                              _onSliderChangeStart(v);
+                                              _onSliderChanged(v);
+                                              _toolbarProgress.value++;
+                                            },
+                                            onChanged: _onSliderChanged,
+                                            onChangeEnd: _onSliderChangeEnd,
+                                          ),
                                         ),
                                       );
                                     },
@@ -3271,13 +3196,14 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     final body = ValueListenableBuilder<bool>(
       valueListenable: _chromeBackdrop,
       child: readerBackdrop,
-      builder: (context, backdropActive, backdrop) =>
-          GlassBackdropGroup.hoisted(
-            key: const ValueKey('book-chrome-backdrop-group'),
-            enabled: !inkMode && (_chromeVisible || backdropActive),
-            backdrop: backdrop!,
-            overlay: chromeOverlay,
-          ),
+      builder: (context, backdropActive, backdrop) => Stack(
+        key: const ValueKey('book-chrome-backdrop-group'),
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(child: backdrop!),
+          chromeOverlay,
+        ],
+      ),
     );
 
     return Scaffold(
@@ -3645,25 +3571,16 @@ class _EpubFloatingSurface extends StatelessWidget {
         child: child,
       );
     }
-    // Render the glass plate as a sibling behind [child] instead of wrapping
-    // [child] inside GlassContainer: GlassContainer sets
-    // InheritedLiquidGlass.avoidsRefraction = true on its entire subtree, which
-    // degrades interactive descendants like GlassSlider to a flat vibrancy fill
-    // without specular refraction and clips the 1.55x lifted jelly thumb.
-    final surfaceSettings = moyueGlassSettings(
-      context,
-    ).copyWith(shadowElevation: 0, shadow: const []);
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
           child: IgnorePointer(
-            child: GlassContainer(
-              useOwnLayer: true,
-              quality: GlassQuality.premium,
-              settings: surfaceSettings,
-              shape: LiquidRoundedSuperellipse(borderRadius: borderRadius),
-              padding: EdgeInsets.zero,
+            child: prism.LiquidGlass(
+              style: moyuePrismRegularStyle(context),
+              borderRadius: BorderRadius.circular(borderRadius),
+              shadows: moyueGlassShadow(opacity),
               child: const SizedBox.expand(),
             ),
           ),
