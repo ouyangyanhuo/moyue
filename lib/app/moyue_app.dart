@@ -649,22 +649,25 @@ class _MoyueShellState extends State<MoyueShell> {
               right: 0,
               bottom: 0,
               height: 132 + safePadding.bottom,
-              child: const _MoyueDockEdgeFade(),
+              child: const RepaintBoundary(child: _MoyueDockEdgeFade()),
             ),
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              child: _MoyueGlassBottomDock(
-                key: const ValueKey('moyue-glass-bottom-dock'),
-                selectedIndex: _selectedIndex,
-                onTabSelected: _selectTab,
-                onPrimaryAction: _invokePrimaryAction,
-                onPrimaryLongPress:
-                    _selectedIndex == 0 ? _invokePrimaryLongPress : null,
-                primaryActionKey: _addButtonKey,
-                leftHanded: leftHanded,
-                splitWide: isPortraitSplitDock,
+              child: RepaintBoundary(
+                child: _MoyueGlassBottomDock(
+                  key: const ValueKey('moyue-glass-bottom-dock'),
+                  selectedIndex: _selectedIndex,
+                  onTabSelected: _selectTab,
+                  onPrimaryAction: _invokePrimaryAction,
+                  onPrimaryLongPress: _selectedIndex == 0
+                      ? _invokePrimaryLongPress
+                      : null,
+                  primaryActionKey: _addButtonKey,
+                  leftHanded: leftHanded,
+                  splitWide: isPortraitSplitDock,
+                ),
               ),
             ),
           ],
@@ -1217,32 +1220,56 @@ class _MoyueGlassBottomDock extends StatelessWidget {
       ],
     );
 
-    final actionButton = SizedBox(
-      key: primaryActionKey,
-      width: 64,
-      height: 64,
-      child: MoyueGlassIconButton(
-        icon: _MorphingActionIcon(icon: actionIcon),
-        onPressed: onPrimaryAction,
-        onLongPress: onPrimaryLongPress,
-        semanticLabel: actionLabel,
-        size: 64,
+    final actionButton = RepaintBoundary(
+      child: SizedBox(
+        key: primaryActionKey,
+        width: 64,
+        height: 64,
+        child: MoyueGlassIconButton(
+          icon: _MorphingActionIcon(icon: actionIcon),
+          onPressed: onPrimaryAction,
+          onLongPress: onPrimaryLongPress,
+          semanticLabel: actionLabel,
+          size: 64,
+        ),
       ),
     );
 
-    final List<Widget> rowChildren;
+    final Widget positionedPill;
+    final Widget positionedAction;
     if (splitWide) {
-      final fixedPill = SizedBox(
+      positionedPill = Positioned(
+        left: leftHanded ? null : 0,
+        right: leftHanded ? 0 : null,
+        top: 0,
+        bottom: 0,
         width: MoyueLayoutMetrics.portraitDockPillWidth,
         child: tabPill,
       );
-      rowChildren = leftHanded
-          ? [actionButton, const Spacer(), fixedPill]
-          : [fixedPill, const Spacer(), actionButton];
+      positionedAction = Positioned(
+        left: leftHanded ? 0 : null,
+        right: leftHanded ? null : 0,
+        top: 0,
+        bottom: 0,
+        width: 64,
+        child: actionButton,
+      );
     } else {
-      rowChildren = leftHanded
-          ? [actionButton, const SizedBox(width: 8), Expanded(child: tabPill)]
-          : [Expanded(child: tabPill), const SizedBox(width: 8), actionButton];
+      positionedPill = Positioned(
+        left: leftHanded ? 72 : 0,
+        right: leftHanded ? 0 : 72,
+        top: 0,
+        bottom: 0,
+        child: tabPill,
+      );
+      positionedAction = Positioned(
+        left: leftHanded ? 0 : null,
+        right: leftHanded ? null : 0,
+        top: 0,
+        bottom: 0,
+        width: 64,
+        child: actionButton,
+      );
     }
 
     return SafeArea(
@@ -1251,7 +1278,13 @@ class _MoyueGlassBottomDock extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(horizontalPad, 0, horizontalPad, 14),
         child: SizedBox(
           height: 64,
-          child: Row(children: rowChildren),
+          // Paint the stationary action button before the sliding tab pill so
+          // the action button stays on level 0 and never replays the dock's
+          // moving lens or active-tab icon updates.
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [positionedAction, positionedPill],
+          ),
         ),
       ),
     );
@@ -1446,192 +1479,202 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
         final slotWidth = _slotWidth(totalWidth);
         final outerHold = MoyueGlassMotionHold.resolveRect(
           size: Size(totalWidth, _barHeight),
-          localMargin: const EdgeInsets.all(12),
+          localMargin: const EdgeInsets.all(6),
           ancestorMargin: ancestorHold,
         );
-        return Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: (e) => _handlePointerDown(e, totalWidth, reduced),
-          onPointerMove: (e) => _handlePointerMove(e, totalWidth, reduced),
-          onPointerUp: (e) => _handlePointerUp(e, totalWidth, reduced),
-          onPointerCancel: (e) => _handlePointerCancel(e, reduced),
-          child: GestureDetector(
+        return RepaintBoundary(
+          child: Listener(
             behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: () {},
-            onHorizontalDragStart: (_) {},
-            onHorizontalDragUpdate: (_) {},
-            onHorizontalDragEnd: (_) {},
-            onHorizontalDragCancel: () {},
-            child: SizedBox(
-              height: _barHeight,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // Layer 0: Rock-steady outer glass pill with pre-captured
-                  // hold so horizontal lens sliding never invalidates level 0.
-                  Positioned.fill(
-                    child: prism.LiquidGlass(
-                      style: outerStyle,
-                      hold: outerHold,
-                      steadyFrost: true,
+            onPointerDown: (e) => _handlePointerDown(e, totalWidth, reduced),
+            onPointerMove: (e) => _handlePointerMove(e, totalWidth, reduced),
+            onPointerUp: (e) => _handlePointerUp(e, totalWidth, reduced),
+            onPointerCancel: (e) => _handlePointerCancel(e, reduced),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: () {},
+              onHorizontalDragStart: (_) {},
+              onHorizontalDragUpdate: (_) {},
+              onHorizontalDragEnd: (_) {},
+              onHorizontalDragCancel: () {},
+              child: SizedBox(
+                height: _barHeight,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Layer 0: Rock-steady outer glass pill isolated in its own
+                    // RepaintBoundary so lens motion never dirties level 0.
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: prism.LiquidGlass(
+                          style: outerStyle,
+                          hold: outerHold,
+                          steadyFrost: true,
+                        ),
+                      ),
                     ),
-                  ),
-                  // Layer 1: Resting platter OR lifted refractive lens placed
-                  // directly above the steady outer glass (and below icons)
-                  // with a full-bar hold corridor so dragging stays at 0
-                  // toImageSync per frame.
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: ListenableBuilder(
-                        listenable: Listenable.merge([_position, _lift]),
-                        builder: (context, _) {
-                          final lift = _lift.value.clamp(0.0, 1.0);
-                          if (lift <= 0.01) {
-                            final left =
-                                _barPadding + _position.value * slotWidth;
-                            return Stack(
-                              children: [
-                                Positioned(
-                                  left: left,
-                                  top: _barPadding,
-                                  width: slotWidth,
-                                  height: _barHeight - _barPadding * 2,
-                                  child: DecoratedBox(
-                                    decoration: ShapeDecoration(
-                                      color: colors.primary.withValues(
-                                        alpha: 0.20,
+                    // Layer 1: Resting platter OR lifted refractive lens in its
+                    // own RepaintBoundary with a full-bar hold corridor so
+                    // dragging stays at 0 toImageSync per frame.
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: IgnorePointer(
+                          child: ListenableBuilder(
+                            listenable: Listenable.merge([_position, _lift]),
+                            builder: (context, _) {
+                              final lift = _lift.value.clamp(0.0, 1.0);
+                              if (lift <= 0.01) {
+                                final left =
+                                    _barPadding + _position.value * slotWidth;
+                                return Stack(
+                                  children: [
+                                    Positioned(
+                                      left: left,
+                                      top: _barPadding,
+                                      width: slotWidth,
+                                      height: _barHeight - _barPadding * 2,
+                                      child: DecoratedBox(
+                                        decoration: ShapeDecoration(
+                                          color: colors.primary.withValues(
+                                            alpha: 0.20,
+                                          ),
+                                          shape: const StadiumBorder(),
+                                        ),
                                       ),
-                                      shape: const StadiumBorder(),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          }
-                          final speedStretch = reduced
-                              ? 0.0
-                              : (_position.velocity.abs() * 0.04).clamp(
-                                  0.0,
-                                  0.18,
-                                );
-                          final lensW =
-                              (slotWidth + 10 * lift) * (1 + speedStretch);
-                          final lensH =
-                              (_barHeight - _barPadding * 2 + 10 * lift) *
-                              (1 - speedStretch * 0.22);
-                          final centerX =
-                              _barPadding + (_position.value + 0.5) * slotWidth;
-                          final lensLeft = centerX - lensW / 2;
-                          final lensTop = (_barHeight - lensH) / 2;
-                          final corridorHold = Rect.fromLTRB(
-                            -lensLeft - 24,
-                            -lensTop - 24,
-                            totalWidth - lensLeft + 24,
-                            _barHeight - lensTop + 24,
-                          );
-                          return Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned(
-                                left: lensLeft,
-                                top: lensTop,
-                                width: lensW,
-                                height: lensH,
-                                child: prism.LiquidGlass(
-                                  style: lensStyle.scale(lift),
-                                  hold: corridorHold,
-                                  steadyFrost: true,
-                                  shadows: [
-                                    BoxShadow(
-                                      color: colors.shadow.withValues(
-                                        alpha: 0.14 * lift,
-                                      ),
-                                      blurRadius: 14,
-                                      offset: const Offset(0, 4),
                                     ),
                                   ],
-                                ),
-                              ),
-                            ],
-                          );
-                        },
+                                );
+                              }
+                              final speedStretch = reduced
+                                  ? 0.0
+                                  : (_position.velocity.abs() * 0.04).clamp(
+                                      0.0,
+                                      0.18,
+                                    );
+                              final lensW =
+                                  (slotWidth + 10 * lift) * (1 + speedStretch);
+                              final lensH =
+                                  (_barHeight - _barPadding * 2 + 10 * lift) *
+                                  (1 - speedStretch * 0.22);
+                              final centerX =
+                                  _barPadding +
+                                  (_position.value + 0.5) * slotWidth;
+                              final lensLeft = centerX - lensW / 2;
+                              final lensTop = (_barHeight - lensH) / 2;
+                              final corridorHold = Rect.fromLTRB(
+                                -lensLeft - 24,
+                                -lensTop - 24,
+                                totalWidth - lensLeft + 24,
+                                _barHeight - lensTop + 24,
+                              );
+                              return Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Positioned(
+                                    left: lensLeft,
+                                    top: lensTop,
+                                    width: lensW,
+                                    height: lensH,
+                                    child: prism.LiquidGlass(
+                                      style: lensStyle.scale(lift),
+                                      hold: corridorHold,
+                                      steadyFrost: true,
+                                      shadows: [
+                                        BoxShadow(
+                                          color: colors.shadow.withValues(
+                                            alpha: 0.14 * lift,
+                                          ),
+                                          blurRadius: 14,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  // Layer 2: Icons & labels isolated in a RepaintBoundary
-                  // above the lens so active-tab visual updates never trigger
-                  // lens atlas re-capture.
-                  Positioned.fill(
-                    child: RepaintBoundary(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: _barPadding,
-                        ),
-                        child: ValueListenableBuilder<int?>(
-                          valueListenable: _dragIndex,
-                          builder: (context, dragIdx, _) {
-                            final activeIndex = dragIdx ?? widget.selectedIndex;
-                            return Row(
-                              children: [
-                                for (var i = 0; i < widget.items.length; i++)
-                                  Expanded(
-                                    child: Semantics(
-                                      button: true,
-                                      selected: i == widget.selectedIndex,
-                                      label: widget.items[i].label,
-                                      onTap: () => widget.onTabSelected(i),
-                                      child: AnimatedScale(
-                                        scale: !reduced && dragIdx == i
-                                            ? 1.08
-                                            : 1.0,
-                                        duration: const Duration(
-                                          milliseconds: 140,
-                                        ),
-                                        curve: Curves.easeOutBack,
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Icon(
-                                              i == activeIndex
-                                                  ? widget.items[i].activeIcon
-                                                  : widget.items[i].icon,
-                                              size: 24,
-                                              color: i == activeIndex
-                                                  ? colors.onSurface
-                                                  : colors.onSurfaceVariant,
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              widget.items[i].label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.labelSmall
-                                                  ?.copyWith(
-                                                    fontSize: 11,
-                                                    fontWeight: i == activeIndex
-                                                        ? FontWeight.w600
-                                                        : FontWeight.w500,
-                                                    color: i == activeIndex
-                                                        ? colors.onSurface
-                                                        : colors
-                                                              .onSurfaceVariant,
-                                                  ),
-                                            ),
-                                          ],
+                    // Layer 2: Icons & labels isolated in a RepaintBoundary
+                    // above the lens so active-tab visual updates never trigger
+                    // lens atlas re-capture.
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: _barPadding,
+                          ),
+                          child: ValueListenableBuilder<int?>(
+                            valueListenable: _dragIndex,
+                            builder: (context, dragIdx, _) {
+                              final activeIndex =
+                                  dragIdx ?? widget.selectedIndex;
+                              return Row(
+                                children: [
+                                  for (var i = 0; i < widget.items.length; i++)
+                                    Expanded(
+                                      child: Semantics(
+                                        button: true,
+                                        selected: i == widget.selectedIndex,
+                                        label: widget.items[i].label,
+                                        onTap: () => widget.onTabSelected(i),
+                                        child: AnimatedScale(
+                                          scale: !reduced && dragIdx == i
+                                              ? 1.08
+                                              : 1.0,
+                                          duration: const Duration(
+                                            milliseconds: 140,
+                                          ),
+                                          curve: Curves.easeOutBack,
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                i == activeIndex
+                                                    ? widget.items[i].activeIcon
+                                                    : widget.items[i].icon,
+                                                size: 24,
+                                                color: i == activeIndex
+                                                    ? colors.onSurface
+                                                    : colors.onSurfaceVariant,
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                widget.items[i].label,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: theme
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          i == activeIndex
+                                                          ? FontWeight.w600
+                                                          : FontWeight.w500,
+                                                      color: i == activeIndex
+                                                          ? colors.onSurface
+                                                          : colors
+                                                                .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                              ],
-                            );
-                          },
+                                ],
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

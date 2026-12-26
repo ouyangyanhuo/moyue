@@ -129,23 +129,25 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
 
   @override
   Widget build(BuildContext context) {
-    return IgnorePointer(
-      ignoring: !widget.visible,
-      child: SlideTransition(
-        position: _slideCurve.drive(
-          Tween(begin: widget.hiddenOffset, end: Offset.zero),
-        ),
-        child: prism.LiquidGlassFade(
-          opacity: _visibility,
-          child: MoyueGlassMotionHold(
-            margin: _motionHoldMargin,
-            child: _GlassMotionScope(
-              canShareBackdrop: _canShareBackdrop,
-              // Pause internal tickers (e.g. title marquee) once chrome is
-              // completely hidden off-screen so immersive reading stays idle.
-              child: TickerMode(
-                enabled: _canShareBackdrop,
-                child: widget.child,
+    return RepaintBoundary(
+      child: IgnorePointer(
+        ignoring: !widget.visible,
+        child: SlideTransition(
+          position: _slideCurve.drive(
+            Tween(begin: widget.hiddenOffset, end: Offset.zero),
+          ),
+          child: prism.LiquidGlassFade(
+            opacity: _visibility,
+            child: MoyueGlassMotionHold(
+              margin: _motionHoldMargin,
+              child: _GlassMotionScope(
+                canShareBackdrop: _canShareBackdrop,
+                // Pause internal tickers (e.g. title marquee) once chrome is
+                // completely hidden off-screen so immersive reading stays idle.
+                child: TickerMode(
+                  enabled: _canShareBackdrop,
+                  child: widget.child,
+                ),
               ),
             ),
           ),

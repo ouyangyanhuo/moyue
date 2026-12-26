@@ -117,8 +117,9 @@ class _MoyueGlassIconButtonState extends State<MoyueGlassIconButton> {
     final glassStyle = widget.style ?? moyuePrismRegularStyle(context);
     final hold = MoyueGlassMotionHold.resolveRect(
       size: Size.square(widget.size),
+      // ElasticPress(maxGrowth: 8) expands at most 4dp per side.
       localMargin: enabled && !reduced
-          ? const EdgeInsets.all(12)
+          ? const EdgeInsets.all(6)
           : EdgeInsets.zero,
       ancestorMargin: MoyueGlassMotionHold.of(context),
     );

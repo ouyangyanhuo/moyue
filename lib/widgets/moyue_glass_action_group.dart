@@ -427,9 +427,8 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     final horizontalGrow = reduced ? 0.0 : (widget.expandSlots ? 12.0 : 8.0);
     final verticalGrow = reduced ? 0.0 : (widget.expandSlots ? 10.0 : 6.0);
 
-    return Positioned.fill(
-      child: IgnorePointer(
-        child: ListenableBuilder(
+    return IgnorePointer(
+      child: ListenableBuilder(
           listenable: Listenable.merge([_lensX, _lensPresence]),
           builder: (context, _) {
             final thickness = _lensPresence.value.clamp(0.0, 1.0);
@@ -481,8 +480,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
             );
           },
         ),
-      ),
-    );
+      );
   }
 
   Widget _buildGlassPill(
@@ -578,20 +576,26 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
           clipBehavior: Clip.none,
           children: [
             Positioned.fill(
-              child: prism.LiquidGlass(
-                style: glassStyle,
-                borderRadius: widget.borderRadius == null
-                    ? null
-                    : BorderRadius.circular(radius),
-                hold: outerHold,
-                steadyFrost: true,
+              child: RepaintBoundary(
+                child: prism.LiquidGlass(
+                  style: glassStyle,
+                  borderRadius: widget.borderRadius == null
+                      ? null
+                      : BorderRadius.circular(radius),
+                  hold: outerHold,
+                  steadyFrost: true,
+                ),
               ),
             ),
-            _buildLiquidLens(
-              context,
-              totalWidth: totalWidth,
-              slotWidth: slotWidth,
-              reduced: reduced,
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: _buildLiquidLens(
+                  context,
+                  totalWidth: totalWidth,
+                  slotWidth: slotWidth,
+                  reduced: reduced,
+                ),
+              ),
             ),
             Positioned.fill(child: innerInteractiveContent),
           ],
