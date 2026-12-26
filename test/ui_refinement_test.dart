@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
@@ -234,36 +233,21 @@ void main() {
         _chromeSlide(tester, key).dy,
         closeTo(hiddenY * (1 - curvedProgress), 0.001),
       );
-      final group = tester.widget<GlassBackdropGroup>(
+      expect(
         find.byKey(const ValueKey('reader-chrome-backdrop-group')),
+        findsOneWidget,
       );
-      // Keep the single screen-level hoisted backdrop group enabled throughout
-      // the slide so collapse never tears down hoisted blur layers mid-scroll;
-      // disable only at rest.
-      expect(group.enabled, isTrue);
     }
     await tester.pumpAndSettle();
 
     expect(header().dy, lessThan(0));
     expect(toolbar().dy, greaterThan(0));
-    expect(
-      tester
-          .widgetList<GlassBackdropGroup>(find.byType(GlassBackdropGroup))
-          .map((group) => group.enabled),
-      everyElement(isFalse),
-    );
 
     await tester.tapAt(const Offset(200, 320));
     await tester.pumpAndSettle();
 
     expect(header(), Offset.zero);
     expect(toolbar(), Offset.zero);
-    expect(
-      tester
-          .widgetList<GlassBackdropGroup>(find.byType(GlassBackdropGroup))
-          .map((group) => group.enabled),
-      everyElement(isTrue),
-    );
   });
 
   testWidgets('多选文档使用独立浅纸面卡片样式，无边缘提示线且相邻选中项之间有明显间隔', (tester) async {
@@ -1126,12 +1110,10 @@ void main() {
         const ValueKey('editor-glass-list-indent-pill'),
       );
       expect(glassIndentFinder, findsOneWidget);
-      final indentGlass = tester.widget<GlassContainer>(glassIndentFinder);
-      expect(indentGlass.quality, GlassQuality.premium);
       expect(
         find.descendant(
           of: glassIndentFinder,
-          matching: find.byType(GlassGlow),
+          matching: find.byType(prism.LiquidGlass),
         ),
         findsOneWidget,
       );

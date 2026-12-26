@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
@@ -1265,18 +1264,15 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
                         ],
                       ),
                     ),
-                    builder: (context, backdrop) => GlassBackdropGroup.hoisted(
+                    builder: (context, backdrop) => Stack(
                       key: const ValueKey('reader-chrome-backdrop-group'),
-                      enabled:
-                          !inkMode &&
-                          (useWebView ||
-                              _chromeVisible.value ||
-                              _chromeBackdrop.value),
-                      backdrop: backdrop!,
-                          overlay: Positioned.fill(
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
+                      fit: StackFit.expand,
+                      children: [
+                        backdrop!,
+                        Positioned.fill(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
                                 Positioned(
                                   top: 0,
                                   left: 0,
@@ -1462,7 +1458,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
                               ],
                             ),
                           ),
-                        ),
+                        ],
+                      ),
                   ),
                 ),
               Positioned.fill(
@@ -2590,7 +2587,6 @@ class _DocumentToolbar extends StatelessWidget {
           iconSize: 22,
           horizontalPadding: 4,
           useOwnLayer: true,
-          settings: moyueGlassSettings(context),
         ),
       ),
     );

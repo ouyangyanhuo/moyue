@@ -18,9 +18,9 @@ import 'package:flutter/foundation.dart'
     show compute, kIsWeb, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
@@ -626,12 +626,14 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
           resizeToAvoidBottomInset: false,
           extendBody: true,
           backgroundColor: Colors.transparent,
-          body: GlassBackdropGroup.hoisted(
+          body: Stack(
             key: const ValueKey('editor-chrome-backdrop-group'),
-            enabled: !MoyueMotion.isInkModeOf(context),
-            backdrop: Stack(
-              fit: StackFit.expand,
-              children: [
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
                 const Positioned.fill(child: MoyueBackdrop()),
                 SafeArea(
                   bottom: false,
@@ -883,9 +885,10 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                 ),
               ],
             ),
-            overlay: Positioned.fill(
-              child: Stack(
-                children: [
+              ),
+              Positioned.fill(
+                child: Stack(
+                  children: [
                   Positioned(
                     top: 0,
                     left: 0,
@@ -921,7 +924,6 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                       semanticLabel: l10n.back,
                                       size: 44,
                                       useOwnLayer: true,
-                                      settings: moyueGlassSettings(context),
                                     ),
                                   ),
                                   Align(
@@ -954,7 +956,6 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                       iconSize: 21,
                                       horizontalPadding: 4,
                                       useOwnLayer: true,
-                                      settings: moyueGlassSettings(context),
                                       actions: [
                                         MoyueGlassGroupAction(
                                           icon: const Icon(
@@ -1176,7 +1177,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                     ),
                 ],
               ),
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -2243,10 +2245,8 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
               ? IgnorePointer(
                   child: MoyueMotion.isInkModeOf(context)
                       ? child!
-                      : GlassMaterializeTransition(
-                          animation: AlwaysStoppedAnimation(fade),
-                          scaleFrom: 1,
-                          contentSigma: 0,
+                      : prism.LiquidGlassFade(
+                          opacity: AlwaysStoppedAnimation(fade),
                           child: child!,
                         ),
                 )
@@ -2329,31 +2329,16 @@ class _ListIndentFloatingPill extends StatelessWidget {
         ),
       );
     } else {
-      final isDark = theme.brightness == Brightness.dark;
-      final glassSettings = moyueGlassSettings(
-        context,
-      ).copyWith(shadowElevation: 0, shadow: const []);
-      const pillShape = LiquidRoundedSuperellipse(borderRadius: 20);
-      pill = GlassContainer(
+      final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+      pill = SizedBox(
         key: const ValueKey('editor-glass-list-indent-pill'),
         height: 40,
-        useOwnLayer: true,
-        quality: GlassQuality.premium,
-        platformViewBackdrop: false,
-        settings: glassSettings,
-        shape: pillShape,
-        padding: EdgeInsets.zero,
-        child: ClipRRect(
+        child: prism.LiquidGlass(
+          style: moyuePrismRegularStyle(context),
           borderRadius: BorderRadius.circular(20),
-          child: GlassGlow(
-            clipper: const ShapeBorderClipper(shape: pillShape),
-            glowColor: isDark
-                ? const Color(0x2AFFFFFF)
-                : const Color(0x36FFFFFF),
-            glowRadius: 1.4,
-            glowBlurRadius: 14.0,
-            glowOpacity: 0.85,
-            glowOnTapOnly: true,
+          shadows: moyueGlassShadow(opacity),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Row(
@@ -2786,9 +2771,7 @@ class _FormatBarState extends State<_FormatBar> {
       );
     }
 
-    final glassSettings = moyueGlassSettings(
-      context,
-    ).copyWith(shadowElevation: 0, shadow: const []);
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
     final glassItems = <Widget>[
       for (var g = 0; g < groups.length; g++) ...[
         if (g > 0)
@@ -2824,30 +2807,17 @@ class _FormatBarState extends State<_FormatBar> {
       ],
     ];
 
-    // 将 premium 玻璃容器放在 SingleChildScrollView 外部固定渲染，
+    // 将液态玻璃容器放在 SingleChildScrollView 外部固定渲染，
     // 仅让内部图标行横向滚动，避免滚动视口裁剪破坏背景折射与模糊。
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    const formatBarShape = LiquidRoundedSuperellipse(borderRadius: 23);
-    return GlassContainer(
+    return SizedBox(
       key: const ValueKey('editor-glass-format-bar'),
       height: 46,
-      useOwnLayer: true,
-      quality: GlassQuality.premium,
-      platformViewBackdrop: false,
-      settings: glassSettings,
-      shape: formatBarShape,
-      padding: EdgeInsets.zero,
-      child: ClipRRect(
+      child: prism.LiquidGlass(
+        style: moyuePrismRegularStyle(context),
         borderRadius: BorderRadius.circular(23),
-        child: GlassGlow(
-          clipper: const ShapeBorderClipper(shape: formatBarShape),
-          glowColor: isDark
-              ? const Color(0x2AFFFFFF)
-              : const Color(0x36FFFFFF),
-          glowRadius: 1.4,
-          glowBlurRadius: 14.0,
-          glowOpacity: 0.85,
-          glowOnTapOnly: true,
+        shadows: moyueGlassShadow(opacity),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(23),
           child: Row(
             children: [
               Expanded(
