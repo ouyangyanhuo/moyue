@@ -19,6 +19,7 @@ class MoyueGlassIconButton extends StatefulWidget {
     this.size = 44,
     this.useOwnLayer = true,
     this.style,
+    this.settings,
     this.foregroundColor,
     super.key,
   });
@@ -30,6 +31,9 @@ class MoyueGlassIconButton extends StatefulWidget {
   final double size;
   final bool useOwnLayer;
   final prism.LiquidGlassStyle? style;
+
+  /// Temporary compatibility slot ignored during incremental migration.
+  final Object? settings;
   final Color? foregroundColor;
 
   @override

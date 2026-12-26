@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
@@ -218,15 +219,15 @@ void main() {
         find.descendant(of: chrome, matching: find.byType(FadeTransition)),
         findsNothing,
       );
-      final materialize = tester.widget<GlassMaterializeTransition>(
+      final glassFade = tester.widget<prism.LiquidGlassFade>(
         find
             .descendant(
               of: chrome,
-              matching: find.byType(GlassMaterializeTransition),
+              matching: find.byType(prism.LiquidGlassFade),
             )
             .first,
       );
-      final progress = materialize.animation.value;
+      final progress = glassFade.opacity.value;
       expect(progress, allOf(greaterThan(0.3), lessThan(0.95)));
       final curvedProgress = Curves.easeInOutCubic.transform(progress);
       expect(
@@ -463,14 +464,14 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('reader-chrome-toolbar')),
-        matching: find.byType(GlassButton),
+        matching: find.byType(prism.LiquidGlass),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('reader-chrome-toolbar')),
-        matching: find.byType(GlassGlow),
+        matching: find.byType(prism.ElasticPress),
       ),
       findsOneWidget,
     );
@@ -912,14 +913,14 @@ void main() {
     expect(
       find.descendant(
         of: readerPillFinder,
-        matching: find.byType(GlassButton),
+        matching: find.byType(prism.LiquidGlass),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: readerPillFinder,
-        matching: find.byType(GlassGlow),
+        matching: find.byType(prism.ElasticPress),
       ),
       findsOneWidget,
     );
@@ -949,7 +950,7 @@ void main() {
     expect(
       find.descendant(
         of: editorPillFinder,
-        matching: find.byType(GlassButton),
+        matching: find.byType(prism.LiquidGlass),
       ),
       findsOneWidget,
     );
@@ -1020,19 +1021,24 @@ void main() {
     await tester.pumpWidget(buildHarness(inkMode: false));
     await tester.pumpAndSettle();
 
-    final shell = tester.widget<GlassButton>(
+    final elastic = tester.widget<prism.ElasticPress>(
       find.descendant(
         of: find.byKey(const ValueKey('liquid-test-pill')),
-        matching: find.byType(GlassButton),
+        matching: find.byType(prism.ElasticPress),
       ),
     );
-    expect(shell.interactionScale, greaterThan(1.04));
-    expect(shell.stretch, greaterThan(0.15));
-    expect(shell.glowOpacity, greaterThan(0.5));
+    expect(elastic.enabled, isTrue);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('liquid-test-pill')),
+        matching: find.byType(prism.LiquidGlass),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('tappable-title-pill')),
-        matching: find.byType(GlassButton),
+        matching: find.byType(prism.LiquidGlass),
       ),
       findsOneWidget,
     );
@@ -1067,11 +1073,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(triggered, ['A', 'C', 'TITLE']);
 
-    // 5. 墨水模式下不使用 GlassButton / GlassGlow
+    // 5. 墨水模式下不使用 prism.LiquidGlass / prism.ElasticPress
     await tester.pumpWidget(buildHarness(inkMode: true));
     await tester.pumpAndSettle();
-    expect(find.byType(GlassButton), findsNothing);
-    expect(find.byType(GlassGlow), findsNothing);
+    expect(find.byType(prism.LiquidGlass), findsNothing);
+    expect(find.byType(prism.ElasticPress), findsNothing);
   });
 
   testWidgets(

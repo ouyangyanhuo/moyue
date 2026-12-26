@@ -1,11 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// A single action rendered inside a [MoyueGlassActionGroup] liquid capsule.
 class MoyueGlassGroupAction {
@@ -34,15 +35,15 @@ class MoyueGlassGroupAction {
   final Key? key;
 }
 
-/// iOS 26-inspired unified Liquid Glass capsule grouping multiple actions into
-/// a single fluid pill surface (and a crisp bordered flat bar in Ink Mode).
+/// iOS 26/27-inspired unified Liquid Glass capsule grouping multiple actions
+/// into a single fluid pill surface (and a crisp bordered flat bar in Ink Mode).
 ///
 /// In Liquid Glass mode, touching or sliding across the pill combines:
-/// - Whole-capsule spring inflation and directional drag stretch
-///   ([GlassButton.custom] + [LiquidStretch])
-/// - Touch-tracking internal specular glow ([GlassGlow])
-/// - A magnetic, velocity-stretching liquid focus lens that glides across
-///   slots as the finger slides and triggers the focused slot on release.
+/// - Whole-capsule elastic spring swell ([prism.ElasticPress])
+/// - Touch-tracked internal specular press glow ([prism.LiquidGlass])
+/// - A magnetic, velocity-stretching clear refractive lens
+///   ([prism.LiquidGlassStyle.lens]) that glides across slots as the finger
+///   slides and triggers the focused slot on release.
 class MoyueGlassActionGroup extends StatefulWidget {
   const MoyueGlassActionGroup({
     required this.actions,
@@ -53,6 +54,7 @@ class MoyueGlassActionGroup extends StatefulWidget {
     this.expandSlots = false,
     this.borderRadius,
     this.useOwnLayer = true,
+    this.style,
     this.settings,
     super.key,
   });
@@ -71,7 +73,10 @@ class MoyueGlassActionGroup extends StatefulWidget {
   final double? borderRadius;
 
   final bool useOwnLayer;
-  final LiquidGlassSettings? settings;
+  final prism.LiquidGlassStyle? style;
+
+  /// Temporary compatibility slot ignored during incremental migration.
+  final Object? settings;
 
   @override
   State<MoyueGlassActionGroup> createState() => _MoyueGlassActionGroupState();
@@ -82,8 +87,20 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
   static const double _horizontalSlop = 24;
   static const double _verticalSlop = 32;
 
-  late final SingleSpringController _lensX;
-  late final SingleSpringController _lensPresence;
+  static final _interactiveSpring = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 220),
+    bounce: 0.14,
+  );
+  static final _snappySpring = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 280),
+    bounce: 0.12,
+  );
+  static final _smoothSpring = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 240),
+  );
+
+  late final AnimationController _lensX;
+  late final AnimationController _lensPresence;
 
   int? _activePointer;
   int? _focusedIndex;
@@ -94,21 +111,25 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
   @override
   void initState() {
     super.initState();
-    _lensX = SingleSpringController(
+    _lensX = AnimationController.unbounded(
       vsync: this,
-      spring: GlassSpring.interactive(
-        duration: const Duration(milliseconds: 240),
-        extraBounce: 0.14,
-      ),
-      initialValue: widget.horizontalPadding + widget.itemWidth / 2,
+      value: widget.horizontalPadding + widget.itemWidth / 2,
     );
-    _lensPresence = SingleSpringController(
-      vsync: this,
-      spring: GlassSpring.snappy(
-        duration: const Duration(milliseconds: 280),
-      ),
-      initialValue: 0,
+    _lensPresence = AnimationController.unbounded(vsync: this, value: 0);
+  }
+
+  void _animateSpring(
+    AnimationController controller,
+    double target,
+    SpringDescription spring,
+  ) {
+    final simulation = SpringSimulation(
+      spring,
+      controller.value,
+      target,
+      controller.velocity,
     );
+    controller.animateWith(simulation);
   }
 
   @override
@@ -118,7 +139,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       _activePointer = null;
       _focusedIndex = null;
       _lastFocusedIndex = 0;
-      _lensPresence.setValue(0);
+      _lensPresence.value = 0;
       return;
     }
     if (_lastFocusedIndex >= widget.actions.length) {
@@ -126,7 +147,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     }
     if (_focusedIndex != null && _focusedIndex! >= widget.actions.length) {
       _focusedIndex = null;
-      _lensPresence.animateTo(0);
+      _animateSpring(_lensPresence, 0, _smoothSpring);
     }
   }
 
@@ -176,21 +197,20 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       allowSlop: false,
     );
     if (idx == null || widget.actions[idx].onPressed == null) {
+      setState(() {});
       return;
     }
     final centerX = _slotCenterX(idx, slotWidth);
     if (_lensPresence.value < 0.08 || reduced) {
-      _lensX.setValue(centerX);
+      _lensX.value = centerX;
     } else {
-      _lensX.spring = GlassSpring.snappy(
-        duration: const Duration(milliseconds: 300),
-      );
-      _lensX.animateTo(centerX);
+      _animateSpring(_lensX, centerX, _snappySpring);
     }
-    _lensPresence.spring = reduced
-        ? GlassSpring.smooth(duration: const Duration(milliseconds: 90))
-        : GlassSpring.snappy(duration: const Duration(milliseconds: 260));
-    _lensPresence.animateTo(1.0);
+    if (reduced) {
+      _lensPresence.value = 1.0;
+    } else {
+      _animateSpring(_lensPresence, 1.0, _snappySpring);
+    }
     setState(() {
       _focusedIndex = idx;
       _lastFocusedIndex = idx;
@@ -220,10 +240,11 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
 
     if (idx == null) {
       if (_focusedIndex != null || _lensPresence.value > 0.01) {
-        _lensPresence.spring = GlassSpring.smooth(
-          duration: const Duration(milliseconds: 220),
-        );
-        _lensPresence.animateTo(0.0);
+        if (reduced) {
+          _lensPresence.value = 0.0;
+        } else {
+          _animateSpring(_lensPresence, 0.0, _smoothSpring);
+        }
         if (_focusedIndex != null) setState(() => _focusedIndex = null);
       }
       return;
@@ -233,14 +254,11 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     final lastCenter = _slotCenterX(widget.actions.length - 1, slotWidth);
     final continuousX = event.localPosition.dx.clamp(firstCenter, lastCenter);
     final centerX = _slotCenterX(idx, slotWidth);
-    // Track the finger continuously while sliding across slots (matching
-    // GlassTabBar.bottom's fluid drag lens), then snap to slot center on lift.
     final targetX = (reduced || !_isDragging) ? centerX : continuousX;
 
     if (enabledIdx == null) {
       if (!reduced) {
-        _lensX.spring = GlassSpring.interactive();
-        _lensX.animateTo(targetX);
+        _animateSpring(_lensX, targetX, _interactiveSpring);
       }
       if (_focusedIndex != null) {
         setState(() => _focusedIndex = null);
@@ -249,16 +267,16 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     }
 
     if (_lensPresence.value < 0.08) {
-      _lensX.setValue(targetX);
-      _lensPresence.spring = reduced
-          ? GlassSpring.smooth(duration: const Duration(milliseconds: 90))
-          : GlassSpring.snappy(duration: const Duration(milliseconds: 260));
-      _lensPresence.animateTo(1.0);
+      _lensX.value = targetX;
+      if (reduced) {
+        _lensPresence.value = 1.0;
+      } else {
+        _animateSpring(_lensPresence, 1.0, _snappySpring);
+      }
     } else if (reduced) {
-      _lensX.setValue(centerX);
+      _lensX.value = centerX;
     } else {
-      _lensX.spring = GlassSpring.interactive();
-      _lensX.animateTo(targetX);
+      _animateSpring(_lensX, targetX, _interactiveSpring);
     }
 
     if (enabledIdx != _focusedIndex) {
@@ -283,21 +301,17 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     if (targetIdx != null) {
       final centerX = _slotCenterX(targetIdx, slotWidth);
       if (reduced) {
-        _lensX.setValue(centerX);
+        _lensX.value = centerX;
       } else {
-        _lensX.spring = GlassSpring.snappy(
-          duration: const Duration(milliseconds: 320),
-        );
-        _lensX.animateTo(centerX);
+        _animateSpring(_lensX, centerX, _snappySpring);
       }
     }
-    _lensPresence.spring = GlassSpring.smooth(
-      duration: Duration(milliseconds: reduced ? 90 : 280),
-    );
-    _lensPresence.animateTo(0.0);
-    if (_focusedIndex != null) {
-      setState(() => _focusedIndex = null);
+    if (reduced) {
+      _lensPresence.value = 0.0;
+    } else {
+      _animateSpring(_lensPresence, 0.0, _smoothSpring);
     }
+    setState(() => _focusedIndex = null);
     if (targetIdx != null && targetIdx < widget.actions.length) {
       widget.actions[targetIdx].onPressed?.call();
     }
@@ -308,13 +322,8 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     _activePointer = null;
     _pointerDownX = null;
     _isDragging = false;
-    _lensPresence.spring = GlassSpring.smooth(
-      duration: const Duration(milliseconds: 220),
-    );
-    _lensPresence.animateTo(0.0);
-    if (_focusedIndex != null) {
-      setState(() => _focusedIndex = null);
-    }
+    _animateSpring(_lensPresence, 0.0, _smoothSpring);
+    setState(() => _focusedIndex = null);
   }
 
   Widget _buildSlotContent(
@@ -419,64 +428,59 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
 
   Widget _buildLiquidLens(
     BuildContext context, {
+    required double totalWidth,
     required double slotWidth,
     required bool reduced,
   }) {
-    final firstCenter = _slotCenterX(0, slotWidth);
-    final lastCenter = _slotCenterX(widget.actions.length - 1, slotWidth);
-    final span = lastCenter - firstCenter;
-    final expansion = reduced
-        ? EdgeInsets.zero
-        : widget.expandSlots
-        ? const EdgeInsets.symmetric(horizontal: 10, vertical: 7)
-        : const EdgeInsets.symmetric(horizontal: 6, vertical: 5);
+    final shadowColor = Theme.of(context).colorScheme.shadow;
+    final horizontalGrow = reduced ? 0.0 : (widget.expandSlots ? 12.0 : 8.0);
+    final verticalGrow = reduced ? 0.0 : (widget.expandSlots ? 10.0 : 6.0);
 
     return Positioned.fill(
       child: IgnorePointer(
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            ListenableBuilder(
-              listenable: Listenable.merge([_lensX, _lensPresence]),
-              builder: (context, _) {
-                final thickness = _lensPresence.value.clamp(0.0, 1.0);
-                if (thickness <= 0.01) return const SizedBox.shrink();
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_lensX, _lensPresence]),
+          builder: (context, _) {
+            final thickness = _lensPresence.value.clamp(0.0, 1.0);
+            if (thickness <= 0.01) return const SizedBox.shrink();
 
-                final xAlign = span <= 0.001
-                    ? 0.0
-                    : (((_lensX.value - firstCenter) / span) * 2.0 - 1.0).clamp(
-                        -1.15,
-                        1.15,
-                      );
-                final alignmentVelocity = (reduced || span <= 0.001)
-                    ? 0.0
-                    : (_lensX.velocity / span) * 2.0;
+            final speedStretch = reduced
+                ? 0.0
+                : (_lensX.velocity.abs() / 900.0).clamp(0.0, 0.22);
+            final lensWidth =
+                (slotWidth + horizontalGrow * thickness) * (1 + speedStretch);
+            final lensHeight =
+                ((widget.height - 6) + verticalGrow * thickness) *
+                (1 - speedStretch * 0.25);
+            final centerX = _lensX.value.clamp(
+              widget.horizontalPadding + slotWidth / 2 - 4,
+              totalWidth - widget.horizontalPadding - slotWidth / 2 + 4,
+            );
+            final left = centerX - lensWidth / 2;
+            final top = (widget.height - lensHeight) / 2;
 
-                // Uses the same refractive AnimatedGlassIndicator lens that
-                // powers GlassTabBar.bottom — painted as a sibling above the
-                // outer pill so the Impeller SDF lens refracts the icons &
-                // glow beneath it and blooms cleanly past the bar's edges.
-                return AnimatedGlassIndicator(
-                  velocity: alignmentVelocity,
-                  itemCount: widget.actions.length,
-                  alignment: Alignment(xAlign, 0),
-                  thickness: thickness,
-                  quality: GlassQuality.premium,
-                  indicatorColor: Colors.transparent,
-                  isBackgroundIndicator: false,
-                  paintBackground: false,
-                  paintGlass: true,
-                  pinchStrength: reduced ? 0.0 : 0.4,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: widget.horizontalPadding,
-                    vertical: 3,
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  left: left,
+                  top: top,
+                  width: lensWidth,
+                  height: lensHeight,
+                  child: prism.LiquidGlass(
+                    style: moyuePrismLensStyle(context).scale(thickness),
+                    shadows: [
+                      BoxShadow(
+                        color: shadowColor.withValues(alpha: 0.14 * thickness),
+                        blurRadius: 12,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
-                  expansion: expansion,
-                  borderRadius: GlassDefaults.capsuleRadius,
-                );
-              },
-            ),
-          ],
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -488,36 +492,12 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     required double slotWidth,
     required bool reduced,
   }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final radius = widget.borderRadius ?? (widget.height / 2);
-    final shape = LiquidRoundedSuperellipse(borderRadius: radius);
-    final hasAnyEnabled = widget.actions.any((action) => action.onPressed != null);
-
-    final effectiveSettings = (widget.settings ?? moyueGlassSettings(context))
-        .copyWith(shadowElevation: 0, shadow: const []);
-
-    // Scale inflation inversely with pill width so compact capsules feel
-    // springy (~6–7%) while wide docks expand gently (~3%) within margins.
-    final double targetScale;
-    final double targetStretch;
-    if (!hasAnyEnabled || reduced) {
-      targetScale = 1.0;
-      targetStretch = 0.0;
-    } else if (widget.expandSlots) {
-      targetScale = 1.028;
-      targetStretch = 0.14;
-    } else if (widget.actions.length <= 2) {
-      targetScale = 1.075;
-      targetStretch = 0.24;
-    } else {
-      targetScale = 1.055;
-      targetStretch = 0.20;
-    }
-
-    final glowColor = isDark
-        ? const Color(0x2EFFFFFF)
-        : const Color(0x3CFFFFFF);
+    final hasAnyEnabled = widget.actions.any(
+      (action) => action.onPressed != null,
+    );
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final glassStyle = widget.style ?? moyuePrismRegularStyle(context);
 
     final innerInteractiveContent = Listener(
       behavior: HitTestBehavior.opaque,
@@ -581,45 +561,29 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     return SizedBox(
       width: totalWidth,
       height: widget.height,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          GlassButton.custom(
-            onTap: () {},
-            enabled: hasAnyEnabled,
-            width: totalWidth,
-            height: widget.height,
-            shape: shape,
-            settings: widget.useOwnLayer ? effectiveSettings : null,
-            useOwnLayer: widget.useOwnLayer,
-            quality: GlassQuality.premium,
-            platformViewBackdrop: false,
-            canRequestFocus: false,
-            excludeFromSemantics: true,
-            interactionScale: targetScale,
-            stretch: targetStretch,
-            resistance: 0.015,
-            anchorStretch: true,
-            anchorStretchSettings: const AnchorStretchSettings(
-              intensity: 0.22,
-              squashFactor: 0.14,
-              translationDamping: 0.14,
-              bounciness: 0.16,
+      child: prism.ElasticPress(
+        enabled: hasAnyEnabled && !reduced,
+        maxGrowth: widget.expandSlots ? 10 : 8,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            prism.LiquidGlass(
+              style: glassStyle,
+              borderRadius: widget.borderRadius == null
+                  ? null
+                  : BorderRadius.circular(radius),
+              shadows: moyueGlassShadow(opacity),
+              pressed: hasAnyEnabled && _activePointer != null,
+              child: innerInteractiveContent,
             ),
-            persistPressOnDrag: true,
-            glowColor: hasAnyEnabled ? glowColor : Colors.transparent,
-            glowRadius: hasAnyEnabled ? 1.55 : 0.0,
-            glowBlurRadius: 16.0,
-            glowOpacity: hasAnyEnabled ? 0.9 : 0.0,
-            ambientBaseLight: hasAnyEnabled ? (isDark ? 0.06 : 0.035) : 0.0,
-            child: innerInteractiveContent,
-          ),
-          _buildLiquidLens(
-            context,
-            slotWidth: slotWidth,
-            reduced: reduced,
-          ),
-        ],
+            _buildLiquidLens(
+              context,
+              totalWidth: totalWidth,
+              slotWidth: slotWidth,
+              reduced: reduced,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -644,8 +608,9 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
         child: SizedBox(
           height: widget.height,
           child: Row(
-            mainAxisSize:
-                widget.expandSlots ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisSize: widget.expandSlots
+                ? MainAxisSize.max
+                : MainAxisSize.min,
             children: [
               for (var i = 0; i < widget.actions.length; i++) ...[
                 if (i > 0)

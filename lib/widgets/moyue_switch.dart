@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
-import 'package:moyue_application/core/display/moyue_glass_style.dart';
-import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
+/// Moyue's adaptive toggle switch backed by `prism_ui`'s [prism.Switch].
+///
+/// In Liquid Glass mode, pressing or dragging lifts the thumb into a clear
+/// refractive glass lens over the track; in Ink Mode (`LiquidGlassScope`
+/// disabled), it renders a crisp flat switch with zero motion blur.
 class MoyueSwitch extends StatelessWidget {
   const MoyueSwitch({
     super.key,
@@ -19,31 +22,21 @@ class MoyueSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
     return Semantics(
       enabled: onChanged != null,
       toggled: value,
       label: semanticLabel,
+      onTap: onChanged == null ? null : () => onChanged!(!value),
       child: SizedBox(
         key: touchAreaKey,
-        width: 56,
-        height: 44,
+        width: 60,
+        height: 48,
         child: Align(
           alignment: Alignment.centerRight,
           child: ExcludeSemantics(
-            child: GlassSwitch(
+            child: prism.Switch(
               value: value,
               onChanged: onChanged,
-              width: 56,
-              height: 25,
-              activeColor: inkMode ? colors.onSurface : colors.primary,
-              inactiveColor: inkMode
-                  ? colors.outlineVariant
-                  : colors.outlineVariant.withValues(alpha: 0.55),
-              thumbColor: inkMode ? colors.surface : Colors.white,
-              useOwnLayer: true,
-              settings: moyueGlassSettings(context),
             ),
           ),
         ),
