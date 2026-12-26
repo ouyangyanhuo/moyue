@@ -1,14 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/expandable_glass_search.dart';
-import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
@@ -46,26 +43,29 @@ Widget buildSecondaryPage(
     backgroundColor: surface,
     body: inkMode
         ? content
-        : GlassBackdropGroup.hoisted(
+        : Stack(
             key: backdropKey,
-            backdrop: Positioned.fill(child: content),
-            overlay: Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    headerHorizontalInset,
-                    8,
-                    headerHorizontalInset,
-                    0,
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(child: content),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      headerHorizontalInset,
+                      8,
+                      headerHorizontalInset,
+                      0,
+                    ),
+                    child: header,
                   ),
-                  child: header,
                 ),
               ),
-            ),
+            ],
           ),
   );
 }
@@ -332,7 +332,6 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                       semanticLabel: context.l10n.back,
                       size: FloatingDocumentHeader._buttonSize,
                       useOwnLayer: widget.useOwnLayer,
-                      settings: moyueGlassSettings(context),
                       foregroundColor: leadingColor,
                     ),
                   ),
@@ -362,7 +361,6 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                       onPressed: widget.onAction,
                       onLongPress: widget.onActionLongPress,
                       useOwnLayer: widget.useOwnLayer,
-                      settings: moyueGlassSettings(context),
                       size: FloatingDocumentHeader._buttonSize,
                       foregroundColor: trailingColor,
                     ),
@@ -394,12 +392,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
         },
       ),
     );
-    if (!widget.shareBackdrop || !widget.useOwnLayer) return header;
-    return GlassBackdropGroup.hoisted(
-      enabled: MoyueFloatingGlassMotion.canShareBackdropOf(context),
-      backdrop: const SizedBox.shrink(),
-      overlay: header,
-    );
+    return header;
   }
 }
 

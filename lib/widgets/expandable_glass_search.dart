@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 class ExpandableGlassSearch extends StatefulWidget {
   const ExpandableGlassSearch({
@@ -166,7 +166,6 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
               semanticLabel: context.l10n.search,
               size: 44,
               useOwnLayer: widget.useOwnLayer,
-              settings: moyueGlassSettings(context),
             ),
           );
         }
@@ -192,10 +191,8 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
 
         Widget wrapMotion(Animation<double> animation, Widget child) {
           if (inkMode) return child;
-          return GlassMaterializeTransition(
-            animation: animation,
-            scaleFrom: 1.0,
-            contentSigma: 0.0,
+          return prism.LiquidGlassFade(
+            opacity: animation,
             child: child,
           );
         }
@@ -223,7 +220,6 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
               semanticLabel: context.l10n.closeSearch,
               size: 44,
               useOwnLayer: widget.useOwnLayer,
-              settings: moyueGlassSettings(context),
             ),
           ),
         );
@@ -242,17 +238,14 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
               children: [
                 if (triggerOpacity > 0.01 && !inkMode)
                   IgnorePointer(
-                    child: GlassMaterializeTransition(
-                      animation: _triggerMaterialize,
-                      scaleFrom: 1.0,
-                      contentSigma: 0.0,
+                    child: prism.LiquidGlassFade(
+                      opacity: _triggerMaterialize,
                       child: MoyueGlassIconButton(
                         icon: const Icon(Icons.search_rounded),
                         onPressed: null,
                         semanticLabel: context.l10n.search,
                         size: 44,
                         useOwnLayer: widget.useOwnLayer,
-                        settings: moyueGlassSettings(context),
                       ),
                     ),
                   ),
@@ -307,23 +300,67 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
         ),
       );
     }
-    return GlassTextField.search(
-      controller: _controller,
-      focusNode: _focusNode,
-      placeholder: widget.hintText,
-      prefixIcon: widget.expandRight
-          ? null
-          : const Icon(Icons.search_rounded, size: 19),
-      onChanged: _handleChanged,
-      suffixIcon: _controller.text.isEmpty
-          ? null
-          : const Icon(Icons.cancel_rounded, size: 18),
-      onSuffixTap: _controller.text.isEmpty ? null : _clear,
-      useOwnLayer: widget.useOwnLayer,
-      quality: GlassQuality.standard,
-      settings: moyueGlassSettings(context),
-      interactionBehavior: GlassInteractionBehavior.scaleOnly,
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    return SizedBox(
       height: 46,
+      child: prism.LiquidGlass(
+        style: moyuePrismPillStyle(context),
+        shadows: moyueGlassShadow(opacity),
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: widget.expandRight ? 16 : 12,
+            right: _controller.text.isEmpty ? 14 : 6,
+          ),
+          child: Row(
+            children: [
+              if (!widget.expandRight) ...[
+                Icon(
+                  Icons.search_rounded,
+                  size: 19,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  onChanged: _handleChanged,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurface,
+                  ),
+                  cursorColor: colors.primary,
+                  decoration: InputDecoration(
+                    hintText: widget.hintText,
+                    hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                ),
+              ),
+              if (_controller.text.isNotEmpty)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _clear,
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Icon(
+                      Icons.cancel_rounded,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

@@ -2,10 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/widgets/expandable_glass_search.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// 首页（阅读/订阅/设置）通用骨架。
 ///
@@ -135,17 +135,12 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
       ),
     );
 
-    final Widget content = hasActions && !inkMode
-        ? GlassBackdropGroup.hoisted(
-            backdrop: Positioned.fill(child: widget.child),
-            overlay: actionsOverlay,
-          )
-        : Stack(
-            children: [
-              Positioned.fill(child: widget.child),
-              if (hasActions) actionsOverlay,
-            ],
-          );
+    final Widget content = Stack(
+      children: [
+        Positioned.fill(child: widget.child),
+        if (hasActions) actionsOverlay,
+      ],
+    );
 
     final activeActionCount =
         (widget.trailing != null
@@ -253,12 +248,15 @@ class _MaterializeGlassActionSwitcherState
   @override
   Widget build(BuildContext context) {
     if (widget.inkMode) return _displayed;
-    return GlassMaterializeTransition(
-      animation: _curved,
-      alignment: widget.alignment,
-      scaleFrom: widget.reduced ? 1.0 : 0.90,
-      contentSigma: 0.0,
+    final faded = prism.LiquidGlassFade(
+      opacity: _curved,
       child: _displayed,
+    );
+    if (widget.reduced) return faded;
+    return ScaleTransition(
+      scale: _curved.drive(Tween<double>(begin: 0.90, end: 1.0)),
+      alignment: widget.alignment,
+      child: faded,
     );
   }
 }
