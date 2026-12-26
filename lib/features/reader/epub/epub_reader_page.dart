@@ -3571,17 +3571,23 @@ class _EpubFloatingSurface extends StatelessWidget {
         child: child,
       );
     }
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final ancestorHold = MoyueGlassMotionHold.of(context);
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
           child: IgnorePointer(
-            child: prism.LiquidGlass(
-              style: moyuePrismRegularStyle(context),
-              borderRadius: BorderRadius.circular(borderRadius),
-              shadows: moyueGlassShadow(opacity),
-              child: const SizedBox.expand(),
+            child: LayoutBuilder(
+              builder: (context, constraints) => prism.LiquidGlass(
+                style: moyuePrismRegularStyle(context),
+                borderRadius: BorderRadius.circular(borderRadius),
+                hold: MoyueGlassMotionHold.resolveRect(
+                  size: constraints.biggest,
+                  ancestorMargin: ancestorHold,
+                ),
+                steadyFrost: true,
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
         ),

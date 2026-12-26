@@ -199,29 +199,38 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
           );
         }
 
+        final motionHold = _expandController.isAnimating
+            ? const EdgeInsets.symmetric(horizontal: 48)
+            : EdgeInsets.zero;
         final fieldSlot = Expanded(
           child: wrapMotion(
             fieldAnimation,
-            Transform.translate(
-              offset: Offset(fieldDx, 0),
-              child: Transform.scale(
-                scale: fieldScale,
-                alignment: anchorAlignment,
-                child: _buildField(theme, colors, inkMode),
+            MoyueGlassMotionHold(
+              margin: motionHold,
+              child: Transform.translate(
+                offset: Offset(fieldDx, 0),
+                child: Transform.scale(
+                  scale: fieldScale,
+                  alignment: anchorAlignment,
+                  child: _buildField(theme, colors, inkMode),
+                ),
               ),
             ),
           ),
         );
         final closeSlot = wrapMotion(
           closeAnimation,
-          Transform.translate(
-            offset: Offset(closeDx, 0),
-            child: MoyueGlassIconButton(
-              icon: const Icon(Icons.close_rounded, size: 20),
-              onPressed: _close,
-              semanticLabel: context.l10n.closeSearch,
-              size: 44,
-              useOwnLayer: widget.useOwnLayer,
+          MoyueGlassMotionHold(
+            margin: motionHold,
+            child: Transform.translate(
+              offset: Offset(closeDx, 0),
+              child: MoyueGlassIconButton(
+                icon: const Icon(Icons.close_rounded, size: 20),
+                onPressed: _close,
+                semanticLabel: context.l10n.closeSearch,
+                size: 44,
+                useOwnLayer: widget.useOwnLayer,
+              ),
             ),
           ),
         );
@@ -302,64 +311,73 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
         ),
       );
     }
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final ancestorHold = MoyueGlassMotionHold.of(context);
     return SizedBox(
       height: 46,
-      child: prism.LiquidGlass(
-        style: moyuePrismPillStyle(context),
-        shadows: moyueGlassShadow(opacity),
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: widget.expandRight ? 16 : 12,
-            right: _controller.text.isEmpty ? 14 : 6,
+      child: LayoutBuilder(
+        builder: (context, constraints) => prism.LiquidGlass(
+          style: moyuePrismPillStyle(context),
+          hold: MoyueGlassMotionHold.resolveRect(
+            size: Size(
+              constraints.hasBoundedWidth ? constraints.maxWidth : 200,
+              46,
+            ),
+            ancestorMargin: ancestorHold,
           ),
-          child: Row(
-            children: [
-              if (!widget.expandRight) ...[
-                Icon(
-                  Icons.search_rounded,
-                  size: 19,
-                  color: colors.onSurfaceVariant,
+          steadyFrost: true,
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: widget.expandRight ? 16 : 12,
+              right: _controller.text.isEmpty ? 14 : 6,
+            ),
+            child: Row(
+              children: [
+                if (!widget.expandRight) ...[
+                  Icon(
+                    Icons.search_rounded,
+                    size: 19,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    focusNode: _focusNode,
+                    onChanged: _handleChanged,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                    cursorColor: colors.primary,
+                    decoration: InputDecoration(
+                      hintText: widget.hintText,
+                      hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                      isCollapsed: true,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      filled: false,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 8),
+                if (_controller.text.isNotEmpty)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _clear,
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(
+                        Icons.cancel_rounded,
+                        size: 18,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
               ],
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  focusNode: _focusNode,
-                  onChanged: _handleChanged,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onSurface,
-                  ),
-                  cursorColor: colors.primary,
-                  decoration: InputDecoration(
-                    hintText: widget.hintText,
-                    hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                    isCollapsed: true,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    filled: false,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                  ),
-                ),
-              ),
-              if (_controller.text.isNotEmpty)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _clear,
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Icon(
-                      Icons.cancel_rounded,
-                      size: 18,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
       ),

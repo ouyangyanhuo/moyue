@@ -818,14 +818,40 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
       );
     }
 
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    if (_dragging) {
+      final isDark = theme.brightness == Brightness.dark;
+      final style = moyuePrismRegularStyle(context);
+      return Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          color: style.tint.withValues(
+            alpha: (style.tint.a + 0.18).clamp(0.45, 0.88),
+          ),
+          borderRadius: BorderRadius.circular(height / 2),
+          border: Border.all(
+            color: (isDark ? Colors.white : Colors.black).withValues(
+              alpha: isDark ? 0.18 : 0.08,
+            ),
+            width: 0.8,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: innerContent,
+      );
+    }
+
+    final slideHold = _presence.isAnimating
+        ? Rect.fromLTRB(-width - 40, -12, width * 2 + 40, height + 12)
+        : null;
     return SizedBox(
       width: width,
       height: height,
       child: prism.LiquidGlass(
         style: moyuePrismRegularStyle(context),
         borderRadius: BorderRadius.circular(height / 2),
-        shadows: moyueGlassShadow(opacity),
+        hold: slideHold,
+        steadyFrost: true,
         child: innerContent,
       ),
     );
@@ -1064,14 +1090,40 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
         );
       }
 
-      final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+      if (_dragging) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final style = moyuePrismRegularStyle(context);
+        return Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: style.tint.withValues(
+              alpha: (style.tint.a + 0.18).clamp(0.45, 0.88),
+            ),
+            borderRadius: BorderRadius.circular(height / 2),
+            border: Border.all(
+              color: (isDark ? Colors.white : Colors.black).withValues(
+                alpha: isDark ? 0.18 : 0.08,
+              ),
+              width: 0.8,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: earContent,
+        );
+      }
+
+      final slideHold = _presence.isAnimating
+          ? Rect.fromLTRB(-width - 40, -12, width * 2 + 40, height + 12)
+          : null;
       return SizedBox(
         width: width,
         height: height,
         child: prism.LiquidGlass(
           style: moyuePrismRegularStyle(context),
           borderRadius: BorderRadius.circular(height / 2),
-          shadows: moyueGlassShadow(opacity),
+          hold: slideHold,
+          steadyFrost: true,
           child: earContent,
         ),
       );

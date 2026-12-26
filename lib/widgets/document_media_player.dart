@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/document_media.dart';
@@ -73,6 +74,7 @@ prism.LiquidGlassStyle _videoGlassStyle(BuildContext context) {
     tint: const Color(0xFF1A1917).withValues(
       alpha: (opacity * 0.50 + 0.24).clamp(0.24, 0.58),
     ),
+    contrast: 0,
   );
 }
 
@@ -848,6 +850,11 @@ class _VideoGlassTitleBadge extends StatelessWidget {
       height: height,
       child: prism.LiquidGlass(
         style: _videoGlassStyle(context),
+        hold: MoyueGlassMotionHold.resolveRect(
+          size: Size(pillWidth, height),
+          ancestorMargin: MoyueGlassMotionHold.of(context),
+        ),
+        steadyFrost: true,
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           child: Center(child: titleContent),
@@ -971,6 +978,14 @@ class _VideoGlassPillButton extends StatelessWidget {
             height: height,
             child: prism.LiquidGlass(
               style: _videoGlassStyle(context),
+              hold: MoyueGlassMotionHold.resolveRect(
+                size: Size(72, height),
+                localMargin: enabled && !reduced
+                    ? const EdgeInsets.all(8)
+                    : EdgeInsets.zero,
+                ancestorMargin: MoyueGlassMotionHold.of(context),
+              ),
+              steadyFrost: true,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Center(child: child),
@@ -1415,10 +1430,19 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
             hiddenOffset: hiddenOffset,
             duration: fadeDuration,
             child: IgnorePointer(
-              child: prism.LiquidGlass(
-                style: _videoGlassStyle(context),
-                borderRadius: BorderRadius.circular(dockRadius),
-                child: const SizedBox.expand(),
+              child: Builder(
+                builder: (glassContext) => LayoutBuilder(
+                  builder: (context, constraints) => prism.LiquidGlass(
+                    style: _videoGlassStyle(context),
+                    borderRadius: BorderRadius.circular(dockRadius),
+                    hold: MoyueGlassMotionHold.resolveRect(
+                      size: constraints.biggest,
+                      ancestorMargin: MoyueGlassMotionHold.of(glassContext),
+                    ),
+                    steadyFrost: true,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
               ),
             ),
           ),
