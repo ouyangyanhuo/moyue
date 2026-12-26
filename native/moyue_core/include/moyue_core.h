@@ -29,7 +29,7 @@ enum MoyueStatus
     MOYUE_INVALID,   // 参数无效或条目损坏
     MOYUE_TOO_LARGE, // 数据超出长度或容量限制
     MOYUE_IO_ERROR,  // 读写失败或导出任务无法继续
-    MOYUE_NO_MEMORY  // 图像行缓冲区分配失败
+    MOYUE_NO_MEMORY  // 内存分配失败
 };
 
 /* 本地路径编码由 Dart FFI 和原生文件接口共同约定。 */
@@ -164,6 +164,46 @@ MOYUE_API void moyue_html_free(uint8_t* result);
  */
 MOYUE_API int moyue_epub_read(const MoyuePathChar* path, uint32_t offset, uint32_t method,
                               uint32_t compressed, uint32_t size, uint32_t crc, uint8_t* output);
+
+/**
+ * @brief 读取并解析本地 EPUB 章节，解压后的 XHTML 只在本次调用中使用。
+ * @param path 原书的本地路径。
+ * @param offset 章节本地文件头的字节偏移。
+ * @param method ZIP 压缩方式，0 为 STORE，8 为 DEFLATE。
+ * @param compressed 压缩数据长度，不含文件头。
+ * @param size XHTML 原文字节数。
+ * @param crc 中央目录中的原文 CRC32。
+ * @param baseDir 章节在书内的目录，用于解析相对路径。
+ * @param result 章节分块或节点流，由调用方通过 moyue_html_free 释放。
+ * @param resultSize 解析结果的字节数。
+ * @return 成功返回 MOYUE_OK，读取或解析失败时返回相应错误码。
+ */
+MOYUE_API int moyue_epub_read_chapter(const MoyuePathChar* path, uint32_t offset, uint32_t method,
+                                      uint32_t compressed, uint32_t size, uint32_t crc,
+                                      const char* baseDir, uint8_t** result, size_t* resultSize);
+
+/* EPUB 扫描的输入和结果按书脊顺序一一对应，布局与 Dart 的 _ScanEntry 一致。 */
+typedef struct
+{
+    const uint8_t* data; // 去掉 ZIP 本地文件头的压缩数据
+    uint8_t* title;      // 首个候选标题的原始 XHTML，由调用方用 moyue_html_free 释放
+    uint32_t method;     // 0 为 STORE，8 为 DEFLATE
+    uint32_t compressed; // 压缩字节数
+    uint32_t size;       // 解压后的字节数
+    uint32_t crc;        // 中央目录声明的 CRC32
+    uint32_t needTitle;  // 目录中没有标题时为 1
+    uint32_t titleSize;  // 标题的 UTF-8 字节数
+    uint32_t chars;      // 正文按 UTF-16 码元统计的字数
+} MoyueEpubScan;
+
+/**
+ * @brief 批量解压并统计 EPUB 章节，不构建正文 DOM。
+ * @param entries 已清零结果字段的章节数组，返回后由调用方释放。
+ * @param count 本批章节数。
+ * @param threads 包含调用线程的线程上限，0 表示自动选择。
+ * @return 成功返回 MOYUE_OK，失败返回条目或内存错误码。
+ */
+MOYUE_API int moyue_epub_scan(MoyueEpubScan* entries, uint32_t count, uint32_t threads);
 
 // 每个 ZIP 条目对应一个上下文，Dart 只持有它的指针。
 typedef struct MoyueEntry MoyueEntry;

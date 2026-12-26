@@ -178,6 +178,7 @@ int moyue_entry_write(MoyueEntry* entry, const uint8_t* data, uint32_t size)
 /**
  * @brief 对已定位的条目分块解压，复用导入时的长度检查和 CRC32 计算。
  * @param file 已定位到数据起点的文件，由调用方关闭。
+ * @param data 导入时直接使用内存中的压缩数据，文件读取时传空指针。
  * @param method ZIP 压缩方式。
  * @param compressed 剩余压缩字节数。
  * @param size 预期原文长度。
@@ -185,8 +186,8 @@ int moyue_entry_write(MoyueEntry* entry, const uint8_t* data, uint32_t size)
  * @param output 原文缓冲区。
  * @return 成功返回 MOYUE_OK，读取或校验失败时返回对应错误码。
  */
-int readArchiveEntry(FILE* file, uint32_t method, uint32_t compressed,
-                     uint32_t size, uint32_t crc, uint8_t* output)
+int readArchiveEntry(FILE* file, const uint8_t* data, uint32_t method,
+                     uint32_t compressed, uint32_t size, uint32_t crc, uint8_t* output)
 {
     MoyueEntry entry;
     entry.output = output;
@@ -199,19 +200,27 @@ int readArchiveEntry(FILE* file, uint32_t method, uint32_t compressed,
     }
 
     int status = MOYUE_OK;
-    uint8_t block[32 * 1024];
-
-    /* 最后一块只读取本条目的剩余数据，不能越过条目边界。 */
-    while (compressed && status == MOYUE_OK)
+    /* 导入时已持有完整压缩数据，无需再分块读取。 */
+    if (data)
     {
-        const auto count = std::min<size_t>(compressed, sizeof(block));
-        if (std::fread(block, 1, count, file) != count)
+        status = moyue_entry_write(&entry, data, compressed);
+    }
+    else
+    {
+        uint8_t block[32 * 1024];
+
+        /* 最后一块只读取本条目的剩余数据，不能越过条目边界。 */
+        while (compressed && status == MOYUE_OK)
         {
-            status = MOYUE_IO_ERROR;
-            break;
+            const auto count = std::min<size_t>(compressed, sizeof(block));
+            if (std::fread(block, 1, count, file) != count)
+            {
+                status = MOYUE_IO_ERROR;
+                break;
+            }
+            status = moyue_entry_write(&entry, block, count);
+            compressed -= count;
         }
-        status = moyue_entry_write(&entry, block, count);
-        compressed -= count;
     }
 
     /* 截断的流即使恰好输出指定长度，也不能作为完整章节返回。 */

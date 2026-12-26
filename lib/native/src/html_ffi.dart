@@ -36,7 +36,7 @@ final _prepareEpub = coreLibrary!
       ),
       int Function(Pointer<Uint8>, int, Pointer<Utf8>, Pointer<Pointer<Uint8>>)
     >('moyue_epub_prepare');
-final _free = coreLibrary!
+final freeHtml = coreLibrary!
     .lookupFunction<
       Void Function(Pointer<Uint8>),
       void Function(Pointer<Uint8>)
@@ -59,9 +59,17 @@ final _free = coreLibrary!
   } else {
     size = _parse(input, bytes.length, output);
   }
+  return takeHtmlResult(output.value, size);
+});
+
+/// 两种输入共用同一种章节结果，解码后释放原生缓冲区。
+({dom.Document? document, HtmlSections? sections}) takeHtmlResult(
+  Pointer<Uint8> output,
+  int size,
+) {
   if (size == 0) throw const FormatException('HTML 解析失败');
   try {
-    final result = output.value.asTypedList(size);
+    final result = output.asTypedList(size);
     // 只复制一次连续数据，释放原生内存后仍可按下标读取。
     if (result.first == 'R'.codeUnitAt(0) ||
         result.first == 'P'.codeUnitAt(0)) {
@@ -72,9 +80,9 @@ final _free = coreLibrary!
     }
     return (document: _document(result), sections: null);
   } finally {
-    _free(output.value);
+    freeHtml(output);
   }
-});
+}
 
 /// 整份文档只跨一次 FFI 边界。节点按前序排列，斜杠回到父节点。
 dom.Document _document(Uint8List bytes) {
