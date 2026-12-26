@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/features/settings/bundled_licenses_page.dart';
@@ -142,12 +142,12 @@ void main() {
     expect(find.text('许可证原文'), findsOneWidget);
     final scroller = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
-      find.text('liquid_glass_widgets'),
+      find.text('prism_ui'),
       220,
       scrollable: scroller,
     );
     expect(
-      find.text('https://github.com/sdegenaar/liquid_glass_widgets'),
+      find.text('https://github.com/chen08209/prism_ui'),
       findsOneWidget,
     );
     final list = find.descendant(
@@ -210,7 +210,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(MoyueGlassTitlePill), findsOneWidget);
-    expect(find.byType(GlassBackdropGroup), findsOneWidget);
+    expect(find.byType(prism.LiquidGlass), findsWidgets);
 
     // Open Liquid Glass BundledLicensesPage instead of stock LicensePage.
     await tester.tap(find.text('许可证原文'));
@@ -276,7 +276,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('ink-licenses-header')), findsOneWidget);
-    expect(find.byType(GlassBackdropGroup), findsNothing);
+    expect(find.byType(prism.LiquidGlass), findsNothing);
     expect(find.byKey(const ValueKey('licenses-author-avatar')), findsOneWidget);
   });
 
@@ -300,7 +300,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NetworkPolicyPage), findsOneWidget);
-    expect(find.byType(GlassBackdropGroup), findsOneWidget);
+    expect(find.byType(prism.LiquidGlass), findsWidgets);
     expect(find.byType(MoyueGlassTitlePill), findsOneWidget);
     expect(find.text('应用内置接口'), findsOneWidget);
     expect(
@@ -339,6 +339,6 @@ void main() {
       find.byKey(const ValueKey('ink-network-policy-header')),
       findsOneWidget,
     );
-    expect(find.byType(GlassBackdropGroup), findsNothing);
+    expect(find.byType(prism.LiquidGlass), findsNothing);
   });
 }

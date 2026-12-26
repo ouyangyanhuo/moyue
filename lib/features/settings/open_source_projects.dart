@@ -30,20 +30,9 @@ const openSourceProjects = <OpenSourceProject>[
     source: 'https://github.com/material-foundation/flutter-packages/tree/main/packages/dynamic_color',
   ),
   (
-    name: 'liquid_glass_widgets',
-    license: 'MIT',
-    source: 'https://github.com/sdegenaar/liquid_glass_widgets',
-  ),
-  (
-    name: 'liquid_glass_renderer',
-    license: 'MIT',
-    source: 'https://github.com/whynotmake-it/flutter_liquid_glass/tree/main/packages/liquid_glass_renderer',
-  ),
-  (
-    name: 'motor',
-    license: 'MIT',
-    source:
-        'https://github.com/whynotmake-it/rivership/tree/main/packages/motor',
+    name: 'prism_ui',
+    license: 'GPL-3.0',
+    source: 'https://github.com/chen08209/prism_ui',
   ),
   (
     name: 'file_picker',

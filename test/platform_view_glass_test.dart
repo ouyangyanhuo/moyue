@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
@@ -10,40 +9,53 @@ import 'package:moyue_application/features/reader/document/native_html_view.dart
 import 'package:moyue_application/features/reader/document/webview_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
+import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 void main() {
-  testWidgets('共享玻璃配方只为缺失纹理样本提供页面底色', (tester) async {
-    late LiquidGlassSettings settings;
-    late Color surface;
+  testWidgets('共享 prism_ui 玻璃配方按玻璃透度映射 tint alpha 并保留折射与边缘高光', (
+    tester,
+  ) async {
+    late prism.LiquidGlassStyle clearStyle;
+    late prism.LiquidGlassStyle frostedStyle;
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(colorSchemeSeed: Colors.indigo),
         home: Builder(
           builder: (context) {
-            surface = Theme.of(context).colorScheme.surface;
-            settings = moyueGlassSettings(context);
+            clearStyle = moyuePrismRegularStyle(context, opacityOverride: 0.0);
+            frostedStyle = moyuePrismRegularStyle(
+              context,
+              opacityOverride: MoyueDisplayPreferences.maxGlassOpacity,
+            );
             return const SizedBox.shrink();
           },
         ),
       ),
     );
 
-    expect(settings.glassColor.a, 0);
-    expect(settings.blur, 5);
-    expect(settings.platformViewFallbackColor, surface);
+    expect(
+      clearStyle.tint.a,
+      closeTo(moyuePrismTintAlpha(0.0, brightness: Brightness.light), 0.001),
+    );
+    expect(frostedStyle.tint.a, greaterThan(clearStyle.tint.a));
+    expect(clearStyle.refraction, greaterThan(0));
+    expect(clearStyle.rim, greaterThan(0));
   });
 
   test('Android WebView 禁用独立 Surface 合成', () {
     expect(moyueWebViewDisplayWithHybridComposition, isFalse);
-    final manifest = File('android/app/src/main/AndroidManifest.xml')
-        .readAsStringSync();
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
     expect(
       manifest,
       isNot(contains('io.flutter.embedding.android.EnableHcpp')),
     );
   });
 
-  testWidgets('WebView 与原生阅读器复用同一 premium 玻璃组件树', (tester) async {
+  testWidgets('WebView 与原生阅读器复用同一 prism_ui 玻璃组件树', (tester) async {
     final display = MoyueDisplayPreferences()..setHtmlWebViewEnabled(true);
     addTearDown(display.dispose);
     final webDocument = ReadingDocument(
@@ -63,30 +75,9 @@ void main() {
     await tester.pump();
 
     expect(find.byType(WebViewHtmlView), findsOneWidget);
-    final webButtons = tester
-        .widgetList<GlassButton>(find.byType(GlassButton))
-        .toList(growable: false);
-    final webTitle = tester.widget<GlassContainer>(
-      find.descendant(
-        of: find.byType(FloatingDocumentHeader),
-        matching: find.byType(GlassContainer),
-      ),
-    );
-    expect(webButtons, hasLength(2));
-    expect(
-      webButtons.map((button) => button.quality),
-      everyElement(GlassQuality.premium),
-    );
-    expect(
-      webButtons.map((button) => button.platformViewBackdrop),
-      everyElement(isFalse),
-    );
-    expect(webTitle.quality, GlassQuality.premium);
-    expect(webTitle.platformViewBackdrop, isFalse);
-    _expectReaderBackdropGroups(tester, headerButtons: 1, toolbarButtons: 1);
-
-    final webHeaderSignatures = _headerSignatures(tester);
-    final webTitleSignature = _titleSignature(webTitle);
+    final webHeaderStyles = _headerGlassStyles(tester);
+    final webTitleStyle = _titleGlassStyle(tester);
+    expect(webHeaderStyles, hasLength(1));
 
     await tester.tap(find.text('用原生阅读器打开'));
     await tester.pump();
@@ -109,65 +100,32 @@ void main() {
     );
     await tester.pump();
 
-    expect(_headerSignatures(tester), everyElement(webHeaderSignatures.single));
-    final nativeTitle = tester.widget<GlassContainer>(
-      find.descendant(
-        of: find.byType(FloatingDocumentHeader),
-        matching: find.byType(GlassContainer),
-      ),
-    );
-    expect(_titleSignature(nativeTitle), webTitleSignature);
-    _expectReaderBackdropGroups(tester, headerButtons: 2, toolbarButtons: 1);
+    expect(_headerGlassStyles(tester), everyElement(webHeaderStyles.single));
+    expect(_titleGlassStyle(tester), webTitleStyle);
   });
 }
 
-void _expectReaderBackdropGroups(
-  WidgetTester tester, {
-  required int headerButtons,
-  required int toolbarButtons,
-}) {
-  final groups = tester
-      .elementList(find.byType(GlassBackdropGroup))
-      .where((element) => (element.widget as GlassBackdropGroup).enabled);
-  // Header and toolbar share a single screen-level hoisted backdrop group.
-  final sizes = groups
-      .map((group) {
-        final buttons = find.descendant(
-          of: find.byElementPredicate((element) => identical(element, group)),
-          matching: find.byType(GlassButton),
-        );
-        return buttons.evaluate().length;
-      })
-      .where((count) => count > 0);
-  expect(sizes, equals([headerButtons + toolbarButtons]));
-}
-
-List<Object> _headerSignatures(WidgetTester tester) => tester
-    .widgetList<GlassButton>(
+List<prism.LiquidGlassStyle> _headerGlassStyles(WidgetTester tester) => tester
+    .widgetList<prism.LiquidGlass>(
       find.descendant(
-        of: find.byType(FloatingDocumentHeader),
-        matching: find.byType(GlassButton),
+        of: find.descendant(
+          of: find.byType(FloatingDocumentHeader),
+          matching: find.byType(MoyueGlassIconButton),
+        ),
+        matching: find.byType(prism.LiquidGlass),
       ),
     )
-    .map(
-      (button) => (
-        button.quality,
-        button.useOwnLayer,
-        button.platformViewBackdrop,
-        button.settings?.blur,
-        button.settings?.thickness,
-        button.settings?.fresnelStrength,
-        button.settings?.platformViewFallbackColor,
-      ),
-    )
+    .map((pane) => pane.style)
     .toList(growable: false);
 
-Object _titleSignature(GlassContainer title) => (
-  title.quality,
-  title.useOwnLayer,
-  title.platformViewBackdrop,
-  title.settings?.blur,
-  title.settings?.thickness,
-  title.settings?.fresnelStrength,
-  title.settings?.platformViewFallbackColor,
-);
+prism.LiquidGlassStyle _titleGlassStyle(WidgetTester tester) => tester
+    .widget<prism.LiquidGlass>(
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(FloatingDocumentHeader),
+          matching: find.byType(MoyueGlassTitlePill),
+        ),
+        matching: find.byType(prism.LiquidGlass),
+      ),
+    )
+    .style;

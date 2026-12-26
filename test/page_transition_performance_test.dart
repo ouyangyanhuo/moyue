@@ -2,8 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
@@ -252,7 +252,7 @@ void main() {
     expect(calls, 0);
   });
 
-  testWidgets('FloatingPageShell 顶栏按钮共享 GlassBackdropGroup 且不被 Opacity 截断', (
+  testWidgets('FloatingPageShell 顶栏按钮使用 prism.LiquidGlass 且不被 Opacity 截断', (
     tester,
   ) async {
     final display = MoyueDisplayPreferences();
@@ -281,16 +281,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final group = find.byType(GlassBackdropGroup);
-    expect(group, findsOneWidget);
+    final shell = find.byType(FloatingPageShell);
     final buttons = find.descendant(
-      of: group,
+      of: shell,
       matching: find.byType(MoyueGlassIconButton),
     );
     expect(buttons, findsNWidgets(2));
-    // Ensure no Opacity sits between the hoisted group and the glass buttons.
     expect(
-      find.descendant(of: group, matching: find.byType(Opacity)),
+      find.descendant(of: shell, matching: find.byType(prism.LiquidGlass)),
+      findsNWidgets(2),
+    );
+    // Ensure no raw Opacity sits between the shell and the glass buttons.
+    expect(
+      find.descendant(of: shell, matching: find.byType(Opacity)),
       findsNothing,
     );
   });

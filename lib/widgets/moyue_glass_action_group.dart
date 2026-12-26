@@ -55,7 +55,6 @@ class MoyueGlassActionGroup extends StatefulWidget {
     this.borderRadius,
     this.useOwnLayer = true,
     this.style,
-    this.settings,
     super.key,
   });
 
@@ -74,9 +73,6 @@ class MoyueGlassActionGroup extends StatefulWidget {
 
   final bool useOwnLayer;
   final prism.LiquidGlassStyle? style;
-
-  /// Temporary compatibility slot ignored during incremental migration.
-  final Object? settings;
 
   @override
   State<MoyueGlassActionGroup> createState() => _MoyueGlassActionGroupState();
