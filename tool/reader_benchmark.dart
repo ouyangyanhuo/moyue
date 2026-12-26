@@ -1,6 +1,7 @@
 // flutter test tool/reader_benchmark.dart -r expanded --dart-define=MOYUE_CORE_TEST_LIBRARY=<动态库绝对路径>
 // 不传动态库参数即可对照 Dart 路径。测量数据准备阶段，不包含 Flutter 排版和绘制。
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/native/epub.dart';
@@ -41,6 +42,52 @@ void main() {
     final store = DocumentPackageService(store: DiskPackageStore(root));
     addTearDown(store.close);
     final epub = sampleEpub(paragraphs: 500, images: 2000);
+    Future<void> scan(String label, Uint8List bytes) async {
+      await measure('EPUB index $label', () async {
+        final index = await parseEpubBookBytes(
+          bytes: bytes,
+          fallbackTitle: label,
+        );
+        expect(index.totalChars, greaterThan(0));
+      });
+    }
+
+    await scan('2000 images', epub);
+    for (final count in [100, 1000, 3000]) {
+      await scan('$count chapters', sampleEpub(chapters: count));
+    }
+    await scan(
+      '5 MiB',
+      sampleEpub(xhtml: '<body>${'<p>abcdefghijklm</p>' * 262144}</body>'),
+    );
+    const real = String.fromEnvironment('EPUB_SAMPLE');
+    if (real.isNotEmpty) {
+      final bytes = await File(real).readAsBytes();
+      await scan('local', bytes);
+      final parsed = await parseEpubBookBytes(
+        bytes: bytes,
+        fallbackTitle: 'local',
+      );
+      // ignore: avoid_print
+      print('local chapters=${parsed.spine.length} chars=${parsed.totalChars}');
+    }
+    if (nativeEpubScanAvailable) {
+      final bytes = sampleEpub(chapters: 256, paragraphs: 120);
+      final index = await parseEpubBookBytes(
+        bytes: bytes,
+        fallbackTitle: 'scan',
+      );
+      final batch = [
+        for (final item in index.spine)
+          (entry: index.entries[item.href]!, needTitle: true),
+      ];
+      for (final threads in [1, 4]) {
+        await measure('EPUB scan 256 chapters, $threads threads', () async {
+          final results = scanNativeEpub(bytes, batch, threads: threads);
+          expect(results.last.chars, index.spine.last.charCount);
+        });
+      }
+    }
     final book = await store.importFile('sample.epub', epub);
     final path = (await store.localBookPath(book))!;
     final html = sampleHtml(500);

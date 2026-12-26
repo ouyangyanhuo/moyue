@@ -9,7 +9,13 @@ String sampleHtml(int paragraphs) =>
     '<p><img src="images/a.png"><a href="#fn1">1</a></p>'
     '<aside id="fn1" epub:type="footnote">脚注内容</aside></body></html>';
 
-Uint8List sampleEpub({int paragraphs = 24, int images = 0}) {
+Uint8List sampleEpub({
+  int paragraphs = 24,
+  int images = 0,
+  int chapters = 1,
+  String? xhtml,
+  bool storeChapter = false,
+}) {
   final archive = Archive();
   void add(String path, String body) {
     final bytes = utf8.encode(body);
@@ -21,11 +27,26 @@ Uint8List sampleEpub({int paragraphs = 24, int images = 0}) {
     'META-INF/container.xml',
     '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
   );
+  final manifest = StringBuffer();
+  final spine = StringBuffer();
+  final body = xhtml ?? sampleHtml(paragraphs);
+  for (var i = 0; i < chapters; i++) {
+    final path = i == 0 ? 'a.xhtml' : 'a$i.xhtml';
+    manifest.write(
+      '<item id="c$i" href="$path" media-type="application/xhtml+xml"/>',
+    );
+    spine.write('<itemref idref="c$i"/>');
+    if (storeChapter) {
+      final bytes = utf8.encode(body);
+      archive.addFile(ArchiveFile.noCompress(path, bytes.length, bytes));
+    } else {
+      add(path, body);
+    }
+  }
   add('book.opf', '''<package xmlns:dc="http://purl.org/dc/elements/1.1/">
     <metadata><dc:title>阅读测试</dc:title></metadata>
-    <manifest><item id="c1" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
-    <spine><itemref idref="c1"/></spine></package>''');
-  add('a.xhtml', sampleHtml(paragraphs));
+    <manifest>$manifest</manifest>
+    <spine>$spine</spine></package>''');
   archive.addFile(ArchiveFile.noCompress('images/a.png', 4, [1, 2, 3, 4]));
   for (var i = 0; i < images; i++) {
     archive.addFile(ArchiveFile.noCompress('images/$i.png', 1, [0]));
