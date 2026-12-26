@@ -31,6 +31,10 @@ dependencies:
   # separate material_ui scheme type and cannot be passed to ThemeData yet.
   dynamic_color: 1.9.0
   liquid_glass_widgets: ^1.23.0
+  prism_ui:
+    git:
+      url: https://github.com/chen08209/prism_ui.git
+      ref: 9e728349ffc6c33b910be5fe602f8060d8cdc590
   file_picker: ^13.4.1
   flutter_markdown_plus: ^1.0.12
   # Pure Flutter TeX renderer used by Markdown; never falls back to WebView.

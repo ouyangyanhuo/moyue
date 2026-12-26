@@ -717,6 +717,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.5.4"
+  prism_ui:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: "9e728349ffc6c33b910be5fe602f8060d8cdc590"
+      resolved-ref: "9e728349ffc6c33b910be5fe602f8060d8cdc590"
+      url: "https://github.com/chen08209/prism_ui.git"
+    source: git
+    version: "0.2.0"
   process:
     dependency: transitive
     description:
