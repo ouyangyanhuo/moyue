@@ -97,9 +97,9 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
 
   late final AnimationController _lensX;
   late final AnimationController _lensPresence;
+  final ValueNotifier<int?> _focusedIndex = ValueNotifier<int?>(null);
 
   int? _activePointer;
-  int? _focusedIndex;
   int _lastFocusedIndex = 0;
   double? _pointerDownX;
   bool _isDragging = false;
@@ -133,7 +133,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     super.didUpdateWidget(oldWidget);
     if (widget.actions.isEmpty) {
       _activePointer = null;
-      _focusedIndex = null;
+      _focusedIndex.value = null;
       _lastFocusedIndex = 0;
       _lensPresence.value = 0;
       return;
@@ -141,14 +141,16 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     if (_lastFocusedIndex >= widget.actions.length) {
       _lastFocusedIndex = widget.actions.length - 1;
     }
-    if (_focusedIndex != null && _focusedIndex! >= widget.actions.length) {
-      _focusedIndex = null;
+    if (_focusedIndex.value != null &&
+        _focusedIndex.value! >= widget.actions.length) {
+      _focusedIndex.value = null;
       _animateSpring(_lensPresence, 0, _smoothSpring);
     }
   }
 
   @override
   void dispose() {
+    _focusedIndex.dispose();
     _lensX.dispose();
     _lensPresence.dispose();
     super.dispose();
@@ -193,7 +195,6 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       allowSlop: false,
     );
     if (idx == null || widget.actions[idx].onPressed == null) {
-      setState(() {});
       return;
     }
     final centerX = _slotCenterX(idx, slotWidth);
@@ -207,10 +208,8 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     } else {
       _animateSpring(_lensPresence, 1.0, _snappySpring);
     }
-    setState(() {
-      _focusedIndex = idx;
-      _lastFocusedIndex = idx;
-    });
+    _focusedIndex.value = idx;
+    _lastFocusedIndex = idx;
   }
 
   void _handlePointerMove(
@@ -235,13 +234,13 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
         (idx != null && widget.actions[idx].onPressed != null) ? idx : null;
 
     if (idx == null) {
-      if (_focusedIndex != null || _lensPresence.value > 0.01) {
+      if (_focusedIndex.value != null || _lensPresence.value > 0.01) {
         if (reduced) {
           _lensPresence.value = 0.0;
         } else {
           _animateSpring(_lensPresence, 0.0, _smoothSpring);
         }
-        if (_focusedIndex != null) setState(() => _focusedIndex = null);
+        _focusedIndex.value = null;
       }
       return;
     }
@@ -256,9 +255,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       if (!reduced) {
         _animateSpring(_lensX, targetX, _interactiveSpring);
       }
-      if (_focusedIndex != null) {
-        setState(() => _focusedIndex = null);
-      }
+      _focusedIndex.value = null;
       return;
     }
 
@@ -275,12 +272,10 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       _animateSpring(_lensX, targetX, _interactiveSpring);
     }
 
-    if (enabledIdx != _focusedIndex) {
+    if (enabledIdx != _focusedIndex.value) {
       HapticFeedback.selectionClick();
-      setState(() {
-        _focusedIndex = enabledIdx;
-        _lastFocusedIndex = enabledIdx;
-      });
+      _focusedIndex.value = enabledIdx;
+      _lastFocusedIndex = enabledIdx;
     }
   }
 
@@ -293,7 +288,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     _activePointer = null;
     _pointerDownX = null;
     _isDragging = false;
-    final targetIdx = _focusedIndex;
+    final targetIdx = _focusedIndex.value;
     if (targetIdx != null) {
       final centerX = _slotCenterX(targetIdx, slotWidth);
       if (reduced) {
@@ -307,7 +302,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     } else {
       _animateSpring(_lensPresence, 0.0, _smoothSpring);
     }
-    setState(() => _focusedIndex = null);
+    _focusedIndex.value = null;
     if (targetIdx != null && targetIdx < widget.actions.length) {
       widget.actions[targetIdx].onPressed?.call();
     }
@@ -319,7 +314,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     _pointerDownX = null;
     _isDragging = false;
     _animateSpring(_lensPresence, 0.0, _smoothSpring);
-    setState(() => _focusedIndex = null);
+    _focusedIndex.value = null;
   }
 
   Widget _buildSlotContent(
@@ -454,6 +449,12 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
             );
             final left = centerX - lensWidth / 2;
             final top = (widget.height - lensHeight) / 2;
+            final corridorHold = Rect.fromLTRB(
+              -left - 24,
+              -top - 24,
+              totalWidth - left + 24,
+              widget.height - top + 24,
+            );
 
             return Stack(
               clipBehavior: Clip.none,
@@ -465,6 +466,8 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
                   height: lensHeight,
                   child: prism.LiquidGlass(
                     style: moyuePrismLensStyle(context).scale(thickness),
+                    hold: corridorHold,
+                    steadyFrost: true,
                     shadows: [
                       BoxShadow(
                         color: shadowColor.withValues(alpha: 0.14 * thickness),
@@ -492,61 +495,72 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     final hasAnyEnabled = widget.actions.any(
       (action) => action.onPressed != null,
     );
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
     final glassStyle = widget.style ?? moyuePrismRegularStyle(context);
+    final outerHold = MoyueGlassMotionHold.resolveRect(
+      size: Size(totalWidth, widget.height),
+      localMargin: hasAnyEnabled && !reduced
+          ? const EdgeInsets.all(14)
+          : EdgeInsets.zero,
+      ancestorMargin: MoyueGlassMotionHold.of(context),
+    );
 
-    final innerInteractiveContent = Listener(
-      behavior: HitTestBehavior.opaque,
-      onPointerDown: (e) => _handlePointerDown(
-        e,
-        totalWidth: totalWidth,
-        slotWidth: slotWidth,
-        reduced: reduced,
-      ),
-      onPointerMove: (e) => _handlePointerMove(
-        e,
-        totalWidth: totalWidth,
-        slotWidth: slotWidth,
-        reduced: reduced,
-      ),
-      onPointerUp: (e) => _handlePointerUp(
-        e,
-        slotWidth: slotWidth,
-        reduced: reduced,
-      ),
-      onPointerCancel: _handlePointerCancel,
-      child: GestureDetector(
+    final innerInteractiveContent = RepaintBoundary(
+      child: Listener(
         behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        // Claim tap and horizontal drag gestures so sliding across actions
-        // never leaks through to underlying reader chrome or page-turn views.
-        onTap: () {},
-        onHorizontalDragStart: (_) {},
-        onHorizontalDragUpdate: (_) {},
-        onHorizontalDragEnd: (_) {},
-        onHorizontalDragCancel: () {},
-        child: SizedBox(
-          width: totalWidth,
-          height: widget.height,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: widget.horizontalPadding,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < widget.actions.length; i++)
-                    _buildSlotContent(
-                      context,
-                      widget.actions[i],
-                      inkMode: false,
-                      isFocused: _focusedIndex == i,
-                      reduced: reduced,
-                      slotWidth: slotWidth,
-                    ),
-                ],
+        onPointerDown: (e) => _handlePointerDown(
+          e,
+          totalWidth: totalWidth,
+          slotWidth: slotWidth,
+          reduced: reduced,
+        ),
+        onPointerMove: (e) => _handlePointerMove(
+          e,
+          totalWidth: totalWidth,
+          slotWidth: slotWidth,
+          reduced: reduced,
+        ),
+        onPointerUp: (e) => _handlePointerUp(
+          e,
+          slotWidth: slotWidth,
+          reduced: reduced,
+        ),
+        onPointerCancel: _handlePointerCancel,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          // Claim tap and horizontal drag gestures so sliding across actions
+          // never leaks through to underlying reader chrome or page-turn views.
+          onTap: () {},
+          onHorizontalDragStart: (_) {},
+          onHorizontalDragUpdate: (_) {},
+          onHorizontalDragEnd: (_) {},
+          onHorizontalDragCancel: () {},
+          child: SizedBox(
+            width: totalWidth,
+            height: widget.height,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.horizontalPadding,
+                ),
+                child: ValueListenableBuilder<int?>(
+                  valueListenable: _focusedIndex,
+                  builder: (context, focused, _) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < widget.actions.length; i++)
+                        _buildSlotContent(
+                          context,
+                          widget.actions[i],
+                          inkMode: false,
+                          isFocused: focused == i,
+                          reduced: reduced,
+                          slotWidth: slotWidth,
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -559,18 +573,19 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       height: widget.height,
       child: prism.ElasticPress(
         enabled: hasAnyEnabled && !reduced,
-        maxGrowth: widget.expandSlots ? 10 : 8,
+        maxGrowth: widget.expandSlots ? 8 : 6,
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            prism.LiquidGlass(
-              style: glassStyle,
-              borderRadius: widget.borderRadius == null
-                  ? null
-                  : BorderRadius.circular(radius),
-              shadows: moyueGlassShadow(opacity),
-              pressed: hasAnyEnabled && _activePointer != null,
-              child: innerInteractiveContent,
+            Positioned.fill(
+              child: prism.LiquidGlass(
+                style: glassStyle,
+                borderRadius: widget.borderRadius == null
+                    ? null
+                    : BorderRadius.circular(radius),
+                hold: outerHold,
+                steadyFrost: true,
+              ),
             ),
             _buildLiquidLens(
               context,
@@ -578,6 +593,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
               slotWidth: slotWidth,
               reduced: reduced,
             ),
+            Positioned.fill(child: innerInteractiveContent),
           ],
         ),
       ),
