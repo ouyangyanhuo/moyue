@@ -9,6 +9,9 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/app/moyue_app.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/features/library/library_page.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/features/reader/document/native_html_view.dart';
@@ -114,53 +117,44 @@ void main() {
       same(library),
     );
     expect(settings, isNotNull);
-    // 设置页「玻璃透度」收起为摘要入口（滑杆在弹层内），开关使用 GlassSwitch。
+    // 设置页「玻璃透度」收起为摘要入口（滑杆在弹层内），开关使用 prism.Switch。
     expect(find.byType(GlassSlider), findsNothing);
-    expect(find.byType(GlassSwitch), findsWidgets);
+    expect(find.byType(prism.Switch), findsWidgets);
     expect(find.byType(Switch), findsNothing);
 
     expect(find.text('Glass translucency'), findsOneWidget);
-    final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
-    expect(dock.quality, GlassQuality.premium);
-    expect(dock.platformViewBackdrop, isFalse);
-    expect(dock.settings?.glassColor.a, 0);
-
-    final glassTheme = tester.widget<GlassTheme>(find.byType(GlassTheme));
-    expect(glassTheme.data.light.settings?.fresnelStrength, 0.12);
-    expect(glassTheme.data.dark.settings?.fresnelStrength, 0.14);
-    expect(glassTheme.data.light.settings?.ambientStrength, 0.10);
-    expect(glassTheme.data.dark.settings?.ambientStrength, 0.10);
-    expect(glassTheme.data.light.settings?.edgeAbsorption, 0.06);
-    expect(glassTheme.data.dark.settings?.edgeAbsorption, 0.09);
-    for (final button in tester.widgetList<MoyueGlassIconButton>(
-      find.byType(MoyueGlassIconButton),
-    )) {
-      expect(button.settings?.shadowElevation, 0);
-      expect(button.settings?.shadow, isNotEmpty);
-      expect(button.settings?.shadow?.single.spreadRadius, -3);
-      expect(button.settings?.edgeAbsorption, 0.06);
-      expect(button.settings?.thickness, 20);
-      expect(button.settings?.chromaticAberration, 0.025);
-      expect(button.settings?.refractiveIndex, 1.32);
-    }
-    for (final button in tester.widgetList<GlassButton>(
+    final dockFinder = find.byKey(const ValueKey('moyue-glass-bottom-dock'));
+    expect(dockFinder, findsOneWidget);
+    final dockPane = tester.widget<prism.LiquidGlass>(
+      find
+          .descendant(
+            of: dockFinder,
+            matching: find.byType(prism.LiquidGlass),
+          )
+          .first,
+    );
+    expect(
+      dockPane.style.tint.a,
+      closeTo(
+        moyuePrismTintAlpha(0, brightness: Brightness.light),
+        0.01,
+      ),
+    );
+    expect(find.byType(MoyuePrismHost), findsOneWidget);
+    expect(
       find.descendant(
         of: find.byType(MoyueGlassIconButton),
-        matching: find.byType(GlassButton),
+        matching: find.byType(prism.LiquidGlass),
       ),
-    )) {
-      // 所有玻璃圆钮都必须保持 premium，并由 FloatingPageShell /
-      // FloatingDocumentHeader 固定在滚动视口之外的浮层里，
-      // 保证按压膨胀、触点内发光与位移弹性在全应用保持一致。
-      expect(button.quality, GlassQuality.premium);
-      expect(button.glowColor, isNot(Colors.transparent));
-      expect(button.glowOpacity, greaterThan(0.5));
-      expect(button.ambientBaseLight, greaterThan(0));
-      expect(button.interactionScale, greaterThanOrEqualTo(1.1));
-      expect(button.anchorStretch, isTrue);
-      expect(button.stretch, 0.48);
-      expect(button.settings?.shadow, isEmpty);
-    }
+      findsWidgets,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(MoyueGlassIconButton),
+        matching: find.byType(prism.ElasticPress),
+      ),
+      findsWidgets,
+    );
   });
 
   testWidgets('首页滚动视口延伸到状态栏，初始标题仍避让系统图标', (tester) async {
@@ -236,14 +230,20 @@ void main() {
     await tester.tap(find.bySemanticsLabel('搜索').first);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const ValueKey('expanded-search')), findsOneWidget);
-    final searchField = tester.widget<GlassTextField>(
+    expect(
       find.descendant(
         of: find.byKey(const ValueKey('expanded-search')),
-        matching: find.byType(GlassTextField),
+        matching: find.byType(prism.LiquidGlass),
       ),
+      findsWidgets,
     );
-    expect(searchField.quality, GlassQuality.standard);
-    expect(searchField.interactionBehavior, GlassInteractionBehavior.scaleOnly);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('expanded-search')),
+        matching: find.byType(TextField),
+      ),
+      findsOneWidget,
+    );
     expect(find.bySemanticsLabel('关闭搜索'), findsOneWidget);
 
     await tester.enterText(find.byType(EditableText).first, '不存在的文档');
@@ -1362,7 +1362,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(MoyueGlassIconButton), findsOneWidget);
-    final shortPillRect = tester.getRect(find.byType(GlassContainer));
+    final shortPillRect = tester.getRect(find.byType(MoyueGlassTitlePill));
     expect(shortPillRect.width, lessThan(220));
     expect(shortPillRect.left, greaterThan(12 + 44 + 8));
     expect(shortPillRect.right, lessThan(400 - 12));
@@ -1387,7 +1387,7 @@ void main() {
     );
     await tester.pump();
 
-    final longPillRect = tester.getRect(find.byType(GlassContainer));
+    final longPillRect = tester.getRect(find.byType(MoyueGlassTitlePill));
     expect(longPillRect.left, closeTo(12 + 44 + 8, 0.5));
     expect(longPillRect.right, closeTo(400 - 12, 0.5));
     expect(
@@ -1415,7 +1415,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(MoyueGlassIconButton), findsNWidgets(2));
-    final stateBPillRect = tester.getRect(find.byType(GlassContainer));
+    final stateBPillRect = tester.getRect(find.byType(MoyueGlassTitlePill));
     expect(stateBPillRect.width, lessThan(220));
     expect(stateBPillRect.center.dx, closeTo(200.0, 1.0));
     expect(tester.getCenter(find.text('阅读笔记')).dx, closeTo(200.0, 1.0));
@@ -1494,26 +1494,20 @@ void main() {
     expect(find.byType(NativeHtmlView), findsNothing);
     expect(find.byIcon(Icons.text_decrease_rounded), findsNothing);
     expect(find.byIcon(Icons.text_increase_rounded), findsNothing);
-    final glassButtons = tester.widgetList<GlassButton>(
-      find.byType(GlassButton),
-    );
-    expect(glassButtons, isNotEmpty);
     expect(
-      glassButtons.map((button) => button.platformViewBackdrop),
-      everyElement(isFalse),
+      find.descendant(
+        of: find.byType(MoyueGlassIconButton),
+        matching: find.byType(prism.LiquidGlass),
+      ),
+      findsWidgets,
     );
     expect(
-      glassButtons.map((button) => button.quality),
-      everyElement(GlassQuality.premium),
-    );
-    final titleGlass = tester.widgetList<GlassContainer>(
       find.descendant(
         of: find.byType(FloatingDocumentHeader),
-        matching: find.byType(GlassContainer),
+        matching: find.byType(prism.LiquidGlass),
       ),
+      findsWidgets,
     );
-    expect(titleGlass.map((glass) => glass.platformViewBackdrop), [isFalse]);
-    expect(titleGlass.map((glass) => glass.quality), [GlassQuality.premium]);
   });
 
   testWidgets('首页长文件名保留鼠标悬停滚动', (tester) async {
@@ -2250,11 +2244,19 @@ void main() {
         label: 'Frosted',
       ),
     );
-    final dock = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
-    final theme = tester.widget<GlassTheme>(find.byType(GlassTheme)).data;
-    expect(dock.settings?.glassColor.a, display.glassOpacity);
-    expect(theme.light.settings?.glassColor?.a, display.glassOpacity);
-    expect(theme.dark.settings?.glassColor?.a, display.glassOpacity);
+    final expectedAlpha = moyuePrismTintAlpha(
+      display.glassOpacity,
+      brightness: Brightness.light,
+    );
+    final dockPane = tester.widget<prism.LiquidGlass>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('moyue-glass-bottom-dock')),
+            matching: find.byType(prism.LiquidGlass),
+          )
+          .first,
+    );
+    expect(dockPane.style.tint.a, closeTo(expectedAlpha, 0.01));
     expect(tester.widget<MaterialApp>(find.byType(MaterialApp)), same(app));
     expect(
       tester.widget<CustomScrollView>(settingsScroll),
@@ -2270,13 +2272,16 @@ void main() {
       tester.getCenter(find.byIcon(Icons.menu_book_outlined).last),
     );
     await tester.pump(const Duration(milliseconds: 500));
-    final buttons = tester.widgetList<MoyueGlassIconButton>(
-      find.byType(MoyueGlassIconButton),
+    final buttonPanes = tester.widgetList<prism.LiquidGlass>(
+      find.descendant(
+        of: find.byType(MoyueGlassIconButton),
+        matching: find.byType(prism.LiquidGlass),
+      ),
     );
-    expect(buttons, isNotEmpty);
+    expect(buttonPanes, isNotEmpty);
     expect(
-      buttons.map((button) => button.settings?.glassColor.a),
-      everyElement(display.glassOpacity),
+      buttonPanes.map((pane) => pane.style.tint.a),
+      everyElement(closeTo(expectedAlpha, 0.01)),
     );
   });
 

@@ -29,14 +29,18 @@ class MoyueSwitch extends StatelessWidget {
       onTap: onChanged == null ? null : () => onChanged!(!value),
       child: SizedBox(
         key: touchAreaKey,
-        width: 60,
-        height: 48,
+        width: 56,
+        height: 44,
         child: Align(
           alignment: Alignment.centerRight,
-          child: ExcludeSemantics(
-            child: prism.Switch(
-              value: value,
-              onChanged: onChanged,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: ExcludeSemantics(
+              child: prism.Switch(
+                value: value,
+                onChanged: onChanged,
+              ),
             ),
           ),
         ),

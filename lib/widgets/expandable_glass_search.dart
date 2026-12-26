@@ -192,7 +192,9 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
         Widget wrapMotion(Animation<double> animation, Widget child) {
           if (inkMode) return child;
           return prism.LiquidGlassFade(
-            opacity: animation,
+            opacity: _expanded
+                ? animation.drive(Tween<double>(begin: 0.01, end: 1.0))
+                : animation,
             child: child,
           );
         }

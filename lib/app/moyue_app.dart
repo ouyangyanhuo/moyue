@@ -3,8 +3,8 @@ import 'dart:math' as math;
 
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
@@ -26,6 +26,7 @@ import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 class MoyueLibrarySnapshot {
   const MoyueLibrarySnapshot({
@@ -241,38 +242,30 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                       ),
                       child: MoyuePrismHost(
                         inkMode: _display.isInkMode,
-                        child: _MoyueGlassTheme(
-                          inkMode: _display.isInkMode,
-                          // 全局调试浮层挂在 Navigator 之上的最外层，
-                          // 这样阅读页、文件夹页、编辑页等被推入的完整路由也能覆盖到。
-                          child: _InkGlassQualityBoundary(
-                            enabled: _display.isInkMode,
-                            child: Stack(
-                              children: [
-                                ?child,
-                                ListenableBuilder(
-                                  listenable: DebugService.instance,
-                                  builder: (context, _) {
-                                    final debug = DebugService.instance;
-                                    if (!debug.enabled ||
-                                        !debug.fpsBadgeVisible) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    // 右上角、页面操作按钮行之下，避免遮挡玻璃控件。
-                                    return Positioned(
-                                      top:
-                                          MediaQuery.paddingOf(context).top +
-                                          58,
-                                      right: 12,
-                                      child: const IgnorePointer(
-                                        child: DebugFpsOverlay(),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
+                        // 全局调试浮层挂在 Navigator 之上的最外层，
+                        // 这样阅读页、文件夹页、编辑页等被推入的完整路由也能覆盖到。
+                        child: Stack(
+                          children: [
+                            ?child,
+                            ListenableBuilder(
+                              listenable: DebugService.instance,
+                              builder: (context, _) {
+                                final debug = DebugService.instance;
+                                if (!debug.enabled ||
+                                    !debug.fpsBadgeVisible) {
+                                  return const SizedBox.shrink();
+                                }
+                                // 右上角、页面操作按钮行之下，避免遮挡玻璃控件。
+                                return Positioned(
+                                  top: MediaQuery.paddingOf(context).top + 58,
+                                  right: 12,
+                                  child: const IgnorePointer(
+                                    child: DebugFpsOverlay(),
+                                  ),
+                                );
+                              },
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -285,68 +278,6 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
           },
         ),
       ),
-    );
-  }
-}
-
-class _MoyueGlassTheme extends StatelessWidget {
-  const _MoyueGlassTheme({required this.inkMode, required this.child});
-
-  final bool inkMode;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
-    return GlassTheme(
-      data: GlassThemeData(
-        light: GlassThemeVariant.light.copyWith(
-          settings: GlassThemeVariant.light.settings?.copyWith(
-            glassColor: moyueGlassTint(Brightness.light, opacity),
-            lightIntensity: inkMode ? 0.22 : 0.32,
-            ambientStrength: inkMode ? 0 : 0.10,
-            fresnelStrength: inkMode ? 0.08 : 0.12,
-            edgeAbsorption: 0.06,
-            saturation: inkMode ? 0 : null,
-            chromaticAberration: inkMode ? 0 : null,
-          ),
-        ),
-        dark: GlassThemeVariant.dark.copyWith(
-          settings: GlassThemeVariant.dark.settings?.copyWith(
-            glassColor: moyueGlassTint(Brightness.dark, opacity),
-            lightIntensity: inkMode ? 0.18 : 0.26,
-            ambientStrength: inkMode ? 0 : 0.10,
-            fresnelStrength: inkMode ? 0.08 : 0.14,
-            edgeAbsorption: 0.09,
-            saturation: inkMode ? 0 : null,
-            chromaticAberration: inkMode ? 0 : null,
-          ),
-        ),
-        interaction: GlassInteractionSettings(stretch: inkMode ? 0 : 0.24),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _InkGlassQualityBoundary extends StatelessWidget {
-  const _InkGlassQualityBoundary({required this.enabled, required this.child});
-
-  final bool enabled;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!enabled) return child;
-    // The package marks adaptive scoping experimental, but pinning both bounds
-    // to standard is the only supported way to cap explicit premium children.
-    // ignore: experimental_member_use
-    return GlassAdaptiveScope(
-      minQuality: GlassQuality.standard,
-      maxQuality: GlassQuality.standard,
-      initialQuality: GlassQuality.standard,
-      allowStepUp: false,
-      child: child,
     );
   }
 }
@@ -673,32 +604,17 @@ class _MoyueShellState extends State<MoyueShell> {
           inkMode: inkMode,
         ),
       );
-      shellBody = inkMode
-          ? Scaffold(
-              backgroundColor: theme.colorScheme.surface,
-              body: Stack(
-                children: [
-                  const Positioned.fill(child: MoyueBackdrop()),
-                  Positioned.fill(child: pageBody),
-                  verticalDock,
-                ],
-              ),
-            )
-          : Material(
-              type: MaterialType.transparency,
-              child: GlassBackdropGroup.hoisted(
-                backdrop: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    const Positioned.fill(child: MoyueBackdrop()),
-                    Positioned.fill(child: pageBody),
-                  ],
-                ),
-                overlay: Positioned.fill(
-                  child: Stack(children: [verticalDock]),
-                ),
-              ),
-            );
+      shellBody = Scaffold(
+        backgroundColor: theme.colorScheme.surface,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            const Positioned.fill(child: MoyueBackdrop()),
+            Positioned.fill(child: pageBody),
+            verticalDock,
+          ],
+        ),
+      );
     } else if (inkMode) {
       shellBody = Scaffold(
         backgroundColor: theme.colorScheme.surface,
@@ -721,138 +637,37 @@ class _MoyueShellState extends State<MoyueShell> {
         ),
       );
     } else {
-      final horizontalPad = isPortraitSplitDock ? 22.0 : 16.0;
-      final splitSpacing = isPortraitSplitDock
-          ? math.max(
-              12.0,
-              layout.width -
-                  safePadding.horizontal -
-                  horizontalPad * 2 -
-                  MoyueLayoutMetrics.portraitDockPillWidth -
-                  64.0,
-            )
-          : 8.0;
-      shellBody = Material(
-        type: MaterialType.transparency,
-        child: Builder(
-          builder: (context) {
-            final opacity = DisplayPreferencesScope.glassOpacityOf(context);
-            return GlassScaffold(
-              background: const MoyueBackdrop(),
-              // GlassScaffold uses this color for its bottom edge fade even
-              // when a custom background widget is present. Supplying the
-              // active surface keeps the dock mask dark in night mode.
-              backgroundColor: theme.colorScheme.surface,
-              // The package's texture-capture fade can retain a light
-              // background frame across a runtime theme change. Moyue uses
-              // an explicit theme-aware overlay below the dock instead.
-              bottomEdgeFade: false,
-              bodyOverlays: [
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: 132 + safePadding.bottom,
-                  child: const _MoyueDockEdgeFade(),
-                ),
-              ],
-              statusBarStyle: theme.brightness == Brightness.dark
-                  ? GlassStatusBarStyle.light
-                  : GlassStatusBarStyle.dark,
-              bottomBar: GlassTabBar.bottom(
-                tabs: [
-                  GlassTab(
-                    icon: const Icon(Icons.menu_book_outlined),
-                    activeIcon: const Icon(Icons.menu_book_rounded),
-                    label: l10n.readingTab,
-                    semanticLabel: l10n.readingTab,
-                  ),
-                  GlassTab(
-                    icon: const Icon(Icons.rss_feed_outlined),
-                    activeIcon: const Icon(Icons.rss_feed_rounded),
-                    label: l10n.subscriptionsTab,
-                    semanticLabel: l10n.subscriptionsTab,
-                  ),
-                  GlassTab(
-                    icon: const Icon(Icons.tune_outlined),
-                    activeIcon: const Icon(Icons.tune_rounded),
-                    label: l10n.settingsTab,
-                    semanticLabel: l10n.settingsTab,
-                  ),
-                ],
+      shellBody = Scaffold(
+        backgroundColor: theme.colorScheme.surface,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            const Positioned.fill(child: MoyueBackdrop()),
+            Positioned.fill(child: pageBody),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 132 + safePadding.bottom,
+              child: const _MoyueDockEdgeFade(),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _MoyueGlassBottomDock(
+                key: const ValueKey('moyue-glass-bottom-dock'),
                 selectedIndex: _selectedIndex,
                 onTabSelected: _selectTab,
-                settings: LiquidGlassSettings(
-                  ambientRim: 1,
-                  thickness: 30,
-                  blur: 3,
-                  chromaticAberration: 0.45,
-                  lightIntensity: 0.4,
-                  refractiveIndex: 1.59,
-                  saturation: 0.7,
-                  ambientStrength: 1,
-                  fresnelStrength: 1,
-                  lightAngle: 2.356,
-                  glowIntensity: 0.75,
-                  shadowElevation: 0,
-                  edgeAbsorption: 0.06,
-                  shadow: moyueGlassShadow(opacity),
-                  glassColor: moyueGlassTint(theme.brightness, opacity),
-                ),
-                quality: GlassQuality.premium,
-                glowDuration: display.effectiveReduceMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 300),
-                extraButton: GlassTabBarExtraButton(
-                  icon: SizedBox(
-                    key: _addButtonKey,
-                    width: 64,
-                    height: 64,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onLongPress: _selectedIndex == 0
-                          ? _invokePrimaryLongPress
-                          : null,
-                      child: Center(
-                        child: _MorphingActionIcon(
-                          icon: _selectedIndex == 2
-                              ? Icons.info_outline_rounded
-                              : Icons.add_rounded,
-                        ),
-                      ),
-                    ),
-                  ),
-                  label: switch (_selectedIndex) {
-                    0 => l10n.createOrImport,
-                    1 => l10n.addSubscription,
-                    _ => l10n.aboutMoyue,
-                  },
-                  size: 64,
-                  placement: leftHanded
-                      ? GlassExtraButtonPlacement.left
-                      : GlassExtraButtonPlacement.right,
-                  onTap: _invokePrimaryAction,
-                ),
-                barHeight: 64,
-                horizontalPadding: horizontalPad,
-                verticalPadding: 14,
-                spacing: splitSpacing,
-                enableBlend: !isPortraitSplitDock,
-                indicatorColor: theme.colorScheme.primary.withValues(
-                  alpha: 0.2,
-                ),
-                selectedIconColor: theme.colorScheme.onSurface,
-                selectedLabelColor: theme.colorScheme.onSurface,
-                unselectedIconColor: theme.colorScheme.onSurfaceVariant,
-                unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
-                labelFontSize: 11,
+                onPrimaryAction: _invokePrimaryAction,
+                onPrimaryLongPress:
+                    _selectedIndex == 0 ? _invokePrimaryLongPress : null,
+                primaryActionKey: _addButtonKey,
+                leftHanded: leftHanded,
+                splitWide: isPortraitSplitDock,
               ),
-              body: Material(
-                type: MaterialType.transparency,
-                child: pageBody,
-              ),
-            );
-          },
+            ),
+          ],
         ),
       );
     }
@@ -1296,18 +1111,25 @@ class _MoyueVerticalDock extends StatelessWidget {
       );
     }
 
-    final glassSettings = moyueGlassSettings(context);
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
     return Column(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        GlassContainer(
-          width: MoyueLayoutMetrics.verticalDockWidth,
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 5),
-          shape: const LiquidRoundedSuperellipse(borderRadius: 30),
-          useOwnLayer: true,
-          quality: GlassQuality.premium,
-          settings: glassSettings,
-          child: tabsColumn,
+        prism.ElasticPress(
+          enabled: !moyueReduceMotionOf(context),
+          maxGrowth: 8,
+          child: SizedBox(
+            width: MoyueLayoutMetrics.verticalDockWidth,
+            child: prism.LiquidGlass(
+              style: moyuePrismRegularStyle(context),
+              borderRadius: BorderRadius.circular(30),
+              shadows: moyueGlassShadow(opacity),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 5),
+                child: tabsColumn,
+              ),
+            ),
+          ),
         ),
         SizedBox(
           key: primaryActionKey,
@@ -1320,10 +1142,480 @@ class _MoyueVerticalDock extends StatelessWidget {
             semanticLabel: actionLabel,
             size: 56,
             useOwnLayer: true,
-            settings: glassSettings,
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Floating Liquid Glass bottom navigation dock for phones (full width) and
+/// portrait wide screens (split-corner 296dp pill + standalone 64dp action
+/// button), mirroring cleanly in Left-Handed Mode.
+class _MoyueGlassBottomDock extends StatelessWidget {
+  const _MoyueGlassBottomDock({
+    required this.selectedIndex,
+    required this.onTabSelected,
+    required this.onPrimaryAction,
+    this.onPrimaryLongPress,
+    this.primaryActionKey,
+    this.leftHanded = false,
+    this.splitWide = false,
+    super.key,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onTabSelected;
+  final VoidCallback onPrimaryAction;
+  final VoidCallback? onPrimaryLongPress;
+  final Key? primaryActionKey;
+  final bool leftHanded;
+  final bool splitWide;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final horizontalPad = splitWide ? 22.0 : 16.0;
+    final actionLabel = switch (selectedIndex) {
+      0 => l10n.createOrImport,
+      1 => l10n.addSubscription,
+      _ => l10n.aboutMoyue,
+    };
+    final actionIcon = selectedIndex == 2
+        ? Icons.info_outline_rounded
+        : Icons.add_rounded;
+
+    final tabPill = _MoyueGlassTabPill(
+      selectedIndex: selectedIndex,
+      onTabSelected: onTabSelected,
+      items: [
+        (
+          icon: Icons.menu_book_outlined,
+          activeIcon: Icons.menu_book_rounded,
+          label: l10n.readingTab,
+        ),
+        (
+          icon: Icons.rss_feed_outlined,
+          activeIcon: Icons.rss_feed_rounded,
+          label: l10n.subscriptionsTab,
+        ),
+        (
+          icon: Icons.tune_outlined,
+          activeIcon: Icons.tune_rounded,
+          label: l10n.settingsTab,
+        ),
+      ],
+    );
+
+    final actionButton = SizedBox(
+      key: primaryActionKey,
+      width: 64,
+      height: 64,
+      child: MoyueGlassIconButton(
+        icon: _MorphingActionIcon(icon: actionIcon),
+        onPressed: onPrimaryAction,
+        onLongPress: onPrimaryLongPress,
+        semanticLabel: actionLabel,
+        size: 64,
+      ),
+    );
+
+    final List<Widget> rowChildren;
+    if (splitWide) {
+      final fixedPill = SizedBox(
+        width: MoyueLayoutMetrics.portraitDockPillWidth,
+        child: tabPill,
+      );
+      rowChildren = leftHanded
+          ? [actionButton, const Spacer(), fixedPill]
+          : [fixedPill, const Spacer(), actionButton];
+    } else {
+      rowChildren = leftHanded
+          ? [actionButton, const SizedBox(width: 8), Expanded(child: tabPill)]
+          : [Expanded(child: tabPill), const SizedBox(width: 8), actionButton];
+    }
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(horizontalPad, 0, horizontalPad, 14),
+        child: SizedBox(
+          height: 64,
+          child: Row(children: rowChildren),
+        ),
+      ),
+    );
+  }
+}
+
+typedef _DockTabItem = ({IconData icon, IconData activeIcon, String label});
+
+class _MoyueGlassTabPill extends StatefulWidget {
+  const _MoyueGlassTabPill({
+    required this.items,
+    required this.selectedIndex,
+    required this.onTabSelected,
+  });
+
+  final List<_DockTabItem> items;
+  final int selectedIndex;
+  final ValueChanged<int> onTabSelected;
+
+  @override
+  State<_MoyueGlassTabPill> createState() => _MoyueGlassTabPillState();
+}
+
+class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
+    with TickerProviderStateMixin {
+  static const double _barHeight = 64;
+  static const double _barPadding = 4;
+
+  static final _slideSpring = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 360),
+    bounce: 0.16,
+  );
+  static final _dragSpring = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 140),
+    bounce: 0.08,
+  );
+  static final _liftSpring = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 240),
+  );
+
+  late final AnimationController _position = AnimationController.unbounded(
+    vsync: this,
+    value: widget.selectedIndex.toDouble(),
+  );
+  late final AnimationController _lift = AnimationController.unbounded(
+    vsync: this,
+    value: 0,
+  );
+
+  int? _activePointer;
+  int? _dragIndex;
+  double? _pointerDownX;
+  bool _dragging = false;
+
+  void _animate(
+    AnimationController controller,
+    double target,
+    SpringDescription spring,
+  ) {
+    controller.animateWith(
+      SpringSimulation(spring, controller.value, target, controller.velocity),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _MoyueGlassTabPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex && !_dragging) {
+      final reduced = moyueReduceMotionOf(context);
+      if (reduced) {
+        _position.value = widget.selectedIndex.toDouble();
+      } else {
+        _animate(_position, widget.selectedIndex.toDouble(), _slideSpring);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _position.dispose();
+    _lift.dispose();
+    super.dispose();
+  }
+
+  double _slotWidth(double totalWidth) =>
+      math.max(1.0, (totalWidth - _barPadding * 2) / widget.items.length);
+
+  int _indexAt(double localX, double totalWidth) {
+    final slot = _slotWidth(totalWidth);
+    return ((localX - _barPadding) / slot)
+        .floor()
+        .clamp(0, widget.items.length - 1);
+  }
+
+  void _handlePointerDown(
+    PointerDownEvent event,
+    double totalWidth,
+    bool reduced,
+  ) {
+    if (_activePointer != null) return;
+    _activePointer = event.pointer;
+    _pointerDownX = event.localPosition.dx;
+    _dragging = false;
+    final idx = _indexAt(event.localPosition.dx, totalWidth);
+    _dragIndex = idx;
+    if (!reduced) {
+      _animate(_lift, 1.0, _liftSpring);
+      if (idx != widget.selectedIndex) {
+        _animate(_position, idx.toDouble(), _slideSpring);
+      }
+    }
+    setState(() {});
+  }
+
+  void _handlePointerMove(
+    PointerMoveEvent event,
+    double totalWidth,
+    bool reduced,
+  ) {
+    if (event.pointer != _activePointer) return;
+    if (!_dragging &&
+        _pointerDownX != null &&
+        (event.localPosition.dx - _pointerDownX!).abs() > 6) {
+      _dragging = true;
+    }
+    final slot = _slotWidth(totalWidth);
+    final raw = ((event.localPosition.dx - _barPadding) / slot - 0.5).clamp(
+      -0.08,
+      widget.items.length - 1 + 0.08,
+    );
+    final idx = _indexAt(event.localPosition.dx, totalWidth);
+    if (idx != _dragIndex) {
+      HapticFeedback.selectionClick();
+      _dragIndex = idx;
+      setState(() {});
+    }
+    if (reduced) {
+      _position.value = idx.toDouble();
+    } else if (_dragging) {
+      _animate(_position, raw, _dragSpring);
+    }
+  }
+
+  void _handlePointerUp(
+    PointerUpEvent event,
+    double totalWidth,
+    bool reduced,
+  ) {
+    if (event.pointer != _activePointer) return;
+    final target = _dragIndex ?? _indexAt(event.localPosition.dx, totalWidth);
+    _activePointer = null;
+    _pointerDownX = null;
+    _dragging = false;
+    _dragIndex = null;
+    if (reduced) {
+      _position.value = target.toDouble();
+      _lift.value = 0;
+    } else {
+      _animate(_position, target.toDouble(), _slideSpring);
+      _animate(_lift, 0, _liftSpring);
+    }
+    setState(() {});
+    widget.onTabSelected(target);
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event, bool reduced) {
+    if (event.pointer != _activePointer) return;
+    _activePointer = null;
+    _pointerDownX = null;
+    _dragging = false;
+    _dragIndex = null;
+    if (reduced) {
+      _position.value = widget.selectedIndex.toDouble();
+      _lift.value = 0;
+    } else {
+      _animate(_position, widget.selectedIndex.toDouble(), _slideSpring);
+      _animate(_lift, 0, _liftSpring);
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    final activeIndex = _dragIndex ?? widget.selectedIndex;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalWidth = constraints.maxWidth;
+        final slotWidth = _slotWidth(totalWidth);
+        return prism.ElasticPress(
+          enabled: !reduced,
+          maxGrowth: 10,
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (e) => _handlePointerDown(e, totalWidth, reduced),
+            onPointerMove: (e) => _handlePointerMove(e, totalWidth, reduced),
+            onPointerUp: (e) => _handlePointerUp(e, totalWidth, reduced),
+            onPointerCancel: (e) => _handlePointerCancel(e, reduced),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: () {},
+              onHorizontalDragStart: (_) {},
+              onHorizontalDragUpdate: (_) {},
+              onHorizontalDragEnd: (_) {},
+              onHorizontalDragCancel: () {},
+              child: SizedBox(
+                height: _barHeight,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      child: prism.LiquidGlass(
+                        style: moyuePrismRegularStyle(context),
+                        shadows: moyueGlassShadow(opacity),
+                        pressed: _activePointer != null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: _barPadding,
+                          ),
+                          child: Stack(
+                            children: [
+                              ListenableBuilder(
+                                listenable: Listenable.merge([
+                                  _position,
+                                  _lift,
+                                ]),
+                                builder: (context, _) {
+                                  final lift = _lift.value.clamp(0.0, 1.0);
+                                  final fillAlpha = 0.20 * (1 - lift * 0.85);
+                                  if (fillAlpha <= 0.005) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final left = _position.value * slotWidth;
+                                  return Positioned(
+                                    left: left,
+                                    top: _barPadding,
+                                    width: slotWidth,
+                                    height: _barHeight - _barPadding * 2,
+                                    child: DecoratedBox(
+                                      decoration: ShapeDecoration(
+                                        color: colors.primary.withValues(
+                                          alpha: fillAlpha,
+                                        ),
+                                        shape: const StadiumBorder(),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              Row(
+                                children: [
+                                  for (var i = 0; i < widget.items.length; i++)
+                                    Expanded(
+                                      child: Semantics(
+                                        button: true,
+                                        selected: i == widget.selectedIndex,
+                                        label: widget.items[i].label,
+                                        onTap: () => widget.onTabSelected(i),
+                                        child: AnimatedScale(
+                                          scale: !reduced && _dragIndex == i
+                                              ? 1.08
+                                              : 1.0,
+                                          duration: const Duration(
+                                            milliseconds: 140,
+                                          ),
+                                          curve: Curves.easeOutBack,
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                i == activeIndex
+                                                    ? widget.items[i].activeIcon
+                                                    : widget.items[i].icon,
+                                                size: 24,
+                                                color: i == activeIndex
+                                                    ? colors.onSurface
+                                                    : colors.onSurfaceVariant,
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                widget.items[i].label,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: theme
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          i == activeIndex
+                                                          ? FontWeight.w600
+                                                          : FontWeight.w500,
+                                                      color: i == activeIndex
+                                                          ? colors.onSurface
+                                                          : colors
+                                                                .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Lifted refractive glass lens riding above the pill while
+                    // touching or sliding across tabs (iOS 26/27 dock feel).
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ListenableBuilder(
+                          listenable: Listenable.merge([_position, _lift]),
+                          builder: (context, _) {
+                            final lift = _lift.value.clamp(0.0, 1.0);
+                            if (lift <= 0.01) return const SizedBox.shrink();
+                            final speedStretch = reduced
+                                ? 0.0
+                                : (_position.velocity.abs() * 0.04).clamp(
+                                    0.0,
+                                    0.18,
+                                  );
+                            final lensW =
+                                (slotWidth + 10 * lift) * (1 + speedStretch);
+                            final lensH =
+                                (_barHeight - _barPadding * 2 + 10 * lift) *
+                                (1 - speedStretch * 0.22);
+                            final centerX =
+                                _barPadding + (_position.value + 0.5) * slotWidth;
+                            return Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Positioned(
+                                  left: centerX - lensW / 2,
+                                  top: (_barHeight - lensH) / 2,
+                                  width: lensW,
+                                  height: lensH,
+                                  child: prism.LiquidGlass(
+                                    style: moyuePrismLensStyle(
+                                      context,
+                                    ).scale(lift),
+                                    shadows: [
+                                      BoxShadow(
+                                        color: colors.shadow.withValues(
+                                          alpha: 0.14 * lift,
+                                        ),
+                                        blurRadius: 14,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

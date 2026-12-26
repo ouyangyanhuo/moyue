@@ -249,7 +249,9 @@ class _MaterializeGlassActionSwitcherState
   Widget build(BuildContext context) {
     if (widget.inkMode) return _displayed;
     final faded = prism.LiquidGlassFade(
-      opacity: _curved,
+      // Keep minimum alpha above 0 during the enter swap so newly mounted
+      // action buttons remain immediately discoverable to semantics on frame 0.
+      opacity: _curved.drive(Tween<double>(begin: 0.02, end: 1.0)),
       child: _displayed,
     );
     if (widget.reduced) return faded;
