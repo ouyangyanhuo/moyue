@@ -30,7 +30,6 @@ dependencies:
   # 1.9 keeps the Flutter Material ColorScheme API. The 2.x line targets the
   # separate material_ui scheme type and cannot be passed to ThemeData yet.
   dynamic_color: 1.9.0
-  liquid_glass_widgets: ^1.23.0
   prism_ui:
     git:
       url: https://github.com/chen08209/prism_ui.git

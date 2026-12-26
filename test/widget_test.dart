@@ -458,9 +458,13 @@ void main() {
     expect(find.byIcon(Icons.format_bold_rounded), findsOneWidget);
     expect(tester.getRect(writingSurface), initialSurfaceBounds);
     final formatBarFinder = find.byKey(const ValueKey('editor-glass-format-bar'));
-    final formatBar = tester.widget<GlassContainer>(formatBarFinder);
-    expect(formatBar.quality, GlassQuality.premium);
-    expect(formatBar.useOwnLayer, isTrue);
+    expect(
+      find.descendant(
+        of: formatBarFinder,
+        matching: find.byType(prism.LiquidGlass),
+      ),
+      findsOneWidget,
+    );
     // 玻璃容器必须位于横向滚动视口外部，横向滑动图标时玻璃壳体保持固定不丢模糊。
     final formatScrollFinder = find.byKey(
       const ValueKey('editor-format-bar-scroll'),
@@ -1282,26 +1286,14 @@ void main() {
       tester.getCenter(find.bySemanticsLabel('返回')).dy,
       lessThanOrEqualTo(80),
     );
-    // 浮动头部的按钮固定在滚动内容之上（不在视口内），保留 premium 渲染。
-    final floatingQualities = tester
-        .widgetList<GlassButton>(
-          find.descendant(
-            of: find.byType(FloatingDocumentHeader),
-            matching: find.byType(GlassButton),
-          ),
-        )
-        .map((button) => button.quality);
-    expect(floatingQualities, everyElement(GlassQuality.premium));
-    // 标题胶囊同样必须走 premium 折射管线，而不是 standard 高斯模糊。
-    final pillQualities = tester
-        .widgetList<GlassContainer>(
-          find.descendant(
-            of: find.byType(FloatingDocumentHeader),
-            matching: find.byType(GlassContainer),
-          ),
-        )
-        .map((container) => container.quality);
-    expect(pillQualities, everyElement(GlassQuality.premium));
+    // 浮动头部的按钮与标题胶囊均使用 prism_ui 液态玻璃组件渲染。
+    expect(
+      find.descendant(
+        of: find.byType(FloatingDocumentHeader),
+        matching: find.byType(prism.LiquidGlass),
+      ),
+      findsNWidgets(3),
+    );
     expect(find.text('墨模式'), findsNothing);
     expect(find.byIcon(Icons.water_drop_outlined), findsNothing);
     expect(
