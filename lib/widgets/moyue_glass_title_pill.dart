@@ -158,7 +158,7 @@ class _MoyueGlassTitlePillState extends State<MoyueGlassTitlePill> {
       return Semantics(button: true, label: widget.semanticLabel, child: flat);
     }
 
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final reduced = moyueReduceMotionOf(context);
     final titleStyle = theme.textTheme.labelLarge?.copyWith(
       color: widget.foregroundColor,
       shadows: moyueGlassContrastShadows(widget.foregroundColor),
@@ -168,13 +168,21 @@ class _MoyueGlassTitlePillState extends State<MoyueGlassTitlePill> {
       edgeFadeWidth: 20,
       useHero: true,
     );
+    final localHoldMargin = widget.onTap != null && !reduced
+        ? const EdgeInsets.all(10)
+        : EdgeInsets.zero;
+    final ancestorHoldMargin = MoyueGlassMotionHold.of(context);
+    final style = moyuePrismPillStyle(context);
 
-    final pill = SizedBox(
-      width: widget.width,
-      height: 42,
-      child: prism.LiquidGlass(
-        style: moyuePrismPillStyle(context),
-        shadows: moyueGlassShadow(opacity),
+    Widget buildPane(Size paneSize) {
+      return prism.LiquidGlass(
+        style: style,
+        hold: MoyueGlassMotionHold.resolveRect(
+          size: paneSize,
+          localMargin: localHoldMargin,
+          ancestorMargin: ancestorHoldMargin,
+        ),
+        steadyFrost: true,
         pressed: widget.onTap != null && _pressed,
         child: Padding(
           padding: const EdgeInsets.symmetric(
@@ -182,14 +190,28 @@ class _MoyueGlassTitlePillState extends State<MoyueGlassTitlePill> {
           ),
           child: Center(child: titleChild),
         ),
-      ),
+      );
+    }
+
+    final pill = SizedBox(
+      width: widget.width,
+      height: 42,
+      child: widget.width != null
+          ? buildPane(Size(widget.width!, 42))
+          : LayoutBuilder(
+              builder: (context, constraints) => buildPane(
+                Size(
+                  constraints.hasBoundedWidth ? constraints.maxWidth : 160,
+                  42,
+                ),
+              ),
+            ),
     );
 
     if (widget.onTap == null) {
       return pill;
     }
 
-    final reduced = moyueReduceMotionOf(context);
     return Semantics(
       button: true,
       label: widget.semanticLabel ?? widget.title,

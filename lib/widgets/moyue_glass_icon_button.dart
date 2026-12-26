@@ -114,15 +114,22 @@ class _MoyueGlassIconButtonState extends State<MoyueGlassIconButton> {
     }
 
     final reduced = moyueReduceMotionOf(context);
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
     final glassStyle = widget.style ?? moyuePrismRegularStyle(context);
+    final hold = MoyueGlassMotionHold.resolveRect(
+      size: Size.square(widget.size),
+      localMargin: enabled && !reduced
+          ? const EdgeInsets.all(12)
+          : EdgeInsets.zero,
+      ancestorMargin: MoyueGlassMotionHold.of(context),
+    );
 
     final glassPane = SizedBox(
       width: widget.size,
       height: widget.size,
       child: prism.LiquidGlass(
         style: glassStyle,
-        shadows: moyueGlassShadow(opacity),
+        hold: hold,
+        steadyFrost: true,
         pressed: enabled && _pressed,
         child: Center(
           child: IconTheme(

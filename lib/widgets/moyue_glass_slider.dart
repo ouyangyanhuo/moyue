@@ -255,9 +255,22 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
                               : const [],
                         ),
                       );
+                      final thumbLeft = thumbCenterX - thumbW / 2;
+                      final thumbTop = centerY - thumbH / 2;
+                      // Pre-capture the full slider corridor on drag start so
+                      // dragging the refractive droplet across the track hits
+                      // the LiquidGlassHost atlas cache with zero toImageSync.
+                      final corridorHold = Rect.fromLTRB(
+                        -thumbLeft - 20,
+                        -thumbTop - 20,
+                        totalWidth - thumbLeft + 20,
+                        controlHeight - thumbTop + 20,
+                      );
                       thumbWidget = lift > 0.01
                           ? prism.LiquidGlass(
                               style: moyuePrismLensStyle(context).scale(lift),
+                              hold: corridorHold,
+                              steadyFrost: true,
                               shadows: [
                                 BoxShadow(
                                   color: colors.shadow.withValues(

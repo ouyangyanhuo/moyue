@@ -1,5 +1,6 @@
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
@@ -52,6 +53,17 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
   );
 
   late bool _canShareBackdrop = widget.visible;
+  bool _animating = false;
+
+  EdgeInsets get _motionHoldMargin {
+    if (!_animating) return EdgeInsets.zero;
+    final dx = widget.hiddenOffset.dx.abs();
+    final dy = widget.hiddenOffset.dy.abs();
+    return EdgeInsets.symmetric(
+      horizontal: dx > 0.01 ? 160.0 : 0.0,
+      vertical: dy > 0.01 ? 140.0 : 0.0,
+    );
+  }
 
   @override
   void didUpdateWidget(covariant MoyueFloatingGlassMotion oldWidget) {
@@ -83,8 +95,15 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
 
   void _onStatus(AnimationStatus status) {
     final nextShare = status != AnimationStatus.dismissed;
-    if (nextShare != _canShareBackdrop) {
-      setState(() => _canShareBackdrop = nextShare);
+    final nextAnimating =
+        status == AnimationStatus.forward || status == AnimationStatus.reverse;
+    if (nextShare != _canShareBackdrop || nextAnimating != _animating) {
+      final shareChanged = nextShare != _canShareBackdrop;
+      setState(() {
+        _canShareBackdrop = nextShare;
+        _animating = nextAnimating;
+      });
+      if (!shareChanged) return;
       final callback = widget.onBackdropNeededChanged;
       if (callback != null) {
         if (SchedulerBinding.instance.schedulerPhase ==
@@ -118,13 +137,16 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
         ),
         child: prism.LiquidGlassFade(
           opacity: _visibility,
-          child: _GlassMotionScope(
-            canShareBackdrop: _canShareBackdrop,
-            // Pause internal tickers (e.g. title marquee) once chrome is
-            // completely hidden off-screen so immersive reading stays idle.
-            child: TickerMode(
-              enabled: _canShareBackdrop,
-              child: widget.child,
+          child: MoyueGlassMotionHold(
+            margin: _motionHoldMargin,
+            child: _GlassMotionScope(
+              canShareBackdrop: _canShareBackdrop,
+              // Pause internal tickers (e.g. title marquee) once chrome is
+              // completely hidden off-screen so immersive reading stays idle.
+              child: TickerMode(
+                enabled: _canShareBackdrop,
+                child: widget.child,
+              ),
             ),
           ),
         ),
