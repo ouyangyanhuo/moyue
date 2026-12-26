@@ -1993,6 +1993,7 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
   double _lastSettledInset = 0;
   double _formatBarScrollOffset = 0;
   bool _hasInset = false;
+  bool _keyboardAnimating = false;
   bool _dismissingWithKeyboard = false;
   bool _retiringFromGuide = false;
   late final AnimationController _guideExit = AnimationController(
@@ -2103,8 +2104,10 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
       });
     }
     final hasInset = keyboard.liveInset > 0;
-    if (_hasInset != hasInset) {
+    final animating = keyboard.animating;
+    if (_hasInset != hasInset || _keyboardAnimating != animating) {
       _hasInset = hasInset;
+      _keyboardAnimating = animating;
       setState(() {});
     }
   }
@@ -2216,20 +2219,32 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
       },
     );
 
-    return ValueListenableBuilder<double>(
-      valueListenable: widget.rawKeyboardInset,
-      child: KeyedSubtree(
-        key: const ValueKey('keyboard-format-dock'),
-        child: dockContent,
-      ),
-      builder: (context, inset, child) {
-        final bottom = math.max(safeBottom + 12, inset + 10);
-        final fade = (inset / 72.0).clamp(0.0, 1.0);
-        return Positioned(
-          left: 12,
-          right: 12,
-          bottom: bottom,
-          child: _retiringFromGuide
+    final baseBottom = safeBottom + 12;
+    final holdCorridor = _keyboardAnimating || dismissing;
+    final verticalHoldMargin = holdCorridor
+        ? EdgeInsets.symmetric(
+            vertical: math.max(420.0, MediaQuery.sizeOf(context).height * 0.55),
+          )
+        : EdgeInsets.zero;
+
+    return Positioned(
+      left: 12,
+      right: 12,
+      bottom: baseBottom,
+      child: ValueListenableBuilder<double>(
+        valueListenable: widget.rawKeyboardInset,
+        child: MoyueGlassMotionHold(
+          margin: verticalHoldMargin,
+          child: KeyedSubtree(
+            key: const ValueKey('keyboard-format-dock'),
+            child: dockContent,
+          ),
+        ),
+        builder: (context, inset, child) {
+          final targetBottom = math.max(baseBottom, inset + 10);
+          final lift = targetBottom - baseBottom;
+          final fade = (inset / 72.0).clamp(0.0, 1.0);
+          final content = _retiringFromGuide
               ? IgnorePointer(
                   child: FadeTransition(
                     opacity: Tween<double>(begin: 1.0, end: 0.0).animate(
@@ -2250,9 +2265,13 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
                           child: child!,
                         ),
                 )
-              : child!,
-        );
-      },
+              : child!;
+          return Transform.translate(
+            offset: Offset(0, -lift),
+            child: content,
+          );
+        },
+      ),
     );
   }
 }
@@ -2329,14 +2348,18 @@ class _ListIndentFloatingPill extends StatelessWidget {
         ),
       );
     } else {
-      final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+      final ancestorHold = MoyueGlassMotionHold.of(context);
       pill = SizedBox(
         key: const ValueKey('editor-glass-list-indent-pill'),
         height: 40,
         child: prism.LiquidGlass(
           style: moyuePrismRegularStyle(context),
           borderRadius: BorderRadius.circular(20),
-          shadows: moyueGlassShadow(opacity),
+          hold: MoyueGlassMotionHold.resolveRect(
+            size: const Size(156, 40),
+            ancestorMargin: ancestorHold,
+          ),
+          steadyFrost: true,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: Padding(
@@ -2771,7 +2794,7 @@ class _FormatBarState extends State<_FormatBar> {
       );
     }
 
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final ancestorHold = MoyueGlassMotionHold.of(context);
     final glassItems = <Widget>[
       for (var g = 0; g < groups.length; g++) ...[
         if (g > 0)
@@ -2809,61 +2832,77 @@ class _FormatBarState extends State<_FormatBar> {
 
     // 将液态玻璃容器放在 SingleChildScrollView 外部固定渲染，
     // 仅让内部图标行横向滚动，避免滚动视口裁剪破坏背景折射与模糊。
+    final barStyle = moyuePrismRegularStyle(context);
     return SizedBox(
       key: const ValueKey('editor-glass-format-bar'),
       height: 46,
-      child: prism.LiquidGlass(
-        style: moyuePrismRegularStyle(context),
-        borderRadius: BorderRadius.circular(23),
-        shadows: moyueGlassShadow(opacity),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(23),
-          child: Row(
-            children: [
-              Expanded(
-                child: NotificationListener<ScrollMetricsNotification>(
-                  onNotification: (_) {
-                    _syncFadeEdges();
-                    return false;
-                  },
-                  child: NotificationListener<UserScrollNotification>(
-                    onNotification: (_) {
-                      _userScrolled = true;
-                      return false;
-                    },
-                    child: _wrapEdgeFade(
-                      SingleChildScrollView(
-                        key: const ValueKey('editor-format-bar-scroll'),
-                        controller: _scrollController,
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: glassItems,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final barWidth = constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : 560.0;
+          return prism.LiquidGlass(
+            style: barStyle,
+            borderRadius: BorderRadius.circular(23),
+            hold: MoyueGlassMotionHold.resolveRect(
+              size: Size(barWidth, 46),
+              ancestorMargin: ancestorHold,
+            ),
+            steadyFrost: true,
+            child: RepaintBoundary(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(23),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: NotificationListener<ScrollMetricsNotification>(
+                        onNotification: (_) {
+                          _syncFadeEdges();
+                          return false;
+                        },
+                        child: NotificationListener<UserScrollNotification>(
+                          onNotification: (_) {
+                            _userScrolled = true;
+                            return false;
+                          },
+                          child: _wrapEdgeFade(
+                            SingleChildScrollView(
+                              key: const ValueKey('editor-format-bar-scroll'),
+                              controller: _scrollController,
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: glassItems,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                    if (widget.onHideKeyboard != null) ...[
+                      Container(
+                        width: 0.7,
+                        height: 22,
+                        color: colors.onSurface.withValues(alpha: 0.14),
+                      ),
+                      _FormatBarGlassAction(
+                        icon: const Icon(Icons.keyboard_hide_rounded),
+                        label: l10n.hideKeyboard,
+                        color: colors.onSurface,
+                        width: 44,
+                        onTap: widget.onHideKeyboard!,
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (widget.onHideKeyboard != null) ...[
-                Container(
-                  width: 0.7,
-                  height: 22,
-                  color: colors.onSurface.withValues(alpha: 0.14),
-                ),
-                _FormatBarGlassAction(
-                  icon: const Icon(Icons.keyboard_hide_rounded),
-                  label: l10n.hideKeyboard,
-                  color: colors.onSurface,
-                  width: 44,
-                  onTap: widget.onHideKeyboard!,
-                ),
-              ],
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
