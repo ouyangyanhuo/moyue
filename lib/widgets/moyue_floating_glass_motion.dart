@@ -1,19 +1,14 @@
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
-/// Moves a glass row while dissolving its blur, tint, and refraction through
-/// [GlassMaterializeTransition] (`LiquidGlassSettings.visibility`) instead of
-/// an ancestor [FadeTransition].
+/// Moves a glass row while fading both its panes and content together through
+/// [prism.LiquidGlassFade] instead of a raw [FadeTransition].
 ///
-/// An ancestor `OpacityLayer` splits Impeller into a separate render pass that
-/// desynchronizes Pass-1 blur and Pass-2 refraction coordinates during motion.
-/// Driving `visibility` linearly keeps [GlassMaterializeTransition]'s internal
-/// choreography at its native cadence while [SlideTransition] uses a smooth
-/// curve, and keeping [GlassBackdropGroup.hoisted] enabled throughout motion
-/// avoids tearing down hoisted blur layers mid-scroll (only releasing them once
-/// fully dismissed off-screen).
+/// Using [prism.LiquidGlassFade] keeps the panes registered with the shared
+/// [prism.LiquidGlassHost] capture so refraction and blur never desynchronize
+/// during show/hide motion, and pauses internal tickers once dismissed.
 class MoyueFloatingGlassMotion extends StatefulWidget {
   const MoyueFloatingGlassMotion({
     required this.visible,
@@ -121,10 +116,8 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
         position: _slideCurve.drive(
           Tween(begin: widget.hiddenOffset, end: Offset.zero),
         ),
-        child: GlassMaterializeTransition(
-          animation: _visibility,
-          scaleFrom: 1.0,
-          contentSigma: 0.0,
+        child: prism.LiquidGlassFade(
+          opacity: _visibility,
           child: _GlassMotionScope(
             canShareBackdrop: _canShareBackdrop,
             // Pause internal tickers (e.g. title marquee) once chrome is

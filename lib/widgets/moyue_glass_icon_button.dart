@@ -1,24 +1,16 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
-/// Moyue's standalone icon button interaction.
+/// Moyue's standalone circular liquid glass icon button.
 ///
-/// The package's stock icon button adds a white press veil. Moyue instead
-/// keeps the surface clear and lets the glass itself follow the pointer before
-/// springing home, matching the moving-glass language of the main dock.
-///
-/// Always renders at [GlassQuality.premium], so every call site MUST sit in a
-/// static overlay outside any scrolling viewport (floating headers, docks) —
-/// premium texture capture collapses into a black blob when the pressed
-/// button stretches inside a viewport. Host page headers via
-/// [FloatingPageShell] to guarantee that placement.
-class MoyueGlassIconButton extends StatelessWidget {
+/// Renders via `prism_ui`'s shared [prism.LiquidGlassHost] refraction atlas
+/// with [prism.ElasticPress] spring swell and touch-tracked press glow, and
+/// falls back to a crisp flat bordered button in Ink Mode.
+class MoyueGlassIconButton extends StatefulWidget {
   const MoyueGlassIconButton({
     required this.icon,
     required this.onPressed,
@@ -26,7 +18,7 @@ class MoyueGlassIconButton extends StatelessWidget {
     this.onLongPress,
     this.size = 44,
     this.useOwnLayer = true,
-    this.settings,
+    this.style,
     this.foregroundColor,
     super.key,
   });
@@ -37,17 +29,44 @@ class MoyueGlassIconButton extends StatelessWidget {
   final String semanticLabel;
   final double size;
   final bool useOwnLayer;
-  final LiquidGlassSettings? settings;
+  final prism.LiquidGlassStyle? style;
   final Color? foregroundColor;
 
   @override
+  State<MoyueGlassIconButton> createState() => _MoyueGlassIconButtonState();
+}
+
+class _MoyueGlassIconButtonState extends State<MoyueGlassIconButton> {
+  int? _activePointer;
+
+  bool get _pressed => _activePointer != null;
+
+  void _handlePointerDown(PointerDownEvent event) {
+    if (_activePointer != null || widget.onPressed == null) return;
+    setState(() => _activePointer = event.pointer);
+  }
+
+  void _handlePointerEnd(PointerEvent event) {
+    if (event.pointer != _activePointer) return;
+    setState(() => _activePointer = null);
+  }
+
+  @override
+  void didUpdateWidget(MoyueGlassIconButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onPressed == null && _activePointer != null) {
+      _activePointer = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final enabled = onPressed != null;
+    final enabled = widget.onPressed != null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
     final onSurface = colors.onSurface;
-    final resolvedForeground = foregroundColor ?? onSurface;
+    final resolvedForeground = widget.foregroundColor ?? onSurface;
     final iconColor = enabled
         ? resolvedForeground
         : resolvedForeground.withValues(alpha: 0.38);
@@ -56,7 +75,7 @@ class MoyueGlassIconButton extends StatelessWidget {
       return Semantics(
         button: true,
         enabled: enabled,
-        label: semanticLabel,
+        label: widget.semanticLabel,
         child: Material(
           color: colors.surface,
           elevation: 0,
@@ -69,20 +88,23 @@ class MoyueGlassIconButton extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: onPressed,
-            onLongPress: onLongPress == null
+            onTap: widget.onPressed,
+            onLongPress: widget.onLongPress == null
                 ? null
                 : () {
                     HapticFeedback.mediumImpact();
-                    onLongPress!();
+                    widget.onLongPress!();
                   },
             child: SizedBox(
-              width: size,
-              height: size,
+              width: widget.size,
+              height: widget.size,
               child: Center(
                 child: IconTheme(
-                  data: IconThemeData(color: iconColor, size: size * 0.48),
-                  child: icon,
+                  data: IconThemeData(
+                    color: iconColor,
+                    size: widget.size * 0.48,
+                  ),
+                  child: widget.icon,
                 ),
               ),
             ),
@@ -90,96 +112,68 @@ class MoyueGlassIconButton extends StatelessWidget {
         ),
       );
     }
-    // Premium's inverse-clipped custom shadow can leave a dark cached circle
-    // while an own-layer button moves inside a scrolling viewport. Keep the
-    // high-quality refraction, but let only the glass shape deform in place and
-    // omit that moving shadow from interactive surfaces.
-    final interactiveSettings = (settings ?? moyueGlassSettings(context))
-        .copyWith(
-          shadowElevation: 0,
-          shadow: const [],
-        );
 
-    final isDark = theme.brightness == Brightness.dark;
     final reduced = moyueReduceMotionOf(context);
-    final glowColor = isDark
-        ? const Color(0x2EFFFFFF)
-        : const Color(0x3CFFFFFF);
-    // On a square box, LiquidRoundedSuperellipse(borderRadius: size / 2)
-    // evaluates to an exact circle (Lamé n = 2.0) while taking the shader's
-    // unitGradBound fast-path and avoiding OvalBorder/Path.addOval on Impeller.
-    final shape = LiquidRoundedSuperellipse(borderRadius: size / 2);
-    // GlassButton.custom with useOwnLayer: true and interactionScale > 1.0
-    // injects a 12dp clipExpansion apron past uGeometryTexture. On Android
-    // Impeller Vulkan, liquid_glass_render.frag clamps geometryUV to [0, 1],
-    // smearing any dirty rightmost border texel of the toImageSync matte across
-    // that 10dp apron as a frosted horizontal bar. Hosting our own
-    // LiquidGlassLayer with clipExpansion: EdgeInsets.zero keeps Pass-2's clip
-    // strictly inside the matte while LiquidStretch dynamically grows the
-    // shape bounds during press/drag.
-    final useHostLayer = useOwnLayer && ui.ImageFilter.isShaderFilterSupported;
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final glassStyle = widget.style ?? moyuePrismRegularStyle(context);
 
-    final button = GlassButton.custom(
-      onTap: onPressed ?? () {},
-      enabled: enabled,
-      label: semanticLabel,
-      width: size,
-      height: size,
-      shape: shape,
-      settings: useHostLayer ? null : interactiveSettings,
-      useOwnLayer: useHostLayer ? false : useOwnLayer,
-      quality: GlassQuality.premium,
-      // HCPP is disabled for Android WebView, so its TLHC texture joins this
-      // same Impeller scene and can be sampled by the real premium renderer.
-      platformViewBackdrop: false,
-      interactionScale: (!enabled || reduced) ? 1.0 : 1.14,
-      stretch: (!enabled || reduced) ? 0.0 : 0.48,
-      resistance: 0.016,
-      anchorStretch: true,
-      anchorStretchSettings: const AnchorStretchSettings(
-        intensity: 0.32,
-        squashFactor: 0.18,
-        translationDamping: 0.14,
-        bounciness: 0.16,
-      ),
-      persistPressOnDrag: true,
-      glowColor: enabled ? glowColor : Colors.transparent,
-      glowRadius: enabled ? 1.45 : 0.0,
-      glowBlurRadius: 14.0,
-      glowOpacity: enabled ? 0.85 : 0.0,
-      ambientBaseLight: enabled ? (isDark ? 0.06 : 0.035) : 0.0,
-      child: IconTheme(
-        data: IconThemeData(
-          color: iconColor,
-          size: size * 0.5,
-          shadows: enabled ? moyueGlassContrastShadows(foregroundColor) : null,
+    final glassPane = SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: prism.LiquidGlass(
+        style: glassStyle,
+        shadows: moyueGlassShadow(opacity),
+        pressed: enabled && _pressed,
+        child: Center(
+          child: IconTheme(
+            data: IconThemeData(
+              color: iconColor,
+              size: widget.size * 0.5,
+              shadows: enabled
+                  ? moyueGlassContrastShadows(widget.foregroundColor)
+                  : null,
+            ),
+            child: widget.icon,
+          ),
         ),
-        child: onLongPress == null || !enabled
-            ? icon
-            : SizedBox(
-                width: size,
-                height: size,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onLongPress: () {
-                    HapticFeedback.mediumImpact();
-                    onLongPress!();
-                  },
-                  child: Center(child: icon),
-                ),
-              ),
       ),
     );
 
-    if (!useHostLayer) return button;
-    return LiquidGlassLayer(
-      settings: interactiveSettings,
-      clipExpansion: EdgeInsets.zero,
-      child: LiquidGlassBlendGroup(
-        blend: 0,
-        child: GlassIsolationScope(
-          isolated: false,
-          child: button,
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: widget.semanticLabel,
+      onTap: enabled ? widget.onPressed : null,
+      onLongPress: enabled && widget.onLongPress != null
+          ? widget.onLongPress
+          : null,
+      child: Tooltip(
+        message: widget.semanticLabel,
+        excludeFromSemantics: true,
+        child: MouseRegion(
+          cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+          child: prism.ElasticPress(
+            enabled: enabled && !reduced,
+            maxGrowth: 8,
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: _handlePointerDown,
+              onPointerUp: _handlePointerEnd,
+              onPointerCancel: _handlePointerEnd,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: enabled ? widget.onPressed : null,
+                onLongPress: !enabled || widget.onLongPress == null
+                    ? null
+                    : () {
+                        HapticFeedback.mediumImpact();
+                        widget.onLongPress!();
+                      },
+                child: glassPane,
+              ),
+            ),
+          ),
         ),
       ),
     );

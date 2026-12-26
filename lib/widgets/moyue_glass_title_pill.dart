@@ -1,20 +1,18 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
-/// 玻璃标题胶囊：文件夹页 / 阅读页 / 编辑页顶部的名称容器。
+/// 玻璃标题胶囊：文件夹页、阅读页与编辑页顶部的名称容器。
 ///
-/// 与 [MoyueGlassIconButton] 走完全相同的 premium 折射管线
-/// （LiquidGlass.withOwnLayer 纹理捕获 + 折射着色器），而不是
-/// standard 档的普通高斯模糊观感；因此和按钮一样只能放置在
-/// 滚动视口之外的静态浮层中。
-class MoyueGlassTitlePill extends StatelessWidget {
+/// 通过 `prism_ui` 的共享液态玻璃宿主与双层磨砂胶囊配方渲染，
+/// 兼顾折射高光与文字可读性；墨模式下切换为高对比扁平描边样式。
+class MoyueGlassTitlePill extends StatefulWidget {
   const MoyueGlassTitlePill({
     required this.title,
     this.width,
@@ -38,8 +36,10 @@ class MoyueGlassTitlePill extends StatelessWidget {
     bool? inkMode,
   }) {
     final theme = Theme.of(context);
-    final isInk = inkMode ?? (theme.extension<MoyueInkTheme>()?.enabled ?? false);
-    final style = theme.textTheme.labelLarge ?? DefaultTextStyle.of(context).style;
+    final isInk =
+        inkMode ?? (theme.extension<MoyueInkTheme>()?.enabled ?? false);
+    final style =
+        theme.textTheme.labelLarge ?? DefaultTextStyle.of(context).style;
     final painter = TextPainter(
       text: TextSpan(text: title, style: style),
       maxLines: 1,
@@ -49,8 +49,9 @@ class MoyueGlassTitlePill extends StatelessWidget {
     final textWidth = painter.width;
     painter.dispose();
 
-    final horizontalPadding =
-        isInk ? _inkHorizontalPadding : _glassHorizontalPadding;
+    final horizontalPadding = isInk
+        ? _inkHorizontalPadding
+        : _glassHorizontalPadding;
     return math.max(
       _minPillWidth,
       textWidth.ceilToDouble() + horizontalPadding * 2 + _subpixelSafetyMargin,
@@ -70,13 +71,40 @@ class MoyueGlassTitlePill extends StatelessWidget {
   final Color? foregroundColor;
   final Object? heroTag;
 
+  @override
+  State<MoyueGlassTitlePill> createState() => _MoyueGlassTitlePillState();
+}
+
+class _MoyueGlassTitlePillState extends State<MoyueGlassTitlePill> {
+  int? _activePointer;
+
+  bool get _pressed => _activePointer != null;
+
+  void _handlePointerDown(PointerDownEvent event) {
+    if (_activePointer != null || widget.onTap == null) return;
+    setState(() => _activePointer = event.pointer);
+  }
+
+  void _handlePointerEnd(PointerEvent event) {
+    if (event.pointer != _activePointer) return;
+    setState(() => _activePointer = null);
+  }
+
+  @override
+  void didUpdateWidget(MoyueGlassTitlePill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onTap == null && _activePointer != null) {
+      _activePointer = null;
+    }
+  }
+
   Widget _buildTitleContent({
     required TextStyle? style,
     required double edgeFadeWidth,
     required bool useHero,
   }) {
     final scrolling = ScrollingTitle(
-      title,
+      widget.title,
       autoScroll: true,
       textAlign: TextAlign.center,
       edgeFadeWidth: edgeFadeWidth,
@@ -84,8 +112,8 @@ class MoyueGlassTitlePill extends StatelessWidget {
     );
     if (!useHero) return scrolling;
     return MoyueTitleHero(
-      tag: heroTag,
-      title: title,
+      tag: widget.heroTag,
+      title: widget.title,
       style: style,
       alignment: Alignment.center,
       child: scrolling,
@@ -99,7 +127,7 @@ class MoyueGlassTitlePill extends StatelessWidget {
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
     if (inkMode) {
       final inkStyle = theme.textTheme.labelLarge?.copyWith(
-        color: foregroundColor ?? colors.onSurface,
+        color: widget.foregroundColor ?? colors.onSurface,
       );
       final flat = Material(
         color: colors.surface,
@@ -110,12 +138,12 @@ class MoyueGlassTitlePill extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTap,
+          onTap: widget.onTap,
           child: Container(
-            width: width,
+            width: widget.width,
             height: 44,
             padding: const EdgeInsets.symmetric(
-              horizontal: _inkHorizontalPadding,
+              horizontal: MoyueGlassTitlePill._inkHorizontalPadding,
             ),
             alignment: Alignment.center,
             child: _buildTitleContent(
@@ -126,76 +154,64 @@ class MoyueGlassTitlePill extends StatelessWidget {
           ),
         ),
       );
-      if (onTap == null) return flat;
-      return Semantics(button: true, label: semanticLabel, child: flat);
+      if (widget.onTap == null) return flat;
+      return Semantics(button: true, label: widget.semanticLabel, child: flat);
     }
 
-    // 与按钮一致：省去 premium 反向裁剪的自定义阴影，
-    // 只保留折射与高光，避免移动时留下暗色缓存圆。
-    final settings = moyueGlassSettings(context)
-        .copyWith(shadowElevation: 0, shadow: const []);
-    final titleStyle = Theme.of(context).textTheme.labelLarge?.copyWith(
-      color: foregroundColor,
-      shadows: moyueGlassContrastShadows(foregroundColor),
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final titleStyle = theme.textTheme.labelLarge?.copyWith(
+      color: widget.foregroundColor,
+      shadows: moyueGlassContrastShadows(widget.foregroundColor),
     );
     final titleChild = _buildTitleContent(
       style: titleStyle,
       edgeFadeWidth: 20,
       useHero: true,
     );
-    if (onTap == null) {
-      return GlassContainer(
-        width: width,
-        height: 42,
-        useOwnLayer: useOwnLayer,
-        quality: GlassQuality.premium,
-        platformViewBackdrop: false,
-        settings: useOwnLayer ? settings : null,
-        shape: const LiquidRoundedSuperellipse(borderRadius: 21),
-        padding: const EdgeInsets.symmetric(
-          horizontal: _glassHorizontalPadding,
+
+    final pill = SizedBox(
+      width: widget.width,
+      height: 42,
+      child: prism.LiquidGlass(
+        style: moyuePrismPillStyle(context),
+        shadows: moyueGlassShadow(opacity),
+        pressed: widget.onTap != null && _pressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: MoyueGlassTitlePill._glassHorizontalPadding,
+          ),
+          child: Center(child: titleChild),
         ),
-        alignment: Alignment.center,
-        child: titleChild,
-      );
+      ),
+    );
+
+    if (widget.onTap == null) {
+      return pill;
     }
 
-    final isDark = theme.brightness == Brightness.dark;
     final reduced = moyueReduceMotionOf(context);
-    final glowColor = isDark
-        ? const Color(0x28FFFFFF)
-        : const Color(0x36FFFFFF);
-    return GlassButton.custom(
-      onTap: onTap!,
-      label: semanticLabel ?? title,
-      width: width,
-      height: 42,
-      useOwnLayer: useOwnLayer,
-      quality: GlassQuality.premium,
-      platformViewBackdrop: false,
-      settings: useOwnLayer ? settings : null,
-      shape: const LiquidRoundedSuperellipse(borderRadius: 21),
-      interactionScale: reduced ? 1.0 : 1.045,
-      stretch: reduced ? 0.0 : 0.18,
-      resistance: 0.016,
-      anchorStretch: true,
-      anchorStretchSettings: const AnchorStretchSettings(
-        intensity: 0.18,
-        squashFactor: 0.12,
-        translationDamping: 0.12,
-        bounciness: 0.14,
-      ),
-      persistPressOnDrag: false,
-      glowColor: glowColor,
-      glowRadius: 1.5,
-      glowBlurRadius: 16.0,
-      glowOpacity: 0.82,
-      ambientBaseLight: isDark ? 0.05 : 0.03,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: _glassHorizontalPadding,
+    return Semantics(
+      button: true,
+      label: widget.semanticLabel ?? widget.title,
+      onTap: widget.onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: prism.ElasticPress(
+          enabled: !reduced,
+          maxGrowth: 8,
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _handlePointerDown,
+            onPointerUp: _handlePointerEnd,
+            onPointerCancel: _handlePointerEnd,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: widget.onTap,
+              child: pill,
+            ),
+          ),
         ),
-        child: Center(child: titleChild),
       ),
     );
   }
