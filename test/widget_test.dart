@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/widgets/moyue_glass_slider.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/features/library/library_page.dart';
@@ -118,7 +119,7 @@ void main() {
     );
     expect(settings, isNotNull);
     // 设置页「玻璃透度」收起为摘要入口（滑杆在弹层内），开关使用 prism.Switch。
-    expect(find.byType(GlassSlider), findsNothing);
+    expect(find.byType(MoyueGlassSlider), findsNothing);
     expect(find.byType(prism.Switch), findsWidgets);
     expect(find.byType(Switch), findsNothing);
 
@@ -2224,7 +2225,7 @@ void main() {
 
     // 临近区间高亮：拖动到约 80% 时仍在最大上限 0.65 以内且「雾面」被选中。
     final slider = find.byKey(const ValueKey('glass-opacity-slider'));
-    expect(tester.widget(slider), isA<GlassSlider>());
+    expect(tester.widget(slider), isA<MoyueGlassSlider>());
     final rect = tester.getRect(slider);
     await tester.dragFrom(
       Offset(rect.left + rect.width * 0.5, rect.center.dy),
@@ -2323,7 +2324,7 @@ void main() {
 
     // 拖动纸纹强度滑块，实时更新强度值与百分比
     final slider = find.byKey(const ValueKey('paper-strength-slider'));
-    expect(tester.widget(slider), isA<GlassSlider>());
+    expect(tester.widget(slider), isA<MoyueGlassSlider>());
     final rect = tester.getRect(slider);
     await tester.dragFrom(
       Offset(rect.left + rect.width * 0.6, rect.center.dy),

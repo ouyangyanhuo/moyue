@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/moyue_code_theme_registry.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
@@ -10,7 +9,9 @@ import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dar
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/widgets/moyue_glass_slider.dart';
 import 'package:moyue_application/widgets/moyue_switch.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
@@ -1755,7 +1756,7 @@ Widget _appearanceControls(
           const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: GlassSlider(
+            child: MoyueGlassSlider(
               key: sliderKey,
               value: value,
               divisions: 100,
@@ -1766,8 +1767,6 @@ Widget _appearanceControls(
               thumbColor: Colors.white,
               trackHeight: 6,
               thumbRadius: 14,
-              useOwnLayer: true,
-              settings: moyueGlassSettings(context),
               onChanged: onChanged,
               onChangeEnd: (_) => save(),
             ),
@@ -1796,30 +1795,16 @@ class _GlassOpacitySheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final l10n = context.l10n;
     final actualOpacity = display.glassOpacity.clamp(0.0, _maxActualOpacity);
     final level = (actualOpacity / _maxActualOpacity).clamp(0.0, 1.0);
     final isDark = theme.brightness == Brightness.dark;
     final activePreset = _nearestPresetIndex(level);
 
-    final previewSettings = LiquidGlassSettings(
-      ambientRim: 1,
-      thickness: 30,
-      blur: 3,
-      chromaticAberration: 0.45,
-      lightIntensity: 0.4,
-      refractiveIndex: 1.59,
-      saturation: 0.7,
-      ambientStrength: 1,
-      fresnelStrength: 1,
-      lightAngle: 2.356,
-      glowIntensity: 0.75,
-      shadowElevation: 0,
-      edgeAbsorption: 0.06,
-      shadow: moyueGlassShadow(actualOpacity),
-      glassColor: Colors.white.withValues(alpha: actualOpacity),
-      platformViewFallbackColor: colors.surface,
+    final previewStyle = moyuePrismRegularStyle(
+      context,
+      opacityOverride: actualOpacity,
+      tintColor: isDark ? const Color(0xFF202020) : Colors.white,
     );
 
     final presets = <({Key key, String label, double level})>[
@@ -1863,14 +1848,15 @@ class _GlassOpacitySheet extends StatelessWidget {
         if (isDark) ColoredBox(color: Colors.black.withValues(alpha: 0.36)),
         Center(
           child: IgnorePointer(
-            child: GlassContainer(
+            child: SizedBox(
               key: const ValueKey('glass-opacity-preview-glass'),
               width: 176,
               height: 60,
-              shape: const LiquidRoundedSuperellipse(borderRadius: 28),
-              useOwnLayer: true,
-              quality: GlassQuality.premium,
-              settings: previewSettings,
+              child: prism.LiquidGlass(
+                style: previewStyle,
+                borderRadius: BorderRadius.circular(28),
+                shadows: moyueGlassShadow(actualOpacity),
+              ),
             ),
           ),
         ),

@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
@@ -466,7 +465,6 @@ class RssPageState extends State<RssPage>
                       semanticLabel: l10n.editRssSubscription,
                       size: 44,
                       useOwnLayer: true,
-                      settings: moyueGlassSettings(context),
                     ),
                     const SizedBox(width: 8),
                   ],
@@ -479,7 +477,6 @@ class RssPageState extends State<RssPage>
                     semanticLabel: l10n.deleteSelectedSubscriptions,
                     size: 44,
                     useOwnLayer: true,
-                    settings: moyueGlassSettings(context),
                   ),
                 ],
               ),

@@ -7,9 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
@@ -1559,7 +1559,6 @@ class LibraryPageState extends State<LibraryPage>
                               : 'Rename selected item',
                           size: 44,
                           useOwnLayer: true,
-                          settings: moyueGlassSettings(context),
                         ),
                         const SizedBox(width: 8),
                       ],
@@ -1569,7 +1568,6 @@ class LibraryPageState extends State<LibraryPage>
                         semanticLabel: l10n.moveSelectedItems,
                         size: 44,
                         useOwnLayer: true,
-                        settings: moyueGlassSettings(context),
                       ),
                       const SizedBox(width: 8),
                       MoyueGlassIconButton(
@@ -1578,7 +1576,6 @@ class LibraryPageState extends State<LibraryPage>
                         semanticLabel: l10n.shareSelectedItems,
                         size: 44,
                         useOwnLayer: true,
-                        settings: moyueGlassSettings(context),
                       ),
                       const SizedBox(width: 8),
                       MoyueGlassIconButton(
@@ -1590,7 +1587,6 @@ class LibraryPageState extends State<LibraryPage>
                         semanticLabel: l10n.deleteSelectedItems,
                         size: 44,
                         useOwnLayer: true,
-                        settings: moyueGlassSettings(context),
                       ),
                     ],
                   ),
@@ -4006,16 +4002,17 @@ class _DragGlassPill extends StatelessWidget {
       );
     }
 
-    return GlassContainer(
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    return SizedBox(
       height: 46,
-      useOwnLayer: true,
-      quality: GlassQuality.premium,
-      settings: moyueGlassSettings(context),
-      shape: const LiquidRoundedSuperellipse(borderRadius: 23),
-      padding: EdgeInsets.zero,
-      child: ClipRRect(
+      child: prism.LiquidGlass(
+        style: moyuePrismRegularStyle(context),
         borderRadius: BorderRadius.circular(23),
-        child: content,
+        shadows: moyueGlassShadow(opacity),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(23),
+          child: content,
+        ),
       ),
     );
   }
