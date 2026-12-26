@@ -2,7 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart'
+    show
+        BoxHitTestResult,
+        PipelineOwner,
+        RenderBox,
+        RenderParagraph,
+        RenderProxyBox,
+        TransformLayer;
 import 'package:markdown/markdown.dart' as md;
 
 import '../reader/document/markdown_math.dart';
@@ -15,7 +22,7 @@ import 'dart:ui' show BoxHeightStyle;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart'
-    show compute, kIsWeb, defaultTargetPlatform;
+    show ValueListenable, compute, kIsWeb, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -631,9 +638,10 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
             fit: StackFit.expand,
             children: [
               Positioned.fill(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
+                child: RepaintBoundary(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
                 const Positioned.fill(child: MoyueBackdrop()),
                 SafeArea(
                   bottom: false,
@@ -885,6 +893,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                 ),
               ],
             ),
+                ),
               ),
               Positioned.fill(
                 child: Stack(
@@ -893,7 +902,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                     top: 0,
                     left: 0,
                     right: 0,
-                    child: SafeArea(
+                    child: RepaintBoundary(
+                      child: SafeArea(
                       bottom: false,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
@@ -1122,6 +1132,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                         ),
                       ),
                     ),
+                    ),
                   ),
                   _EditorKeyboardDock(
                     editor: _editor,
@@ -1139,31 +1150,36 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                     onHideKeyboard: _hideKeyboard,
                     importingImage: _importingImage,
                   ),
-                  ValueListenableBuilder<double>(
-                    valueListenable: _rawKeyboardInset,
-                    builder: (context, keyboardInset, _) {
-                      final dockAboveKeyboard =
-                          !_isTxt &&
-                          keyboardInset > 0 &&
-                          _mode.value == 0 &&
-                          _bodyFocus.hasFocus;
-                      final safeBottom = MediaQuery.paddingOf(context).bottom;
-                      final bottomInset = keyboardInset > 0
-                          ? keyboardInset + (dockAboveKeyboard ? 76 : 20)
-                          : safeBottom +
-                                (_mode.value == 0 &&
-                                        _bodyScrollClearance.value > 0
-                                    ? 76
-                                    : 20);
-                      return Positioned.fill(
-                        child: MoyueTransientMessageOverlay(
-                          message: _editorMessage,
-                          bottomInset: bottomInset,
-                          onDismiss: _dismissMessage,
+                  if (_editorMessage != null)
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: ValueListenableBuilder<double>(
+                          valueListenable: _rawKeyboardInset,
+                          builder: (context, keyboardInset, _) {
+                            final dockAboveKeyboard =
+                                !_isTxt &&
+                                keyboardInset > 0 &&
+                                _mode.value == 0 &&
+                                _bodyFocus.hasFocus;
+                            final safeBottom = MediaQuery.paddingOf(
+                              context,
+                            ).bottom;
+                            final bottomInset = keyboardInset > 0
+                                ? keyboardInset + (dockAboveKeyboard ? 76 : 20)
+                                : safeBottom +
+                                      (_mode.value == 0 &&
+                                              _bodyScrollClearance.value > 0
+                                          ? 76
+                                          : 20);
+                            return MoyueTransientMessageOverlay(
+                              message: _editorMessage,
+                              bottomInset: bottomInset,
+                              onDismiss: _dismissMessage,
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                    ),
                   if (_showEditorGuide)
                     Positioned.fill(
                       child: MoyueEditorGuideOverlay(
@@ -1712,11 +1728,12 @@ class _EditorCanvas extends StatelessWidget {
                           ),
                     slivers: [
                       section(0, index),
-                      SliverLayoutBuilder(
-                        builder: (context, constraints) {
+                      Builder(
+                        builder: (context) {
+                          final media = MediaQuery.of(context);
                           final minBodyHeight = math.max(
                             240.0,
-                            constraints.viewportMainAxisExtent,
+                            media.size.height - media.padding.top - 180.0,
                           );
                           final availableTextHeight = math.max(
                             bodyLineHeight,
@@ -1816,6 +1833,8 @@ class _EditorCanvas extends StatelessWidget {
                                     decoration: InputDecoration(
                                       hintText: l10n.startWriting,
                                       filled: false,
+                                      floatingLabelBehavior:
+                                          FloatingLabelBehavior.never,
                                       border: InputBorder.none,
                                       enabledBorder: InputBorder.none,
                                       focusedBorder: InputBorder.none,
@@ -2227,53 +2246,186 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
           )
         : EdgeInsets.zero;
 
-    return Positioned(
-      left: 12,
-      right: 12,
-      bottom: baseBottom,
-      child: ValueListenableBuilder<double>(
-        valueListenable: widget.rawKeyboardInset,
-        child: MoyueGlassMotionHold(
-          margin: verticalHoldMargin,
-          child: KeyedSubtree(
-            key: const ValueKey('keyboard-format-dock'),
-            child: dockContent,
+    final heldDock = MoyueGlassMotionHold(
+      margin: verticalHoldMargin,
+      child: KeyedSubtree(
+        key: const ValueKey('keyboard-format-dock'),
+        child: dockContent,
+      ),
+    );
+    final Widget dockVisual;
+    if (_retiringFromGuide) {
+      dockVisual = IgnorePointer(
+        child: FadeTransition(
+          opacity: Tween<double>(begin: 1.0, end: 0.0).animate(
+            CurvedAnimation(
+              parent: _guideExit,
+              curve: Curves.easeOutCubic,
+            ),
+          ),
+          child: heldDock,
+        ),
+      );
+    } else if (dismissing) {
+      dockVisual = IgnorePointer(
+        child: MoyueMotion.isInkModeOf(context)
+            ? heldDock
+            : prism.LiquidGlassFade(
+                opacity: _InsetFadeAnimation(widget.rawKeyboardInset),
+                child: heldDock,
+              ),
+      );
+    } else {
+      dockVisual = heldDock;
+    }
+
+    // 直接在 RenderObject 绘制层监听 rawKeyboardInset 推送 TransformLayer，
+    // 不触发 setState，彻底避免 Scaffold 的 LayoutBuilder 在键盘动画期间逐帧重排并重绘背景；
+    // 外层使用 Positioned.fill 确保工具栏上移后仍完整落在命中测试区域内。
+    return Positioned.fill(
+      child: RepaintBoundary(
+        child: _KeyboardLiftTransform(
+          inset: widget.rawKeyboardInset,
+          baseBottom: baseBottom,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12, 0, 12, baseBottom),
+              child: dockVisual,
+            ),
           ),
         ),
-        builder: (context, inset, child) {
-          final targetBottom = math.max(baseBottom, inset + 10);
-          final lift = targetBottom - baseBottom;
-          final fade = (inset / 72.0).clamp(0.0, 1.0);
-          final content = _retiringFromGuide
-              ? IgnorePointer(
-                  child: FadeTransition(
-                    opacity: Tween<double>(begin: 1.0, end: 0.0).animate(
-                      CurvedAnimation(
-                        parent: _guideExit,
-                        curve: Curves.easeOutCubic,
-                      ),
-                    ),
-                    child: child!,
-                  ),
-                )
-              : dismissing
-              ? IgnorePointer(
-                  child: MoyueMotion.isInkModeOf(context)
-                      ? child!
-                      : prism.LiquidGlassFade(
-                          opacity: AlwaysStoppedAnimation(fade),
-                          child: child!,
-                        ),
-                )
-              : child!;
-          return Transform.translate(
-            offset: Offset(0, -lift),
-            child: content,
-          );
-        },
       ),
     );
   }
+}
+
+class _KeyboardLiftTransform extends SingleChildRenderObjectWidget {
+  const _KeyboardLiftTransform({
+    required this.inset,
+    required this.baseBottom,
+    required super.child,
+  });
+
+  final ValueListenable<double> inset;
+  final double baseBottom;
+
+  @override
+  _RenderKeyboardLiftTransform createRenderObject(BuildContext context) {
+    return _RenderKeyboardLiftTransform(inset, baseBottom);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderKeyboardLiftTransform renderObject,
+  ) {
+    renderObject
+      ..inset = inset
+      ..baseBottom = baseBottom;
+  }
+}
+
+class _RenderKeyboardLiftTransform extends RenderProxyBox {
+  _RenderKeyboardLiftTransform(this._inset, this._baseBottom);
+
+  ValueListenable<double> _inset;
+  double _baseBottom;
+
+  set inset(ValueListenable<double> value) {
+    if (identical(_inset, value)) return;
+    if (attached) _inset.removeListener(_onInsetChanged);
+    _inset = value;
+    if (attached) _inset.addListener(_onInsetChanged);
+    markNeedsPaint();
+  }
+
+  set baseBottom(double value) {
+    if (_baseBottom == value) return;
+    _baseBottom = value;
+    markNeedsPaint();
+  }
+
+  double get _lift {
+    final targetBottom = math.max(_baseBottom, _inset.value + 10.0);
+    return targetBottom - _baseBottom;
+  }
+
+  void _onInsetChanged() {
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _inset.addListener(_onInsetChanged);
+  }
+
+  @override
+  void detach() {
+    _inset.removeListener(_onInsetChanged);
+    super.detach();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) {
+      layer = null;
+      return;
+    }
+    layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      Matrix4.translationValues(0.0, -_lift, 0.0),
+      super.paint,
+      oldLayer: layer as TransformLayer?,
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    transform.translateByDouble(0.0, -_lift, 0.0, 1.0);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    return result.addWithPaintOffset(
+      offset: Offset(0.0, -_lift),
+      position: position,
+      hitTest: (BoxHitTestResult result, Offset transformed) =>
+          super.hitTestChildren(result, position: transformed),
+    );
+  }
+}
+
+class _InsetFadeAnimation extends Animation<double>
+    with
+        AnimationLazyListenerMixin,
+        AnimationLocalListenersMixin,
+        AnimationLocalStatusListenersMixin {
+  _InsetFadeAnimation(this._inset);
+
+  final ValueListenable<double> _inset;
+
+  @override
+  void didStartListening() {
+    _inset.addListener(notifyListeners);
+  }
+
+  @override
+  void didStopListening() {
+    _inset.removeListener(notifyListeners);
+  }
+
+  @override
+  AnimationStatus get status =>
+      value <= 0 ? AnimationStatus.dismissed : AnimationStatus.forward;
+
+  @override
+  double get value => (_inset.value / 72.0).clamp(0.0, 1.0);
 }
 
 class _ListIndentFloatingPill extends StatelessWidget {

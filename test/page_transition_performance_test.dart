@@ -1,8 +1,13 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/features/editor/document_editor_page.dart';
+import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
@@ -332,5 +337,116 @@ void main() {
     expect(find.textContaining('RSS 懒加载验证段落 #0'), findsOneWidget);
     expect(find.textContaining('RSS 懒加载验证段落 #89'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Dock 横向滑动与编辑器键盘开合期间保持零 contrast 烘焙且不逐帧重拍图集', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    // 1. 首页 Dock 横向滑动：首帧捕获后，持续横向拖动期间 0 次 contrast 烘焙、0 次重拍
+    await tester.pumpWidget(
+      MoyueApp(
+        display: display,
+        initialLibrary: const MoyueLibrarySnapshot(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final dockRect = tester.getRect(
+      find.byKey(const ValueKey('moyue-glass-bottom-dock')),
+    );
+    final gesture = await tester.startGesture(
+      Offset(dockRect.left + 48, dockRect.center.dy),
+    );
+    // 起手前两帧完成透镜首次抬起捕获
+    await tester.pump(const Duration(milliseconds: 32));
+    await tester.pump(const Duration(milliseconds: 32));
+
+    prism.LiquidGlassDebug.contrastBakes = 0;
+    var dockSlideSnapshots = 0;
+    for (var step = 1; step <= 8; step++) {
+      await gesture.moveTo(
+        Offset(dockRect.left + 48 + step * 26.0, dockRect.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      final cap = prism.LiquidGlassDebug.lastCapture;
+      dockSlideSnapshots += cap?.snapshots ?? 0;
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(prism.LiquidGlassDebug.contrastBakes, 0);
+    expect(dockSlideSnapshots, 0);
+
+    // 2. 编辑器键盘平滑弹起（Android 原生逐帧进度事件）：
+    // 开启垂直走廊 hold 后，中间连续帧 0 次 contrast 烘焙且 0 次重拍图集。
+    const systemChannel = MethodChannel('com.moyue.application/system');
+    const eventsChannel = MethodChannel('com.moyue.application/editor_keyboard');
+    const codec = StandardMethodCodec();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(systemChannel, (call) async {
+      if (call.method == 'editorKeyboardEventsSupported') return true;
+      return null;
+    });
+    messenger.setMockMethodCallHandler(eventsChannel, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(systemChannel, null);
+      messenger.setMockMethodCallHandler(eventsChannel, null);
+    });
+
+    Future<void> emitKeyboard(String phase, [double bottom = 0]) async {
+      await messenger.handlePlatformMessage(
+        eventsChannel.name,
+        codec.encodeSuccessEnvelope({'phase': phase, 'bottom': bottom}),
+        (_) {},
+      );
+    }
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) =>
+              MoyuePrismHost(inkMode: false, child: child!),
+          home: const DocumentEditorPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField).last);
+    // 让 TextField 获焦波纹/光标初始动画稳定后再开始键盘弹起测量
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    // 键盘开始弹起首帧触发垂直走廊捕获
+    await emitKeyboard('changing');
+    await emitKeyboard('progress', 40);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+
+    prism.LiquidGlassDebug.contrastBakes = 0;
+    var keyboardSlideSnapshots = 0;
+    for (final inset in const [80.0, 120.0, 160.0, 200.0, 240.0, 280.0]) {
+      await emitKeyboard('progress', inset);
+      await tester.pump(const Duration(milliseconds: 16));
+      final cap = prism.LiquidGlassDebug.lastCapture;
+      keyboardSlideSnapshots += cap?.snapshots ?? 0;
+    }
+
+    expect(prism.LiquidGlassDebug.contrastBakes, 0);
+    expect(keyboardSlideSnapshots, 0);
+    await emitKeyboard('settled', 280);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 }
