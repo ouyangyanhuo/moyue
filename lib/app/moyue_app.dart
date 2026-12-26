@@ -239,34 +239,39 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                             MediaQuery.accessibleNavigationOf(context) ||
                             _display.effectiveReduceMotion,
                       ),
-                      child: _MoyueGlassTheme(
+                      child: MoyuePrismHost(
                         inkMode: _display.isInkMode,
-                        // 全局调试浮层挂在 Navigator 之上的最外层，
-                        // 这样阅读页、文件夹页、编辑页等被推入的完整路由也能覆盖到。
-                        child: _InkGlassQualityBoundary(
-                          enabled: _display.isInkMode,
-                          child: Stack(
-                            children: [
-                              ?child,
-                              ListenableBuilder(
-                                listenable: DebugService.instance,
-                                builder: (context, _) {
-                                  final debug = DebugService.instance;
-                                  if (!debug.enabled ||
-                                      !debug.fpsBadgeVisible) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  // 右上角、页面操作按钮行之下，避免遮挡玻璃控件。
-                                  return Positioned(
-                                    top: MediaQuery.paddingOf(context).top + 58,
-                                    right: 12,
-                                    child: const IgnorePointer(
-                                      child: DebugFpsOverlay(),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
+                        child: _MoyueGlassTheme(
+                          inkMode: _display.isInkMode,
+                          // 全局调试浮层挂在 Navigator 之上的最外层，
+                          // 这样阅读页、文件夹页、编辑页等被推入的完整路由也能覆盖到。
+                          child: _InkGlassQualityBoundary(
+                            enabled: _display.isInkMode,
+                            child: Stack(
+                              children: [
+                                ?child,
+                                ListenableBuilder(
+                                  listenable: DebugService.instance,
+                                  builder: (context, _) {
+                                    final debug = DebugService.instance;
+                                    if (!debug.enabled ||
+                                        !debug.fpsBadgeVisible) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    // 右上角、页面操作按钮行之下，避免遮挡玻璃控件。
+                                    return Positioned(
+                                      top:
+                                          MediaQuery.paddingOf(context).top +
+                                          58,
+                                      right: 12,
+                                      child: const IgnorePointer(
+                                        child: DebugFpsOverlay(),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
