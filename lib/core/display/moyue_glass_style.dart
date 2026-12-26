@@ -55,6 +55,50 @@ List<BoxShadow> moyueGlassShadow(double opacity) {
   ];
 }
 
+/// Supplies an extra local-space capture hold margin to descendant
+/// [prism.LiquidGlass] panes while an ancestor is actively sliding (e.g.
+/// reader chrome show/hide, keyboard dock rise/fall, search expansion, or
+/// floating media slide-in/out).
+///
+/// Pre-capturing the motion corridor lets `LiquidGlassHost` reuse the exact
+/// same atlas slot across all animation frames with zero `toImageSync` stalls.
+class MoyueGlassMotionHold extends InheritedWidget {
+  const MoyueGlassMotionHold({
+    required this.margin,
+    required super.child,
+    super.key,
+  });
+
+  final EdgeInsets margin;
+
+  static EdgeInsets of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<MoyueGlassMotionHold>()
+          ?.margin ??
+      EdgeInsets.zero;
+
+  static Rect? resolveRect({
+    required Size size,
+    EdgeInsets localMargin = EdgeInsets.zero,
+    EdgeInsets ancestorMargin = EdgeInsets.zero,
+  }) {
+    final total = localMargin + ancestorMargin;
+    if (total == EdgeInsets.zero || size.isEmpty) {
+      return null;
+    }
+    return Rect.fromLTRB(
+      -total.left,
+      -total.top,
+      size.width + total.right,
+      size.height + total.bottom,
+    );
+  }
+
+  @override
+  bool updateShouldNotify(MoyueGlassMotionHold oldWidget) =>
+      margin != oldWidget.margin;
+}
+
 /// Converts Moyue's Material [ColorScheme] into a synchronized
 /// [prism.ColorScheme] so Monet dynamic colors, custom seeds, warm paper
 /// surfaces, and dark mode tones stay consistent inside `prism_ui`.
@@ -101,7 +145,11 @@ prism.ColorScheme moyuePrismColorScheme(ColorScheme material) {
 
 /// Root bridge mounting `prism_ui` Theme, MeasureScope, LiquidGlassScope, and
 /// the single shared LiquidGlassHost atlas above the app's Navigator.
-class MoyuePrismHost extends StatelessWidget {
+///
+/// Caches [prism.ThemeData] and [prism.Measure] because `prism.ThemeData` does
+/// not override `operator ==`; caching prevents unrelated parent rebuilds from
+/// broadcasting redundant theme updates to every glass widget in the tree.
+class MoyuePrismHost extends StatefulWidget {
   const MoyuePrismHost({
     required this.inkMode,
     required this.child,
@@ -112,14 +160,40 @@ class MoyuePrismHost extends StatelessWidget {
   final Widget child;
 
   @override
+  State<MoyuePrismHost> createState() => _MoyuePrismHostState();
+}
+
+class _MoyuePrismHostState extends State<MoyuePrismHost> {
+  ColorScheme? _cachedMaterialScheme;
+  String? _cachedFontFamily;
+  Color? _cachedScaffoldBg;
+  prism.ThemeData? _cachedPrismTheme;
+
+  prism.ThemeData _resolvePrismTheme(ThemeData materialTheme) {
+    final scheme = materialTheme.colorScheme;
+    final fontFamily = materialTheme.textTheme.bodyMedium?.fontFamily;
+    final scaffoldBg = materialTheme.scaffoldBackgroundColor;
+    final existing = _cachedPrismTheme;
+    if (existing != null &&
+        _cachedMaterialScheme == scheme &&
+        _cachedFontFamily == fontFamily &&
+        _cachedScaffoldBg == scaffoldBg) {
+      return existing;
+    }
+    _cachedMaterialScheme = scheme;
+    _cachedFontFamily = fontFamily;
+    _cachedScaffoldBg = scaffoldBg;
+    return _cachedPrismTheme = prism.ThemeData(
+      colorScheme: moyuePrismColorScheme(scheme),
+      fontFamily: fontFamily,
+      scaffoldBackgroundColor: scaffoldBg,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final materialTheme = Theme.of(context);
-    final prismScheme = moyuePrismColorScheme(materialTheme.colorScheme);
-    final prismTheme = prism.ThemeData(
-      colorScheme: prismScheme,
-      fontFamily: materialTheme.textTheme.bodyMedium?.fontFamily,
-      scaffoldBackgroundColor: materialTheme.scaffoldBackgroundColor,
-    );
+    final prismTheme = _resolvePrismTheme(materialTheme);
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     return prism.Theme(
       data: prismTheme,
@@ -127,18 +201,59 @@ class MoyuePrismHost extends StatelessWidget {
       // exact onSurface ink color instead of prism_ui's default IconTheme.
       child: IconTheme(
         data: materialTheme.iconTheme,
-        child: Builder(
-          builder: (prismContext) => prism.MeasureScope(
-            measure: prism.Measure.of(prismContext, textScale),
-            child: prism.LiquidGlassScope(
-              enabled: !inkMode,
-              quality: prism.LiquidGlassQuality.ultra,
-              child: prism.LiquidGlassHost(enabled: !inkMode, child: child),
+        child: _CachedPrismMeasureScope(
+          textScale: textScale,
+          prismTheme: prismTheme,
+          child: prism.LiquidGlassScope(
+            enabled: !widget.inkMode,
+            quality: prism.LiquidGlassQuality.ultra,
+            child: prism.LiquidGlassHost(
+              enabled: !widget.inkMode,
+              child: widget.child,
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+class _CachedPrismMeasureScope extends StatefulWidget {
+  const _CachedPrismMeasureScope({
+    required this.textScale,
+    required this.prismTheme,
+    required this.child,
+  });
+
+  final double textScale;
+  final prism.ThemeData prismTheme;
+  final Widget child;
+
+  @override
+  State<_CachedPrismMeasureScope> createState() =>
+      _CachedPrismMeasureScopeState();
+}
+
+class _CachedPrismMeasureScopeState extends State<_CachedPrismMeasureScope> {
+  double? _cachedScale;
+  Locale? _cachedLocale;
+  prism.ThemeData? _cachedTheme;
+  prism.Measure? _cachedMeasure;
+
+  @override
+  Widget build(BuildContext context) {
+    final locale = Localizations.maybeLocaleOf(context);
+    var measure = _cachedMeasure;
+    if (measure == null ||
+        _cachedScale != widget.textScale ||
+        _cachedLocale != locale ||
+        !identical(_cachedTheme, widget.prismTheme)) {
+      _cachedScale = widget.textScale;
+      _cachedLocale = locale;
+      _cachedTheme = widget.prismTheme;
+      measure = _cachedMeasure = prism.Measure.of(context, widget.textScale);
+    }
+    return prism.MeasureScope(measure: measure, child: widget.child);
   }
 }
 
@@ -174,17 +289,23 @@ prism.ColorScheme _resolvePrismScheme(BuildContext context) {
 }
 
 /// Primary floating glass recipe for circular buttons, docks, and toolbars.
+///
+/// Sets `contrast: 0` because Moyue already adapts foreground legibility via
+/// theme brightness, user-controlled glass opacity, and `ReaderOverlayToneSampler`,
+/// eliminating `prism_ui`'s extra per-capture `_bakeContrast` `toImageSync`.
 prism.LiquidGlassStyle moyuePrismRegularStyle(
   BuildContext context, {
   double? opacityOverride,
   Color? tintColor,
 }) {
   final scheme = _resolvePrismScheme(context);
-  final opacity = opacityOverride ?? DisplayPreferencesScope.glassOpacityOf(context);
+  final opacity =
+      opacityOverride ?? DisplayPreferencesScope.glassOpacityOf(context);
   final base = prism.LiquidGlassStyle.regular(scheme);
   final alpha = moyuePrismTintAlpha(opacity, brightness: scheme.brightness);
   return base.copyWith(
     tint: (tintColor ?? base.tint).withValues(alpha: alpha),
+    contrast: 0,
   );
 }
 
@@ -195,7 +316,8 @@ prism.LiquidGlassStyle moyuePrismPillStyle(
   Color? tintColor,
 }) {
   final scheme = _resolvePrismScheme(context);
-  final opacity = opacityOverride ?? DisplayPreferencesScope.glassOpacityOf(context);
+  final opacity =
+      opacityOverride ?? DisplayPreferencesScope.glassOpacityOf(context);
   final base = prism.LiquidGlassStyle.pill(scheme);
   final alpha = moyuePrismTintAlpha(
     opacity,
@@ -207,6 +329,7 @@ prism.LiquidGlassStyle moyuePrismPillStyle(
   );
   return base.copyWith(
     tint: (tintColor ?? base.tint).withValues(alpha: alpha),
+    contrast: 0,
   );
 }
 
@@ -217,7 +340,8 @@ prism.LiquidGlassStyle moyuePrismMenuStyle(
   Color? tintColor,
 }) {
   final scheme = _resolvePrismScheme(context);
-  final opacity = opacityOverride ?? DisplayPreferencesScope.glassOpacityOf(context);
+  final opacity =
+      opacityOverride ?? DisplayPreferencesScope.glassOpacityOf(context);
   final base = prism.LiquidGlassStyle.editMenu(scheme);
   final alpha = moyuePrismTintAlpha(
     opacity,
@@ -229,6 +353,7 @@ prism.LiquidGlassStyle moyuePrismMenuStyle(
   );
   return base.copyWith(
     tint: (tintColor ?? base.tint).withValues(alpha: alpha),
+    contrast: 0,
   );
 }
 
@@ -246,9 +371,10 @@ prism.LiquidGlassStyle moyuePrismTintedStyle(
   final scheme = _resolvePrismScheme(context);
   final base = prism.LiquidGlassStyle.tinted(scheme, color);
   if (opacityOverride == null) {
-    return base;
+    return base.copyWith(contrast: 0);
   }
   return base.copyWith(
     tint: color.withValues(alpha: opacityOverride.clamp(0.0, 1.0)),
+    contrast: 0,
   );
 }
