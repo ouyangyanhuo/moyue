@@ -1014,7 +1014,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorWords => 'Words';
 
   @override
-  String get editorMinutes => 'Reading time (min)';
+  String get editorMinutes => 'Read time';
+
+  @override
+  String get editorChars => 'Characters';
 
   @override
   String get editorAsTable => 'Convert to a table';
@@ -1086,7 +1089,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorReplaceImage => 'Replace image';
 
   @override
-  String get editorCopyAll => 'Copy entire Markdown document';
+  String get editorCopyAll => 'Copy all';
 
   @override
   String get editorMode => 'Markdown editing mode';
@@ -1109,7 +1112,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get optionalTitle => 'Title (optional)';
 
   @override
-  String get suggestTitle => 'Suggest a title';
+  String get suggestTitle => 'Suggest title';
 
   @override
   String get imageNote => 'Photo note';
@@ -1118,13 +1121,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noteFallback => 'Note';
 
   @override
-  String get editorMore => 'More editing options';
+  String get editorMore => 'More';
 
   @override
-  String get editorFind => 'Find and replace';
+  String get editorFind => 'Find';
 
   @override
-  String get editorStats => 'Document statistics';
+  String get editorStats => 'Stats';
 
   @override
   String get editorPaste => 'Smart paste';
@@ -1313,10 +1316,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rssWithImagesMode => 'With images';
 
   @override
-  String get rssSwitchToTextOnly => 'Switch to text-only mode';
+  String get rssSwitchToTextOnly => 'Text only';
 
   @override
-  String get rssSwitchToWithImages => 'Show article images';
+  String get rssSwitchToWithImages => 'Show images';
 
   @override
   String get rssTextOnlyEnabled => 'Switched to text-only mode';
@@ -1331,16 +1334,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rssDeepExtractingBody => 'Running deep Reader Mode extraction…';
 
   @override
-  String get rssDeepExtractAction => 'Deep extract article';
+  String get rssDeepExtractAction => 'Deep extract';
 
   @override
-  String get rssRefreshExtractAction => 'Re-extract article';
+  String get rssRefreshExtractAction => 'Re-extract';
 
   @override
-  String get rssOpenInBrowser => 'Open original in browser';
+  String get rssOpenInBrowser => 'Browser';
 
   @override
   String get rssSaveToLibrary => 'Save to library';
+
+  @override
+  String get rssExtractMenu => 'Extract';
+
+  @override
+  String get rssFontSize => 'Text size';
 
   @override
   String get rssSavedToLibrary => 'Saved to library';
@@ -1396,13 +1405,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rssOriginSummary => 'Summary';
 
   @override
-  String get rssIncreaseFontSize => 'Larger text';
+  String get rssIncreaseFontSize => 'Larger';
 
   @override
-  String get rssDecreaseFontSize => 'Smaller text';
+  String get rssDecreaseFontSize => 'Smaller';
 
   @override
-  String get rssResetFontSize => 'Reset text size';
+  String get rssResetFontSize => 'Reset';
 
   @override
   String get rssImageLoadFailed => 'Failed to load image';
@@ -1438,7 +1447,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rssOpenInLibrary => 'Open in library';
 
   @override
-  String get rssUpdateLibraryCopy => 'Update library copy';
+  String get rssUpdateLibraryCopy => 'Update copy';
 
   @override
   String get rssLibraryCopyUpdated => 'Library copy updated';

@@ -1868,8 +1868,14 @@ abstract class AppLocalizations {
   /// No description provided for @editorMinutes.
   ///
   /// In en, this message translates to:
-  /// **'Reading time (min)'**
+  /// **'Read time'**
   String get editorMinutes;
+
+  /// No description provided for @editorChars.
+  ///
+  /// In en, this message translates to:
+  /// **'Characters'**
+  String get editorChars;
 
   /// No description provided for @editorAsTable.
   ///
@@ -2000,7 +2006,7 @@ abstract class AppLocalizations {
   /// No description provided for @editorCopyAll.
   ///
   /// In en, this message translates to:
-  /// **'Copy entire Markdown document'**
+  /// **'Copy all'**
   String get editorCopyAll;
 
   /// No description provided for @editorMode.
@@ -2042,7 +2048,7 @@ abstract class AppLocalizations {
   /// No description provided for @suggestTitle.
   ///
   /// In en, this message translates to:
-  /// **'Suggest a title'**
+  /// **'Suggest title'**
   String get suggestTitle;
 
   /// No description provided for @imageNote.
@@ -2060,19 +2066,19 @@ abstract class AppLocalizations {
   /// No description provided for @editorMore.
   ///
   /// In en, this message translates to:
-  /// **'More editing options'**
+  /// **'More'**
   String get editorMore;
 
   /// No description provided for @editorFind.
   ///
   /// In en, this message translates to:
-  /// **'Find and replace'**
+  /// **'Find'**
   String get editorFind;
 
   /// No description provided for @editorStats.
   ///
   /// In en, this message translates to:
-  /// **'Document statistics'**
+  /// **'Stats'**
   String get editorStats;
 
   /// No description provided for @editorPaste.
@@ -2402,13 +2408,13 @@ abstract class AppLocalizations {
   /// No description provided for @rssSwitchToTextOnly.
   ///
   /// In en, this message translates to:
-  /// **'Switch to text-only mode'**
+  /// **'Text only'**
   String get rssSwitchToTextOnly;
 
   /// No description provided for @rssSwitchToWithImages.
   ///
   /// In en, this message translates to:
-  /// **'Show article images'**
+  /// **'Show images'**
   String get rssSwitchToWithImages;
 
   /// No description provided for @rssTextOnlyEnabled.
@@ -2438,19 +2444,19 @@ abstract class AppLocalizations {
   /// No description provided for @rssDeepExtractAction.
   ///
   /// In en, this message translates to:
-  /// **'Deep extract article'**
+  /// **'Deep extract'**
   String get rssDeepExtractAction;
 
   /// No description provided for @rssRefreshExtractAction.
   ///
   /// In en, this message translates to:
-  /// **'Re-extract article'**
+  /// **'Re-extract'**
   String get rssRefreshExtractAction;
 
   /// No description provided for @rssOpenInBrowser.
   ///
   /// In en, this message translates to:
-  /// **'Open original in browser'**
+  /// **'Browser'**
   String get rssOpenInBrowser;
 
   /// No description provided for @rssSaveToLibrary.
@@ -2458,6 +2464,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save to library'**
   String get rssSaveToLibrary;
+
+  /// No description provided for @rssExtractMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Extract'**
+  String get rssExtractMenu;
+
+  /// No description provided for @rssFontSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Text size'**
+  String get rssFontSize;
 
   /// No description provided for @rssSavedToLibrary.
   ///
@@ -2552,19 +2570,19 @@ abstract class AppLocalizations {
   /// No description provided for @rssIncreaseFontSize.
   ///
   /// In en, this message translates to:
-  /// **'Larger text'**
+  /// **'Larger'**
   String get rssIncreaseFontSize;
 
   /// No description provided for @rssDecreaseFontSize.
   ///
   /// In en, this message translates to:
-  /// **'Smaller text'**
+  /// **'Smaller'**
   String get rssDecreaseFontSize;
 
   /// No description provided for @rssResetFontSize.
   ///
   /// In en, this message translates to:
-  /// **'Reset text size'**
+  /// **'Reset'**
   String get rssResetFontSize;
 
   /// No description provided for @rssImageLoadFailed.
@@ -2624,7 +2642,7 @@ abstract class AppLocalizations {
   /// No description provided for @rssUpdateLibraryCopy.
   ///
   /// In en, this message translates to:
-  /// **'Update library copy'**
+  /// **'Update copy'**
   String get rssUpdateLibraryCopy;
 
   /// No description provided for @rssLibraryCopyUpdated.

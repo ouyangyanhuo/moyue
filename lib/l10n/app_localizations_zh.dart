@@ -953,7 +953,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorWords => '词数';
 
   @override
-  String get editorMinutes => '阅读用时（分钟）';
+  String get editorMinutes => '用时';
+
+  @override
+  String get editorChars => '字符';
 
   @override
   String get editorAsTable => '转为表格';
@@ -1023,7 +1026,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorReplaceImage => '替换图片';
 
   @override
-  String get editorCopyAll => '复制全文（Markdown）';
+  String get editorCopyAll => '复制全文';
 
   @override
   String get editorMode => 'Markdown 编辑模式';
@@ -1053,13 +1056,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noteFallback => '笔记';
 
   @override
-  String get editorMore => '更多编辑操作';
+  String get editorMore => '更多';
 
   @override
-  String get editorFind => '查找与替换';
+  String get editorFind => '查找替换';
 
   @override
-  String get editorStats => '文章统计';
+  String get editorStats => '字数统计';
 
   @override
   String get editorPaste => '智能粘贴';
@@ -1241,10 +1244,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rssWithImagesMode => '图文';
 
   @override
-  String get rssSwitchToTextOnly => '切换为纯文字模式';
+  String get rssSwitchToTextOnly => '纯文字';
 
   @override
-  String get rssSwitchToWithImages => '显示正文插图';
+  String get rssSwitchToWithImages => '显示插图';
 
   @override
   String get rssTextOnlyEnabled => '已切换为纯文字模式';
@@ -1259,16 +1262,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rssDeepExtractingBody => '正在使用深度阅读模式提取正文…';
 
   @override
-  String get rssDeepExtractAction => '深度提取正文';
+  String get rssDeepExtractAction => '深度提取';
 
   @override
-  String get rssRefreshExtractAction => '重新提取正文';
+  String get rssRefreshExtractAction => '重新提取';
 
   @override
-  String get rssOpenInBrowser => '在浏览器中打开原文';
+  String get rssOpenInBrowser => '浏览器打开';
 
   @override
-  String get rssSaveToLibrary => '保存到本地书库';
+  String get rssSaveToLibrary => '存入书库';
+
+  @override
+  String get rssExtractMenu => '正文提取';
+
+  @override
+  String get rssFontSize => '字号';
 
   @override
   String get rssSavedToLibrary => '已保存到书库';
@@ -1321,13 +1330,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rssOriginSummary => '摘要';
 
   @override
-  String get rssIncreaseFontSize => '增大字号';
+  String get rssIncreaseFontSize => '增大';
 
   @override
-  String get rssDecreaseFontSize => '减小字号';
+  String get rssDecreaseFontSize => '减小';
 
   @override
-  String get rssResetFontSize => '恢复默认字号';
+  String get rssResetFontSize => '默认';
 
   @override
   String get rssImageLoadFailed => '图片加载失败';
@@ -1360,10 +1369,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rssStatusUpdated => '更新完成';
 
   @override
-  String get rssOpenInLibrary => '在书库打开';
+  String get rssOpenInLibrary => '打开书库';
 
   @override
-  String get rssUpdateLibraryCopy => '更新书库副本';
+  String get rssUpdateLibraryCopy => '更新副本';
 
   @override
   String get rssLibraryCopyUpdated => '已更新书库副本';
