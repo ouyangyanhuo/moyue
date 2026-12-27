@@ -16,7 +16,6 @@ import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_slider.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
-import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:moyue_application/widgets/floating_media_overlay.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
@@ -42,27 +41,90 @@ String _formatPlaybackRate(double rate) {
   return '${s.endsWith('0') ? s.substring(0, s.length - 1) : s}×';
 }
 
-Future<double?> _showPlaybackSpeedSheet(
-  BuildContext context, {
-  required double currentRate,
-}) {
-  return showModalBottomSheet<double>(
-    context: context,
-    showDragHandle: true,
-    useSafeArea: true,
-    sheetAnimationStyle: moyueSheetAnimationStyle(context),
-    builder: (context) => MoyueWheelSheet<double>(
-      title: context.l10n.playbackSpeed,
-      wheelKey: const ValueKey('playback-speed-wheel'),
-      initialIndex: nearestWheelIndex(_playbackRates, currentRate),
-      tapToSelect: true,
-      tabularFigures: true,
-      options: [
-        for (final rate in _playbackRates)
-          (value: rate, title: _formatPlaybackRate(rate), description: null),
-      ],
-    ),
-  );
+class _PlaybackSpeedMenuAnchor extends StatelessWidget {
+  const _PlaybackSpeedMenuAnchor({
+    required this.currentRate,
+    required this.onSelected,
+    required this.targetBuilder,
+    this.inkMode = false,
+    this.overLiveVideo = false,
+    this.onOpenChanged,
+  });
+
+  final double currentRate;
+  final ValueChanged<double> onSelected;
+  final Widget Function(prism.PopupOpen open) targetBuilder;
+  final bool inkMode;
+  final bool overLiveVideo;
+  final ValueChanged<bool>? onOpenChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final disableGlass = inkMode || overLiveVideo;
+    final anchor = prism.PopupAnchor(
+      placement: prism.PopupPlacement.overAnchorEnd,
+      targetBuilder: targetBuilder,
+      popupBuilder: (_) {
+        Widget menu = prism.PopupMenu(
+          key: const ValueKey('playback-speed-menu'),
+          maxVisibleItems: _playbackRates.length,
+          items: [
+            for (final rate in _playbackRates)
+              prism.PopupMenuItem(
+                label: _formatPlaybackRate(rate),
+                checked: (rate - currentRate).abs() < 0.01,
+                onPressed: () => onSelected(rate),
+              ),
+          ],
+        );
+        if (disableGlass) {
+          menu = prism.LiquidGlassScope(enabled: false, child: menu);
+        }
+        if (onOpenChanged != null) {
+          menu = _PopupMenuLifecycleHook(
+            onOpenChanged: onOpenChanged!,
+            child: menu,
+          );
+        }
+        return menu;
+      },
+    );
+    if (disableGlass) {
+      return prism.LiquidGlassScope(enabled: false, child: anchor);
+    }
+    return anchor;
+  }
+}
+
+class _PopupMenuLifecycleHook extends StatefulWidget {
+  const _PopupMenuLifecycleHook({
+    required this.onOpenChanged,
+    required this.child,
+  });
+
+  final ValueChanged<bool> onOpenChanged;
+  final Widget child;
+
+  @override
+  State<_PopupMenuLifecycleHook> createState() =>
+      _PopupMenuLifecycleHookState();
+}
+
+class _PopupMenuLifecycleHookState extends State<_PopupMenuLifecycleHook> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onOpenChanged(true);
+  }
+
+  @override
+  void dispose() {
+    widget.onOpenChanged(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 prism.LiquidGlassStyle _videoGlassStyle(BuildContext context) {
@@ -1078,7 +1140,12 @@ class _VideoGlassPillButton extends StatelessWidget {
             side: BorderSide(color: colors.onSurface),
           ),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
+          child: prism.PressRegion(
+            excludeFromSemantics: true,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+            overlay: prism.PressRegion.pressOverlay,
             onTap: onTap,
             child: Container(
               height: height,
@@ -1105,8 +1172,7 @@ class _VideoGlassPillButton extends StatelessWidget {
       child: prism.ElasticPress(
         enabled: enabled && !reduced,
         maxGrowth: 6,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: prism.PressRegion(
           excludeFromSemantics: true,
           onTap: onTap,
           child: SizedBox(
@@ -1403,20 +1469,12 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
     _scheduleAutoHide();
   }
 
-  Future<void> _openSpeedMenu() async {
-    _hideTimer?.cancel();
-    _sheetOpen = true;
-    try {
-      final selected = await _showPlaybackSpeedSheet(
-        context,
-        currentRate: _rate,
-      );
-      if (selected != null && mounted) {
-        await _player.setRate(selected);
-      }
-    } finally {
-      _sheetOpen = false;
-      if (mounted) _scheduleAutoHide();
+  void _onSpeedMenuOpenChanged(bool open) {
+    _sheetOpen = open;
+    if (open) {
+      _hideTimer?.cancel();
+    } else if (mounted) {
+      _scheduleAutoHide();
     }
   }
 
@@ -1670,20 +1728,29 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
           key: const ValueKey('video-speed-volume'),
           mainAxisSize: MainAxisSize.min,
           children: [
-            _VideoGlassPillButton(
-              height: topBtnSize,
+            _PlaybackSpeedMenuAnchor(
+              currentRate: _rate,
               inkMode: inkMode,
               overLiveVideo: true,
-              label: l10n.playbackSpeed,
-              onTap: _openSpeedMenu,
-              child: Text(
-                _formatPlaybackRate(_rate),
-                style: TextStyle(
-                  fontSize: fullscreen ? 12.5 : 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
-                  shadows: shadows,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              onOpenChanged: _onSpeedMenuOpenChanged,
+              onSelected: (rate) {
+                if (mounted) unawaited(_player.setRate(rate));
+              },
+              targetBuilder: (open) => _VideoGlassPillButton(
+                height: topBtnSize,
+                inkMode: inkMode,
+                overLiveVideo: true,
+                label: l10n.playbackSpeed,
+                onTap: open,
+                child: Text(
+                  _formatPlaybackRate(_rate),
+                  style: TextStyle(
+                    fontSize: fullscreen ? 12.5 : 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                    shadows: shadows,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ),
@@ -1924,18 +1991,6 @@ class _AudioCardState extends State<_AudioCard> {
       unawaited(sub.cancel());
     }
     _subs.clear();
-  }
-
-  Future<void> _openSpeedSheet() async {
-    final player = widget.player;
-    if (player == null) return;
-    final selected = await _showPlaybackSpeedSheet(
-      context,
-      currentRate: _rate,
-    );
-    if (selected != null && mounted && widget.player == player) {
-      await player.setRate(selected);
-    }
   }
 
   void _handlePrimaryTap() {
@@ -2261,11 +2316,21 @@ class _AudioCardState extends State<_AudioCard> {
                           scale: isActive ? 1.0 : 0.82,
                           duration: slotDuration,
                           curve: Curves.easeOutCubic,
-                          child: _AudioSpeedChip(
-                            label: _formatPlaybackRate(_rate),
-                            tooltip: l10n.playbackSpeed,
+                          child: _PlaybackSpeedMenuAnchor(
+                            currentRate: _rate,
                             inkMode: inkMode,
-                            onTap: _openSpeedSheet,
+                            onSelected: (rate) {
+                              final player = widget.player;
+                              if (player != null && mounted) {
+                                unawaited(player.setRate(rate));
+                              }
+                            },
+                            targetBuilder: (open) => _AudioSpeedChip(
+                              label: _formatPlaybackRate(_rate),
+                              tooltip: l10n.playbackSpeed,
+                              inkMode: inkMode,
+                              onTap: open,
+                            ),
                           ),
                         ),
                       ),
@@ -2482,7 +2547,11 @@ class _AudioSpeedChip extends StatelessWidget {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: prism.PressRegion(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(inkMode ? 4 : 999),
+          ),
+          overlay: prism.PressRegion.pressOverlay,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),

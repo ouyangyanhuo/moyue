@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -423,8 +424,10 @@ class _MoyuePrismUiLocalizationsDelegate
   bool isSupported(Locale locale) => true;
 
   @override
-  Future<prism.UiLocalizations> load(Locale locale) async =>
-      _MoyuePrismUiLocalizations(locale.languageCode == 'zh');
+  Future<prism.UiLocalizations> load(Locale locale) =>
+      SynchronousFuture<prism.UiLocalizations>(
+        _MoyuePrismUiLocalizations(locale.languageCode == 'zh'),
+      );
 
   @override
   bool shouldReload(_MoyuePrismUiLocalizationsDelegate old) => false;

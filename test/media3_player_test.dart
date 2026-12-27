@@ -8,6 +8,7 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/document_media_player.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -95,6 +96,12 @@ void main() {
   });
 
   Widget screen(DocumentMediaPlayer child) => MaterialApp(
+    localizationsDelegates: const [
+      DefaultMaterialLocalizations.delegate,
+      DefaultWidgetsLocalizations.delegate,
+      moyuePrismUiLocalizationsDelegate,
+    ],
+    builder: (_, body) => MoyuePrismHost(inkMode: false, child: body!),
     home: Scaffold(
       body: Center(child: SizedBox(width: 340, child: child)),
     ),
@@ -131,6 +138,15 @@ void main() {
       expect(find.text('0:30'), findsOneWidget);
       expect(find.text('1:30'), findsOneWidget);
       expect(find.text('1.5×'), findsOneWidget);
+      // 音频倍速改用 prism.PopupMenu 锚定菜单而非底部滚轮弹层。
+      await tester.tap(find.text('1.5×'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('playback-speed-menu')), findsOneWidget);
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      await tester.tap(find.text('2.0×'));
+      await tester.pumpAndSettle();
+      expect(calls.last.method, 'rate');
+      expect(calls.last.arguments['value'], 2.0);
       await tester.tap(find.byIcon(Icons.pause_rounded));
       expect(calls.last.method, 'toggle');
       final callCountBeforeBackground = calls.length;
@@ -159,6 +175,11 @@ void main() {
         DisplayPreferencesScope(
           controller: display,
           child: MaterialApp(
+            localizationsDelegates: const [
+              DefaultMaterialLocalizations.delegate,
+              DefaultWidgetsLocalizations.delegate,
+              moyuePrismUiLocalizationsDelegate,
+            ],
             builder: (_, child) =>
                 MoyuePrismHost(inkMode: false, child: child!),
             home: Scaffold(
@@ -253,11 +274,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(
-        find.byKey(const ValueKey('playback-speed-wheel')),
+        find.byKey(const ValueKey('playback-speed-menu')),
         findsOneWidget,
       );
-      await tester.binding.handlePopRoute();
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      await tester.tap(find.text('2.0×'));
       await tester.pumpAndSettle();
+      expect(calls.last.method, 'rate');
+      expect(calls.last.arguments['value'], 2.0);
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
