@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Circular author avatar rendered from the bundled WebP asset.

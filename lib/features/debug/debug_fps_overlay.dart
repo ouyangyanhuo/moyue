@@ -1,6 +1,6 @@
 import 'dart:ui' show FontFeature, FramePhase, FrameTiming;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
 /// 屏幕右上角的实时帧率徽标（仅调试模式使用）。

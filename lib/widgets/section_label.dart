@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SectionLabel extends StatelessWidget {
   const SectionLabel(this.label, {this.action, super.key});

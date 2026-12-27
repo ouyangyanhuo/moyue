@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dynamic_color/dynamic_color.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
@@ -241,32 +241,37 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
                             MediaQuery.accessibleNavigationOf(context) ||
                             _display.effectiveReduceMotion,
                       ),
-                      child: MoyuePrismHost(
-                        inkMode: _display.isInkMode,
-                        // 全局调试浮层挂在 Navigator 之上的最外层，
-                        // 这样阅读页、文件夹页、编辑页等被推入的完整路由也能覆盖到。
-                        child: Stack(
-                          children: [
-                            ?child,
-                            ListenableBuilder(
-                              listenable: DebugService.instance,
-                              builder: (context, _) {
-                                final debug = DebugService.instance;
-                                if (!debug.enabled ||
-                                    !debug.fpsBadgeVisible) {
-                                  return const SizedBox.shrink();
-                                }
-                                // 右上角、页面操作按钮行之下，避免遮挡玻璃控件。
-                                return Positioned(
-                                  top: MediaQuery.paddingOf(context).top + 58,
-                                  right: 12,
-                                  child: const IgnorePointer(
-                                    child: DebugFpsOverlay(),
-                                  ),
-                                );
-                              },
-                            ),
-                          ],
+                      // 兼容尚未迁移至 package:material_ui 的第三方组件（如 media_kit_video、
+                      // flutter_markdown_plus），向其桥接旧版 Material Theme 与本地化。
+                      // ignore: deprecated_member_use
+                      child: MaterialUiCompatibilityBridge(
+                        child: MoyuePrismHost(
+                          inkMode: _display.isInkMode,
+                          // 全局调试浮层挂在 Navigator 之上的最外层，
+                          // 这样阅读页、文件夹页、编辑页等被推入的完整路由也能覆盖到。
+                          child: Stack(
+                            children: [
+                              ?child,
+                              ListenableBuilder(
+                                listenable: DebugService.instance,
+                                builder: (context, _) {
+                                  final debug = DebugService.instance;
+                                  if (!debug.enabled ||
+                                      !debug.fpsBadgeVisible) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  // 右上角、页面操作按钮行之下，避免遮挡玻璃控件。
+                                  return Positioned(
+                                    top: MediaQuery.paddingOf(context).top + 58,
+                                    right: 12,
+                                    child: const IgnorePointer(
+                                      child: DebugFpsOverlay(),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

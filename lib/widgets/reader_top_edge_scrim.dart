@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Soft feathered scrim along the top edge of native readers up into the status
 /// bar. Transitions from completely transparent at the bottom to a light veil

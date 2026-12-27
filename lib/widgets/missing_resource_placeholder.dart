@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 
 /// A bounded, noninteractive fallback for unavailable document attachments.

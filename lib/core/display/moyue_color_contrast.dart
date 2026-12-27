@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// WCAG-style contrast ratio used to keep side-loaded reader themes legible.
 double moyueContrastRatio(Color foreground, Color background) {
