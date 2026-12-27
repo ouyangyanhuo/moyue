@@ -28,6 +28,7 @@ import 'package:moyue_application/services/rss_article_extractor.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/play_download_progress_icon.dart';
@@ -404,7 +405,12 @@ void main() {
       // Save to library via the reader action menu.
       await tester.tap(find.byIcon(Icons.more_horiz_rounded));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, '保存到本地书库'));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('rss-more-menu')),
+          matching: find.text('存入书库'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(storage.savedDocs, hasLength(1));
@@ -1119,7 +1125,7 @@ void main() {
       expect(find.text('纯'), findsOneWidget);
     });
 
-    testWidgets('RSS 阅读页底部操作面板手柄支持向下拖拽关闭', (tester) async {
+    testWidgets('RSS 阅读页更多菜单使用 prism PopupMenu 并支持二级字号子菜单与点击外部关闭', (tester) async {
       final storage = _FakeStorage();
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
@@ -1127,7 +1133,7 @@ void main() {
         id: 'drag-sheet-1',
         sourceId: 's1',
         sourceTitle: '墨阅周刊',
-        title: '拖拽关闭测试文章',
+        title: '悬浮菜单测试文章',
         summary: '一段简短摘要',
         contentHtml: '<p>${'正文内容段落。' * 30}</p>',
         link: Uri.parse('https://example.com/drag-sheet'),
@@ -1147,18 +1153,22 @@ void main() {
       await tester.tap(find.byIcon(Icons.more_horiz_rounded));
       await tester.pumpAndSettle();
 
-      expect(find.byType(BottomSheet), findsOneWidget);
-      expect(
-        tester.widget<BottomSheet>(find.byType(BottomSheet)).enableDrag,
-        isTrue,
-      );
-      final handle = find.byKey(const ValueKey('moyue-sheet-drag-handle'));
-      expect(handle, findsOneWidget);
+      final menu = find.byKey(const ValueKey('rss-more-menu'));
+      expect(menu, findsOneWidget);
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      for (final label in const ['字号', '正文提取', '存入书库', '浏览器打开', '纯文字']) {
+        expect(find.descendant(of: menu, matching: find.text(label)), findsOneWidget);
+      }
 
-      await tester.drag(handle, const Offset(0, 320));
+      await tester.tap(find.descendant(of: menu, matching: find.text('字号')));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: menu, matching: find.text('增大')), findsOneWidget);
+      expect(find.descendant(of: menu, matching: find.text('减小')), findsOneWidget);
+
+      await tester.tapAt(const Offset(20, 300));
       await tester.pumpAndSettle();
 
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(menu, findsNothing);
     });
 
     testWidgets('RSS 保存书库建立索引避免重复创建，编辑本地副本弹窗提醒并在保存修改后删除索引', (tester) async {
@@ -1192,13 +1202,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('保存到本地书库'), findsOneWidget);
-      expect(find.text('在书库打开'), findsNothing);
-      expect(find.text('更新书库副本'), findsNothing);
+      expect(find.text('存入书库'), findsOneWidget);
+      expect(find.text('打开书库'), findsNothing);
+      expect(find.text('更新副本'), findsNothing);
 
       // Save once -> creates 1 document, records index, switches buttons.
-      await tester.ensureVisible(find.text('保存到本地书库'));
-      await tester.tap(find.text('保存到本地书库'));
+      await tester.ensureVisible(find.text('存入书库'));
+      await tester.tap(find.text('存入书库'));
       await tester.pumpAndSettle();
 
       expect(storage.storedDocs, hasLength(1));
@@ -1207,12 +1217,12 @@ void main() {
         await RssArticleCacheService.instance.hasRssLinkForDocument(savedDoc.id),
         isTrue,
       );
-      expect(find.text('在书库打开'), findsOneWidget);
-      expect(find.text('更新书库副本'), findsOneWidget);
-      expect(find.text('保存到本地书库'), findsNothing);
+      expect(find.text('打开书库'), findsOneWidget);
+      expect(find.text('更新副本'), findsOneWidget);
+      expect(find.text('存入书库'), findsNothing);
 
-      // 2. Tap "更新书库副本" -> updates existing doc in place, still only 1 doc!
-      await tester.tap(find.text('更新书库副本'));
+      // 2. Tap "更新副本" -> updates existing doc in place, still only 1 doc!
+      await tester.tap(find.text('更新副本'));
       await tester.pumpAndSettle();
 
       expect(storage.storedDocs, hasLength(1));
@@ -1264,7 +1274,7 @@ void main() {
         isFalse,
       );
 
-      // 4. Reopen RSS article -> index is gone, cleanly back to "保存到本地书库".
+      // 4. Reopen RSS article -> index is gone, cleanly back to "存入书库".
       await tester.pumpWidget(
         DisplayPreferencesScope(
           controller: display,
@@ -1275,9 +1285,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('保存到本地书库'), findsOneWidget);
-      expect(find.text('在书库打开'), findsNothing);
-      expect(find.text('更新书库副本'), findsNothing);
+      expect(find.text('存入书库'), findsOneWidget);
+      expect(find.text('打开书库'), findsNothing);
+      expect(find.text('更新副本'), findsNothing);
     });
 
     test('extracts code block language, strips line-number gutter, and preserves inline code', () {
@@ -1490,7 +1500,12 @@ void main() {
 
         await tester.tap(find.byIcon(Icons.more_horiz_rounded));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(ListTile, '保存到本地书库'));
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('rss-more-menu')),
+            matching: find.text('存入书库'),
+          ),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
@@ -1567,7 +1582,12 @@ void main() {
         final fetchesBeforeSave = fetchedForSave;
         await tester.tap(find.byIcon(Icons.more_horiz_rounded));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(ListTile, '保存到本地书库'));
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('rss-more-menu')),
+            matching: find.text('存入书库'),
+          ),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 220));
 

@@ -10,6 +10,7 @@ import 'package:moyue_application/features/editor/editor_intelligence.dart';
 import 'package:moyue_application/features/editor/live_markdown.dart';
 import 'package:moyue_application/features/editor/document_editor_page.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -614,14 +615,19 @@ void main() {
           child: const MaterialApp(home: DocumentEditorPage()),
         ),
       );
-      await tester.tap(find.bySemanticsLabel('更多编辑操作'));
+      await tester.tap(find.bySemanticsLabel('更多'));
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .widgetList<ListTile>(find.byType(ListTile))
-            .map((w) => (w.title! as Text).data),
-        ['查找与替换', '文章统计', '生成标题', '复制全文（Markdown）'],
-      );
+      final menu = find.byKey(const ValueKey('editor-more-menu'));
+      expect(menu, findsOneWidget);
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      for (final label in const ['查找替换', '字数统计', '生成标题', '复制全文']) {
+        expect(find.descendant(of: menu, matching: find.text(label)), findsOneWidget);
+      }
+      await tester.tap(find.descendant(of: menu, matching: find.text('字数统计')));
+      await tester.pumpAndSettle();
+      for (final statLabel in const ['字符', '行数', '词数', '用时']) {
+        expect(find.descendant(of: menu, matching: find.text(statLabel)), findsOneWidget);
+      }
       await tester.pumpWidget(const SizedBox());
     }
   });
