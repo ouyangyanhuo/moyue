@@ -41,90 +41,294 @@ String _formatPlaybackRate(double rate) {
   return '${s.endsWith('0') ? s.substring(0, s.length - 1) : s}×';
 }
 
-class _PlaybackSpeedMenuAnchor extends StatelessWidget {
-  const _PlaybackSpeedMenuAnchor({
+Future<double?> _showPlaybackSpeedMenu(
+  BuildContext context, {
+  required double currentRate,
+  required bool inkMode,
+}) {
+  final renderObject = context.findRenderObject();
+  final navigator = Navigator.of(context, rootNavigator: false);
+  final overlayBox = navigator.overlay?.context.findRenderObject();
+  Rect anchorRect = Rect.zero;
+  if (renderObject is RenderBox && renderObject.hasSize) {
+    final ancestor = overlayBox is RenderBox ? overlayBox : null;
+    final topLeft = renderObject.localToGlobal(
+      Offset.zero,
+      ancestor: ancestor,
+    );
+    anchorRect = topLeft & renderObject.size;
+  }
+  final reduced = moyueReduceMotionOf(context) || inkMode;
+  return navigator.push<double>(
+    _AnchoredPlaybackSpeedRoute(
+      anchorRect: anchorRect,
+      currentRate: currentRate,
+      inkMode: inkMode,
+      reduced: reduced,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    ),
+  );
+}
+
+class _AnchoredPlaybackSpeedRoute extends PopupRoute<double> {
+  _AnchoredPlaybackSpeedRoute({
+    required this.anchorRect,
     required this.currentRate,
-    required this.onSelected,
-    required this.targetBuilder,
-    this.inkMode = false,
-    this.overLiveVideo = false,
-    this.onOpenChanged,
+    required this.inkMode,
+    required this.reduced,
+    required this.barrierLabel,
   });
 
+  final Rect anchorRect;
   final double currentRate;
-  final ValueChanged<double> onSelected;
-  final Widget Function(prism.PopupOpen open) targetBuilder;
   final bool inkMode;
-  final bool overLiveVideo;
-  final ValueChanged<bool>? onOpenChanged;
+  final bool reduced;
+
+  @override
+  final String barrierLabel;
+
+  @override
+  Color? get barrierColor => Colors.transparent;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Duration get transitionDuration =>
+      reduced ? Duration.zero : const Duration(milliseconds: 210);
+
+  @override
+  Duration get reverseTransitionDuration =>
+      reduced ? Duration.zero : const Duration(milliseconds: 150);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    return MediaQuery.removeViewInsets(
+      context: context,
+      removeBottom: true,
+      child: _AnchoredPlaybackSpeedOverlay(
+        anchorRect: anchorRect,
+        currentRate: currentRate,
+        inkMode: inkMode,
+        reduced: reduced,
+        animation: animation,
+      ),
+    );
+  }
+}
+
+class _AnchoredPlaybackSpeedOverlay extends StatelessWidget {
+  const _AnchoredPlaybackSpeedOverlay({
+    required this.anchorRect,
+    required this.currentRate,
+    required this.inkMode,
+    required this.reduced,
+    required this.animation,
+  });
+
+  final Rect anchorRect;
+  final double currentRate;
+  final bool inkMode;
+  final bool reduced;
+  final Animation<double> animation;
+
+  static const double _menuWidth = 164.0;
+  static const double _screenMargin = 12.0;
+  static const double _anchorGap = 6.0;
 
   @override
   Widget build(BuildContext context) {
-    final disableGlass = inkMode || overLiveVideo;
-    final anchor = prism.PopupAnchor(
-      placement: prism.PopupPlacement.overAnchorEnd,
-      targetBuilder: targetBuilder,
-      popupBuilder: (_) {
-        Widget menu = prism.PopupMenu(
-          key: const ValueKey('playback-speed-menu'),
-          maxVisibleItems: _playbackRates.length,
-          items: [
-            for (final rate in _playbackRates)
-              prism.PopupMenuItem(
-                label: _formatPlaybackRate(rate),
-                checked: (rate - currentRate).abs() < 0.01,
-                onPressed: () => onSelected(rate),
-              ),
-          ],
-        );
-        if (disableGlass) {
-          menu = prism.LiquidGlassScope(enabled: false, child: menu);
-        }
-        if (onOpenChanged != null) {
-          menu = _PopupMenuLifecycleHook(
-            onOpenChanged: onOpenChanged!,
-            child: menu,
-          );
-        }
-        return menu;
-      },
-    );
-    if (disableGlass) {
-      return prism.LiquidGlassScope(enabled: false, child: anchor);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+
+    final safeLeft = padding.left + _screenMargin;
+    final safeRight = size.width - padding.right - _screenMargin;
+    final safeTop = padding.top + _screenMargin;
+    final safeBottom = size.height - padding.bottom - _screenMargin;
+    final maxMenuHeight = math.max(120.0, safeBottom - safeTop);
+
+    // Align right edge with the speed pill, clamped safely inside the screen.
+    final preferredLeft = anchorRect.isEmpty
+        ? (size.width - _menuWidth) / 2
+        : anchorRect.right - _menuWidth;
+    final left = preferredLeft
+        .clamp(safeLeft, math.max(safeLeft, safeRight - _menuWidth))
+        .toDouble();
+
+    final estimatedHeight = _playbackRates.length * 42.0 + 14.0;
+    final spaceBelow = anchorRect.isEmpty
+        ? maxMenuHeight
+        : safeBottom - (anchorRect.bottom + _anchorGap);
+    final spaceAbove = anchorRect.isEmpty
+        ? 0.0
+        : (anchorRect.top - _anchorGap) - safeTop;
+    final openAbove =
+        !anchorRect.isEmpty &&
+        spaceBelow < math.min(estimatedHeight, maxMenuHeight) &&
+        spaceAbove > spaceBelow;
+
+    final double? top;
+    final double? bottom;
+    final double availableHeight;
+    if (anchorRect.isEmpty) {
+      top = safeTop;
+      bottom = null;
+      availableHeight = maxMenuHeight;
+    } else if (openAbove) {
+      top = null;
+      bottom = size.height - (anchorRect.top - _anchorGap);
+      availableHeight = math.min(maxMenuHeight, math.max(120.0, spaceAbove));
+    } else {
+      top = (anchorRect.bottom + _anchorGap).clamp(safeTop, safeBottom - 120.0);
+      bottom = null;
+      availableHeight = math.min(maxMenuHeight, math.max(120.0, spaceBelow));
     }
-    return anchor;
+
+    final radius = inkMode ? 6.0 : 20.0;
+    final itemRadius = inkMode ? 3.0 : 12.0;
+    final bg = inkMode
+        ? colors.surface
+        : (isDark ? const Color(0xF5262523) : const Color(0xFAFFFFFF));
+    final borderColor = inkMode
+        ? colors.onSurface
+        : (isDark ? const Color(0x26FFFFFF) : const Color(0x16000000));
+
+    final Widget card = RepaintBoundary(
+      child: Material(
+        key: const ValueKey('playback-speed-menu'),
+        type: MaterialType.transparency,
+        child: Container(
+          width: _menuWidth,
+          constraints: BoxConstraints(maxHeight: availableHeight),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: borderColor, width: inkMode ? 1.4 : 0.9),
+            boxShadow: inkMode
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.42 : 0.14,
+                      ),
+                      blurRadius: isDark ? 26 : 22,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final rate in _playbackRates)
+                  _PlaybackSpeedMenuRow(
+                    label: _formatPlaybackRate(rate),
+                    selected: (rate - currentRate).abs() < 0.01,
+                    itemRadius: itemRadius,
+                    inkMode: inkMode,
+                    onTap: () => Navigator.of(context).pop(rate),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final Widget animatedCard;
+    if (reduced) {
+      animatedCard = card;
+    } else {
+      final scaleAnim = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeInCubic,
+      );
+      final fadeAnim = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      animatedCard = FadeTransition(
+        opacity: fadeAnim,
+        child: ScaleTransition(
+          alignment: openAbove ? Alignment.bottomRight : Alignment.topRight,
+          scale: Tween<double>(begin: 0.86, end: 1.0).animate(scaleAnim),
+          child: card,
+        ),
+      );
+    }
+
+    return Stack(
+      children: [
+        Positioned(left: left, top: top, bottom: bottom, child: animatedCard),
+      ],
+    );
   }
 }
 
-class _PopupMenuLifecycleHook extends StatefulWidget {
-  const _PopupMenuLifecycleHook({
-    required this.onOpenChanged,
-    required this.child,
+class _PlaybackSpeedMenuRow extends StatelessWidget {
+  const _PlaybackSpeedMenuRow({
+    required this.label,
+    required this.selected,
+    required this.itemRadius,
+    required this.inkMode,
+    required this.onTap,
   });
 
-  final ValueChanged<bool> onOpenChanged;
-  final Widget child;
+  final String label;
+  final bool selected;
+  final double itemRadius;
+  final bool inkMode;
+  final VoidCallback onTap;
 
   @override
-  State<_PopupMenuLifecycleHook> createState() =>
-      _PopupMenuLifecycleHookState();
-}
-
-class _PopupMenuLifecycleHookState extends State<_PopupMenuLifecycleHook> {
-  @override
-  void initState() {
-    super.initState();
-    widget.onOpenChanged(true);
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final fg = selected && !inkMode ? colors.primary : colors.onSurface;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(itemRadius),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 15,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: fg,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              if (selected)
+                Icon(Icons.check_rounded, size: 18, color: fg),
+            ],
+          ),
+        ),
+      ),
+    );
   }
-
-  @override
-  void dispose() {
-    widget.onOpenChanged(false);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 prism.LiquidGlassStyle _videoGlassStyle(BuildContext context) {
@@ -192,7 +396,9 @@ class _VideoLiveGlassSurface extends StatelessWidget {
     return ClipRRect(
       borderRadius: radius,
       child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        // Keep blur kernel compact (sigma 10) so 60fps video playback plus
+        // overlaid controls never saturate mobile GPU memory bandwidth.
+        filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
         // Layer the neutral tint via ColoredBox separately from the sheen
         // gradient so BoxDecoration never drops `color` when `gradient` is set.
         child: ColoredBox(
@@ -1469,12 +1675,24 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
     _scheduleAutoHide();
   }
 
-  void _onSpeedMenuOpenChanged(bool open) {
-    _sheetOpen = open;
-    if (open) {
-      _hideTimer?.cancel();
-    } else if (mounted) {
-      _scheduleAutoHide();
+  Future<void> _openSpeedMenu(
+    BuildContext buttonContext, {
+    required bool inkMode,
+  }) async {
+    _hideTimer?.cancel();
+    _sheetOpen = true;
+    try {
+      final selected = await _showPlaybackSpeedMenu(
+        buttonContext,
+        currentRate: _rate,
+        inkMode: inkMode,
+      );
+      if (selected != null && mounted) {
+        await _player.setRate(selected);
+      }
+    } finally {
+      _sheetOpen = false;
+      if (mounted) _scheduleAutoHide();
     }
   }
 
@@ -1728,20 +1946,15 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
           key: const ValueKey('video-speed-volume'),
           mainAxisSize: MainAxisSize.min,
           children: [
-            _PlaybackSpeedMenuAnchor(
-              currentRate: _rate,
-              inkMode: inkMode,
-              overLiveVideo: true,
-              onOpenChanged: _onSpeedMenuOpenChanged,
-              onSelected: (rate) {
-                if (mounted) unawaited(_player.setRate(rate));
-              },
-              targetBuilder: (open) => _VideoGlassPillButton(
+            Builder(
+              builder: (buttonContext) => _VideoGlassPillButton(
                 height: topBtnSize,
                 inkMode: inkMode,
                 overLiveVideo: true,
                 label: l10n.playbackSpeed,
-                onTap: open,
+                onTap: () => unawaited(
+                  _openSpeedMenu(buttonContext, inkMode: inkMode),
+                ),
                 child: Text(
                   _formatPlaybackRate(_rate),
                   style: TextStyle(
@@ -1991,6 +2204,22 @@ class _AudioCardState extends State<_AudioCard> {
       unawaited(sub.cancel());
     }
     _subs.clear();
+  }
+
+  Future<void> _openSpeedMenu(
+    BuildContext buttonContext, {
+    required bool inkMode,
+  }) async {
+    final player = widget.player;
+    if (player == null) return;
+    final selected = await _showPlaybackSpeedMenu(
+      buttonContext,
+      currentRate: _rate,
+      inkMode: inkMode,
+    );
+    if (selected != null && mounted && widget.player == player) {
+      await player.setRate(selected);
+    }
   }
 
   void _handlePrimaryTap() {
@@ -2316,20 +2545,14 @@ class _AudioCardState extends State<_AudioCard> {
                           scale: isActive ? 1.0 : 0.82,
                           duration: slotDuration,
                           curve: Curves.easeOutCubic,
-                          child: _PlaybackSpeedMenuAnchor(
-                            currentRate: _rate,
-                            inkMode: inkMode,
-                            onSelected: (rate) {
-                              final player = widget.player;
-                              if (player != null && mounted) {
-                                unawaited(player.setRate(rate));
-                              }
-                            },
-                            targetBuilder: (open) => _AudioSpeedChip(
+                          child: Builder(
+                            builder: (buttonContext) => _AudioSpeedChip(
                               label: _formatPlaybackRate(_rate),
                               tooltip: l10n.playbackSpeed,
                               inkMode: inkMode,
-                              onTap: open,
+                              onTap: () => unawaited(
+                                _openSpeedMenu(buttonContext, inkMode: inkMode),
+                              ),
                             ),
                           ),
                         ),

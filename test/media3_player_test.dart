@@ -138,11 +138,11 @@ void main() {
       expect(find.text('0:30'), findsOneWidget);
       expect(find.text('1:30'), findsOneWidget);
       expect(find.text('1.5×'), findsOneWidget);
-      // 音频倍速改用 prism.PopupMenu 锚定菜单而非底部滚轮弹层。
+      // 音频倍速改用轻量锚定菜单，零 toImageSync 与零图集重拍。
       await tester.tap(find.text('1.5×'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('playback-speed-menu')), findsOneWidget);
-      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
       await tester.tap(find.text('2.0×'));
       await tester.pumpAndSettle();
       expect(calls.last.method, 'rate');
@@ -270,6 +270,7 @@ void main() {
       expect(find.byIcon(Icons.replay_10_rounded), findsOneWidget);
       expect(find.byIcon(Icons.forward_10_rounded), findsOneWidget);
       expectHorizontalTimeRow();
+      final capturesBeforeMenu = prism.LiquidGlassDebug.atlasRecorders;
       await tester.tap(find.descendant(of: pair, matching: find.text('1.5×')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -277,11 +278,13 @@ void main() {
         find.byKey(const ValueKey('playback-speed-menu')),
         findsOneWidget,
       );
-      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
       await tester.tap(find.text('2.0×'));
       await tester.pumpAndSettle();
       expect(calls.last.method, 'rate');
       expect(calls.last.arguments['value'], 2.0);
+      expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
