@@ -15,6 +15,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
+import 'package:moyue_application/features/reader/epub/epub_page_turn.dart';
 import 'package:moyue_application/features/reader/epub/epub_reader_page.dart';
 import 'package:moyue_application/features/reader/epub/epub_scroll_anchors.dart';
 import 'package:moyue_application/features/library/library_page.dart';
@@ -2178,7 +2179,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(pageNum(), 2);
 
-      // 5. 墨模式下同样保留覆盖翻页动画与跟手滑动翻页
+      // 5. 墨模式下自动关闭翻页动画，点按和横滑均瞬时切页
       final inkDisplay = MoyueDisplayPreferences();
       await inkDisplay.setMode(ReadingDisplayMode.ink);
       addTearDown(inkDisplay.dispose);
@@ -2197,17 +2198,12 @@ void main() {
 
       await tester.tapAt(const Offset(720, 300));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 90));
       expect(pageNum(), 2);
-      if (find
-          .byKey(const ValueKey('book-cover-snapshot-transform'))
-          .evaluate()
-          .isNotEmpty) {
-        final tx = tester.widget<Transform>(
-          find.byKey(const ValueKey('book-cover-snapshot-transform')),
-        );
-        expect(tx.transform.getTranslation().x, lessThan(0));
-      }
+      expect(find.byKey(const ValueKey('book-cover-turn-snapshot')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('book-cover-snapshot-transform')),
+        findsNothing,
+      );
       await tester.pumpAndSettle();
 
       final inkDrag = await tester.startGesture(const Offset(600, 300));
@@ -2218,6 +2214,7 @@ void main() {
       await tester.pump();
       await inkDrag.moveBy(const Offset(-160, 0));
       await tester.pump();
+      expect(find.byKey(const ValueKey('book-cover-turn-snapshot')), findsNothing);
       await inkDrag.up();
       await tester.pumpAndSettle();
       expect(pageNum(), 3);
@@ -2546,6 +2543,150 @@ void main() {
       );
       expect(inkOpacity.opacity, 1.0);
       await inkDrag.up();
+      await tester.pumpAndSettle();
+    });
+
+    test('EpubCurlGeometry 保持书脊余量与两端曲率归零', () {
+      const size = Size(400, 800);
+      const corner = Offset(400, 800);
+      // 极端斜拉不会突破书脊边界且卷曲半径非负。
+      final constrained = EpubCurlGeometry.constrainTouch(
+        size,
+        corner,
+        const Offset(-900, -500),
+      );
+      expect(constrained.dx, greaterThanOrEqualTo(-size.width));
+      expect(constrained.dy, inInclusiveRange(0.0, size.height));
+      final fold = EpubCurlGeometry(
+        size: size,
+        corner: corner,
+        touch: constrained,
+      );
+      expect(fold.curlRadius, inInclusiveRange(0.0, EpubCurlGeometry.maxCurlRadius(size)));
+
+      // 点按抛物线起点与终点贴平页面底部。
+      final start = EpubCurlGeometry.tapTouch(size, 0.0, backward: false, fromTop: false);
+      final mid = EpubCurlGeometry.tapTouch(size, 0.5, backward: false, fromTop: false);
+      final end = EpubCurlGeometry.tapTouch(size, 1.0, backward: false, fromTop: false);
+      expect(start, const Offset(400, 800));
+      expect(mid.dy, lessThan(800));
+      expect(end, const Offset(-400, 800));
+
+      // 水墨最大半径覆盖最远角并包含羽化边。
+      expect(
+        epubInkWashFullRadius(size, const Offset(0, 0)),
+        greaterThan(size.bottomRight(Offset.zero).distance),
+      );
+    });
+
+    testWidgets('EPUB 排版设置支持切换覆盖、平移、仿真、水墨翻页风格，减少动态效果下无动画', (
+      tester,
+    ) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await EpubReaderPreferences.instance.update(const EpubReaderSettings());
+      expect(
+        EpubReaderPreferences.instance.current.pageTurnStyle,
+        EpubPageTurnStyle.cover,
+      );
+
+      final buf = StringBuffer('第一章 多风格翻页\n');
+      for (var i = 1; i <= 48; i++) {
+        buf.writeln('第 $i 段正文内容：用于验证排版面板中的覆盖、平移、仿真与水墨四种翻页风格均可正常切换与翻页。');
+      }
+      final doc = ReadingDocument(
+        id: 'widget-epub-turn-styles',
+        title: '多风格翻页测试',
+        content: '',
+        contentLoaded: false,
+        kind: DocumentKind.epub,
+        updatedAt: DateTime(2026),
+      );
+
+      await tester.pumpWidget(
+        _readerApp(
+          display,
+          EpubReaderPage(
+            document: doc,
+            initialBytes: textEpub([buf.toString()]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      int pageNum() {
+        final text =
+            tester.widget<Text>(find.byKey(const ValueKey('book-page-indicator'))).data ?? '';
+        return int.parse(text.split('/').first.trim());
+      }
+
+      // 打开排版面板，确认默认覆盖且四种风格可选。
+      await tester.tap(find.text('排版'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book-page-turn-style-row')), findsOneWidget);
+      for (final label in const ['覆盖', '平移', '仿真', '水墨']) {
+        expect(find.text(label), findsOneWidget);
+      }
+
+      // 依次切换到平移、仿真、水墨并验证点按翻页正常前进且无异常。
+      for (final (label, expectedStyle) in const [
+        ('平移', EpubPageTurnStyle.slide),
+        ('仿真', EpubPageTurnStyle.curl),
+        ('水墨', EpubPageTurnStyle.inkWash),
+      ]) {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(
+          EpubReaderPreferences.instance.current.pageTurnStyle,
+          expectedStyle,
+        );
+      }
+      // 切到上下滚动时隐藏翻页风格行，再切回左右翻页重新出现。
+      await tester.tap(find.text('上下滚动'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book-page-turn-style-row')), findsNothing);
+      await tester.tap(find.text('左右翻页'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book-page-turn-style-row')), findsOneWidget);
+
+      // 关闭排版面板，逐风格测试点按前进/后退。
+      await tester.tapAt(const Offset(400, 120));
+      await tester.pumpAndSettle();
+
+      for (final style in const [
+        EpubPageTurnStyle.slide,
+        EpubPageTurnStyle.curl,
+        EpubPageTurnStyle.inkWash,
+      ]) {
+        await EpubReaderPreferences.instance.update(
+          EpubReaderPreferences.instance.current.copyWith(pageTurnStyle: style),
+        );
+        await tester.pump();
+        final before = pageNum();
+        await tester.tapAt(const Offset(720, 300));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pumpAndSettle();
+        expect(pageNum(), before + 1);
+
+        await tester.tapAt(const Offset(80, 300));
+        await tester.pumpAndSettle();
+        expect(pageNum(), before);
+        expect(find.byKey(const ValueKey('book-cover-turn-snapshot')), findsNothing);
+      }
+
+      // 开启减少动态效果后，即便选了仿真风格也无翻页动画、瞬时切页。
+      await EpubReaderPreferences.instance.update(
+        const EpubReaderSettings(pageTurnStyle: EpubPageTurnStyle.curl),
+      );
+      display.setReduceMotion(true);
+      await tester.pumpAndSettle();
+      final beforeReduced = pageNum();
+      await tester.tapAt(const Offset(720, 300));
+      await tester.pump();
+      expect(pageNum(), beforeReduced + 1);
+      expect(find.byKey(const ValueKey('book-curl-turn-layer')), findsNothing);
+      expect(find.byKey(const ValueKey('book-cover-turn-snapshot')), findsNothing);
       await tester.pumpAndSettle();
     });
   });
