@@ -72,6 +72,7 @@ class MoyueGlassSlot extends SingleChildRenderObjectWidget {
     this.lift = 0,
     this.panelRadius,
     this.anchors,
+    this.anchorX,
     super.child,
   });
   final double lift;
@@ -81,30 +82,36 @@ class MoyueGlassSlot extends SingleChildRenderObjectWidget {
 
   /// Geometry of the action row, independent of the current selection.
   final ({int count, double inset})? anchors;
+
+  /// Local X coordinate of the active lens or thumb driving a vertical bridge.
+  final double? anchorX;
   final prism.LiquidGlassStyle style;
   @override
   RenderProxyBox createRenderObject(BuildContext context) =>
-      _Slot(style, lift, panelRadius, anchors);
+      _Slot(style, lift, panelRadius, anchors, anchorX);
   @override
   void updateRenderObject(BuildContext context, RenderProxyBox renderObject) {
     renderObject as _Slot;
     if (renderObject.style != style ||
         renderObject.lift != lift ||
         renderObject.panelRadius != panelRadius ||
-        renderObject.anchors != anchors) {
+        renderObject.anchors != anchors ||
+        renderObject.anchorX != anchorX) {
       renderObject.lift = lift;
       renderObject.style = style;
       renderObject.panelRadius = panelRadius;
       renderObject.anchors = anchors;
+      renderObject.anchorX = anchorX;
       renderObject.strip?.markNeedsPaint();
     }
   }
 }
 
 class _Slot extends RenderProxyBox {
-  _Slot(this.style, this.lift, this.panelRadius, this.anchors);
+  _Slot(this.style, this.lift, this.panelRadius, this.anchors, this.anchorX);
   double? panelRadius;
   ({int count, double inset})? anchors;
+  double? anchorX;
   double lift;
   prism.LiquidGlassStyle style;
   _Strip? strip;
@@ -185,6 +192,7 @@ typedef _Part = ({
   prism.LiquidGlassStyle style,
   double? panelRadius,
   ({int count, double inset})? anchors,
+  double? anchorX,
 });
 
 class _Strip extends RenderProxyBox {
@@ -263,6 +271,7 @@ class _Strip extends RenderProxyBox {
                 style: slot.style,
                 panelRadius: slot.panelRadius,
                 anchors: slot.anchors,
+                anchorX: slot.anchorX,
               ),
         ]..sort(
           (a, b) => axis == Axis.horizontal
@@ -285,6 +294,7 @@ class _Strip extends RenderProxyBox {
         style: field.style,
         panelRadius: null,
         anchors: null,
+        anchorX: null,
       );
       closeFade = ((t - 0.82) / 0.18).clamp(0.0, 1.0);
     }
@@ -296,15 +306,26 @@ class _Strip extends RenderProxyBox {
     if (fuse && parts.isNotEmpty) {
       var current = <_Part>[parts.first];
       for (var i = 1; i < parts.length; i++) {
+        final prev = current.last;
+        final next = parts[i];
+        // Stacked panel + action-bar pairs stay completely separate at rest so
+        // neither pane suffers idle SDF rim/refraction distortion; they fuse
+        // only while a finger actively lifts the dock lens or progress slider.
+        final isVerticalPanelPair =
+            axis == Axis.vertical &&
+            (prev.panelRadius != null || next.panelRadius != null);
+        final activeVerticalBridge =
+            !isVerticalPanelPair || math.max(prev.lift, next.lift) > 0.01;
         final closeEnough =
             t != null ||
-            (_gapBetween(current.last.rect, parts[i].rect) <= _maxJoinGap &&
+            (activeVerticalBridge &&
+                _gapBetween(prev.rect, next.rect) <= _maxJoinGap &&
                 current.length < 6);
         if (closeEnough) {
-          current.add(parts[i]);
+          current.add(next);
         } else {
           clusters.add(current);
-          current = <_Part>[parts[i]];
+          current = <_Part>[next];
         }
       }
       clusters.add(current);
@@ -388,22 +409,35 @@ class _Strip extends RenderProxyBox {
             ? 24.0 + 4.0 * math.max(parts[i].lift, parts[i - 1].lift)
             : 0.0,
     ];
-    final anchors = parts.last.anchors;
-    if (panelRadius != null && anchors != null && anchors.count > 0) {
-      final lower = pills.last;
-      final gap = lower.top - pills.first.bottom;
-      // Two panels leave four of Prism's six shapes for the connections.
-      // For longer toolbars keep a single centered connection.
-      if (gap > 0 && gap <= 16) {
-        final count = anchors.count <= 4 ? anchors.count : 1;
-        final span = (lower.width - anchors.inset * 2) / count;
-        final y = lower.top - gap / 2;
-        final radius = gap / 2 + 4 + 2 * parts.last.lift;
-        for (var i = 0; i < count; i++) {
-          final x = lower.left + anchors.inset + (i + 0.5) * span;
-          pills.add(Rect.fromCircle(center: Offset(x, y), radius: radius));
-          blends.add(_bridgeBlend);
-        }
+    double bridgeBlend = 0.0;
+    if (panelRadius != null) {
+      final upper = parts.first;
+      final lower = parts.last;
+      final upperRect = pills.first;
+      final lowerRect = pills.last;
+      final gap = lowerRect.top - upperRect.bottom;
+      final activeLift = math.max(upper.lift, lower.lift).clamp(0.0, 1.0);
+      if (gap > 0 && gap <= 16 && activeLift > 0.01) {
+        final ease = Curves.easeOutCubic.transform(activeLift);
+        final fromLower = lower.lift >= upper.lift;
+        final sourcePart = fromLower ? lower : upper;
+        final sourceRect = fromLower ? lowerRect : upperRect;
+        final cornerGuard = math.max(panelRadius, lowerRect.shortestSide / 2);
+        final minX = math.max(upperRect.left, lowerRect.left) + cornerGuard;
+        final maxX = math.min(upperRect.right, lowerRect.right) - cornerGuard;
+        final rawX = sourcePart.anchorX != null
+            ? sourceRect.left + sourcePart.anchorX!
+            : sourceRect.center.dx;
+        final x = minX <= maxX ? rawX.clamp(minX, maxX) : sourceRect.center.dx;
+        final startY = fromLower
+            ? lowerRect.top + 1.0
+            : upperRect.bottom - 1.0;
+        final midY = upperRect.bottom + gap / 2;
+        final y = startY + (midY - startY) * ease;
+        final radius = 3.5 + (gap / 2 + 1.0) * ease;
+        bridgeBlend = _bridgeBlend * ease;
+        pills.add(Rect.fromCircle(center: Offset(x, y), radius: radius));
+        blends.add(bridgeBlend);
       }
     }
     final shape = _clusterShapes[index];
@@ -414,7 +448,7 @@ class _Strip extends RenderProxyBox {
       _clusterShapes[index] = prism.LiquidGlassGoo(
         panelRadius == null
             ? _outline(pills, blends)
-            : _panelOutline(pills, panelRadius),
+            : _panelOutline(pills, panelRadius, bridgeBlend),
         pills,
         blends,
         firstRadius: panelRadius,
@@ -435,7 +469,7 @@ class _Strip extends RenderProxyBox {
     );
   }
 
-  Path _panelOutline(List<Rect> pills, double radius) {
+  Path _panelOutline(List<Rect> pills, double radius, double bridgeBlend) {
     final top = pills.first;
     final bar = pills[1];
     final barRadius = bar.shortestSide / 2;
@@ -449,8 +483,8 @@ class _Strip extends RenderProxyBox {
     for (final drop in pills.skip(2)) {
       final connector = Path.combine(
         PathOperation.union,
-        prism.gooPairOutline(top, radius, drop, _bridgeBlend),
-        prism.gooPairOutline(bar, barRadius, drop, _bridgeBlend),
+        prism.gooPairOutline(top, radius, drop, bridgeBlend, coarse: true),
+        prism.gooPairOutline(bar, barRadius, drop, bridgeBlend, coarse: true),
       );
       path = Path.combine(PathOperation.union, path, connector);
     }
@@ -483,4 +517,4 @@ class _Strip extends RenderProxyBox {
   }
 }
 
-const _bridgeBlend = 10.0;
+const _bridgeBlend = 12.0;
