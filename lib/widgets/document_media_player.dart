@@ -19,7 +19,6 @@ import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:moyue_application/widgets/floating_media_overlay.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
-import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
@@ -67,15 +66,26 @@ Future<double?> _showPlaybackSpeedSheet(
 }
 
 prism.LiquidGlassStyle _videoGlassStyle(BuildContext context) {
-  return moyuePrismRegularStyle(context);
+  final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+  final normalized = (opacity / MoyueDisplayPreferences.maxGlassOpacity).clamp(
+    0.0,
+    1.0,
+  );
+  final scheme = prism.ColorScheme.fromSeed(
+    seedColor: Theme.of(context).colorScheme.primary,
+    brightness: Brightness.dark,
+  );
+  return prism.LiquidGlassStyle.regular(scheme).copyWith(
+    tint: const Color(0xFF1A1A1A).withValues(
+      alpha: ui.lerpDouble(0.14, 0.36, normalized)!,
+    ),
+    contrast: 0,
+  );
 }
 
 Color _videoGlassForeground(BuildContext context, {required bool inkMode}) {
-  final theme = Theme.of(context);
-  if (inkMode) return theme.colorScheme.onSurface;
-  return theme.brightness == Brightness.dark
-      ? Colors.white
-      : theme.colorScheme.onSurface;
+  if (inkMode) return Theme.of(context).colorScheme.onSurface;
+  return Colors.white;
 }
 
 List<Shadow>? _videoGlassShadows(
@@ -83,13 +93,7 @@ List<Shadow>? _videoGlassShadows(
   required bool inkMode,
 }) {
   if (inkMode) return null;
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  return [
-    Shadow(
-      color: isDark ? const Color(0x66000000) : const Color(0x55FFFFFF),
-      blurRadius: 4,
-    ),
-  ];
+  return const [Shadow(color: Color(0x66000000), blurRadius: 4)];
 }
 
 /// Translucent GPU [BackdropFilter] glass surface for controls overlaid on
@@ -99,7 +103,8 @@ List<Shadow>? _videoGlassShadows(
 /// `PictureLayer`s, which skips Flutter's native `TextureLayer` and therefore
 /// samples only the black background behind a playing video. A compositor-level
 /// [BackdropFilter] runs after `TextureLayer` compositing so the live video
-/// genuinely blurs and shines through in both light and dark modes.
+/// genuinely blurs and shines through with a light, airy neutral tint and
+/// crisp white specular rim.
 class _VideoLiveGlassSurface extends StatelessWidget {
   const _VideoLiveGlassSurface({
     required this.borderRadius,
@@ -111,38 +116,43 @@ class _VideoLiveGlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final opacity = DisplayPreferencesScope.glassOpacityOf(context);
     final normalized = (opacity / MoyueDisplayPreferences.maxGlassOpacity)
         .clamp(0.0, 1.0);
-    final tintAlpha = isDark
-        ? ui.lerpDouble(0.28, 0.66, normalized)!
-        : ui.lerpDouble(0.28, 0.68, normalized)!;
-    final fillColor = isDark
-        ? const Color(0xFF1E1D1B).withValues(alpha: tintAlpha)
-        : Colors.white.withValues(alpha: tintAlpha);
-    final highlightTop = Colors.white.withValues(alpha: isDark ? 0.14 : 0.24);
-    final highlightBottom = Colors.white.withValues(
-      alpha: isDark ? 0.02 : 0.04,
+    // Keep the tint airy (14%..36%) so the blurred video stays bright and
+    // translucent while pure white icons and timestamps remain legible over
+    // both bright scenes and dark letterbox bars.
+    final fillColor = const Color(0xFF1A1A1A).withValues(
+      alpha: ui.lerpDouble(0.14, 0.36, normalized)!,
     );
-    final rimColor = Colors.white.withValues(alpha: isDark ? 0.28 : 0.72);
+    final radius = BorderRadius.circular(borderRadius);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(borderRadius),
+      borderRadius: radius,
       child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: fillColor,
-            borderRadius: BorderRadius.circular(borderRadius),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [highlightTop, highlightBottom],
+        filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        // Layer the neutral tint via ColoredBox separately from the sheen
+        // gradient so BoxDecoration never drops `color` when `gradient` is set.
+        child: ColoredBox(
+          color: fillColor,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.white.withValues(alpha: 0.24),
+                  Colors.white.withValues(alpha: 0.04),
+                ],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.44),
+                width: 1.0,
+              ),
             ),
-            border: Border.all(color: rimColor, width: 1.0),
+            child: child,
           ),
-          child: child,
         ),
       ),
     );
@@ -1455,16 +1465,11 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
       );
     }
 
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
     return MoyueGlassSlider(
       key: const ValueKey('moyue-video-scrubber'),
       value: displayFraction.clamp(0.0, 1.0),
-      activeColor: isDark ? Colors.white : colors.primary,
-      inactiveColor: isDark
-          ? Colors.white.withValues(alpha: 0.28)
-          : colors.onSurface.withValues(alpha: 0.22),
+      activeColor: Colors.white,
+      inactiveColor: Colors.white.withValues(alpha: 0.32),
       thumbColor: Colors.white,
       trackHeight: trackHeight,
       thumbRadius: thumbRadius,
@@ -1746,27 +1751,33 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
       fadeDuration: fadeDuration,
     );
 
+    Widget animateOverlay(Widget child, {required Offset hiddenOffset}) {
+      if (inkMode) return child;
+      return IgnorePointer(
+        ignoring: !_visible,
+        child: AnimatedSlide(
+          offset: _visible ? Offset.zero : hiddenOffset,
+          duration: fadeDuration,
+          curve: MoyueMotion.continuityCurve,
+          child: AnimatedOpacity(
+            opacity: _visible ? 1.0 : 0.0,
+            duration: fadeDuration,
+            curve: Curves.easeOutCubic,
+            child: child,
+          ),
+        ),
+      );
+    }
+
     final Widget overlayColumn = Column(
       children: [
-        if (inkMode)
-          topBar
-        else
-          MoyueFloatingGlassMotion(
-            visible: _visible,
-            hiddenOffset: reduced ? Offset.zero : const Offset(0, -0.22),
-            duration: fadeDuration,
-            child: topBar,
-          ),
+        animateOverlay(
+          topBar,
+          hiddenOffset: reduced ? Offset.zero : const Offset(0, -0.22),
+        ),
         Expanded(
           child: Center(
-            child: inkMode
-                ? centerCluster
-                : MoyueFloatingGlassMotion(
-                    visible: _visible,
-                    hiddenOffset: Offset.zero,
-                    duration: fadeDuration,
-                    child: centerCluster,
-                  ),
+            child: animateOverlay(centerCluster, hiddenOffset: Offset.zero),
           ),
         ),
         bottomDock,
@@ -1782,29 +1793,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
           onTap: _toggleControls,
           child: const SizedBox.expand(),
         ),
-        // Subtle top/bottom edge scrims while controls are visible.
-        if (!inkMode)
-          IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: _visible ? 1.0 : 0.0,
-              duration: fadeDuration,
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: [0.0, 0.28, 0.68, 1.0],
-                    colors: [
-                      Color(0x6E000000),
-                      Color(0x00000000),
-                      Color(0x00000000),
-                      Color(0x88000000),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
         // Standalone buffering spinner when controls are hidden.
         if (_buffering && !_visible)
           IgnorePointer(
@@ -1814,6 +1802,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
                 playing: _playing,
                 loading: true,
                 inkMode: inkMode,
+                overLiveVideo: true,
                 semanticLabel: l10n.audioBuffering,
                 onTap: null,
               ),

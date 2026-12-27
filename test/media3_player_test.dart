@@ -199,19 +199,24 @@ void main() {
       final pair = find.byKey(const ValueKey('video-speed-volume'));
 
       void expectHorizontalTimeRow() {
-        final elapsed = tester.getRect(
-          find.byKey(const ValueKey('moyue-video-elapsed-time')),
+        final elapsedFinder = find.byKey(
+          const ValueKey('moyue-video-elapsed-time'),
         );
-        final scrubber = tester.getRect(
-          find.byKey(const ValueKey('moyue-video-scrubber')),
+        final scrubberFinder = find.byKey(
+          const ValueKey('moyue-video-scrubber'),
         );
-        final total = tester.getRect(
-          find.byKey(const ValueKey('moyue-video-total-time')),
+        final totalFinder = find.byKey(
+          const ValueKey('moyue-video-total-time'),
         );
+        final elapsed = tester.getRect(elapsedFinder);
+        final scrubber = tester.getRect(scrubberFinder);
+        final total = tester.getRect(totalFinder);
         expect(elapsed.right, lessThanOrEqualTo(scrubber.left));
         expect(total.left, greaterThanOrEqualTo(scrubber.right));
         expect((elapsed.center.dy - scrubber.center.dy).abs(), lessThan(4));
         expect((total.center.dy - scrubber.center.dy).abs(), lessThan(4));
+        // 方案 1：日间模式下视频控件文字也保持纯白清晰显示。
+        expect(tester.widget<Text>(elapsedFinder).style?.color, Colors.white);
       }
 
       // Live video controls must use compositor BackdropFilter (not prism

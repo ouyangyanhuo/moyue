@@ -436,32 +436,27 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
     BuildContext context, {
     required double lift,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final sigma = 10.0 * lift;
     return ClipOval(
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: isDark
-                  ? [
-                      Colors.white.withValues(alpha: 0.28 * lift),
-                      Colors.white.withValues(alpha: 0.08 * lift),
-                    ]
-                  : [
-                      Colors.white.withValues(alpha: 0.56 * lift),
-                      Colors.white.withValues(alpha: 0.22 * lift),
-                    ],
-            ),
-            border: Border.all(
-              color: Colors.white.withValues(
-                alpha: (isDark ? 0.45 : 0.85) * lift,
+        child: ColoredBox(
+          color: const Color(0xFF1A1A1A).withValues(alpha: 0.14 * lift),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.white.withValues(alpha: 0.36 * lift),
+                  Colors.white.withValues(alpha: 0.10 * lift),
+                ],
               ),
-              width: 1.2,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.72 * lift),
+                width: 1.2,
+              ),
             ),
           ),
         ),
