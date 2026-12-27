@@ -684,6 +684,7 @@ class _EpubTypographySheet extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
     final zh = _isChinese(context);
 
     return SafeArea(
@@ -714,6 +715,50 @@ class _EpubTypographySheet extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (settings.readingMode == EpubReadingMode.paged) ...[
+                  const SizedBox(height: 12),
+                  _SettingRow(
+                    key: const ValueKey('book-page-turn-style-row'),
+                    label: zh ? '翻页风格' : 'Page turn',
+                    child: _SegmentedPill(
+                      inkMode: inkMode,
+                      itemKeyPrefix: 'book-turn-style',
+                      horizontalPadding: 10,
+                      itemMinWidth: 44,
+                      items: [
+                        zh ? '覆盖' : 'Cover',
+                        zh ? '平移' : 'Slide',
+                        zh ? '仿真' : 'Curl',
+                        zh ? '水墨' : 'Ink',
+                      ],
+                      selectedIndex: settings.pageTurnStyle.index,
+                      onSelected: (index) => onSettingsChanged(
+                        settings.copyWith(
+                          pageTurnStyle: EpubPageTurnStyle.values[index],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (inkMode || reduced)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          inkMode
+                              ? (zh
+                                    ? '墨模式下自动关闭翻页动画'
+                                    : 'Page-turn animations are off in Ink Mode')
+                              : (zh
+                                    ? '减少动态效果已开启，当前无翻页动画'
+                                    : 'Reduce Motion is on; page turns are instant'),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
                 const SizedBox(height: 12),
                 _SettingRow(
                   label: zh ? '字号' : 'Font size',
@@ -1163,7 +1208,7 @@ class _DetailMetric extends StatelessWidget {
 }
 
 class _SettingRow extends StatelessWidget {
-  const _SettingRow({required this.label, required this.child});
+  const _SettingRow({super.key, required this.label, required this.child});
 
   _SettingRow.toggle({
     required this.label,
