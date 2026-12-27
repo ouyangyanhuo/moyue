@@ -838,4 +838,61 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+
+  testWidgets('宽屏竖向 Dock 支持竖向滑动玻璃透镜切页、零重拍且远距按钮分簇不浪费图集', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    await tester.pumpWidget(
+      MoyueApp(
+        display: display,
+        initialLibrary: const MoyueLibrarySnapshot(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final pillFinder = find.byKey(const ValueKey('moyue-vertical-glass-tab-pill'));
+    expect(pillFinder, findsOneWidget);
+    final pillRect = tester.getRect(pillFinder);
+
+    // 连续竖向拖动从「阅读」滑至「设置」，期间保持 0 contrastBakes 与 0 重拍
+    final gesture = await tester.startGesture(
+      Offset(pillRect.center.dx, pillRect.top + 28),
+    );
+    await tester.pump(const Duration(milliseconds: 32));
+    await tester.pump(const Duration(milliseconds: 32));
+
+    prism.LiquidGlassDebug.contrastBakes = 0;
+    var verticalSlideSnapshots = 0;
+    for (var step = 1; step <= 6; step++) {
+      await gesture.moveTo(
+        Offset(pillRect.center.dx, pillRect.top + 28 + step * 20.0),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      verticalSlideSnapshots += prism.LiquidGlassDebug.lastCapture?.snapshots ?? 0;
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(prism.LiquidGlassDebug.contrastBakes, 0);
+    expect(verticalSlideSnapshots, 0);
+    expect(
+      find.descendant(
+        of: pillFinder,
+        matching: find.byIcon(Icons.tune_rounded),
+      ),
+      findsOneWidget,
+    );
+
+    // 开启液态融合时，竖向 Dock 顶部胶囊与底部 + 按钮距离较远，分簇保持紧凑捕获，不合并为整高巨型槽位
+    display.setGlassFusion(true);
+    await tester.pumpAndSettle();
+    final panes = prism.LiquidGlassDebug.lastCapture!.panes;
+    expect(panes.every((p) => p.pane.height < 300), isTrue);
+  });
 }
