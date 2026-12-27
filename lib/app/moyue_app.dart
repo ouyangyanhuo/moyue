@@ -210,7 +210,10 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
               ),
               themeMode: themeMode,
               locale: _display.locale,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: const [
+                ...AppLocalizations.localizationsDelegates,
+                moyuePrismUiLocalizationsDelegate,
+              ],
               supportedLocales: AppLocalizations.supportedLocales,
               restorationScopeId: 'moyue_app',
               builder: (context, child) =>

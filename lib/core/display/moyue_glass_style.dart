@@ -408,3 +408,90 @@ prism.LiquidGlassStyle moyuePrismTintedStyle(
     contrast: 0,
   );
 }
+
+/// Localization delegate bridging `prism_ui`'s [prism.UiLocalizations]
+/// (required by [prism.PopupAnchor], [prism.PopupMenu], etc.) to Moyue's
+/// Chinese and English locales.
+const LocalizationsDelegate<prism.UiLocalizations>
+moyuePrismUiLocalizationsDelegate = _MoyuePrismUiLocalizationsDelegate();
+
+class _MoyuePrismUiLocalizationsDelegate
+    extends LocalizationsDelegate<prism.UiLocalizations> {
+  const _MoyuePrismUiLocalizationsDelegate();
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<prism.UiLocalizations> load(Locale locale) async =>
+      _MoyuePrismUiLocalizations(locale.languageCode == 'zh');
+
+  @override
+  bool shouldReload(_MoyuePrismUiLocalizationsDelegate old) => false;
+}
+
+class _MoyuePrismUiLocalizations extends prism.UiLocalizations {
+  _MoyuePrismUiLocalizations(this._zh);
+
+  final bool _zh;
+
+  @override
+  String get back => _zh ? '返回' : 'Back';
+
+  @override
+  String get cancel => _zh ? '取消' : 'Cancel';
+
+  @override
+  String get clearSearch => _zh ? '清空搜索' : 'Clear search';
+
+  @override
+  String get close => _zh ? '关闭' : 'Close';
+
+  @override
+  String get copy => _zh ? '复制' : 'Copy';
+
+  @override
+  String get cut => _zh ? '剪切' : 'Cut';
+
+  @override
+  String get dialog => _zh ? '弹窗' : 'Dialog';
+
+  @override
+  String get hidePassword => _zh ? '隐藏密码' : 'Hide password';
+
+  @override
+  String get more => _zh ? '更多' : 'More';
+
+  @override
+  String get noSearchResults => _zh ? '无匹配结果' : 'No results';
+
+  @override
+  String get paste => _zh ? '粘贴' : 'Paste';
+
+  @override
+  String get reset => _zh ? '重置' : 'Reset';
+
+  @override
+  String get select => _zh ? '选择' : 'Select';
+
+  @override
+  String get search => _zh ? '搜索' : 'Search';
+
+  @override
+  String get selectAll => _zh ? '全选' : 'Select all';
+
+  @override
+  String get showLess => _zh ? '收起' : 'Show less';
+
+  @override
+  String get showMore => _zh ? '展开' : 'Show more';
+
+  @override
+  String get showPassword => _zh ? '显示密码' : 'Show password';
+
+  @override
+  String get sort => _zh ? '排序' : 'Sort';
+
+  @override
+  String get submit => _zh ? '确定' : 'Submit';
+}
