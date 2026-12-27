@@ -1156,6 +1156,14 @@ void main() {
       final menu = find.byKey(const ValueKey('rss-more-menu'));
       expect(menu, findsOneWidget);
       expect(find.byType(prism.PopupMenu), findsOneWidget);
+      final popupRoute =
+          ModalRoute.of(tester.element(menu))! as prism.AnchoredPopupRoute<void>;
+      expect(popupRoute.sourceImage, isNotNull);
+      expect(popupRoute.sourceImage!.value, isNotNull);
+      expect(
+        popupRoute.reverseTransitionDuration,
+        const Duration(milliseconds: 500),
+      );
       for (final label in const ['字号', '正文提取', '存入书库', '浏览器打开', '纯文字']) {
         expect(find.descendant(of: menu, matching: find.text(label)), findsOneWidget);
       }
@@ -1507,7 +1515,8 @@ void main() {
           ),
         );
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 560));
+        await tester.pump(const Duration(milliseconds: 100));
 
         // 验证已用本地相对路径重写成功图片，保留失败图片的原链接。
         expect(storage.savedDocs, hasLength(1));
@@ -1589,7 +1598,8 @@ void main() {
           ),
         );
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pump(const Duration(milliseconds: 560));
+        await tester.pump(const Duration(milliseconds: 100));
 
         expect(fetchedForSave, fetchesBeforeSave);
         expect(storage.savedDocs, hasLength(1));
