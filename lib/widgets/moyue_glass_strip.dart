@@ -36,11 +36,21 @@ class MoyueGlassStrip extends StatefulWidget {
   static Object? groupOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_StripScope>()?.group;
 
-  /// Local outline used by the shader for a single connected group.
+  /// Strip-local outline used by the shader for the connected group owning
+  /// [slotContext], or `null` when that slot is currently rendered standalone.
   @visibleForTesting
   static Path? debugOutlineOf(BuildContext slotContext) {
     final strip = slotContext.findAncestorRenderObjectOfType<_Strip>();
-    return strip?._clusterShapes[0]?.path;
+    if (strip == null) return null;
+    final slot = slotContext.findRenderObject();
+    final clusterIndex = slot is _Slot ? strip._slotClusters[slot] : 0;
+    if (clusterIndex == null) return null;
+    final shape = strip._clusterShapes[clusterIndex];
+    final origin = strip._clusterOrigins[clusterIndex];
+    if (shape == null) return null;
+    return origin == null || origin == Offset.zero
+        ? shape.path
+        : shape.path.shift(origin);
   }
 
   @override
@@ -210,6 +220,7 @@ class _StripBox extends SingleChildRenderObjectWidget {
 }
 
 typedef _Part = ({
+  _Slot slot,
   Rect rect,
   double lift,
   prism.LiquidGlassStyle style,
@@ -260,6 +271,8 @@ class _Strip extends RenderProxyBox {
   final slots = <_Slot>{};
   final _panes = <prism.LiquidGlassPane>[];
   final _clusterShapes = <int, prism.LiquidGlassGoo>{};
+  final _clusterOrigins = <int, Offset>{};
+  final _slotClusters = <_Slot, int>{};
   Offset? _touch;
 
   double _gapBetween(Rect before, Rect after) => axis == Axis.horizontal
@@ -291,6 +304,7 @@ class _Strip extends RenderProxyBox {
           for (final slot in slots)
             if (slot.attached && slot.hasSize && !slot.size.isEmpty)
               (
+                slot: slot,
                 rect: MatrixUtils.transformRect(
                   slot.getTransformTo(this),
                   prism.ElasticPress.paintBoundsOf(slot),
@@ -319,6 +333,7 @@ class _Strip extends RenderProxyBox {
       final field = parts[i];
       final rect = Rect.lerp(parts[closeIndex].rect, field.rect, t)!;
       parts[i] = (
+        slot: field.slot,
         rect: rect,
         lift: field.lift,
         style: field.style,
@@ -338,17 +353,14 @@ class _Strip extends RenderProxyBox {
       for (var i = 1; i < parts.length; i++) {
         final prev = current.last;
         final next = parts[i];
-        // Stacked panel + action-bar pairs stay completely separate at rest so
-        // neither pane suffers idle SDF rim/refraction distortion; they fuse
-        // only while a finger actively lifts the dock lens or progress slider.
-        final isVerticalPanelPair =
-            axis == Axis.vertical &&
-            (prev.panelRadius != null || next.panelRadius != null);
-        final activeVerticalBridge =
-            !isVerticalPanelPair || math.max(prev.lift, next.lift) > 0.01;
+        // Keep adjacent glass controls completely separate at rest so idle
+        // neighbors (long top-bar titles near back buttons, EPUB's stacked
+        // progress card and dock, etc.) never auto-bridge or deform until a
+        // finger actively interacts with one of them or a morph animation runs.
+        final activePair = t != null || math.max(prev.lift, next.lift) > 0.01;
         final closeEnough =
             t != null ||
-            (activeVerticalBridge &&
+            (activePair &&
                 _gapBetween(prev.rect, next.rect) <= _maxJoinGap &&
                 current.length < 6);
         if (closeEnough) {
@@ -373,14 +385,20 @@ class _Strip extends RenderProxyBox {
       _panes.removeLast().dispose();
     }
     _clusterShapes.removeWhere((k, _) => k >= count);
+    _clusterOrigins.removeWhere((k, _) => k >= count);
+    _slotClusters.clear();
 
     var partCursor = 0;
     for (var c = 0; c < count; c++) {
       final cluster = clusters[c];
+      for (final p in cluster) {
+        _slotClusters[p.slot] = c;
+      }
       if (fuse && cluster.length >= 2) {
         _paintJoinedCluster(c, context, offset, cluster);
       } else {
         _clusterShapes.remove(c);
+        _clusterOrigins.remove(c);
         final p = cluster.single;
         final rect = p.rect.shift(offset);
         _panes[c].paint(
@@ -427,16 +445,21 @@ class _Strip extends RenderProxyBox {
     final bounds = parts
         .map((p) => p.rect)
         .reduce((a, b) => a.expandToInclude(b));
+    _clusterOrigins[index] = bounds.topLeft;
     final pills = [for (final p in parts) p.rect.shift(-bounds.topLeft)];
-    // Prism joins edges once blend exceeds twice the gap. Keep the
-    // standard 7–10dp gaps connected before a finger touches the glass.
     final panelRadius = axis == Axis.vertical && parts.length == 2
         ? parts.first.panelRadius
         : null;
+    final morphing = progress != null;
     final blends = <double>[
       for (var i = 1; i < parts.length; i++)
         panelRadius == null
-            ? 24.0 + 4.0 * math.max(parts[i].lift, parts[i - 1].lift)
+            ? (morphing
+                  ? 24.0
+                  : 26.0 *
+                        Curves.easeOutCubic.transform(
+                          math.max(parts[i].lift, parts[i - 1].lift),
+                        ))
             : 0.0,
     ];
     double bridgeBlend = 0.0;

@@ -80,18 +80,21 @@ void main() {
       display.setGlassFusion(fusion);
       await tester.pumpAndSettle();
       final panes = prism.LiquidGlassDebug.lastCapture!.panes;
-      expect(panes, hasLength(fusion ? 1 : 4));
+      // 静止态不自动黏连，四枚玻璃按钮保持独立且同处 level 0。
+      expect(panes, hasLength(4));
       expect(panes.every((p) => p.level == 0), isTrue);
       final target = find.byType(MoyueGlassIconButton).at(1);
       final gesture = await tester.startGesture(tester.getCenter(target));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 140));
+      // 开启融合时，按压第 2 枚按钮仅与其左右紧邻按钮（0、1、2）动态合并，远端第 4 枚保持独立。
       expect(
         prism.LiquidGlassDebug.lastCapture!.panes,
-        hasLength(fusion ? 1 : 4),
+        hasLength(fusion ? 2 : 4),
       );
       await gesture.up();
       await tester.pumpAndSettle();
+      expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(4));
     }
     expect(taps, [1, 1, 1]);
   });
@@ -896,7 +899,7 @@ void main() {
     expect(panes.every((p) => p.pane.height < 300), isTrue);
   });
 
-  testWidgets('文件夹顶栏静止和按压时保持相连，重命名与新增、返回各自响应', (tester) async {
+  testWidgets('文件夹顶栏静止保持独立，按压时动态水滴融合，重命名与新增、返回各自响应', (tester) async {
     final taps = <String>[];
     await pumpGlass(
       tester,
@@ -917,17 +920,19 @@ void main() {
     expect(slots, findsNWidgets(3));
     final add = find.byIcon(Icons.add_rounded);
     final gap = const Offset(262, 22);
-    bool joined() => MoyueGlassStrip.debugOutlineOf(
-      tester.element(slots.first),
-    )!.contains(gap);
-    expect(joined(), isTrue);
+    bool joined() =>
+        MoyueGlassStrip.debugOutlineOf(
+          tester.element(slots.last),
+        )?.contains(gap) ??
+        false;
+    expect(joined(), isFalse);
     final down = await tester.startGesture(tester.getCenter(add));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 180));
     expect(joined(), isTrue);
     await down.up();
     await tester.pumpAndSettle();
-    expect(joined(), isTrue);
+    expect(joined(), isFalse);
     await tester.tap(slots.at(1));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.chevron_left_rounded));
@@ -935,7 +940,7 @@ void main() {
     expect(taps, ['add', 'rename', 'back']);
   });
 
-  testWidgets('FloatingDocumentHeader 与编辑器顶栏接入 MoyueGlassStrip 按邻近距离分簇融合', (
+  testWidgets('FloatingDocumentHeader 与编辑器顶栏接入 MoyueGlassStrip 静止分离、按压融合', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(430, 932);
@@ -943,7 +948,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    // 1. 阅读器顶栏在长标题紧邻返回与操作按钮时，开启融合合并为 1 个玻璃面板；关闭时保持 3 个独立面板
+    // 1. 阅读器顶栏即便长标题紧邻返回与操作按钮，静止态也保持 3 个独立玻璃面板；按压返回键时才与邻近标题动态融合
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
 
@@ -978,9 +983,19 @@ void main() {
 
     display.setGlassFusion(true);
     await tester.pumpAndSettle();
-    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(1));
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(3));
 
-    // 2. 编辑器顶栏在左手模式下返回键与操作胶囊相邻（8dp 间距），开启融合合为同一组面板，且按钮可交互
+    final backPress = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.chevron_left_rounded)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(2));
+    await backPress.cancel();
+    await tester.pumpAndSettle();
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(3));
+
+    // 2. 编辑器顶栏在左手模式下返回键与操作胶囊相邻（8dp 间距），静止时仍保持 2 个独立面板，按压时融合为 1 个面板
     display.setLeftHandedMode(true);
     await tester.pumpWidget(
       DisplayPreferencesScope(
@@ -1003,7 +1018,17 @@ void main() {
       ),
       findsNWidgets(2),
     );
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(2));
+
+    final editorBackPress = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.chevron_left_rounded)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
     expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(1));
+    await editorBackPress.cancel();
+    await tester.pumpAndSettle();
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(2));
 
     display.setGlassFusion(false);
     await tester.pumpAndSettle();

@@ -7,6 +7,7 @@ import 'package:archive/archive.dart';
 import 'package:charset/charset.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/widgets/moyue_glass_lens.dart';
 import 'package:moyue_application/widgets/moyue_glass_slider.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
@@ -852,6 +853,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<MoyueGlassSlot>(slots.last).lift, closeTo(1, 0.01));
         expectSingleBridgeAt(.125);
+        // 确认底栏透镜共享条带分组时开启 frostedBase，避免零模糊透穿到底层正文文字。
+        final lensTrack = tester.widget<MoyueGlassLensTrack>(
+          find.descendant(of: bar, matching: find.byType(MoyueGlassLensTrack)),
+        );
+        expect(lensTrack.frostedBase, isTrue);
         final captures = prism.LiquidGlassDebug.atlasRecorders;
         for (var i = 1; i <= 12; i++) {
           await gesture.moveBy(const Offset(1, 0));

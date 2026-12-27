@@ -210,14 +210,18 @@ void main() {
           speed.height / 2,
         );
         bool joined() =>
-            MoyueGlassStrip.debugOutlineOf(tester.element(slots.first))!
-                .contains(middle);
-        expect(joined(), isTrue);
+            MoyueGlassStrip.debugOutlineOf(
+              tester.element(slots.first),
+            )?.contains(middle) ??
+            false;
+        expect(joined(), isFalse);
         final touch = await tester.startGesture(tester.getCenter(button));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 180));
         expect(joined(), isTrue);
         await touch.up();
+        await tester.pumpAndSettle();
+        expect(joined(), isFalse);
       }
 
       expect(slots, findsNothing);
