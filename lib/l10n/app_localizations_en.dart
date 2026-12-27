@@ -311,7 +311,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liquidGlassFusionDescription =>
-      'Merge nearby glass edges like droplets on press or when expanding search';
+      'Nearby glass edges flow together and widen where you press.';
 
   @override
   String get liquidGlassFusionPaused => 'Paused while reduce motion is on';

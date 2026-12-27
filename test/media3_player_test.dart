@@ -212,7 +212,7 @@ void main() {
         bool joined() =>
             MoyueGlassStrip.debugOutlineOf(tester.element(slots.first))!
                 .contains(middle);
-        expect(joined(), isFalse);
+        expect(joined(), isTrue);
         final touch = await tester.startGesture(tester.getCenter(button));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 180));

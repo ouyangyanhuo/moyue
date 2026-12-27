@@ -287,7 +287,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get liquidGlassFusion => '液态融合';
 
   @override
-  String get liquidGlassFusionDescription => '按压相邻按钮或展开搜索时，玻璃边缘会如水滴般自然相连';
+  String get liquidGlassFusionDescription => '相邻的玻璃边缘会自然相连，按压时连接处会变宽';
 
   @override
   String get liquidGlassFusionPaused => '已开启减少动态效果，当前暂停融合';

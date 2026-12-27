@@ -896,7 +896,7 @@ void main() {
     expect(panes.every((p) => p.pane.height < 300), isTrue);
   });
 
-  testWidgets('文件夹顶栏按压相连、松手分开，重命名与新增、返回各自响应', (tester) async {
+  testWidgets('文件夹顶栏静止和按压时保持相连，重命名与新增、返回各自响应', (tester) async {
     final taps = <String>[];
     await pumpGlass(
       tester,
@@ -920,14 +920,14 @@ void main() {
     bool joined() => MoyueGlassStrip.debugOutlineOf(
       tester.element(slots.first),
     )!.contains(gap);
-    expect(joined(), isFalse);
+    expect(joined(), isTrue);
     final down = await tester.startGesture(tester.getCenter(add));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 180));
     expect(joined(), isTrue);
     await down.up();
     await tester.pumpAndSettle();
-    expect(joined(), isFalse);
+    expect(joined(), isTrue);
     await tester.tap(slots.at(1));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.chevron_left_rounded));

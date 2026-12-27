@@ -69,7 +69,7 @@ class MoyueGlassActionGroup extends StatefulWidget {
   /// Expands slots evenly across the available width instead of using fixed
   /// [itemWidth] cells.
   final bool expandSlots;
-  /// Anchor a vertical glass bridge to the focused action until release.
+  /// Link the upper panel to every action, even when idle.
   final bool connectAbove;
 
   /// Corner radius in Liquid Glass mode. Defaults to `height / 2`.
@@ -106,8 +106,6 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
   late final _lensPresence = MoyueGlassSpring(this, 0);
   late final _motion = Listenable.merge([_lensX, _lensPresence]);
   final ValueNotifier<int?> _focusedIndex = ValueNotifier<int?>(null);
-  late final _bridgeMotion = Listenable.merge([_lensPresence, _focusedIndex]);
-  int? _bridgeIndex;
 
   int? _activePointer;
   double? _pointerDownX;
@@ -195,7 +193,6 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       _lensX.springTo(centerX, _snappySpring);
     }
     _setPresence(true, reduced: reduced);
-    _bridgeIndex = idx;
     _focusedIndex.value = idx;
   }
 
@@ -240,7 +237,6 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     // A quick return from outside must reverse the fade even while the lens
     // is still visible. Disabled slots never receive a release action.
     if (enabledIdx != null) {
-      _bridgeIndex = enabledIdx;
       _setPresence(true, reduced: reduced);
       if (enabledIdx != _focusedIndex.value) HapticFeedback.selectionClick();
     }
@@ -518,15 +514,12 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
             if (inStrip)
               Positioned.fill(
                 child: ListenableBuilder(
-                  // Keep the connection still within a slot. The lens can
-                  // slide without continuously resampling the glass below.
-                  listenable: widget.connectAbove ? _bridgeMotion : _lensPresence,
+                  listenable: _lensPresence,
                   builder: (_, _) => MoyueGlassSlot(
                     style: glassStyle,
                     lift: _lensPresence.value.clamp(0.0, 1.0),
-                    anchorX: widget.connectAbove && _bridgeIndex != null &&
-                            _lensPresence.value > 0
-                        ? _slotCenterX(_bridgeIndex!, slotWidth)
+                    anchors: widget.connectAbove
+                        ? (count: widget.actions.length, inset: widget.horizontalPadding)
                         : null,
                   ),
                 ),

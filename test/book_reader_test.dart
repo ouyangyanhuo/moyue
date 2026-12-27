@@ -787,10 +787,13 @@ void main() {
     });
 
     for (final kind in [DocumentKind.epub, DocumentKind.txt]) {
-      testWidgets('${kind.name} 纵向融合跟随当前操作，取消后收回，关闭后恢复原布局', (tester) async {
+      final epub = kind == DocumentKind.epub;
+      final name = epub
+          ? 'EPUB 四处水滴连接始终保留，关闭融合后恢复原布局'
+          : 'TXT 开关液态融合都保留单排工具栏';
+      testWidgets(name, (tester) async {
         final display = MoyueDisplayPreferences()..setGlassFusion(true);
         addTearDown(display.dispose);
-        final epub = kind == DocumentKind.epub;
         const chapter = '第一章 春天\n春天来了。';
         final doc = ReadingDocument(
           id: 'fusion-${kind.name}',
@@ -810,23 +813,38 @@ void main() {
         final toolbar = find.byKey(ValueKey(epub ? 'book-chrome-toolbar' : 'reader-chrome-toolbar'));
         final bar = find.byKey(ValueKey(epub ? 'book-chrome-dock' : 'reader-toolbar-pill'));
         final slots = find.descendant(of: toolbar, matching: find.byType(MoyueGlassSlot));
-        expect(slots, findsNWidgets(2));
-        expect(tester.widget<MoyueGlassSlot>(slots.first).panelRadius, epub ? 20 : 14);
         final rect = tester.getRect(bar);
+        if (!epub) {
+          for (final enabled in [true, false]) {
+            display.setGlassFusion(enabled);
+            await tester.pumpAndSettle();
+            expect(tester.getRect(bar), rect);
+            expect(tester.getSize(toolbar).height, 64);
+            expect(slots, findsNothing);
+            expect(find.descendant(
+              of: toolbar, matching: find.byType(LinearProgressIndicator),
+            ), findsNothing);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+          return;
+        }
+        expect(slots, findsNWidgets(2));
+        expect(tester.widget<MoyueGlassSlot>(slots.first).panelRadius, 20);
         final upper = tester.getRect(slots.first);
-        expect(rect.top - upper.bottom, closeTo(epub ? 10 : 8, 0.1));
+        expect(rect.top - upper.bottom, closeTo(10, 0.1));
         final gapY = (upper.bottom + rect.top) / 2 - upper.top;
-        bool joinedAt(double fraction) => MoyueGlassStrip.debugOutlineOf(
-          tester.element(slots.first),
-        )!.contains(Offset(rect.width * fraction, gapY));
-        expect(joinedAt(.125), isFalse);
+        void expectAllConnected() {
+          final path = MoyueGlassStrip.debugOutlineOf(tester.element(slots.first))!;
+          for (final fraction in [.125, .375, .625, .875]) {
+            expect(path.contains(Offset(rect.width * fraction, gapY)), isTrue);
+          }
+          expect(path.contains(Offset(rect.width * .5, gapY)), isFalse);
+        }
+        expectAllConnected();
         final gesture = await tester.startGesture(rect.centerLeft + Offset(rect.width * .125, 0));
         await tester.pumpAndSettle();
-        final first = tester.widget<MoyueGlassSlot>(slots.last);
-        expect(first.lift, closeTo(1, 0.01));
-        expect(first.anchorX!, lessThan(rect.width / 4));
-        expect(joinedAt(.125), isTrue);
-        expect(joinedAt(.5), isFalse);
+        expect(tester.widget<MoyueGlassSlot>(slots.last).lift, closeTo(1, 0.01));
+        expectAllConnected();
         final captures = prism.LiquidGlassDebug.atlasRecorders;
         for (var i = 1; i <= 12; i++) {
           await gesture.moveBy(const Offset(1, 0));
@@ -835,34 +853,16 @@ void main() {
         expect(prism.LiquidGlassDebug.atlasRecorders, captures);
         await gesture.moveTo(rect.centerRight - Offset(rect.width * .125, 0));
         await tester.pumpAndSettle();
-        final last = tester.widget<MoyueGlassSlot>(slots.last);
-        expect(last.anchorX!, greaterThan(rect.width * .75));
-        expect(joinedAt(.875), isTrue);
-        expect(joinedAt(.125), isFalse);
+        expectAllConnected();
         await gesture.cancel();
         await tester.pumpAndSettle();
         expect(tester.widget<MoyueGlassSlot>(slots.last).lift, 0);
-        expect(joinedAt(.875), isFalse);
+        expectAllConnected();
         expect(tester.getRect(bar), rect);
-        if (!epub) {
-          final indicator = find.descendant(
-            of: toolbar,
-            matching: find.byType(LinearProgressIndicator),
-          );
-          final before = tester.widget<LinearProgressIndicator>(indicator).value!;
-          await tester.timedDragFrom(
-            const Offset(390, 250),
-            const Offset(0, -70),
-            const Duration(milliseconds: 550),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.widget<LinearProgressIndicator>(indicator).value, greaterThan(before));
-        }
         display.setGlassFusion(false);
         await tester.pumpAndSettle();
         expect(slots, findsNothing);
         expect(tester.getRect(bar), rect);
-        expect(find.byKey(const ValueKey('txt-progress-pill')), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       });
     }

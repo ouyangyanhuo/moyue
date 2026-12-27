@@ -632,7 +632,7 @@ abstract class AppLocalizations {
   /// No description provided for @liquidGlassFusionDescription.
   ///
   /// In en, this message translates to:
-  /// **'Merge nearby glass edges like droplets on press or when expanding search'**
+  /// **'Nearby glass edges flow together and widen where you press.'**
   String get liquidGlassFusionDescription;
 
   /// No description provided for @liquidGlassFusionPaused.

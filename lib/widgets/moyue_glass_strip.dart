@@ -71,7 +71,7 @@ class MoyueGlassSlot extends SingleChildRenderObjectWidget {
     required this.style,
     this.lift = 0,
     this.panelRadius,
-    this.anchorX,
+    this.anchors,
     super.child,
   });
   final double lift;
@@ -79,32 +79,32 @@ class MoyueGlassSlot extends SingleChildRenderObjectWidget {
   /// A rounded panel above a row of actions. Keep its own corner radius.
   final double? panelRadius;
 
-  /// Center of the active action, relative to the lower capsule.
-  final double? anchorX;
+  /// Geometry of the action row, independent of the current selection.
+  final ({int count, double inset})? anchors;
   final prism.LiquidGlassStyle style;
   @override
   RenderProxyBox createRenderObject(BuildContext context) =>
-      _Slot(style, lift, panelRadius, anchorX);
+      _Slot(style, lift, panelRadius, anchors);
   @override
   void updateRenderObject(BuildContext context, RenderProxyBox renderObject) {
     renderObject as _Slot;
     if (renderObject.style != style ||
         renderObject.lift != lift ||
         renderObject.panelRadius != panelRadius ||
-        renderObject.anchorX != anchorX) {
+        renderObject.anchors != anchors) {
       renderObject.lift = lift;
       renderObject.style = style;
       renderObject.panelRadius = panelRadius;
-      renderObject.anchorX = anchorX;
+      renderObject.anchors = anchors;
       renderObject.strip?.markNeedsPaint();
     }
   }
 }
 
 class _Slot extends RenderProxyBox {
-  _Slot(this.style, this.lift, this.panelRadius, this.anchorX);
+  _Slot(this.style, this.lift, this.panelRadius, this.anchors);
   double? panelRadius;
-  double? anchorX;
+  ({int count, double inset})? anchors;
   double lift;
   prism.LiquidGlassStyle style;
   _Strip? strip;
@@ -184,7 +184,7 @@ typedef _Part = ({
   double lift,
   prism.LiquidGlassStyle style,
   double? panelRadius,
-  double? anchorX,
+  ({int count, double inset})? anchors,
 });
 
 class _Strip extends RenderProxyBox {
@@ -262,7 +262,7 @@ class _Strip extends RenderProxyBox {
                     .clamp(0.0, 1.0),
                 style: slot.style,
                 panelRadius: slot.panelRadius,
-                anchorX: slot.anchorX,
+                anchors: slot.anchors,
               ),
         ]..sort(
           (a, b) => axis == Axis.horizontal
@@ -284,7 +284,7 @@ class _Strip extends RenderProxyBox {
         lift: field.lift,
         style: field.style,
         panelRadius: null,
-        anchorX: null,
+        anchors: null,
       );
       closeFade = ((t - 0.82) / 0.18).clamp(0.0, 1.0);
     }
@@ -377,31 +377,33 @@ class _Strip extends RenderProxyBox {
         .map((p) => p.rect)
         .reduce((a, b) => a.expandToInclude(b));
     final pills = [for (final p in parts) p.rect.shift(-bounds.topLeft)];
-    // An 8dp gap needs a blend above 16dp to produce a visible neck,
-    // including for the dock whose outer shell doesn't grow on press.
+    // Prism joins edges once blend exceeds twice the gap. Keep the
+    // standard 7–10dp gaps connected before a finger touches the glass.
     final panelRadius = axis == Axis.vertical && parts.length == 2
         ? parts.first.panelRadius
         : null;
     final blends = <double>[
       for (var i = 1; i < parts.length; i++)
         panelRadius == null
-            ? 8.0 + 12.0 * math.max(parts[i].lift, parts[i - 1].lift)
+            ? 24.0 + 4.0 * math.max(parts[i].lift, parts[i - 1].lift)
             : 0.0,
     ];
-    if (panelRadius != null && parts.last.anchorX != null) {
-      // Add one small droplet rather than blending the entire parallel edge.
-      // The same three shapes drive the clip path and Prism's optical normals.
+    final anchors = parts.last.anchors;
+    if (panelRadius != null && anchors != null && anchors.count > 0) {
       final lower = pills.last;
-      final lift = parts.last.lift;
-      final x = (lower.left + parts.last.anchorX!).clamp(
-        lower.left + lower.shortestSide / 2,
-        lower.right - lower.shortestSide / 2,
-      );
       final gap = lower.top - pills.first.bottom;
-      final drop = _bookGlassBridge(lower.top, gap, x, lift);
-      if (drop != null) {
-        pills.add(drop);
-        blends.add(_bridgeBlend);
+      // Two panels leave four of Prism's six shapes for the connections.
+      // For longer toolbars keep a single centered connection.
+      if (gap > 0 && gap <= 16) {
+        final count = anchors.count <= 4 ? anchors.count : 1;
+        final span = (lower.width - anchors.inset * 2) / count;
+        final y = lower.top - gap / 2;
+        final radius = gap / 2 + 4 + 2 * parts.last.lift;
+        for (var i = 0; i < count; i++) {
+          final x = lower.left + anchors.inset + (i + 0.5) * span;
+          pills.add(Rect.fromCircle(center: Offset(x, y), radius: radius));
+          blends.add(_bridgeBlend);
+        }
       }
     }
     final shape = _clusterShapes[index];
@@ -437,21 +439,22 @@ class _Strip extends RenderProxyBox {
     final top = pills.first;
     final bar = pills[1];
     final barRadius = bar.shortestSide / 2;
-    if (pills.length == 2) {
-      return Path()
-        ..addRSuperellipse(
-          RSuperellipse.fromRectAndRadius(top, Radius.circular(radius)),
-        )
-        ..addRSuperellipse(
-          RSuperellipse.fromRectAndRadius(bar, Radius.circular(barRadius)),
-        );
+    var path = Path()
+      ..addRSuperellipse(
+        RSuperellipse.fromRectAndRadius(top, Radius.circular(radius)),
+      )
+      ..addRSuperellipse(
+        RSuperellipse.fromRectAndRadius(bar, Radius.circular(barRadius)),
+      );
+    for (final drop in pills.skip(2)) {
+      final connector = Path.combine(
+        PathOperation.union,
+        prism.gooPairOutline(top, radius, drop, _bridgeBlend),
+        prism.gooPairOutline(bar, barRadius, drop, _bridgeBlend),
+      );
+      path = Path.combine(PathOperation.union, path, connector);
     }
-    final drop = pills.last;
-    return Path.combine(
-      PathOperation.union,
-      prism.gooPairOutline(top, radius, drop, _bridgeBlend),
-      prism.gooPairOutline(bar, barRadius, drop, _bridgeBlend),
-    );
+    return path;
   }
 
   Path _outline(List<Rect> pills, List<double> blends) {
@@ -481,12 +484,3 @@ class _Strip extends RenderProxyBox {
 }
 
 const _bridgeBlend = 10.0;
-
-/// Grow out of the lower bar, without leaving a detached dot in the gap.
-Rect? _bookGlassBridge(double top, double gap, double x, double lift) {
-  if (lift <= 0 || gap <= 0 || gap > 16) return null;
-  const radius = 13.0;
-  const start = radius + _bridgeBlend;
-  final y = top + start - (start + gap / 2) * lift;
-  return Rect.fromCircle(center: Offset(x, y), radius: radius);
-}

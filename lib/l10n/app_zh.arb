@@ -94,7 +94,7 @@
   "liquidGlassDescription": "调节玻璃透度与液态融合",
   "liquidGlassTranslucency": "玻璃透度",
   "liquidGlassFusion": "液态融合",
-  "liquidGlassFusionDescription": "按压相邻按钮或展开搜索时，玻璃边缘会如水滴般自然相连",
+  "liquidGlassFusionDescription": "相邻的玻璃边缘会自然相连，按压时连接处会变宽",
   "liquidGlassFusionPaused": "已开启减少动态效果，当前暂停融合",
   "glassPresetClear": "清透",
   "glassPresetSoft": "柔和",

@@ -95,7 +95,7 @@
   "liquidGlassDescription": "Adjust translucency and liquid fusion",
   "liquidGlassTranslucency": "Translucency",
   "liquidGlassFusion": "Liquid fusion",
-  "liquidGlassFusionDescription": "Merge nearby glass edges like droplets on press or when expanding search",
+  "liquidGlassFusionDescription": "Nearby glass edges flow together and widen where you press.",
   "liquidGlassFusionPaused": "Paused while reduce motion is on",
   "glassPresetClear": "Clear",
   "glassPresetSoft": "Soft",
