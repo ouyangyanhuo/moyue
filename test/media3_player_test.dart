@@ -138,11 +138,11 @@ void main() {
       expect(find.text('0:30'), findsOneWidget);
       expect(find.text('1:30'), findsOneWidget);
       expect(find.text('1.5×'), findsOneWidget);
-      // 音频倍速改用轻量锚定菜单，零 toImageSync 与零图集重拍。
+      // 音频倍速恢复使用 prism_ui 原生液滴 PopupMenu（静态文档背景不卡顿）。
       await tester.tap(find.text('1.5×'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('playback-speed-menu')), findsOneWidget);
-      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
       await tester.tap(find.text('2.0×'));
       await tester.pumpAndSettle();
       expect(calls.last.method, 'rate');
@@ -274,8 +274,11 @@ void main() {
       await tester.tap(find.descendant(of: pair, matching: find.text('1.5×')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
+      final videoMenu = find.byKey(const ValueKey('playback-speed-menu'));
+      expect(videoMenu, findsOneWidget);
+      // 视频倍速菜单使用合成器磨砂超椭圆形变卡片：真模糊透底且零 LiquidGlassHost 重拍。
       expect(
-        find.byKey(const ValueKey('playback-speed-menu')),
+        find.descendant(of: videoMenu, matching: find.byType(BackdropFilter)),
         findsOneWidget,
       );
       expect(find.byIcon(Icons.check_rounded), findsOneWidget);
