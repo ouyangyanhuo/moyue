@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/document_media_player.dart';
@@ -112,7 +115,9 @@ void main() {
         ),
       );
       expect(calls, isEmpty);
-      final idleHeight = tester.getSize(find.byType(DocumentMediaPlayer)).height;
+      final idleHeight = tester
+          .getSize(find.byType(DocumentMediaPlayer))
+          .height;
       await tester.tap(find.byType(DocumentMediaPlayer));
       await tester.pump();
       expect(calls.single.arguments['bytes'], [1, 2, 3]);
@@ -149,13 +154,27 @@ void main() {
   testWidgets(
     'Android video uses iOS Liquid Glass controls and a single texture',
     (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
       await tester.pumpWidget(
-        screen(
-          DocumentMediaPlayer(
-            kind: DocumentMediaKind.video,
-            sources: const ['片段.mp4'],
-            loadMedia: (_) async =>
-                const DocumentMediaSource.file('/library/片段 1.mp4'),
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            builder: (_, child) =>
+                MoyuePrismHost(inkMode: false, child: child!),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 340,
+                  child: DocumentMediaPlayer(
+                    kind: DocumentMediaKind.video,
+                    sources: const ['片段.mp4'],
+                    loadMedia: (_) async =>
+                        const DocumentMediaSource.file('/library/片段 1.mp4'),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       );
@@ -174,8 +193,41 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(tester.widget<Texture>(find.byType(Texture)).textureId, 42);
       expect(find.byType(Video), findsOneWidget);
-      final fullscreenBtn = find.byKey(const ValueKey('moyue-video-fullscreen'));
+      final fullscreenBtn = find.byKey(
+        const ValueKey('moyue-video-fullscreen'),
+      );
       expect(fullscreenBtn, findsOneWidget);
+      final pair = find.byKey(const ValueKey('video-speed-volume'));
+      final slots = find.descendant(
+        of: pair,
+        matching: find.byType(MoyueGlassSlot),
+      );
+      Future<void> pressPairButton(Finder button) async {
+        final speed = tester.getRect(slots.first);
+        final volume = tester.getRect(slots.last);
+        final middle = Offset(
+          (speed.right + volume.left) / 2 - speed.left,
+          speed.height / 2,
+        );
+        bool joined() =>
+            MoyueGlassStrip.debugOutlineOf(tester.element(slots.first))!
+                .contains(middle);
+        expect(joined(), isFalse);
+        final touch = await tester.startGesture(tester.getCenter(button));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 180));
+        expect(joined(), isTrue);
+        await touch.up();
+      }
+
+      expect(slots, findsNothing);
+      display.setGlassFusion(true);
+      await tester.pump();
+      expect(slots, findsNWidgets(2));
+      await pressPairButton(find.byIcon(Icons.volume_up_rounded));
+      await tester.pump();
+      expect(calls.last.method, 'volume');
+      expect(calls.last.arguments['value'], 0);
       await tester.tap(fullscreenBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -189,6 +241,18 @@ void main() {
       );
       expect(find.byIcon(Icons.replay_10_rounded), findsOneWidget);
       expect(find.byIcon(Icons.forward_10_rounded), findsOneWidget);
+      expect(slots, findsNWidgets(2));
+      await pressPairButton(
+        find.descendant(of: pair, matching: find.text('1.5×')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.byKey(const ValueKey('playback-speed-wheel')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));

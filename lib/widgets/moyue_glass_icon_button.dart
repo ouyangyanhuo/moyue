@@ -137,9 +137,10 @@ class _MoyueGlassIconButtonState extends State<MoyueGlassIconButton> {
         child: widget.icon,
       ),
     );
+    final inStrip = MoyueGlassStrip.contains(context);
     final glassPane = SizedBox.square(
       dimension: widget.size,
-      child: MoyueGlassStrip.contains(context)
+      child: inStrip
           ? MoyueGlassSlot(style: glassStyle, child: foreground)
           : prism.LiquidGlass(
               style: glassStyle,
@@ -168,7 +169,7 @@ class _MoyueGlassIconButtonState extends State<MoyueGlassIconButton> {
             maxGrowth: 8,
             child: Listener(
               behavior: HitTestBehavior.opaque,
-              onPointerDown: _handlePointerDown,
+              onPointerDown: inStrip ? null : _handlePointerDown,
               onPointerUp: _handlePointerEnd,
               onPointerCancel: _handlePointerEnd,
               child: GestureDetector(

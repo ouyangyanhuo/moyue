@@ -896,6 +896,45 @@ void main() {
     expect(panes.every((p) => p.pane.height < 300), isTrue);
   });
 
+  testWidgets('文件夹顶栏按压相连、松手分开，重命名与新增、返回各自响应', (tester) async {
+    final taps = <String>[];
+    await pumpGlass(
+      tester,
+      SizedBox(
+        width: 310,
+        child: FloatingDocumentHeader(
+          title: 'A long folder title spanning the available space',
+          onBack: () => taps.add('back'),
+          onTitleTap: () => taps.add('rename'),
+          actionIcon: Icons.add_rounded,
+          actionLabel: 'add',
+          onAction: () => taps.add('add'),
+        ),
+      ),
+      fusion: true,
+    );
+    final slots = find.byType(MoyueGlassSlot);
+    expect(slots, findsNWidgets(3));
+    final add = find.byIcon(Icons.add_rounded);
+    final gap = const Offset(262, 22);
+    bool joined() => MoyueGlassStrip.debugOutlineOf(
+      tester.element(slots.first),
+    )!.contains(gap);
+    expect(joined(), isFalse);
+    final down = await tester.startGesture(tester.getCenter(add));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(joined(), isTrue);
+    await down.up();
+    await tester.pumpAndSettle();
+    expect(joined(), isFalse);
+    await tester.tap(slots.at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pumpAndSettle();
+    expect(taps, ['add', 'rename', 'back']);
+  });
+
   testWidgets('FloatingDocumentHeader 与编辑器顶栏接入 MoyueGlassStrip 按邻近距离分簇融合', (
     tester,
   ) async {

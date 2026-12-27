@@ -39,6 +39,7 @@ import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/floating_media_overlay.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
@@ -147,6 +148,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   final _chromeVisible = ValueNotifier<bool>(true);
   final _chromeBackdrop = ReaderBackdrop();
   final _scrollProgress = ValueNotifier<double>(0);
+  bool _txtProgressVisible = false;
   final _inkPageGuide = InkPageTurnGuideController();
   final _readerMessage = ValueNotifier<String?>(null);
   bool _chromeInitialized = false;
@@ -509,14 +511,13 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     });
   }
 
-  void _updateScrollProgress({ReaderChunkAnchor? anchor}) {
+  void _updateScrollProgress({required ReaderChunkAnchor? anchor}) {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
     final double fraction;
-    final resolvedAnchor = anchor ?? _captureTextAnchor();
-    if (resolvedAnchor != null) {
-      fraction = resolvedAnchor.fraction;
+    if (anchor != null) {
+      fraction = anchor.fraction;
     } else {
       final span = position.maxScrollExtent - position.minScrollExtent;
       fraction = span <= 0
@@ -526,7 +527,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
               1.0,
             );
     }
-    if ((_scrollProgress.value - fraction).abs() > 0.004) {
+    if ((_scrollProgress.value - fraction).abs() > 0.004 ||
+        fraction == 0 || fraction == 1) {
       _scrollProgress.value = fraction;
     }
   }
@@ -562,6 +564,12 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     if (_expandedMarkdownSelection ||
         _htmlKey.currentState?.selectingAll == true) {
       return;
+    }
+    // Reuse the throttled reading anchor. A scroll tick must not trigger
+    // an extra walk through a large TXT document.
+    if (_txtProgressVisible && _scrollController.hasClients) {
+      anchor ??= _captureTextAnchor();
+      _updateScrollProgress(anchor: anchor);
     }
     if (widget.readOnly ||
         !_progressReady ||
@@ -814,6 +822,11 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     final layout = MoyueLayoutMetrics.of(context);
     final readerTopInset =
         MediaQuery.paddingOf(context).top + (inkDocumentLayout ? 22 : 72);
+    _txtProgressVisible = _document.kind == DocumentKind.txt &&
+        (display?.glassFusion ?? false) &&
+        !moyueReduceMotionOf(context);
+    final progressHeight =
+        _txtProgressVisible ? _DocumentToolbar.progressHeight : 0.0;
     final readerBottomInset =
         MediaQuery.paddingOf(context).bottom + (inkDocumentLayout ? 52 : 92);
     final horizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
@@ -982,7 +995,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
               initialIndex: _initialChunkIndex,
               topInset: readerTopInset,
               horizontalInset: horizontalInset,
-              bottomInset: readerBottomInset,
+              bottomInset: readerBottomInset + progressHeight,
               controller: _scrollController,
               onSelectionChanged: (selected) => _hasActiveSelection = selected,
             )
@@ -991,7 +1004,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
               data: _document.content,
               topInset: readerTopInset,
               horizontalInset: horizontalInset,
-              bottomInset: readerBottomInset,
+              bottomInset: readerBottomInset + progressHeight,
               controller: _scrollController,
               onSelectionChanged: (hasSelection) =>
                   _hasActiveSelection = hasSelection,
@@ -1069,8 +1082,9 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       onNotification: (notification) {
         if (notification.depth == 0 &&
             notification.metrics.axis == Axis.vertical) {
-          _updateScrollProgress();
-          if (_userNavigated) _recordNativePosition();
+          final anchor = _captureTextAnchor();
+          _updateScrollProgress(anchor: anchor);
+          if (_userNavigated) _recordNativePosition(anchor: anchor);
         }
         return false;
       },
@@ -1372,7 +1386,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
                                   right: chromeHorizontalInset,
                                   bottom:
                                       MediaQuery.paddingOf(context).bottom + 12,
-                                  height: 64,
+                                  height: 64 + progressHeight,
                                   child: ListenableBuilder(
                                     listenable: Listenable.merge([
                                       _chromeVisible,
@@ -1406,6 +1420,9 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
                                       builder: (context, tone, _) {
                                         final shareSlot = useWebView ? 1 : 3;
                                         return _DocumentToolbar(
+                                          txtProgress: _txtProgressVisible
+                                              ? _scrollProgress
+                                              : null,
                                           showTextControls: !useWebView,
                                           onTableOfContents: () =>
                                               _showTableOfContents(
@@ -1931,8 +1948,9 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
             alignment: 0.04,
           );
         }
-        _updateScrollProgress();
-        _recordNativePosition();
+        final anchor = _captureTextAnchor();
+        _updateScrollProgress(anchor: anchor);
+        _recordNativePosition(anchor: anchor);
         return;
       }
     }
@@ -2522,7 +2540,9 @@ class _DocumentInkToolbar extends StatelessWidget {
 }
 
 class _DocumentToolbar extends StatelessWidget {
+  static const progressHeight = 36.0;
   const _DocumentToolbar({
+    required this.txtProgress,
     required this.showTextControls,
     required this.onTableOfContents,
     required this.onDecreaseText,
@@ -2534,6 +2554,7 @@ class _DocumentToolbar extends StatelessWidget {
     required this.shareForegroundColor,
   });
 
+  final ValueNotifier<double>? txtProgress;
   final bool showTextControls;
   final VoidCallback onTableOfContents;
   final VoidCallback onDecreaseText;
@@ -2575,18 +2596,81 @@ class _DocumentToolbar extends StatelessWidget {
         foregroundColor: shareForegroundColor,
       ),
     ];
+    final progress = txtProgress;
+    final bar = MoyueGlassActionGroup(
+      key: const ValueKey('reader-toolbar-pill'),
+      actions: actions,
+      connectAbove: progress != null,
+      height: 48,
+      itemWidth: 44,
+      iconSize: 22,
+      horizontalPadding: 4,
+      useOwnLayer: true,
+    );
+    Widget controls = bar;
+    if (progress != null) {
+      controls = MoyueGlassStrip(
+        axis: Axis.vertical,
+        experimentOnly: true,
+        child: SizedBox(
+          width: bar.itemWidth * actions.length + bar.horizontalPadding * 2,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildProgressPill(context, progress),
+              const SizedBox(height: 8),
+              bar,
+            ],
+          ),
+        ),
+      );
+    }
     return Align(
       alignment: Alignment.centerLeft,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        child: MoyueGlassActionGroup(
-          key: const ValueKey('reader-toolbar-pill'),
-          actions: actions,
-          height: 48,
-          itemWidth: 44,
-          iconSize: 22,
-          horizontalPadding: 4,
-          useOwnLayer: true,
+        child: controls,
+      ),
+    );
+  }
+
+  Widget _buildProgressPill(BuildContext context, ValueNotifier<double> progress) {
+    final labelStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
+      color: shareForegroundColor,
+      shadows: moyueGlassContrastShadows(shareForegroundColor),
+    );
+    return MoyueGlassSlot(
+      key: const ValueKey('txt-progress-pill'),
+      style: moyuePrismRegularStyle(context),
+      panelRadius: 14,
+      child: SizedBox(
+        height: progressHeight - 8,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: ValueListenableBuilder<double>(
+            valueListenable: progress,
+            builder: (context, value, _) => Row(
+              children: [
+                Expanded(
+                  child: LinearProgressIndicator(
+                    value: value,
+                    minHeight: 3,
+                    borderRadius: BorderRadius.circular(2),
+                    color: tocForegroundColor,
+                    backgroundColor: tocForegroundColor.withValues(alpha: 0.20),
+                    semanticsLabel: context.l10n.readingTab,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                ExcludeSemantics(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('${(value * 100).round()}%', style: labelStyle),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

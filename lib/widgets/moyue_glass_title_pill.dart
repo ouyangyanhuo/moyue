@@ -184,11 +184,9 @@ class _MoyueGlassTitlePillState extends State<MoyueGlassTitlePill> {
 
     Widget buildPane(Size paneSize) {
       if (inStrip) {
-        return MoyueGlassSlot(
-          style: style,
-          lift: widget.onTap != null && _pressed ? 1.0 : 0.0,
-          child: paddedTitle,
-        );
+        // The strip follows ElasticPress directly. A binary press signal
+        // would snap both edges of the title to full strength on touch.
+        return MoyueGlassSlot(style: style, child: paddedTitle);
       }
       return prism.LiquidGlass(
         style: style,
@@ -233,7 +231,7 @@ class _MoyueGlassTitlePillState extends State<MoyueGlassTitlePill> {
           maxGrowth: 8,
           child: Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: _handlePointerDown,
+            onPointerDown: inStrip ? null : _handlePointerDown,
             onPointerUp: _handlePointerEnd,
             onPointerCancel: _handlePointerEnd,
             child: GestureDetector(

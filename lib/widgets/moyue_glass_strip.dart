@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Paint sibling panes before ANY of their icons. A later pane otherwise
@@ -27,6 +28,13 @@ class MoyueGlassStrip extends StatelessWidget {
   static bool contains(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_StripScope>() != null;
 
+  /// Local outline used by the shader for a single connected group.
+  @visibleForTesting
+  static Path? debugOutlineOf(BuildContext slotContext) {
+    final strip = slotContext.findAncestorRenderObjectOfType<_Strip>();
+    return strip?._clusterShapes[0]?.path;
+  }
+
   @override
   Widget build(BuildContext context) {
     final enabled =
@@ -37,6 +45,7 @@ class MoyueGlassStrip extends StatelessWidget {
       child: _StripScope(
         child: _StripBox(
           axis: axis,
+          margin: MoyueGlassMotionHold.of(context),
           fuse: fuse,
           progress: searchProgress,
           expandRight: expandRight,
@@ -61,25 +70,41 @@ class MoyueGlassSlot extends SingleChildRenderObjectWidget {
     super.key,
     required this.style,
     this.lift = 0,
+    this.panelRadius,
+    this.anchorX,
     super.child,
   });
   final double lift;
+
+  /// A rounded panel above a row of actions. Keep its own corner radius.
+  final double? panelRadius;
+
+  /// Center of the active action, relative to the lower capsule.
+  final double? anchorX;
   final prism.LiquidGlassStyle style;
   @override
-  RenderProxyBox createRenderObject(BuildContext context) => _Slot(style, lift);
+  RenderProxyBox createRenderObject(BuildContext context) =>
+      _Slot(style, lift, panelRadius, anchorX);
   @override
   void updateRenderObject(BuildContext context, RenderProxyBox renderObject) {
     renderObject as _Slot;
-    if (renderObject.style != style || renderObject.lift != lift) {
+    if (renderObject.style != style ||
+        renderObject.lift != lift ||
+        renderObject.panelRadius != panelRadius ||
+        renderObject.anchorX != anchorX) {
       renderObject.lift = lift;
       renderObject.style = style;
+      renderObject.panelRadius = panelRadius;
+      renderObject.anchorX = anchorX;
       renderObject.strip?.markNeedsPaint();
     }
   }
 }
 
 class _Slot extends RenderProxyBox {
-  _Slot(this.style, this.lift);
+  _Slot(this.style, this.lift, this.panelRadius, this.anchorX);
+  double? panelRadius;
+  double? anchorX;
   double lift;
   prism.LiquidGlassStyle style;
   _Strip? strip;
@@ -121,21 +146,24 @@ class _Slot extends RenderProxyBox {
 class _StripBox extends SingleChildRenderObjectWidget {
   const _StripBox({
     required this.axis,
+    required this.margin,
     required this.fuse,
     required this.progress,
     required this.expandRight,
     required super.child,
   });
   final Axis axis;
+  final EdgeInsets? margin;
   final bool fuse;
   final Animation<double>? progress;
   final bool expandRight;
   @override
   _Strip createRenderObject(BuildContext context) =>
-      _Strip(axis, fuse, progress, expandRight);
+      _Strip(axis, fuse, progress, expandRight, margin);
   @override
   void updateRenderObject(BuildContext context, _Strip renderObject) {
     if (renderObject.axis == axis &&
+        renderObject.margin == margin &&
         renderObject.fuse == fuse &&
         renderObject.progress == progress &&
         renderObject.expandRight == expandRight) {
@@ -143,6 +171,7 @@ class _StripBox extends SingleChildRenderObjectWidget {
     }
     renderObject
       ..axis = axis
+      ..margin = margin
       ..fuse = fuse
       ..progress = progress
       ..expandRight = expandRight
@@ -150,10 +179,19 @@ class _StripBox extends SingleChildRenderObjectWidget {
   }
 }
 
-typedef _Part = ({Rect rect, double lift, prism.LiquidGlassStyle style});
+typedef _Part = ({
+  Rect rect,
+  double lift,
+  prism.LiquidGlassStyle style,
+  double? panelRadius,
+  double? anchorX,
+});
 
 class _Strip extends RenderProxyBox {
-  _Strip(this.axis, this.fuse, this._progress, this.expandRight);
+  _Strip(this.axis, this.fuse, this._progress, this.expandRight, this.margin);
+  EdgeInsets? margin;
+
+  Rect? _hold(Rect rect) => margin?.inflateRect(rect.inflate(8));
   Axis axis;
   bool fuse;
   Animation<double>? _progress;
@@ -210,24 +248,27 @@ class _Strip extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    final parts = <_Part>[
-      for (final slot in slots)
-        if (slot.attached && slot.hasSize && !slot.size.isEmpty)
-          (
-            rect: MatrixUtils.transformRect(
-              slot.getTransformTo(this),
-              prism.ElasticPress.paintBoundsOf(slot),
-            ),
-            lift: math
-                .max(slot.lift, prism.ElasticPress.liftOf(slot))
-                .clamp(0.0, 1.0),
-            style: slot.style,
-          ),
-    ]..sort(
-        (a, b) => axis == Axis.horizontal
-            ? a.rect.left.compareTo(b.rect.left)
-            : a.rect.top.compareTo(b.rect.top),
-      );
+    final parts =
+        <_Part>[
+          for (final slot in slots)
+            if (slot.attached && slot.hasSize && !slot.size.isEmpty)
+              (
+                rect: MatrixUtils.transformRect(
+                  slot.getTransformTo(this),
+                  prism.ElasticPress.paintBoundsOf(slot),
+                ),
+                lift: math
+                    .max(slot.lift, prism.ElasticPress.liftOf(slot))
+                    .clamp(0.0, 1.0),
+                style: slot.style,
+                panelRadius: slot.panelRadius,
+                anchorX: slot.anchorX,
+              ),
+        ]..sort(
+          (a, b) => axis == Axis.horizontal
+              ? a.rect.left.compareTo(b.rect.left)
+              : a.rect.top.compareTo(b.rect.top),
+        );
 
     // One circle grows into the field. Its trailing edge pulls away from
     // the close button; this never requires a third, overlapping pane.
@@ -238,7 +279,13 @@ class _Strip extends RenderProxyBox {
       final i = 1 - closeIndex;
       final field = parts[i];
       final rect = Rect.lerp(parts[closeIndex].rect, field.rect, t)!;
-      parts[i] = (rect: rect, lift: field.lift, style: field.style);
+      parts[i] = (
+        rect: rect,
+        lift: field.lift,
+        style: field.style,
+        panelRadius: null,
+        anchorX: null,
+      );
       closeFade = ((t - 0.82) / 0.18).clamp(0.0, 1.0);
     }
 
@@ -288,13 +335,15 @@ class _Strip extends RenderProxyBox {
         _panes[c].paint(
           context,
           rect,
-          shape: prism.LiquidGlassCorners.circular(rect.shortestSide / 2),
+          shape: prism.LiquidGlassCorners.circular(
+            p.panelRadius ?? rect.shortestSide / 2,
+          ),
           style: p.style,
           group: _group,
           steadyFrost: true,
           fade: t != null && partCursor == closeIndex ? closeFade : 1,
           hold: t == null || partCursor == closeIndex
-              ? rect.inflate(8)
+              ? _hold(rect)
               : t < 1
               ? offset & size
               : null,
@@ -330,18 +379,43 @@ class _Strip extends RenderProxyBox {
     final pills = [for (final p in parts) p.rect.shift(-bounds.topLeft)];
     // An 8dp gap needs a blend above 16dp to produce a visible neck,
     // including for the dock whose outer shell doesn't grow on press.
-    final blends = [
+    final panelRadius = axis == Axis.vertical && parts.length == 2
+        ? parts.first.panelRadius
+        : null;
+    final blends = <double>[
       for (var i = 1; i < parts.length; i++)
-        8.0 + 12.0 * math.max(parts[i].lift, parts[i - 1].lift),
+        panelRadius == null
+            ? 8.0 + 12.0 * math.max(parts[i].lift, parts[i - 1].lift)
+            : 0.0,
     ];
+    if (panelRadius != null && parts.last.anchorX != null) {
+      // Add one small droplet rather than blending the entire parallel edge.
+      // The same three shapes drive the clip path and Prism's optical normals.
+      final lower = pills.last;
+      final lift = parts.last.lift;
+      final x = (lower.left + parts.last.anchorX!).clamp(
+        lower.left + lower.shortestSide / 2,
+        lower.right - lower.shortestSide / 2,
+      );
+      final gap = lower.top - pills.first.bottom;
+      final drop = _bookGlassBridge(lower.top, gap, x, lift);
+      if (drop != null) {
+        pills.add(drop);
+        blends.add(_bridgeBlend);
+      }
+    }
     final shape = _clusterShapes[index];
     if (shape == null ||
+        shape.firstRadius != panelRadius ||
         !listEquals(shape.pills, pills) ||
         !listEquals(shape.blends, blends)) {
       _clusterShapes[index] = prism.LiquidGlassGoo(
-        _outline(pills, blends),
+        panelRadius == null
+            ? _outline(pills, blends)
+            : _panelOutline(pills, panelRadius),
         pills,
         blends,
+        firstRadius: panelRadius,
       );
     }
     final pressed = parts.reduce((a, b) => b.lift > a.lift ? b : a);
@@ -353,11 +427,30 @@ class _Strip extends RenderProxyBox {
           ? parts.last.style
           : parts.first.style,
       group: _group,
-      hold: progress != null
-          ? (offset & size).inflate(8)
-          : bounds.shift(offset).inflate(8),
+      hold: _hold(progress != null ? offset & size : bounds.shift(offset)),
       steadyFrost: true,
       glow: _glow(pressed, bounds.topLeft),
+    );
+  }
+
+  Path _panelOutline(List<Rect> pills, double radius) {
+    final top = pills.first;
+    final bar = pills[1];
+    final barRadius = bar.shortestSide / 2;
+    if (pills.length == 2) {
+      return Path()
+        ..addRSuperellipse(
+          RSuperellipse.fromRectAndRadius(top, Radius.circular(radius)),
+        )
+        ..addRSuperellipse(
+          RSuperellipse.fromRectAndRadius(bar, Radius.circular(barRadius)),
+        );
+    }
+    final drop = pills.last;
+    return Path.combine(
+      PathOperation.union,
+      prism.gooPairOutline(top, radius, drop, _bridgeBlend),
+      prism.gooPairOutline(bar, barRadius, drop, _bridgeBlend),
     );
   }
 
@@ -385,4 +478,15 @@ class _Strip extends RenderProxyBox {
     }
     return path;
   }
+}
+
+const _bridgeBlend = 10.0;
+
+/// Grow out of the lower bar, without leaving a detached dot in the gap.
+Rect? _bookGlassBridge(double top, double gap, double x, double lift) {
+  if (lift <= 0 || gap <= 0 || gap > 16) return null;
+  const radius = 13.0;
+  const start = radius + _bridgeBlend;
+  final y = top + start - (start + gap / 2) * lift;
+  return Rect.fromCircle(center: Offset(x, y), radius: radius);
 }

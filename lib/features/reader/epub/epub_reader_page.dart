@@ -11,6 +11,7 @@ import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/widgets/moyue_glass_slider.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
@@ -2844,9 +2845,12 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                   return Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 520),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
+                      child: MoyueGlassStrip(
+                        axis: Axis.vertical,
+                        experimentOnly: true,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                       _EpubFloatingSurface(
                         inkMode: inkMode,
                         borderRadius: inkMode ? 4 : 20,
@@ -3171,6 +3175,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                           ];
                           return MoyueGlassActionGroup(
                             key: const ValueKey('book-chrome-dock'),
+                            connectAbove: true,
                             expandSlots: true,
                             height: 54,
                             iconSize: 19,
@@ -3181,8 +3186,9 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                           );
                         },
                       ),
-                    ],
-                  ),
+                          ],
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -3572,23 +3578,26 @@ class _EpubFloatingSurface extends StatelessWidget {
       );
     }
     final ancestorHold = MoyueGlassMotionHold.of(context);
+    final style = moyuePrismRegularStyle(context);
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
           child: IgnorePointer(
-            child: LayoutBuilder(
-              builder: (context, constraints) => prism.LiquidGlass(
-                style: moyuePrismRegularStyle(context),
-                borderRadius: BorderRadius.circular(borderRadius),
-                hold: MoyueGlassMotionHold.resolveRect(
-                  size: constraints.biggest,
-                  ancestorMargin: ancestorHold,
-                ),
-                steadyFrost: true,
-                child: const SizedBox.expand(),
-              ),
-            ),
+            child: MoyueGlassStrip.contains(context)
+                ? MoyueGlassSlot(style: style, panelRadius: borderRadius)
+                : LayoutBuilder(
+                    builder: (context, constraints) => prism.LiquidGlass(
+                      style: style,
+                      borderRadius: BorderRadius.circular(borderRadius),
+                      hold: MoyueGlassMotionHold.resolveRect(
+                        size: constraints.biggest,
+                        ancestorMargin: ancestorHold,
+                      ),
+                      steadyFrost: true,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
           ),
         ),
         Padding(padding: padding, child: child),

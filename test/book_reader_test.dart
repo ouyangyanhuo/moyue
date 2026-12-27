@@ -8,6 +8,8 @@ import 'package:charset/charset.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/widgets/moyue_glass_slider.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
+import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -783,6 +785,87 @@ void main() {
       expect(find.text('原研哉'), findsOneWidget);
       expect(find.textContaining('446 万字'), findsOneWidget);
     });
+
+    for (final kind in [DocumentKind.epub, DocumentKind.txt]) {
+      testWidgets('${kind.name} 纵向融合跟随当前操作，取消后收回，关闭后恢复原布局', (tester) async {
+        final display = MoyueDisplayPreferences()..setGlassFusion(true);
+        addTearDown(display.dispose);
+        final epub = kind == DocumentKind.epub;
+        const chapter = '第一章 春天\n春天来了。';
+        final doc = ReadingDocument(
+          id: 'fusion-${kind.name}',
+          title: '春天',
+          kind: kind,
+          content: epub ? '' : List.filled(100, chapter).join('\n'),
+          contentLoaded: !epub,
+          updatedAt: DateTime(2026),
+        );
+        await tester.pumpWidget(_readerApp(display, MoyuePrismHost(
+          inkMode: false,
+          child: epub
+              ? EpubReaderPage(document: doc, initialBytes: textEpub([chapter]))
+              : DocumentReaderPage(document: doc),
+        )));
+        await tester.pumpAndSettle();
+        final toolbar = find.byKey(ValueKey(epub ? 'book-chrome-toolbar' : 'reader-chrome-toolbar'));
+        final bar = find.byKey(ValueKey(epub ? 'book-chrome-dock' : 'reader-toolbar-pill'));
+        final slots = find.descendant(of: toolbar, matching: find.byType(MoyueGlassSlot));
+        expect(slots, findsNWidgets(2));
+        expect(tester.widget<MoyueGlassSlot>(slots.first).panelRadius, epub ? 20 : 14);
+        final rect = tester.getRect(bar);
+        final upper = tester.getRect(slots.first);
+        expect(rect.top - upper.bottom, closeTo(epub ? 10 : 8, 0.1));
+        final gapY = (upper.bottom + rect.top) / 2 - upper.top;
+        bool joinedAt(double fraction) => MoyueGlassStrip.debugOutlineOf(
+          tester.element(slots.first),
+        )!.contains(Offset(rect.width * fraction, gapY));
+        expect(joinedAt(.125), isFalse);
+        final gesture = await tester.startGesture(rect.centerLeft + Offset(rect.width * .125, 0));
+        await tester.pumpAndSettle();
+        final first = tester.widget<MoyueGlassSlot>(slots.last);
+        expect(first.lift, closeTo(1, 0.01));
+        expect(first.anchorX!, lessThan(rect.width / 4));
+        expect(joinedAt(.125), isTrue);
+        expect(joinedAt(.5), isFalse);
+        final captures = prism.LiquidGlassDebug.atlasRecorders;
+        for (var i = 1; i <= 12; i++) {
+          await gesture.moveBy(const Offset(1, 0));
+          await tester.pump(const Duration(microseconds: 8333));
+        }
+        expect(prism.LiquidGlassDebug.atlasRecorders, captures);
+        await gesture.moveTo(rect.centerRight - Offset(rect.width * .125, 0));
+        await tester.pumpAndSettle();
+        final last = tester.widget<MoyueGlassSlot>(slots.last);
+        expect(last.anchorX!, greaterThan(rect.width * .75));
+        expect(joinedAt(.875), isTrue);
+        expect(joinedAt(.125), isFalse);
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+        expect(tester.widget<MoyueGlassSlot>(slots.last).lift, 0);
+        expect(joinedAt(.875), isFalse);
+        expect(tester.getRect(bar), rect);
+        if (!epub) {
+          final indicator = find.descendant(
+            of: toolbar,
+            matching: find.byType(LinearProgressIndicator),
+          );
+          final before = tester.widget<LinearProgressIndicator>(indicator).value!;
+          await tester.timedDragFrom(
+            const Offset(390, 250),
+            const Offset(0, -70),
+            const Duration(milliseconds: 550),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.widget<LinearProgressIndicator>(indicator).value, greaterThan(before));
+        }
+        display.setGlassFusion(false);
+        await tester.pumpAndSettle();
+        expect(slots, findsNothing);
+        expect(tester.getRect(bar), rect);
+        expect(find.byKey(const ValueKey('txt-progress-pill')), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
 
     testWidgets('EPUB 阅读页支持呼出只读顶栏、添加书签、目录正倒序跳转与返回原处以及实时排版面板', (
       tester,

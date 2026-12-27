@@ -14,6 +14,7 @@ import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_slider.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:moyue_application/widgets/floating_media_overlay.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
@@ -962,6 +963,11 @@ class _VideoGlassPillButton extends StatelessWidget {
     }
     final reduced = moyueReduceMotionOf(context);
     final enabled = onTap != null;
+    final style = _videoGlassStyle(context);
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Center(child: child),
+    );
     return Semantics(
       button: true,
       enabled: enabled,
@@ -976,21 +982,20 @@ class _VideoGlassPillButton extends StatelessWidget {
           onTap: onTap,
           child: SizedBox(
             height: height,
-            child: prism.LiquidGlass(
-              style: _videoGlassStyle(context),
-              hold: MoyueGlassMotionHold.resolveRect(
-                size: Size(72, height),
-                localMargin: enabled && !reduced
-                    ? const EdgeInsets.all(8)
-                    : EdgeInsets.zero,
-                ancestorMargin: MoyueGlassMotionHold.of(context),
-              ),
-              steadyFrost: true,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Center(child: child),
-              ),
-            ),
+            child: MoyueGlassStrip.contains(context)
+                ? MoyueGlassSlot(style: style, child: content)
+                : prism.LiquidGlass(
+                    style: style,
+                    hold: MoyueGlassMotionHold.resolveRect(
+                      size: Size(72, height),
+                      localMargin: enabled && !reduced
+                          ? const EdgeInsets.all(8)
+                          : EdgeInsets.zero,
+                      ancestorMargin: MoyueGlassMotionHold.of(context),
+                    ),
+                    steadyFrost: true,
+                    child: content,
+                  ),
           ),
         ),
       ),
@@ -1526,29 +1531,38 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
           )
         else
           const Spacer(),
-        _VideoGlassPillButton(
-          height: topBtnSize,
-          inkMode: inkMode,
-          label: l10n.playbackSpeed,
-          onTap: _openSpeedMenu,
-          child: Text(
-            _formatPlaybackRate(_rate),
-            style: TextStyle(
-              fontSize: fullscreen ? 12.5 : 11.5,
-              fontWeight: FontWeight.w600,
-              color: inkMode ? colors.onSurface : Colors.white,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+        MoyueGlassStrip(
+          key: const ValueKey('video-speed-volume'),
+          experimentOnly: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _VideoGlassPillButton(
+                height: topBtnSize,
+                inkMode: inkMode,
+                label: l10n.playbackSpeed,
+                onTap: _openSpeedMenu,
+                child: Text(
+                  _formatPlaybackRate(_rate),
+                  style: TextStyle(
+                    fontSize: fullscreen ? 12.5 : 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: inkMode ? colors.onSurface : Colors.white,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              SizedBox(width: fullscreen ? 10 : 7),
+              _VideoGlassOrbIconButton(
+                icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                semanticLabel: muted ? l10n.unmuteAudio : l10n.muteAudio,
+                size: topBtnSize,
+                iconSize: fullscreen ? 20 : 17,
+                inkMode: inkMode,
+                onPressed: _toggleMute,
+              ),
+            ],
           ),
-        ),
-        SizedBox(width: fullscreen ? 10 : 7),
-        _VideoGlassOrbIconButton(
-          icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-          semanticLabel: muted ? l10n.unmuteAudio : l10n.muteAudio,
-          size: topBtnSize,
-          iconSize: fullscreen ? 20 : 17,
-          inkMode: inkMode,
-          onPressed: _toggleMute,
         ),
       ],
     );
