@@ -605,17 +605,41 @@ abstract class AppLocalizations {
   /// **'Accent color'**
   String get appColors;
 
-  /// No description provided for @glassOpacity.
+  /// No description provided for @liquidGlass.
   ///
   /// In en, this message translates to:
-  /// **'Glass translucency'**
-  String get glassOpacity;
+  /// **'Liquid glass'**
+  String get liquidGlass;
 
-  /// No description provided for @glassOpacityDescription.
+  /// No description provided for @liquidGlassDescription.
   ///
   /// In en, this message translates to:
-  /// **'Adjust bar and button translucency'**
-  String get glassOpacityDescription;
+  /// **'Adjust translucency and liquid fusion'**
+  String get liquidGlassDescription;
+
+  /// No description provided for @liquidGlassTranslucency.
+  ///
+  /// In en, this message translates to:
+  /// **'Translucency'**
+  String get liquidGlassTranslucency;
+
+  /// No description provided for @liquidGlassFusion.
+  ///
+  /// In en, this message translates to:
+  /// **'Liquid fusion'**
+  String get liquidGlassFusion;
+
+  /// No description provided for @liquidGlassFusionDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge nearby glass edges like droplets on press or when expanding search'**
+  String get liquidGlassFusionDescription;
+
+  /// No description provided for @liquidGlassFusionPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused while reduce motion is on'**
+  String get liquidGlassFusionPaused;
 
   /// No description provided for @glassPresetClear.
   ///
@@ -1084,30 +1108,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'FPS display'**
   String get fpsDisplay;
-
-  /// No description provided for @glassFusion.
-  ///
-  /// In en, this message translates to:
-  /// **'Liquid fusion experiment'**
-  String get glassFusion;
-
-  /// No description provided for @glassFusionShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Join nearby glass edges on press'**
-  String get glassFusionShort;
-
-  /// No description provided for @glassFusionPaused.
-  ///
-  /// In en, this message translates to:
-  /// **'Paused while motion is reduced'**
-  String get glassFusionPaused;
-
-  /// No description provided for @glassFusionDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Press and hold the bottom navigation bar or a selection tool to merge nearby glass edges like droplets. Release to separate them. The effect also appears when you expand search. It pauses while motion is reduced or Ink Mode is on.'**
-  String get glassFusionDescription;
 
   /// No description provided for @hidden.
   ///

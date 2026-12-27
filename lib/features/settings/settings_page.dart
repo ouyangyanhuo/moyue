@@ -452,11 +452,11 @@ class SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _showGlassOpacitySheet(DisplayModeController display) =>
+  Future<void> _showLiquidGlassSheet(DisplayModeController display) =>
       _showSettingDetail(
-        listenable: display.glassOpacityChanges,
-        contentBuilder: (context) => _GlassOpacitySheet(
-          key: const ValueKey('glass-opacity-sheet'),
+        listenable: Listenable.merge([display, display.glassOpacityChanges]),
+        contentBuilder: (context) => _LiquidGlassSheet(
+          key: const ValueKey('liquid-glass-sheet'),
           display: display,
         ),
       );
@@ -738,35 +738,17 @@ class SettingsPageState extends State<SettingsPage> {
                 const Divider(indent: 56),
                 _SettingSummaryTile(
                   icon: Icons.opacity_rounded,
-                  title: l10n.glassOpacity,
+                  title: l10n.liquidGlass,
                   status: display.isInkMode
                       ? l10n.managedByInkMode
-                      : l10n.glassOpacityDescription,
+                      : l10n.liquidGlassDescription,
                   managed: display.isInkMode,
                   onTap: () => display.isInkMode
                       ? _showInkManagedDetail(
                           icon: Icons.opacity_rounded,
-                          title: l10n.glassOpacity,
+                          title: l10n.liquidGlass,
                         )
-                      : _showGlassOpacitySheet(display),
-                ),
-                const Divider(indent: 56),
-                _SettingSwitchTile(
-                  value: display.glassFusion,
-                  onChanged: display.setGlassFusion,
-                  icon: Icons.bubble_chart_outlined,
-                  title: l10n.glassFusion,
-                  subtitle: display.glassFusion && moyueReduceMotionOf(context)
-                      ? l10n.glassFusionPaused
-                      : l10n.glassFusionShort,
-                  onDetails: () => _showSwitchDetail(
-                    listenable: display,
-                    icon: Icons.bubble_chart_outlined,
-                    title: l10n.glassFusion,
-                    description: l10n.glassFusionDescription,
-                    value: () => display.glassFusion,
-                    onChanged: display.setGlassFusion,
-                  ),
+                      : _showLiquidGlassSheet(display),
                 ),
                 const Divider(indent: 56),
                 ValueListenableBuilder<MoyuePaperAppearance>(
@@ -1724,6 +1706,7 @@ Widget _appearanceControls(
   required ValueChanged<double> onChanged,
   required VoidCallback save,
   Key? percentageKey,
+  Widget? extra,
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
@@ -1789,14 +1772,23 @@ Widget _appearanceControls(
               onChangeEnd: (_) => save(),
             ),
           ),
+          if (extra != null) ...[
+            const SizedBox(height: 16),
+            Divider(
+              height: 1,
+              color: colors.outlineVariant.withValues(alpha: 0.35),
+            ),
+            const SizedBox(height: 14),
+            extra,
+          ],
         ],
       ),
     ),
   );
 }
 
-class _GlassOpacitySheet extends StatelessWidget {
-  const _GlassOpacitySheet({required this.display, super.key});
+class _LiquidGlassSheet extends StatelessWidget {
+  const _LiquidGlassSheet({required this.display, super.key});
 
   static const double _maxActualOpacity =
       MoyueDisplayPreferences.maxGlassOpacity;
@@ -1813,11 +1805,13 @@ class _GlassOpacitySheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final l10n = context.l10n;
     final actualOpacity = display.glassOpacity.clamp(0.0, _maxActualOpacity);
     final level = (actualOpacity / _maxActualOpacity).clamp(0.0, 1.0);
     final isDark = theme.brightness == Brightness.dark;
     final activePreset = _nearestPresetIndex(level);
+    final fusionPaused = display.glassFusion && moyueReduceMotionOf(context);
 
     final previewStyle = moyuePrismRegularStyle(
       context,
@@ -1851,7 +1845,7 @@ class _GlassOpacitySheet extends StatelessWidget {
 
     return _appearanceControls(
       context,
-      title: l10n.glassOpacity,
+      title: l10n.liquidGlass,
       value: level,
       previewKey: const ValueKey('glass-opacity-preview'),
       preview: [
@@ -1887,9 +1881,53 @@ class _GlassOpacitySheet extends StatelessWidget {
         onSelected: (index) => applyLevel(presets[index].level, persist: true),
       ),
       sliderKey: const ValueKey('glass-opacity-slider'),
-      sliderLabel: l10n.glassOpacity,
+      sliderLabel: l10n.liquidGlassTranslucency,
       onChanged: (next) => applyLevel(next, persist: false),
       save: () => unawaited(display.saveGlassOpacity()),
+      extra: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => display.setGlassFusion(!display.glassFusion),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.liquidGlassFusion,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      fusionPaused
+                          ? l10n.liquidGlassFusionPaused
+                          : l10n.liquidGlassFusionDescription,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              MoyueSwitch(
+                touchAreaKey: const ValueKey(
+                  'liquid-glass-fusion-switch-touch-area',
+                ),
+                value: display.glassFusion,
+                onChanged: display.setGlassFusion,
+                semanticLabel: l10n.liquidGlassFusion,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

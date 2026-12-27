@@ -275,10 +275,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appColors => '主题颜色';
 
   @override
-  String get glassOpacity => '玻璃透度';
+  String get liquidGlass => '液态玻璃';
 
   @override
-  String get glassOpacityDescription => '调节导航栏与按钮透度';
+  String get liquidGlassDescription => '调节玻璃透度与液态融合';
+
+  @override
+  String get liquidGlassTranslucency => '玻璃透度';
+
+  @override
+  String get liquidGlassFusion => '液态融合';
+
+  @override
+  String get liquidGlassFusionDescription => '按压相邻按钮或展开搜索时，玻璃边缘会如水滴般自然相连';
+
+  @override
+  String get liquidGlassFusionPaused => '已开启减少动态效果，当前暂停融合';
 
   @override
   String get glassPresetClear => '清透';
@@ -523,19 +535,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get fpsDisplay => '帧率显示';
-
-  @override
-  String get glassFusion => '液态融合实验';
-
-  @override
-  String get glassFusionShort => '按下时，相邻的玻璃边缘会相连';
-
-  @override
-  String get glassFusionPaused => '已减少动态效果，融合暂时停用';
-
-  @override
-  String get glassFusionDescription =>
-      '按住底部导航栏或多选工具按钮时，相邻的玻璃会像水滴一样连在一起，松手后分开。展开搜索框时也能看到这个效果。开启减少动态效果或墨模式时，融合会暂停。';
 
   @override
   String get hidden => '已隐藏';

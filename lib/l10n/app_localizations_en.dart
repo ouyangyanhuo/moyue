@@ -298,10 +298,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appColors => 'Accent color';
 
   @override
-  String get glassOpacity => 'Glass translucency';
+  String get liquidGlass => 'Liquid glass';
 
   @override
-  String get glassOpacityDescription => 'Adjust bar and button translucency';
+  String get liquidGlassDescription => 'Adjust translucency and liquid fusion';
+
+  @override
+  String get liquidGlassTranslucency => 'Translucency';
+
+  @override
+  String get liquidGlassFusion => 'Liquid fusion';
+
+  @override
+  String get liquidGlassFusionDescription =>
+      'Merge nearby glass edges like droplets on press or when expanding search';
+
+  @override
+  String get liquidGlassFusionPaused => 'Paused while reduce motion is on';
 
   @override
   String get glassPresetClear => 'Clear';
@@ -569,19 +582,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fpsDisplay => 'FPS display';
-
-  @override
-  String get glassFusion => 'Liquid fusion experiment';
-
-  @override
-  String get glassFusionShort => 'Join nearby glass edges on press';
-
-  @override
-  String get glassFusionPaused => 'Paused while motion is reduced';
-
-  @override
-  String get glassFusionDescription =>
-      'Press and hold the bottom navigation bar or a selection tool to merge nearby glass edges like droplets. Release to separate them. The effect also appears when you expand search. It pauses while motion is reduced or Ink Mode is on.';
 
   @override
   String get hidden => 'Hidden';

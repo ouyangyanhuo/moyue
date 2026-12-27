@@ -25,7 +25,9 @@ void main() {
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Accent color'), findsOneWidget);
     expect(find.text('Night mode'), findsOneWidget);
-    expect(find.text('Liquid fusion experiment'), findsOneWidget);
+    expect(find.text('Liquid glass'), findsOneWidget);
+    expect(find.text('Glass translucency'), findsNothing);
+    expect(find.text('Liquid fusion experiment'), findsNothing);
     expect(find.text('设置'), findsNothing);
     await scrollSettingsUntilVisible(tester, find.text('Font style'));
     expect(find.text('Font style'), findsOneWidget);
@@ -49,7 +51,9 @@ void main() {
     expect(find.text('设置'), findsOneWidget);
     expect(find.text('主题颜色'), findsOneWidget);
     expect(find.text('夜间模式'), findsOneWidget);
-    expect(find.text('液态融合实验'), findsOneWidget);
+    expect(find.text('液态玻璃'), findsOneWidget);
+    expect(find.text('玻璃透度'), findsNothing);
+    expect(find.text('液态融合实验'), findsNothing);
     await scrollSettingsUntilVisible(tester, find.text('字体风格'));
     expect(find.text('字体风格'), findsOneWidget);
   });

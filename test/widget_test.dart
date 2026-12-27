@@ -118,12 +118,12 @@ void main() {
       same(library),
     );
     expect(settings, isNotNull);
-    // 设置页「玻璃透度」收起为摘要入口（滑杆在弹层内），开关使用 prism.Switch。
+    // 设置页「液态玻璃」收起为摘要入口（滑杆与融合开关在弹层内），开关使用 prism.Switch。
     expect(find.byType(MoyueGlassSlider), findsNothing);
     expect(find.byType(prism.Switch), findsWidgets);
     expect(find.byType(Switch), findsNothing);
 
-    expect(find.text('Glass translucency'), findsOneWidget);
+    expect(find.text('Liquid glass'), findsOneWidget);
     final dockFinder = find.byKey(const ValueKey('moyue-glass-bottom-dock'));
     expect(dockFinder, findsOneWidget);
     final dockPane = tester.widget<prism.LiquidGlass>(
@@ -2154,7 +2154,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('设置页点击玻璃透度打开带预览与预设的弹层并同步更新 Dock 和玻璃主题', (tester) async {
+  testWidgets('设置页点击液态玻璃打开带预览、预设与融合开关的弹层并同步更新 Dock 和玻璃主题', (
+    tester,
+  ) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     await tester.pumpWidget(MoyueApp(display: display));
@@ -2164,7 +2166,7 @@ void main() {
 
     // 主页显示固定简介、不展示变化数值，点击后在弹层内调节。
     expect(find.byKey(const ValueKey('glass-opacity-slider')), findsNothing);
-    expect(find.text('Adjust bar and button translucency'), findsOneWidget);
+    expect(find.text('Adjust translucency and liquid fusion'), findsOneWidget);
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     final settingsScroll = find.descendant(
       of: find.byType(SettingsPage),
@@ -2174,7 +2176,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.opacity_rounded));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('glass-opacity-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('liquid-glass-sheet')), findsOneWidget);
     final preview = tester.widget<ClipRSuperellipse>(
       find.byKey(const ValueKey('glass-opacity-preview')),
     );
@@ -2190,6 +2192,10 @@ void main() {
     expect(find.byKey(const ValueKey('glass-preset-clear')), findsOneWidget);
     expect(find.byKey(const ValueKey('glass-preset-soft')), findsOneWidget);
     expect(find.byKey(const ValueKey('glass-preset-frosted')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('liquid-glass-fusion-switch-touch-area')),
+      findsOneWidget,
+    );
 
     // 点按「雾面」预设（UI 100%）对应实际最大透度 65%（0.65）。
     await tester.tap(find.byKey(const ValueKey('glass-preset-frosted')));
@@ -2197,7 +2203,7 @@ void main() {
     expect(display.glassOpacity, closeTo(0.65, 0.001));
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('glass-opacity-sheet')),
+        of: find.byKey(const ValueKey('liquid-glass-sheet')),
         matching: find.text('100%'),
       ),
       findsOneWidget,
@@ -2209,7 +2215,7 @@ void main() {
     expect(display.glassOpacity, closeTo(0.325, 0.001));
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('glass-opacity-sheet')),
+        of: find.byKey(const ValueKey('liquid-glass-sheet')),
         matching: find.text('50%'),
       ),
       findsOneWidget,
@@ -2257,7 +2263,7 @@ void main() {
     );
 
     Navigator.of(
-      tester.element(find.byKey(const ValueKey('glass-opacity-sheet'))),
+      tester.element(find.byKey(const ValueKey('liquid-glass-sheet'))),
     ).pop();
     await tester.pumpAndSettle();
 
