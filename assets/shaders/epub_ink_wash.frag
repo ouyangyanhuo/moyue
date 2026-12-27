@@ -59,9 +59,9 @@ void main() {
   float reveal = 1.0 - smoothstep(-feather * 0.65, feather * 0.65, signedDist);
 
   // Delicate ink-wash rim along the active spreading frontier.
-  float active = clamp(uRadius / edge, 0.0, 1.0);
+  float spreadFade = clamp(uRadius / edge, 0.0, 1.0);
   float rim = 4.0 * reveal * (1.0 - reveal);
-  float inkStrength = pow(max(rim, 0.0), 0.85) * active * mix(0.30, 0.22, uDark);
+  float inkStrength = pow(max(rim, 0.0), 0.85) * spreadFade * mix(0.30, 0.22, uDark);
 
   vec3 blended = mix(fromColor, toColor, reveal);
   vec3 color = mix(blended, uInk, inkStrength);
