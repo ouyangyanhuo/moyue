@@ -1424,7 +1424,7 @@ class _StepButton extends StatelessWidget {
     }
     final reduced = moyueReduceMotionOf(context);
     final enabled = onPressed != null;
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final ancestorHold = MoyueGlassMotionHold.of(context);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -1443,7 +1443,12 @@ class _StepButton extends StatelessWidget {
             child: prism.LiquidGlass(
               style: moyuePrismRegularStyle(context),
               borderRadius: BorderRadius.circular(17),
-              shadows: moyueGlassShadow(opacity),
+              hold: MoyueGlassMotionHold.resolveRect(
+                size: const Size(48, 34),
+                localMargin: const EdgeInsets.all(8),
+                ancestorMargin: ancestorHold,
+              ),
+              steadyFrost: true,
               child: Center(
                 child: Text(
                   label,

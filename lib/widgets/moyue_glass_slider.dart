@@ -299,15 +299,6 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
                                         .inflate(8)
                                         .shift(-offset),
                                 steadyFrost: true,
-                                shadows: [
-                                  BoxShadow(
-                                    color: colors.shadow.withValues(
-                                      alpha: 0.16 * lift,
-                                    ),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 3),
-                                  ),
-                                ],
                               ),
                             ),
                           // Changing progress repaints only this foreground, not

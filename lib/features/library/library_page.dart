@@ -4002,16 +4002,26 @@ class _DragGlassPill extends StatelessWidget {
       );
     }
 
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final ancestorHold = MoyueGlassMotionHold.of(context);
     return SizedBox(
       height: 46,
-      child: prism.LiquidGlass(
-        style: moyuePrismRegularStyle(context),
-        borderRadius: BorderRadius.circular(23),
-        shadows: moyueGlassShadow(opacity),
-        child: ClipRRect(
+      child: LayoutBuilder(
+        builder: (context, constraints) => prism.LiquidGlass(
+          style: moyuePrismRegularStyle(context),
           borderRadius: BorderRadius.circular(23),
-          child: content,
+          hold: MoyueGlassMotionHold.resolveRect(
+            size: Size(
+              constraints.hasBoundedWidth ? constraints.maxWidth : 240,
+              46,
+            ),
+            localMargin: const EdgeInsets.symmetric(vertical: 16),
+            ancestorMargin: ancestorHold,
+          ),
+          steadyFrost: true,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(23),
+            child: content,
+          ),
         ),
       ),
     );
