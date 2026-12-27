@@ -367,6 +367,31 @@ prism.LiquidGlassStyle moyuePrismLensStyle(BuildContext context) {
   return prism.LiquidGlassStyle.lens(_resolvePrismScheme(context));
 }
 
+/// Same-level refractive lens recipe for lenses sharing a [MoyueGlassStrip]
+/// group at level 0.
+///
+/// Keeps the enclosing bar's frost [blur] and [tint] constant across all
+/// [lift] values so the lens shares the same blur band and never punches an
+/// unblurred X-ray hole through the frosted toolbar down to sharp page text,
+/// while easing only the raised refraction, bevel, specular rim, and subtle
+/// brightness lift.
+prism.LiquidGlassStyle moyuePrismFrostedLensStyle(
+  BuildContext context, {
+  required double lift,
+}) {
+  final regular = moyuePrismRegularStyle(context);
+  final lens = moyuePrismLensStyle(context).scale(lift);
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  final t = lift.clamp(0.0, 1.0);
+  return lens.copyWith(
+    tint: regular.tint,
+    blur: regular.blur,
+    saturation: regular.saturation,
+    brightness: ui.lerpDouble(regular.brightness, dark ? 1.14 : 1.04, t)!,
+    dispersion: lens.dispersion * 0.35,
+  );
+}
+
 /// Tinted glass recipe for selected / active pills and buttons.
 prism.LiquidGlassStyle moyuePrismTintedStyle(
   BuildContext context,

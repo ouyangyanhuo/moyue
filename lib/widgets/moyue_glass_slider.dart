@@ -343,9 +343,14 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
                               prism.LiquidGlassGroup(
                                 shared: stripGroup,
                                 child: prism.LiquidGlass(
-                                  style: moyuePrismLensStyle(
-                                    context,
-                                  ).scale(lift),
+                                  style: stripGroup != null
+                                      ? moyuePrismFrostedLensStyle(
+                                          context,
+                                          lift: lift,
+                                        )
+                                      : moyuePrismLensStyle(
+                                          context,
+                                        ).scale(lift),
                                   hold:
                                       (Offset.zero &
                                               Size(totalWidth, controlHeight))

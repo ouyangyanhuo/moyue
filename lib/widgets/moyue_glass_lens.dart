@@ -84,6 +84,7 @@ class MoyueGlassLensTrack extends StatelessWidget {
     this.restingIndicator,
     this.shadowBlur = 14,
     this.shadowOffset = 4,
+    this.frostedBase = false,
   });
 
   final Listenable motion;
@@ -95,10 +96,11 @@ class MoyueGlassLensTrack extends StatelessWidget {
   final Widget? restingIndicator;
   final double shadowBlur;
   final double shadowOffset;
+  final bool frostedBase;
 
   @override
   Widget build(BuildContext context) {
-    final style = moyuePrismLensStyle(context);
+    final style = frostedBase ? null : moyuePrismLensStyle(context);
     final corridor = (Offset.zero & barSize).inflate(24);
     // Filter subpixel spring noise from the constraints, never the position.
     final steps = MediaQuery.devicePixelRatioOf(context) * 4;
@@ -133,7 +135,9 @@ class MoyueGlassLensTrack extends StatelessWidget {
               height: height,
               child: raised
                   ? prism.LiquidGlass(
-                      style: lift == 1 ? style : style.scale(lift),
+                      style: frostedBase
+                          ? moyuePrismFrostedLensStyle(context, lift: lift)
+                          : (lift == 1 ? style! : style!.scale(lift)),
                       hold: corridor.shift(-offset),
                       steadyFrost: true,
                       shadows: [

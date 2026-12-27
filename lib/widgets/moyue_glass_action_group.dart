@@ -381,6 +381,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     required double totalWidth,
     required double slotWidth,
     required bool reduced,
+    required bool frostedBase,
   }) {
     final horizontalGrow = widget.expandSlots ? 12.0 : 8.0;
     final verticalGrow = widget.expandSlots ? 10.0 : 6.0;
@@ -393,6 +394,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
         shadowColor: Theme.of(context).colorScheme.shadow,
         shadowBlur: 12,
         shadowOffset: 3,
+        frostedBase: frostedBase,
         frame: () {
           final lift = _lensPresence.value.clamp(0.0, 1.0);
           final growth = reduced ? 0.0 : lift;
@@ -550,6 +552,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
                     totalWidth: totalWidth,
                     slotWidth: slotWidth,
                     reduced: reduced,
+                    frostedBase: widget.connectAbove && stripGroup != null,
                   ),
                 ),
               ),
