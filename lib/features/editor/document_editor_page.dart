@@ -37,6 +37,7 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
@@ -920,9 +921,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                   DisplayPreferencesScope.isLeftHandedOf(
                                     context,
                                   );
-                              return Stack(
-                                alignment: Alignment.center,
-                                children: [
+                              return prism.LiquidGlassGroup(
+                                child: MoyueGlassStrip(
+                                  experimentOnly: true,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
                                   Align(
                                     alignment: Alignment.centerLeft,
                                     child: MoyueGlassIconButton(
@@ -1126,7 +1130,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                 ),
                               ),
                             ],
-                          );
+                          ),
+                                ),
+                              );
                             },
                           ),
                         ),

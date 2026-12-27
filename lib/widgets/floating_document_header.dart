@@ -7,6 +7,7 @@ import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/expandable_glass_search.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
@@ -394,7 +395,11 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
       ),
     );
     // An expanding search field overlaps the title and needs its own depth.
-    return showSearch ? header : prism.LiquidGlassGroup(child: header);
+    return showSearch
+        ? header
+        : prism.LiquidGlassGroup(
+            child: MoyueGlassStrip(experimentOnly: true, child: header),
+          );
   }
 }
 

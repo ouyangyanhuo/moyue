@@ -895,4 +895,79 @@ void main() {
     final panes = prism.LiquidGlassDebug.lastCapture!.panes;
     expect(panes.every((p) => p.pane.height < 300), isTrue);
   });
+
+  testWidgets('FloatingDocumentHeader 与编辑器顶栏接入 MoyueGlassStrip 按邻近距离分簇融合', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    // 1. 阅读器顶栏在长标题紧邻返回与操作按钮时，开启融合合并为 1 个玻璃面板；关闭时保持 3 个独立面板
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) =>
+              MoyuePrismHost(inkMode: false, child: child!),
+          home: Scaffold(
+            body: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: FloatingDocumentHeader(
+                  title: '这是一段足够撑满手机顶栏中间可用宽度的超长文档标题名称',
+                  onBack: () {},
+                  actionIcon: Icons.edit_outlined,
+                  actionLabel: '编辑',
+                  onAction: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(3));
+
+    display.setGlassFusion(true);
+    await tester.pumpAndSettle();
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(1));
+
+    // 2. 编辑器顶栏在左手模式下返回键与操作胶囊相邻（8dp 间距），开启融合合为同一组面板，且按钮可交互
+    display.setLeftHandedMode(true);
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) =>
+              MoyuePrismHost(inkMode: false, child: child!),
+          home: const DocumentEditorPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(DocumentEditorPage),
+        matching: find.byType(MoyueGlassSlot),
+      ),
+      findsNWidgets(2),
+    );
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(1));
+
+    display.setGlassFusion(false);
+    await tester.pumpAndSettle();
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(2));
+  });
 }
