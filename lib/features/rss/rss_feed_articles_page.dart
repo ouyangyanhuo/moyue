@@ -243,7 +243,7 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
     final inkMode =
         (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
         (theme.extension<MoyueInkTheme>()?.enabled ?? false);
-    final mediaQuery = MediaQuery.of(context);
+    final padding = MediaQuery.paddingOf(context);
     final layout = MoyueLayoutMetrics.of(context);
     final contentHorizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
       viewportWidth: layout.width,
@@ -251,8 +251,8 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
       minInset: 16.0,
     );
     final extraHorizontal = contentHorizontalInset - 16.0;
-    final topInset = mediaQuery.padding.top + (inkMode ? 60.0 : 66.0);
-    final bottomInset = mediaQuery.padding.bottom + 36.0;
+    final topInset = padding.top + (inkMode ? 60.0 : 66.0);
+    final bottomInset = padding.bottom + 36.0;
     final backTooltip = MaterialLocalizations.of(context).backButtonTooltip;
     final isSingleSource = widget.sourceId != null;
     final normalizedQuery = _query.trim().toLowerCase();

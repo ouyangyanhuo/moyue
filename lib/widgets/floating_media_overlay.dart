@@ -513,9 +513,10 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
       return const SizedBox.shrink();
     }
 
-    final media = MediaQuery.of(context);
-    final screenW = media.size.width;
-    final screenH = media.size.height;
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final screenW = size.width;
+    final screenH = size.height;
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
     final isVideo =
@@ -549,10 +550,10 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
           : expandedAudioWidth;
     }
 
-    final minTop = media.padding.top + widget.topClearance;
+    final minTop = padding.top + widget.topClearance;
     final maxTop = math.max(
       minTop,
-      screenH - media.padding.bottom - widget.bottomClearance - boxHeight,
+      screenH - padding.bottom - widget.bottomClearance - boxHeight,
     );
     final defaultTop = (maxTop - (isVideo ? 16 : 6)).clamp(minTop, maxTop);
     final clampedTop = (_restingTop ?? defaultTop).clamp(minTop, maxTop);

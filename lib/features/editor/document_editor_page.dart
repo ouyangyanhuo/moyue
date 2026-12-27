@@ -1736,10 +1736,13 @@ class _EditorCanvas extends StatelessWidget {
                       section(0, index),
                       Builder(
                         builder: (context) {
-                          final media = MediaQuery.of(context);
+                          final viewportHeight = MediaQuery.sizeOf(
+                            context,
+                          ).height;
+                          final topPadding = MediaQuery.paddingOf(context).top;
                           final minBodyHeight = math.max(
                             240.0,
-                            media.size.height - media.padding.top - 180.0,
+                            viewportHeight - topPadding - 180.0,
                           );
                           final availableTextHeight = math.max(
                             bodyLineHeight,

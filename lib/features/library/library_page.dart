@@ -619,12 +619,12 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
   }
 
   void _handleDragUpdate(DragUpdateDetails details) {
-    final media = MediaQuery.of(context);
+    final padding = MediaQuery.paddingOf(context);
+    final height = MediaQuery.sizeOf(context).height;
     _edgeAutoScroller.update(
       globalY: details.globalPosition.dy,
-      topThreshold: media.padding.top + 88,
-      bottomThreshold:
-          media.size.height - media.padding.bottom - _dragBottomInset,
+      topThreshold: padding.top + 88,
+      bottomThreshold: height - padding.bottom - _dragBottomInset,
     );
   }
 

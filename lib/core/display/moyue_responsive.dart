@@ -49,10 +49,11 @@ class MoyueLayoutMetrics {
   final DisplayFeature? verticalHinge;
 
   factory MoyueLayoutMetrics.of(BuildContext context) {
-    final media = MediaQuery.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final displayFeatures = MediaQuery.displayFeaturesOf(context);
     return MoyueLayoutMetrics(
-      size: media.size,
-      verticalHinge: _findVerticalHinge(media.size, media.displayFeatures),
+      size: size,
+      verticalHinge: _findVerticalHinge(size, displayFeatures),
     );
   }
 

@@ -8,18 +8,19 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 class InfoPageLayout {
   InfoPageLayout(BuildContext context, {bool searchable = false}) {
     final theme = Theme.of(context);
-    final media = MediaQuery.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
     inkMode =
         (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
         (theme.extension<MoyueInkTheme>()?.enabled ?? false);
-    horizontalPadding = math.max(16.0, (media.size.width - 680) / 2);
+    horizontalPadding = math.max(16.0, (size.width - 680) / 2);
     final headerHeight = switch ((searchable, inkMode)) {
       (true, true) => 62,
       (false, false) => 76,
       _ => 68,
     };
-    topInset = media.padding.top + headerHeight;
-    bottomInset = media.padding.bottom + 28;
+    topInset = padding.top + headerHeight;
+    bottomInset = padding.bottom + 28;
     dividerColor = theme.colorScheme.outlineVariant.withValues(
       alpha: inkMode ? 0.75 : 0.45,
     );

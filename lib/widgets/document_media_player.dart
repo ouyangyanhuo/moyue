@@ -211,9 +211,10 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
     if (height <= 0) return;
     final top = renderObject.localToGlobal(Offset.zero).dy;
     final bottom = top + height;
-    final media = MediaQuery.of(context);
-    final visibleTop = media.padding.top + 8;
-    final visibleBottom = media.size.height - media.padding.bottom - 8;
+    final padding = MediaQuery.paddingOf(context);
+    final viewportHeight = MediaQuery.sizeOf(context).height;
+    final visibleTop = padding.top + 8;
+    final visibleBottom = viewportHeight - padding.bottom - 8;
     final overlap =
         (math.min(bottom, visibleBottom) - math.max(top, visibleTop)).clamp(
           0.0,
