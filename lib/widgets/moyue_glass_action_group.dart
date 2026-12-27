@@ -69,7 +69,7 @@ class MoyueGlassActionGroup extends StatefulWidget {
   /// Expands slots evenly across the available width instead of using fixed
   /// [itemWidth] cells.
   final bool expandSlots;
-  /// Link the upper panel to every action, even when idle.
+  /// Bridge to the upper panel dynamically at the active lens position.
   final bool connectAbove;
 
   /// Corner radius in Liquid Glass mode. Defaults to `height / 2`.
@@ -514,13 +514,17 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
             if (inStrip)
               Positioned.fill(
                 child: ListenableBuilder(
-                  listenable: _lensPresence,
+                  listenable: widget.connectAbove ? _motion : _lensPresence,
                   builder: (_, _) => MoyueGlassSlot(
                     style: glassStyle,
                     lift: _lensPresence.value.clamp(0.0, 1.0),
                     anchors: widget.connectAbove
-                        ? (count: widget.actions.length, inset: widget.horizontalPadding)
+                        ? (
+                            count: widget.actions.length,
+                            inset: widget.horizontalPadding,
+                          )
                         : null,
+                    anchorX: widget.connectAbove ? _lensX.value : null,
                   ),
                 ),
               )

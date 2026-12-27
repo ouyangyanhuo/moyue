@@ -31,6 +31,7 @@ class MoyueGlassSlider extends StatefulWidget {
     this.trackHeight = 6.0,
     this.thumbRadius = 14.0,
     this.height,
+    this.motionNotifier,
     super.key,
   });
 
@@ -49,6 +50,7 @@ class MoyueGlassSlider extends StatefulWidget {
   final double trackHeight;
   final double thumbRadius;
   final double? height;
+  final ValueNotifier<({double lift, double? thumbCenterX})>? motionNotifier;
 
   @override
   State<MoyueGlassSlider> createState() => _MoyueGlassSliderState();
@@ -69,6 +71,8 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
 
   bool _dragging = false;
   double? _lastDragValue;
+  double _lastTotalWidth = 0;
+  double _lastThumbInset = 0;
   bool _isRtl = false;
   bool _reduceMotion = false;
 
@@ -81,15 +85,51 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
       : ((_effectiveValue - widget.min) / _span).clamp(0.0, 1.0);
 
   @override
+  void initState() {
+    super.initState();
+    _lift.addListener(_syncMotionNotifier);
+  }
+
+  @override
+  void didUpdateWidget(covariant MoyueGlassSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.motionNotifier != widget.motionNotifier) {
+      oldWidget.motionNotifier?.value = (lift: 0.0, thumbCenterX: null);
+      _syncMotionNotifier();
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _isRtl = Directionality.of(context) == TextDirection.rtl;
     _reduceMotion = moyueReduceMotionOf(context);
   }
 
+  void _syncMotionNotifier() {
+    final notifier = widget.motionNotifier;
+    if (notifier == null) return;
+    final lift = _lift.value.clamp(0.0, 1.0);
+    if (lift <= 0.01 || _lastTotalWidth <= 0) {
+      if (notifier.value.lift != 0.0 || notifier.value.thumbCenterX != null) {
+        notifier.value = (lift: 0.0, thumbCenterX: null);
+      }
+      return;
+    }
+    final trackSpan = math.max(1.0, _lastTotalWidth - _lastThumbInset * 2);
+    final visualProgress = _isRtl ? 1.0 - _normalized : _normalized;
+    final centerX = _lastThumbInset + trackSpan * visualProgress;
+    final next = (lift: lift, thumbCenterX: centerX);
+    if (notifier.value != next) {
+      notifier.value = next;
+    }
+  }
+
   @override
   void dispose() {
     _dragging = false;
+    _lift.removeListener(_syncMotionNotifier);
+    widget.motionNotifier?.value = (lift: 0.0, thumbCenterX: null);
     _lift.dispose();
     _liftController.dispose();
     super.dispose();
@@ -112,6 +152,8 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
 
   void _beginInteraction(double localDx, double width, double inset) {
     if (!mounted || !_enabled) return;
+    _lastTotalWidth = width;
+    _lastThumbInset = inset;
     final next = _snap(_normalizedFromDx(localDx, width, inset));
     if (_dragging) {
       _updateInteraction(localDx, width, inset);
@@ -124,6 +166,7 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
       _liftController.forward();
     }
     setState(() => _lastDragValue = next);
+    _syncMotionNotifier();
     widget.onChangeStart?.call(next);
     if (mounted && next != widget.value) {
       widget.onChanged?.call(next);
@@ -132,10 +175,13 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
 
   void _updateInteraction(double localDx, double width, double inset) {
     if (!mounted || !_enabled) return;
+    _lastTotalWidth = width;
+    _lastThumbInset = inset;
     final next = _snap(_normalizedFromDx(localDx, width, inset));
     if (next != _lastDragValue) {
       setState(() => _lastDragValue = next);
     }
+    _syncMotionNotifier();
     if (mounted && next != widget.value) {
       widget.onChanged?.call(next);
     }
@@ -154,6 +200,7 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
     }
     final endVal = _lastDragValue ?? widget.value;
     setState(() => _lastDragValue = null);
+    _syncMotionNotifier();
     widget.onChangeEnd?.call(endVal);
   }
 

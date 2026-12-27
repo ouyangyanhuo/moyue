@@ -131,6 +131,11 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   final _chromeBackdrop = ReaderBackdrop();
   final _positionChanges = ValueNotifier<int>(0);
   final _toolbarProgress = ValueNotifier<int>(0);
+  final _sliderBridgeMotion =
+      ValueNotifier<({double lift, double? thumbCenterX})>((
+        lift: 0.0,
+        thumbCenterX: null,
+      ));
   final _toolbarTitle = ValueNotifier<String>('');
   final _toolbarPercent = ValueNotifier<int>(-1);
   final _bookmarkUpdates = ValueNotifier<int>(0);
@@ -344,6 +349,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     _scrollController.removeListener(_onScrollChanged);
     _scrollController.dispose();
     _toolbarProgress.dispose();
+    _sliderBridgeMotion.dispose();
     _toolbarTitle.dispose();
     _toolbarPercent.dispose();
     _bookmarkUpdates.dispose();
@@ -2855,6 +2861,8 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                         inkMode: inkMode,
                         borderRadius: inkMode ? 4 : 20,
                         padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                        bridgeMotion: _sliderBridgeMotion,
+                        bridgeAnchorOffsetX: 44.0,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -3077,6 +3085,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                                             thumbColor: Colors.white,
                                             trackHeight: 6,
                                             thumbRadius: thumbRadius,
+                                            motionNotifier: _sliderBridgeMotion,
                                             onChangeStart: (v) {
                                               _onSliderChangeStart(v);
                                               _onSliderChanged(v);
@@ -3556,12 +3565,16 @@ class _EpubFloatingSurface extends StatelessWidget {
     required this.borderRadius,
     required this.padding,
     required this.child,
+    this.bridgeMotion,
+    this.bridgeAnchorOffsetX = 0.0,
   });
 
   final bool inkMode;
   final double borderRadius;
   final EdgeInsetsGeometry padding;
   final Widget child;
+  final ValueNotifier<({double lift, double? thumbCenterX})>? bridgeMotion;
+  final double bridgeAnchorOffsetX;
 
   @override
   Widget build(BuildContext context) {
@@ -3579,27 +3592,41 @@ class _EpubFloatingSurface extends StatelessWidget {
     }
     final ancestorHold = MoyueGlassMotionHold.of(context);
     final style = moyuePrismRegularStyle(context);
+    final inStrip = MoyueGlassStrip.contains(context);
+    final motion = bridgeMotion;
+    final Widget glassBackdrop;
+    if (inStrip) {
+      glassBackdrop = motion == null
+          ? MoyueGlassSlot(style: style, panelRadius: borderRadius)
+          : ValueListenableBuilder<({double lift, double? thumbCenterX})>(
+              valueListenable: motion,
+              builder: (_, value, _) => MoyueGlassSlot(
+                style: style,
+                panelRadius: borderRadius,
+                lift: value.lift,
+                anchorX: value.thumbCenterX == null
+                    ? null
+                    : bridgeAnchorOffsetX + value.thumbCenterX!,
+              ),
+            );
+    } else {
+      glassBackdrop = LayoutBuilder(
+        builder: (context, constraints) => prism.LiquidGlass(
+          style: style,
+          borderRadius: BorderRadius.circular(borderRadius),
+          hold: MoyueGlassMotionHold.resolveRect(
+            size: constraints.biggest,
+            ancestorMargin: ancestorHold,
+          ),
+          steadyFrost: true,
+          child: const SizedBox.expand(),
+        ),
+      );
+    }
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Positioned.fill(
-          child: IgnorePointer(
-            child: MoyueGlassStrip.contains(context)
-                ? MoyueGlassSlot(style: style, panelRadius: borderRadius)
-                : LayoutBuilder(
-                    builder: (context, constraints) => prism.LiquidGlass(
-                      style: style,
-                      borderRadius: BorderRadius.circular(borderRadius),
-                      hold: MoyueGlassMotionHold.resolveRect(
-                        size: constraints.biggest,
-                        ancestorMargin: ancestorHold,
-                      ),
-                      steadyFrost: true,
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-          ),
-        ),
+        Positioned.fill(child: IgnorePointer(child: glassBackdrop)),
         Padding(padding: padding, child: child),
       ],
     );
