@@ -873,8 +873,8 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
     final scrimColor = inkMode
         ? colors.surface.withValues(alpha: 0.88)
         : isDark
-        ? const Color(0xA6060605)
-        : const Color(0x781A1713);
+        ? const Color(0xB8060605)
+        : const Color(0x961A1713);
     final sideTint = inkMode
         ? colors.onSurface.withValues(alpha: 0.05)
         : isDark
@@ -1052,14 +1052,7 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _dismiss,
-          child: inkMode
-              ? ColoredBox(color: scrimColor, child: content)
-              : ClipRect(
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 2.5, sigmaY: 2.5),
-                    child: ColoredBox(color: scrimColor, child: content),
-                  ),
-                ),
+          child: ColoredBox(color: scrimColor, child: content),
         ),
       ),
     );
@@ -1100,37 +1093,28 @@ class _GuideSurfaceCard extends StatelessWidget {
       );
     }
 
-    final bg = isDark ? const Color(0xEB262421) : const Color(0xEDFBF8F2);
-    final border = isDark ? const Color(0x24FFFFFF) : const Color(0xCCFFFFFF);
+    final bg = isDark ? const Color(0xF5262421) : const Color(0xF7FBF8F2);
+    final border = isDark ? const Color(0x28FFFFFF) : const Color(0xCCFFFFFF);
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.14),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: border, width: 1),
+      child: RepaintBoundary(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: border, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.14),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
               ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(17, 16, 17, 12),
-                child: child,
-              ),
-            ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(17, 16, 17, 12),
+            child: child,
           ),
         ),
       ),
@@ -1171,30 +1155,31 @@ class _EpubDismissButton extends StatelessWidget {
 
     return GestureDetector(
       onTap: onTap,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(999),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xE0262421) : const Color(0xE8FBF8F2),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: isDark
-                    ? const Color(0x28FFFFFF)
-                    : const Color(0xC8FFFFFF),
-              ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xF2262421) : const Color(0xF5FBF8F2),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: isDark
+                ? const Color(0x28FFFFFF)
+                : const Color(0xC8FFFFFF),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.12),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
-              child: Text(
-                label,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: colors.onSurface,
-                ),
-              ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+          child: Text(
+            label,
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: colors.onSurface,
             ),
           ),
         ),
