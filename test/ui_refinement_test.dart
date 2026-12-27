@@ -250,6 +250,49 @@ void main() {
     expect(toolbar(), Offset.zero);
   });
 
+  testWidgets('HTML 阅读页轻点正文空白处可反复关闭并重新唤出顶部与底部工具栏', (tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final document = ReadingDocument(
+      id: 'immersive-html-doc',
+      title: 'HTML 沉浸阅读测试',
+      content: '<html><body><h1>标题</h1><p>第一段测试正文。</p><p>第二段测试正文。</p></body></html>',
+      kind: DocumentKind.html,
+      updatedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(home: DocumentReaderPage(document: document)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Offset header() => _chromeSlide(tester, 'reader-chrome-header');
+    Offset toolbar() => _chromeSlide(tester, 'reader-chrome-toolbar');
+
+    expect(header(), Offset.zero);
+    expect(toolbar(), Offset.zero);
+
+    // 第一次点击隐藏顶栏与底栏。
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    expect(header().dy, lessThan(0));
+    expect(toolbar().dy, greaterThan(0));
+
+    // 第二次点击（此前因空选区被误判为有选区而被永久拦截）必须能重新唤出。
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    expect(header(), Offset.zero);
+    expect(toolbar(), Offset.zero);
+
+    // 第三次点击仍可再次隐藏。
+    await tester.tapAt(const Offset(200, 320));
+    await tester.pumpAndSettle();
+    expect(header().dy, lessThan(0));
+    expect(toolbar().dy, greaterThan(0));
+  });
+
   testWidgets('多选文档使用独立浅纸面卡片样式，无边缘提示线且相邻选中项之间有明显间隔', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);

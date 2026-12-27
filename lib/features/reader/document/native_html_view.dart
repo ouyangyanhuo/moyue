@@ -301,7 +301,12 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
           return SingleChildScrollView(
             controller: _controller,
             padding: widget.padding,
-            child: SelectionArea(child: _htmlWidget(context, widget.data)),
+            child: SelectionArea(
+              onSelectionChanged: (value) => _selectionChanged(
+                value != null && value.plainText.isNotEmpty,
+              ),
+              child: _htmlWidget(context, widget.data),
+            ),
           );
         }
         final data = snapshot.data;
@@ -316,7 +321,9 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
           _restore(data);
         }
         return SelectionArea(
-          onSelectionChanged: (value) => _selectionChanged(value != null),
+          onSelectionChanged: (value) => _selectionChanged(
+            value != null && value.plainText.isNotEmpty,
+          ),
           contextMenuBuilder: (context, region) {
             TextSelectionToolbarAnchors anchors;
             try {
