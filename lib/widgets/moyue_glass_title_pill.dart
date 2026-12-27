@@ -5,6 +5,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
@@ -173,8 +174,22 @@ class _MoyueGlassTitlePillState extends State<MoyueGlassTitlePill> {
         : EdgeInsets.zero;
     final ancestorHoldMargin = MoyueGlassMotionHold.of(context);
     final style = moyuePrismPillStyle(context);
+    final inStrip = MoyueGlassStrip.contains(context);
+    final paddedTitle = Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: MoyueGlassTitlePill._glassHorizontalPadding,
+      ),
+      child: Center(child: titleChild),
+    );
 
     Widget buildPane(Size paneSize) {
+      if (inStrip) {
+        return MoyueGlassSlot(
+          style: style,
+          lift: widget.onTap != null && _pressed ? 1.0 : 0.0,
+          child: paddedTitle,
+        );
+      }
       return prism.LiquidGlass(
         style: style,
         hold: MoyueGlassMotionHold.resolveRect(
@@ -184,12 +199,7 @@ class _MoyueGlassTitlePillState extends State<MoyueGlassTitlePill> {
         ),
         steadyFrost: true,
         pressed: widget.onTap != null && _pressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: MoyueGlassTitlePill._glassHorizontalPadding,
-          ),
-          child: Center(child: titleChild),
-        ),
+        child: paddedTitle,
       );
     }
 

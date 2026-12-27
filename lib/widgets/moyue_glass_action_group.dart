@@ -6,6 +6,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_lens.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// A single action rendered inside a [MoyueGlassActionGroup] liquid capsule.
@@ -494,6 +495,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       ),
     );
 
+    final inStrip = MoyueGlassStrip.contains(context);
     return SizedBox(
       width: totalWidth,
       height: widget.height,
@@ -506,24 +508,37 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: prism.LiquidGlass(
-                  style: glassStyle,
-                  borderRadius: widget.borderRadius == null
-                      ? null
-                      : BorderRadius.circular(radius),
-                  hold: outerHold,
-                  steadyFrost: true,
+            if (inStrip)
+              Positioned.fill(
+                child: ListenableBuilder(
+                  listenable: _lensPresence,
+                  builder: (_, _) => MoyueGlassSlot(
+                    style: glassStyle,
+                    lift: _lensPresence.value.clamp(0.0, 1.0),
+                  ),
+                ),
+              )
+            else
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: prism.LiquidGlass(
+                    style: glassStyle,
+                    borderRadius: widget.borderRadius == null
+                        ? null
+                        : BorderRadius.circular(radius),
+                    hold: outerHold,
+                    steadyFrost: true,
+                  ),
                 ),
               ),
-            ),
             Positioned.fill(
               child: RepaintBoundary(
-                child: _buildLiquidLens(
-                  totalWidth: totalWidth,
-                  slotWidth: slotWidth,
-                  reduced: reduced,
+                child: prism.LiquidGlassGroup(
+                  child: _buildLiquidLens(
+                    totalWidth: totalWidth,
+                    slotWidth: slotWidth,
+                    reduced: reduced,
+                  ),
                 ),
               ),
             ),
