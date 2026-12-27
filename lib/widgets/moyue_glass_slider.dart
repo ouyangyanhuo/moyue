@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Moyue's unified Liquid Glass slider backed by `prism_ui`.
@@ -221,6 +222,7 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final stripGroup = MoyueGlassStrip.groupOf(context);
     final active = widget.activeColor ?? colors.primary;
     final inactive =
         widget.inactiveColor ?? colors.outlineVariant.withValues(alpha: 0.45);
@@ -338,14 +340,19 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
                           ),
                           if (lift > 0.01)
                             atThumb(
-                              prism.LiquidGlass(
-                                style: moyuePrismLensStyle(context).scale(lift),
-                                hold:
-                                    (Offset.zero &
-                                            Size(totalWidth, controlHeight))
-                                        .inflate(8)
-                                        .shift(-offset),
-                                steadyFrost: true,
+                              prism.LiquidGlassGroup(
+                                shared: stripGroup,
+                                child: prism.LiquidGlass(
+                                  style: moyuePrismLensStyle(
+                                    context,
+                                  ).scale(lift),
+                                  hold:
+                                      (Offset.zero &
+                                              Size(totalWidth, controlHeight))
+                                          .inflate(8)
+                                          .shift(-offset),
+                                  steadyFrost: true,
+                                ),
                               ),
                             ),
                           // Changing progress repaints only this foreground, not

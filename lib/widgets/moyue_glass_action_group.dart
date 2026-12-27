@@ -106,8 +106,6 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
   late final _lensPresence = MoyueGlassSpring(this, 0);
   late final _motion = Listenable.merge([_lensX, _lensPresence]);
   final ValueNotifier<int?> _focusedIndex = ValueNotifier<int?>(null);
-  late final _bridgeMotion = Listenable.merge([_lensPresence, _focusedIndex]);
-  double? _lastBridgeAnchorX;
 
   int? _activePointer;
   double? _pointerDownX;
@@ -189,7 +187,6 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       return;
     }
     final centerX = _slotCenterX(idx, slotWidth);
-    _lastBridgeAnchorX = centerX;
     if (_lensPresence.value < 0.08 || reduced) {
       _lensX.jumpTo(centerX);
     } else {
@@ -240,7 +237,6 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     // A quick return from outside must reverse the fade even while the lens
     // is still visible. Disabled slots never receive a release action.
     if (enabledIdx != null) {
-      _lastBridgeAnchorX = centerX;
       _setPresence(true, reduced: reduced);
       if (enabledIdx != _focusedIndex.value) HapticFeedback.selectionClick();
     }
@@ -502,7 +498,8 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
       ),
     );
 
-    final inStrip = MoyueGlassStrip.contains(context);
+    final stripGroup = MoyueGlassStrip.groupOf(context);
+    final inStrip = stripGroup != null;
     return SizedBox(
       width: totalWidth,
       height: widget.height,
@@ -518,9 +515,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
             if (inStrip)
               Positioned.fill(
                 child: ListenableBuilder(
-                  listenable: widget.connectAbove
-                      ? _bridgeMotion
-                      : _lensPresence,
+                  listenable: widget.connectAbove ? _motion : _lensPresence,
                   builder: (_, _) => MoyueGlassSlot(
                     style: glassStyle,
                     lift: _lensPresence.value.clamp(0.0, 1.0),
@@ -530,7 +525,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
                             inset: widget.horizontalPadding,
                           )
                         : null,
-                    anchorX: widget.connectAbove ? _lastBridgeAnchorX : null,
+                    anchorX: widget.connectAbove ? _lensX.value : null,
                   ),
                 ),
               )
@@ -550,6 +545,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
             Positioned.fill(
               child: RepaintBoundary(
                 child: prism.LiquidGlassGroup(
+                  shared: widget.connectAbove ? stripGroup : null,
                   child: _buildLiquidLens(
                     totalWidth: totalWidth,
                     slotWidth: slotWidth,

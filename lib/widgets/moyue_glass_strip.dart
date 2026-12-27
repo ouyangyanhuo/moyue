@@ -9,7 +9,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Paint sibling panes before ANY of their icons. A later pane otherwise
 /// captures an earlier icon (and every frame of its press animation).
-class MoyueGlassStrip extends StatelessWidget {
+class MoyueGlassStrip extends StatefulWidget {
   const MoyueGlassStrip({
     super.key,
     required this.child,
@@ -28,6 +28,14 @@ class MoyueGlassStrip extends StatelessWidget {
   static bool contains(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_StripScope>() != null;
 
+  /// Shared [prism.LiquidGlassGroup] token owned by the enclosing strip.
+  ///
+  /// Passing this to a descendant [prism.LiquidGlassGroup.shared] keeps a
+  /// sliding lens on the same capture level as the strip so continuous bridge
+  /// updates never trigger per-frame lens atlas recaptures.
+  static Object? groupOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_StripScope>()?.group;
+
   /// Local outline used by the shader for a single connected group.
   @visibleForTesting
   static Path? debugOutlineOf(BuildContext slotContext) {
@@ -36,21 +44,30 @@ class MoyueGlassStrip extends StatelessWidget {
   }
 
   @override
+  State<MoyueGlassStrip> createState() => _MoyueGlassStripState();
+}
+
+class _MoyueGlassStripState extends State<MoyueGlassStrip> {
+  final Object _group = Object();
+
+  @override
   Widget build(BuildContext context) {
     final enabled =
         DisplayPreferencesScope.maybeOf(context)?.glassFusion ?? false;
     final fuse = enabled && !moyueReduceMotionOf(context);
-    if (experimentOnly && !fuse) return child;
+    if (widget.experimentOnly && !fuse) return widget.child;
     return RepaintBoundary(
       child: _StripScope(
+        group: _group,
         child: _StripBox(
-          axis: axis,
+          axis: widget.axis,
+          group: _group,
           margin: MoyueGlassMotionHold.of(context),
           fuse: fuse,
-          progress: searchProgress,
-          expandRight: expandRight,
+          progress: widget.searchProgress,
+          expandRight: widget.expandRight,
           // Keep lens layout changes from invalidating the glass below it.
-          child: RepaintBoundary(child: child),
+          child: RepaintBoundary(child: widget.child),
         ),
       ),
     );
@@ -58,9 +75,11 @@ class MoyueGlassStrip extends StatelessWidget {
 }
 
 class _StripScope extends InheritedWidget {
-  const _StripScope({required super.child});
+  const _StripScope({required this.group, required super.child});
+  final Object group;
   @override
-  bool updateShouldNotify(_StripScope oldWidget) => false;
+  bool updateShouldNotify(_StripScope oldWidget) =>
+      !identical(group, oldWidget.group);
 }
 
 /// Only the backdrop is collected by the strip. The original widget still
@@ -153,6 +172,7 @@ class _Slot extends RenderProxyBox {
 class _StripBox extends SingleChildRenderObjectWidget {
   const _StripBox({
     required this.axis,
+    required this.group,
     required this.margin,
     required this.fuse,
     required this.progress,
@@ -160,16 +180,18 @@ class _StripBox extends SingleChildRenderObjectWidget {
     required super.child,
   });
   final Axis axis;
+  final Object group;
   final EdgeInsets? margin;
   final bool fuse;
   final Animation<double>? progress;
   final bool expandRight;
   @override
   _Strip createRenderObject(BuildContext context) =>
-      _Strip(axis, fuse, progress, expandRight, margin);
+      _Strip(axis, group, fuse, progress, expandRight, margin);
   @override
   void updateRenderObject(BuildContext context, _Strip renderObject) {
     if (renderObject.axis == axis &&
+        identical(renderObject.group, group) &&
         renderObject.margin == margin &&
         renderObject.fuse == fuse &&
         renderObject.progress == progress &&
@@ -178,6 +200,7 @@ class _StripBox extends SingleChildRenderObjectWidget {
     }
     renderObject
       ..axis = axis
+      ..group = group
       ..margin = margin
       ..fuse = fuse
       ..progress = progress
@@ -196,7 +219,15 @@ typedef _Part = ({
 });
 
 class _Strip extends RenderProxyBox {
-  _Strip(this.axis, this.fuse, this._progress, this.expandRight, this.margin);
+  _Strip(
+    this.axis,
+    this.group,
+    this.fuse,
+    this._progress,
+    this.expandRight,
+    this.margin,
+  );
+  Object group;
   EdgeInsets? margin;
 
   Rect? _hold(Rect rect) => margin?.inflateRect(rect.inflate(8));
@@ -228,7 +259,6 @@ class _Strip extends RenderProxyBox {
   bool expandRight;
   final slots = <_Slot>{};
   final _panes = <prism.LiquidGlassPane>[];
-  final _group = Object();
   final _clusterShapes = <int, prism.LiquidGlassGoo>{};
   Offset? _touch;
 
@@ -360,7 +390,7 @@ class _Strip extends RenderProxyBox {
             p.panelRadius ?? rect.shortestSide / 2,
           ),
           style: p.style,
-          group: _group,
+          group: group,
           steadyFrost: true,
           fade: t != null && partCursor == closeIndex ? closeFade : 1,
           hold: t == null || partCursor == closeIndex
@@ -462,7 +492,7 @@ class _Strip extends RenderProxyBox {
       style: progress != null && expandRight
           ? parts.last.style
           : parts.first.style,
-      group: _group,
+      group: group,
       hold: _hold(progress != null ? offset & size : bounds.shift(offset)),
       steadyFrost: true,
       glow: _glow(pressed, bounds.topLeft),

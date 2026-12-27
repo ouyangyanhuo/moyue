@@ -858,6 +858,16 @@ void main() {
           await tester.pump(const Duration(microseconds: 8333));
         }
         expect(prism.LiquidGlassDebug.atlasRecorders, captures);
+        // 连续拖动到按钮间隙中点（0.50）时，水滴桥实时跟随手指停在中点，不限于四格中心，且零重拍。
+        await gesture.moveTo(rect.centerLeft + Offset(rect.width * .50, 0));
+        await tester.pumpAndSettle();
+        expect(prism.LiquidGlassDebug.atlasRecorders, captures);
+        final midPath = MoyueGlassStrip.debugOutlineOf(tester.element(slots.first));
+        expect(midPath, isNotNull);
+        expect(midPath!.contains(Offset(rect.width * .50, gapY)), isTrue);
+        expect(midPath.contains(Offset(rect.width * .125, gapY)), isFalse);
+        expect(midPath.contains(Offset(rect.width * .875, gapY)), isFalse);
+
         await gesture.moveTo(rect.centerRight - Offset(rect.width * .125, 0));
         await tester.pumpAndSettle();
         expectSingleBridgeAt(.875);
