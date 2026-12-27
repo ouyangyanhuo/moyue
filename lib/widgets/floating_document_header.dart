@@ -10,6 +10,7 @@ import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/moyue_prism_popup_menu.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
@@ -356,16 +357,31 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
                   top: 0,
                   bottom: 0,
                   child: Center(
-                    child: MoyueGlassIconButton(
-                      key: widget.actionKey,
-                      icon: Icon(widget.actionIcon),
-                      semanticLabel: widget.actionLabel ?? '',
-                      onPressed: widget.onAction,
-                      onLongPress: widget.onActionLongPress,
-                      useOwnLayer: widget.useOwnLayer,
-                      size: FloatingDocumentHeader._buttonSize,
-                      foregroundColor: trailingColor,
-                    ),
+                    child:
+                        widget.actionKey
+                            is GlobalKey<MoyuePrismPopupSourceState>
+                        ? MoyuePrismPopupSource(
+                            key: widget.actionKey,
+                            child: MoyueGlassIconButton(
+                              icon: Icon(widget.actionIcon),
+                              semanticLabel: widget.actionLabel ?? '',
+                              onPressed: widget.onAction,
+                              onLongPress: widget.onActionLongPress,
+                              useOwnLayer: widget.useOwnLayer,
+                              size: FloatingDocumentHeader._buttonSize,
+                              foregroundColor: trailingColor,
+                            ),
+                          )
+                        : MoyueGlassIconButton(
+                            key: widget.actionKey,
+                            icon: Icon(widget.actionIcon),
+                            semanticLabel: widget.actionLabel ?? '',
+                            onPressed: widget.onAction,
+                            onLongPress: widget.onActionLongPress,
+                            useOwnLayer: widget.useOwnLayer,
+                            size: FloatingDocumentHeader._buttonSize,
+                            foregroundColor: trailingColor,
+                          ),
                   ),
                 ),
               if (showSearch)

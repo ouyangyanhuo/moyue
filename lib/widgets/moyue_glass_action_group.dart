@@ -7,6 +7,7 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_lens.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
+import 'package:moyue_application/widgets/moyue_prism_popup_menu.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// A single action rendered inside a [MoyueGlassActionGroup] liquid capsule.
@@ -334,6 +335,15 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
             child: inner,
           );
 
+    final isPopupSource = action.key is GlobalKey<MoyuePrismPopupSourceState>;
+    final slotChild = isPopupSource
+        ? MoyuePrismPopupSource(
+            key: action.key,
+            bare: true,
+            child: animatedInner,
+          )
+        : animatedInner;
+
     if (inkMode) {
       return Semantics(
         button: true,
@@ -343,7 +353,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
           message: action.semanticLabel,
           excludeFromSemantics: true,
           child: InkResponse(
-            key: action.key,
+            key: isPopupSource ? null : action.key,
             onTap: action.onPressed,
             containedInkWell: true,
             customBorder: const RoundedRectangleBorder(),
@@ -352,7 +362,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
             child: SizedBox(
               width: widget.expandSlots ? null : slotWidth,
               height: widget.height,
-              child: Center(child: animatedInner),
+              child: Center(child: slotChild),
             ),
           ),
         ),
@@ -368,10 +378,10 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
         message: action.semanticLabel,
         excludeFromSemantics: true,
         child: SizedBox(
-          key: action.key,
+          key: isPopupSource ? null : action.key,
           width: slotWidth,
           height: widget.height,
-          child: Center(child: animatedInner),
+          child: Center(child: slotChild),
         ),
       ),
     );

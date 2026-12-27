@@ -1,8 +1,12 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
+import 'dart:ui' as ui show Image;
 
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
@@ -107,12 +111,92 @@ abstract final class MoyueMenuGlyphs {
   ]);
 }
 
+/// Wraps a trigger button so [showMoyuePrismPopupMenu] can snapshot its
+/// foreground and hide it during Prism's iOS 27 elastic droplet morph/return
+/// animation — matching [prism.PopupAnchor]'s springy liquid motion without
+/// interfering with custom glass strip or sliding-lens gestures.
+class MoyuePrismPopupSource extends StatefulWidget {
+  const MoyuePrismPopupSource({
+    super.key,
+    required this.child,
+    this.bare = false,
+  });
+
+  final Widget child;
+
+  /// Set true when [child] has no standalone glass surface of its own (for
+  /// example an icon slot inside a shared [MoyueGlassActionGroup] pill).
+  final bool bare;
+
+  @override
+  State<MoyuePrismPopupSource> createState() => MoyuePrismPopupSourceState();
+}
+
+class MoyuePrismPopupSourceState extends State<MoyuePrismPopupSource> {
+  final GlobalKey _boundaryKey = GlobalKey();
+  final ValueNotifier<bool> _hidden = ValueNotifier<bool>(false);
+
+  void _setHidden(bool value) {
+    if (!mounted || _hidden.value == value) return;
+    _hidden.value = value;
+    MoyueGlassStrip.markDirty(context);
+  }
+
+  /// Captures [widget.child] without live glass panes into [snapshot] and
+  /// hides the resting control while the droplet platter owns the surface.
+  bool captureInto(ValueNotifier<ui.Image?> snapshot) {
+    if (!mounted) return false;
+    final boundary = _boundaryKey.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary ||
+        !boundary.hasSize ||
+        boundary.debugNeedsPaint) {
+      return false;
+    }
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    try {
+      snapshot.value = prism.LiquidGlass.withoutPanes(
+        () => boundary.toImageSync(pixelRatio: pixelRatio),
+      );
+      _setHidden(true);
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  void reveal() => _setHidden(false);
+
+  void releasePress() {
+    if (mounted) {
+      prism.ElasticPress.maybeOf(context)?.release();
+    }
+  }
+
+  @override
+  void dispose() {
+    _hidden.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: _hidden,
+      builder: (_, hidden, child) =>
+          Opacity(opacity: hidden ? 0 : 1, child: child),
+      child: RepaintBoundary(key: _boundaryKey, child: widget.child),
+    );
+  }
+}
+
 /// Opens a `prism_ui` anchored [prism.PopupMenu] aligned to [anchorKey].
 ///
-/// In standard mode, inherits the enclosing [MoyuePrismHost] Liquid Glass
-/// refraction, continuous superellipse rim, spring opening, and native inline
-/// submenus (`subItems`). In Ink Mode or Reduce Motion, disables glass blur and
-/// transitions instantaneously with zero duration.
+/// When [anchorKey] is a `GlobalKey<MoyuePrismPopupSourceState>`, captures the
+/// trigger foreground into `sourceImage` and hides the resting trigger so
+/// [prism.AnchoredPopupRoute] runs its full iOS 27 elastic droplet morph (open
+/// dip + spring overshoot + goo bridge + 500ms elastic droplet return), matching
+/// the audio playback speed menu. In Ink Mode or Reduce Motion, disables glass
+/// blur and transitions instantaneously with zero duration.
 Future<void> showMoyuePrismPopupMenu(
   BuildContext context, {
   required GlobalKey anchorKey,
@@ -124,6 +208,9 @@ Future<void> showMoyuePrismPopupMenu(
   final navigator = Navigator.of(context, rootNavigator: false);
   final inkMode = MoyueMotion.isInkModeOf(context);
   final reduced = inkMode || moyueReduceMotionOf(context);
+  final source = anchorKey.currentState is MoyuePrismPopupSourceState
+      ? anchorKey.currentState! as MoyuePrismPopupSourceState
+      : null;
 
   Rect? resolveAnchor() {
     final renderBox =
@@ -139,20 +226,56 @@ Future<void> showMoyuePrismPopupMenu(
     return origin & renderBox.size;
   }
 
-  return navigator.push<void>(
-    _MoyueAnchoredPopupMenuRoute(
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      anchorOf: resolveAnchor,
-      placement: placement,
-      inkMode: inkMode,
-      reduced: reduced,
-      builder: (_) => prism.PopupMenu(
-        key: menuKey,
-        maxVisibleItems: maxVisibleItems,
-        items: items,
-      ),
+  final ValueNotifier<ui.Image?>? snapshot = (!reduced && source != null)
+      ? ValueNotifier<ui.Image?>(null)
+      : null;
+  var capturedNow = false;
+  if (snapshot != null && source != null) {
+    source.releasePress();
+    capturedNow = source.captureInto(snapshot);
+  }
+
+  final route = _MoyueAnchoredPopupMenuRoute(
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    anchorOf: resolveAnchor,
+    placement: placement,
+    inkMode: inkMode,
+    reduced: reduced,
+    sourceColor: Colors.transparent,
+    sourceImage: snapshot,
+    bareSource: source?.widget.bare ?? false,
+    builder: (_) => prism.PopupMenu(
+      key: menuKey,
+      maxVisibleItems: maxVisibleItems,
+      items: items,
     ),
   );
+
+  final future = navigator.push<void>(route);
+
+  if (snapshot != null && source != null) {
+    if (!capturedNow) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive && snapshot.value == null) {
+          source.captureInto(snapshot);
+        }
+      });
+    }
+    route.animation?.addStatusListener((status) {
+      if (status.isDismissed) {
+        source.reveal();
+      }
+    });
+    unawaited(
+      route.completed.whenComplete(() {
+        source.reveal();
+        snapshot.value?.dispose();
+        snapshot.dispose();
+      }),
+    );
+  }
+
+  return future;
 }
 
 class _MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
@@ -163,6 +286,9 @@ class _MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
     required super.placement,
     required this.inkMode,
     required this.reduced,
+    super.sourceColor = Colors.transparent,
+    super.sourceImage,
+    super.bareSource = false,
   });
 
   final bool inkMode;

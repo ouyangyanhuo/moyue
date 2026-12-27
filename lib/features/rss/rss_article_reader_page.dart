@@ -105,7 +105,8 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   late final MoyueStorageService _storage;
 
   final ScrollController _scrollController = ScrollController();
-  final GlobalKey _moreButtonKey = GlobalKey();
+  final GlobalKey<MoyuePrismPopupSourceState> _moreButtonKey =
+      GlobalKey<MoyuePrismPopupSourceState>();
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final ValueNotifier<bool> _chromeVisible = ValueNotifier<bool>(true);
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
@@ -1455,12 +1456,14 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                       key: const ValueKey('rss-ink-reader-header'),
                       title: headerTitle,
                       onBack: () => Navigator.of(context).maybePop(),
-                      trailing: IconButton(
+                      trailing: MoyuePrismPopupSource(
                         key: _moreButtonKey,
-                        icon: const Icon(Icons.more_horiz_rounded, size: 22),
-                        tooltip: context.l10n.rssReaderTitle,
-                        color: Theme.of(context).colorScheme.onSurface,
-                        onPressed: _showReaderMenu,
+                        child: IconButton(
+                          icon: const Icon(Icons.more_horiz_rounded, size: 22),
+                          tooltip: context.l10n.rssReaderTitle,
+                          color: Theme.of(context).colorScheme.onSurface,
+                          onPressed: _showReaderMenu,
+                        ),
                       ),
                     );
                   },

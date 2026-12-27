@@ -194,7 +194,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   bool _applyingEncodingReload = false;
   final GlobalKey _topActionsGuideKey = GlobalKey();
   final GlobalKey _formatBarGuideKey = GlobalKey();
-  final GlobalKey _moreButtonKey = GlobalKey();
+  final GlobalKey<MoyuePrismPopupSourceState> _moreButtonKey =
+      GlobalKey<MoyuePrismPopupSourceState>();
   bool _showEditorGuide = false;
   bool _showGuideFormatDock = false;
   bool _editorGuideChecked = false;

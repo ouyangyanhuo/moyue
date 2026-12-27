@@ -28,6 +28,11 @@ class MoyueGlassStrip extends StatefulWidget {
   static bool contains(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_StripScope>() != null;
 
+  /// Requests the enclosing strip to repaint (for example when a slot toggles
+  /// visibility while handing off to an anchored liquid glass popup droplet).
+  static void markDirty(BuildContext context) =>
+      context.findAncestorRenderObjectOfType<_Strip>()?.markNeedsPaint();
+
   /// Shared [prism.LiquidGlassGroup] token owned by the enclosing strip.
   ///
   /// Passing this to a descendant [prism.LiquidGlassGroup.shared] keeps a
@@ -297,12 +302,24 @@ class _Strip extends RenderProxyBox {
     super.dispose();
   }
 
+  bool _isSlotHidden(_Slot slot) {
+    RenderObject? node = slot.parent;
+    while (node != null && !identical(node, this)) {
+      if (node is RenderOpacity && node.opacity == 0) return true;
+      node = node.parent;
+    }
+    return false;
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final parts =
         <_Part>[
           for (final slot in slots)
-            if (slot.attached && slot.hasSize && !slot.size.isEmpty)
+            if (slot.attached &&
+                slot.hasSize &&
+                !slot.size.isEmpty &&
+                !_isSlotHidden(slot))
               (
                 slot: slot,
                 rect: MatrixUtils.transformRect(
