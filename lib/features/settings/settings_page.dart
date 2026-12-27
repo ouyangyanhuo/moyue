@@ -10,6 +10,7 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_glass_slider.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/moyue_switch.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
@@ -1859,17 +1860,10 @@ class _LiquidGlassSheet extends StatelessWidget {
         ),
         if (isDark) ColoredBox(color: Colors.black.withValues(alpha: 0.36)),
         Center(
-          child: IgnorePointer(
-            child: SizedBox(
-              key: const ValueKey('glass-opacity-preview-glass'),
-              width: 176,
-              height: 60,
-              child: prism.LiquidGlass(
-                style: previewStyle,
-                borderRadius: BorderRadius.circular(28),
-                shadows: moyueGlassShadow(actualOpacity),
-              ),
-            ),
+          child: _LiquidGlassPreviewCluster(
+            previewStyle: previewStyle,
+            fusionEnabled: display.glassFusion,
+            reduced: moyueReduceMotionOf(context),
           ),
         ),
       ],
@@ -1927,6 +1921,122 @@ class _LiquidGlassSheet extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _LiquidGlassPreviewCluster extends StatefulWidget {
+  const _LiquidGlassPreviewCluster({
+    required this.previewStyle,
+    required this.fusionEnabled,
+    required this.reduced,
+  });
+
+  final prism.LiquidGlassStyle previewStyle;
+  final bool fusionEnabled;
+  final bool reduced;
+
+  @override
+  State<_LiquidGlassPreviewCluster> createState() =>
+      _LiquidGlassPreviewClusterState();
+}
+
+class _LiquidGlassPreviewClusterState extends State<_LiquidGlassPreviewCluster>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _demoPulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 340),
+    reverseDuration: const Duration(milliseconds: 420),
+  );
+
+  @override
+  void didUpdateWidget(covariant _LiquidGlassPreviewCluster oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reduced || !widget.fusionEnabled) {
+      if (_demoPulse.value != 0 || _demoPulse.isAnimating) {
+        _demoPulse.stop();
+        _demoPulse.value = 0;
+      }
+      return;
+    }
+    if (!oldWidget.fusionEnabled && widget.fusionEnabled) {
+      unawaited(
+        _demoPulse.forward(from: 0).then<void>((_) {
+          if (mounted && widget.fusionEnabled && !widget.reduced) {
+            unawaited(_demoPulse.reverse());
+          }
+        }),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _demoPulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = moyueGlassForeground(
+      context,
+      isDark ? Brightness.dark : Brightness.light,
+    );
+    final mutedFg = fg.withValues(alpha: 0.56);
+
+    return MoyueGlassStrip(
+      child: AnimatedBuilder(
+        animation: _demoPulse,
+        builder: (context, _) {
+          final demoLift = widget.fusionEnabled && !widget.reduced
+              ? Curves.easeInOutCubic.transform(_demoPulse.value)
+              : 0.0;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              prism.ElasticPress(
+                enabled: !widget.reduced,
+                maxGrowth: 8,
+                child: SizedBox(
+                  key: const ValueKey('glass-opacity-preview-glass'),
+                  width: 138,
+                  height: 52,
+                  child: MoyueGlassSlot(
+                    style: widget.previewStyle,
+                    lift: demoLift,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        Icon(Icons.menu_book_rounded, size: 19, color: fg),
+                        Icon(Icons.rss_feed_rounded, size: 19, color: mutedFg),
+                        Icon(Icons.tune_rounded, size: 19, color: mutedFg),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              prism.ElasticPress(
+                enabled: !widget.reduced,
+                maxGrowth: 8,
+                child: SizedBox(
+                  key: const ValueKey('liquid-glass-preview-orb'),
+                  width: 52,
+                  height: 52,
+                  child: MoyueGlassSlot(
+                    style: widget.previewStyle,
+                    lift: demoLift,
+                    child: Center(
+                      child: Icon(Icons.add_rounded, size: 22, color: fg),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -29,6 +29,8 @@ void main() {
     await tester.tap(find.text('液态玻璃'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('liquid-glass-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('glass-opacity-preview-glass')), findsOneWidget);
+    expect(find.byKey(const ValueKey('liquid-glass-preview-orb')), findsOneWidget);
     expect(find.text('液态融合'), findsOneWidget);
 
     await tester.tap(
