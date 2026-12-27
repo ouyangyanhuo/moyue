@@ -789,7 +789,7 @@ void main() {
     for (final kind in [DocumentKind.epub, DocumentKind.txt]) {
       final epub = kind == DocumentKind.epub;
       final name = epub
-          ? 'EPUB 四处水滴连接始终保留，关闭融合后恢复原布局'
+          ? 'EPUB 底部静止分离，按压工具栏或拖动进度条时仅在焦点处单滴跟手桥接'
           : 'TXT 开关液态融合都保留单排工具栏';
       testWidgets(name, (tester) async {
         final display = MoyueDisplayPreferences()..setGlassFusion(true);
@@ -833,18 +833,25 @@ void main() {
         final upper = tester.getRect(slots.first);
         expect(rect.top - upper.bottom, closeTo(10, 0.1));
         final gapY = (upper.bottom + rect.top) / 2 - upper.top;
-        void expectAllConnected() {
-          final path = MoyueGlassStrip.debugOutlineOf(tester.element(slots.first))!;
+
+        // 静止态不生成融合轮廓，避免无操作时扭曲两块玻璃的折射与边沿高光。
+        expect(MoyueGlassStrip.debugOutlineOf(tester.element(slots.first)), isNull);
+
+        void expectSingleBridgeAt(double activeFraction) {
+          final path = MoyueGlassStrip.debugOutlineOf(tester.element(slots.first));
+          expect(path, isNotNull);
           for (final fraction in [.125, .375, .625, .875]) {
-            expect(path.contains(Offset(rect.width * fraction, gapY)), isTrue);
+            expect(
+              path!.contains(Offset(rect.width * fraction, gapY)),
+              fraction == activeFraction,
+            );
           }
-          expect(path.contains(Offset(rect.width * .5, gapY)), isFalse);
         }
-        expectAllConnected();
+
         final gesture = await tester.startGesture(rect.centerLeft + Offset(rect.width * .125, 0));
         await tester.pumpAndSettle();
         expect(tester.widget<MoyueGlassSlot>(slots.last).lift, closeTo(1, 0.01));
-        expectAllConnected();
+        expectSingleBridgeAt(.125);
         final captures = prism.LiquidGlassDebug.atlasRecorders;
         for (var i = 1; i <= 12; i++) {
           await gesture.moveBy(const Offset(1, 0));
@@ -853,11 +860,36 @@ void main() {
         expect(prism.LiquidGlassDebug.atlasRecorders, captures);
         await gesture.moveTo(rect.centerRight - Offset(rect.width * .125, 0));
         await tester.pumpAndSettle();
-        expectAllConnected();
+        expectSingleBridgeAt(.875);
         await gesture.cancel();
         await tester.pumpAndSettle();
         expect(tester.widget<MoyueGlassSlot>(slots.last).lift, 0);
-        expectAllConnected();
+        expect(MoyueGlassStrip.debugOutlineOf(tester.element(slots.first)), isNull);
+
+        // 拖动上方进度滑块时，也在滑块正下方形成单滴反向桥接，松手后恢复分离。
+        final slider = find.byKey(const ValueKey('book-progress-slider'));
+        final sliderRect = tester.getRect(slider);
+        final sliderTargetX = sliderRect.left + sliderRect.width * 0.35;
+        final sliderGesture = await tester.startGesture(
+          Offset(sliderTargetX, sliderRect.center.dy),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<MoyueGlassSlot>(slots.first).lift, closeTo(1, 0.01));
+        final sliderPath = MoyueGlassStrip.debugOutlineOf(tester.element(slots.first));
+        expect(sliderPath, isNotNull);
+        expect(
+          sliderPath!.contains(Offset(sliderTargetX - upper.left, gapY)),
+          isTrue,
+        );
+        expect(
+          sliderPath.contains(Offset(rect.width * .875, gapY)),
+          isFalse,
+        );
+        await sliderGesture.up();
+        await tester.pumpAndSettle();
+        expect(tester.widget<MoyueGlassSlot>(slots.first).lift, 0);
+        expect(MoyueGlassStrip.debugOutlineOf(tester.element(slots.first)), isNull);
+
         expect(tester.getRect(bar), rect);
         display.setGlassFusion(false);
         await tester.pumpAndSettle();
