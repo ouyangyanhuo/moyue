@@ -1094,8 +1094,20 @@ abstract class AppLocalizations {
   /// No description provided for @glassFusionShort.
   ///
   /// In en, this message translates to:
-  /// **'Join nearby glass controls on press for this session'**
+  /// **'Join nearby glass edges on press'**
   String get glassFusionShort;
+
+  /// No description provided for @glassFusionPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused while motion is reduced'**
+  String get glassFusionPaused;
+
+  /// No description provided for @glassFusionDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Press and hold the bottom navigation bar or a selection tool to merge nearby glass edges like droplets. Release to separate them. The effect also appears when you expand search. It pauses while motion is reduced or Ink Mode is on.'**
+  String get glassFusionDescription;
 
   /// No description provided for @hidden.
   ///

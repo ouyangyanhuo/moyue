@@ -15,7 +15,6 @@ import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sam
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
-import 'package:moyue_application/services/debug_service.dart';
 import 'package:moyue_application/widgets/expandable_glass_search.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
@@ -30,8 +29,12 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
-  Future<void> pumpGlass(WidgetTester tester, Widget child) async {
-    final display = MoyueDisplayPreferences();
+  Future<MoyueDisplayPreferences> pumpGlass(
+    WidgetTester tester,
+    Widget child, {
+    bool fusion = false,
+  }) async {
+    final display = MoyueDisplayPreferences()..setGlassFusion(fusion);
     addTearDown(display.dispose);
     await tester.pumpWidget(
       DisplayPreferencesScope(
@@ -50,13 +53,12 @@ void main() {
       prism.LiquidGlassScope.qualityOf(host),
       prism.LiquidGlassQuality.ultra,
     );
+    return display;
   }
 
   testWidgets('多选玻璃共用同一层，切换融合保留四个触控目标', (tester) async {
-    final debug = DebugService.instance;
-    addTearDown(() => debug.glassFusion = false);
     final taps = <int>[];
-    await pumpGlass(
+    final display = await pumpGlass(
       tester,
       MoyueGlassStrip(
         child: Row(
@@ -75,7 +77,7 @@ void main() {
       ),
     );
     for (final fusion in [false, true, false]) {
-      debug.glassFusion = fusion;
+      display.setGlassFusion(fusion);
       await tester.pumpAndSettle();
       final panes = prism.LiquidGlassDebug.lastCapture!.panes;
       expect(panes, hasLength(fusion ? 1 : 4));
@@ -101,8 +103,6 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
-    final debug = DebugService.instance;
-    addTearDown(() => debug.glassFusion = false);
     await tester.pumpWidget(
       MoyueApp(display: display, initialLibrary: const MoyueLibrarySnapshot()),
     );
@@ -115,7 +115,7 @@ void main() {
       matching: find.byType(MoyueGlassSlot),
     );
     expect(slots, findsNothing);
-    debug.glassFusion = true;
+    display.setGlassFusion(true);
     await tester.pumpAndSettle();
     expect(slots, findsNWidgets(2));
     final start = tester.getCenter(icon(Icons.menu_book_rounded));
@@ -134,25 +134,30 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(icon(Icons.tune_rounded), findsOneWidget);
-    debug.glassFusion = false;
+    display.setReduceMotion(true);
+    await tester.pumpAndSettle();
+    expect(slots, findsNothing);
+    expect(display.glassFusion, isTrue);
+    display.setReduceMotion(false);
+    await tester.pumpAndSettle();
+    expect(slots, findsNWidgets(2));
+    display.setGlassFusion(false);
     await tester.pumpAndSettle();
     expect(slots, findsNothing);
     expect(icon(Icons.tune_rounded), findsOneWidget);
   });
 
   testWidgets('搜索展开复用采样，融合开关不打断输入或左右布局', (tester) async {
-    final debug = DebugService.instance;
-    addTearDown(() => debug.glassFusion = false);
     for (final left in [false, true]) {
-      debug.glassFusion = left;
       var query = '';
-      await pumpGlass(
+      final display = await pumpGlass(
         tester,
         ExpandableGlassSearch(
           expandRight: left,
           hintText: 'Search',
           onChanged: (text) => query = text,
         ),
+        fusion: left,
       );
       await tester.tap(find.byKey(const ValueKey('round-search-button')));
       var shots = 0;
@@ -165,7 +170,7 @@ void main() {
       }
       expect(shots, lessThanOrEqualTo(5));
       await tester.enterText(find.byType(TextField), 'reader');
-      debug.glassFusion = !left;
+      display.setGlassFusion(!left);
       await tester.pumpAndSettle();
       expect(
         prism.LiquidGlassDebug.lastCapture!.panes,

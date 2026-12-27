@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/services/debug_service.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Paint sibling panes before ANY of their icons. A later pane otherwise
@@ -28,27 +27,20 @@ class MoyueGlassStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final debug = DebugService.instance;
-    final reduced = moyueReduceMotionOf(context);
-    return ListenableBuilder(
-      listenable: debug,
-      child: child,
-      builder: (context, content) {
-        final fuse = debug.glassFusion && !reduced;
-        if (experimentOnly && !fuse) return content!;
-        return RepaintBoundary(
-          child: _StripScope(
-            child: _StripBox(
-              fuse: fuse,
-              progress: searchProgress,
-              expandRight: expandRight,
-              // Lens constraints change while dragging. Keep that layout
-              // repaint from invalidating the glass it refracts.
-              child: RepaintBoundary(child: content!),
-            ),
-          ),
-        );
-      },
+    final enabled =
+        DisplayPreferencesScope.maybeOf(context)?.glassFusion ?? false;
+    final fuse = enabled && !moyueReduceMotionOf(context);
+    if (experimentOnly && !fuse) return child;
+    return RepaintBoundary(
+      child: _StripScope(
+        child: _StripBox(
+          fuse: fuse,
+          progress: searchProgress,
+          expandRight: expandRight,
+          // Keep lens layout changes from invalidating the glass below it.
+          child: RepaintBoundary(child: child),
+        ),
+      ),
     );
   }
 }

@@ -19,17 +19,7 @@ class DebugService extends ChangeNotifier {
 
   bool _enabled = false;
   bool _fpsBadgeVisible = false;
-  bool _glassFusion = false;
   Future<void>? _pending;
-
-  /// Session-only, like the FPS overlay. Never changes the quality preset.
-  bool get glassFusion => _glassFusion;
-
-  set glassFusion(bool value) {
-    if (_glassFusion == value) return;
-    _glassFusion = value;
-    notifyListeners();
-  }
 
   /// 调试模式当前是否启用。
   bool get enabled => _enabled;
@@ -62,7 +52,6 @@ class DebugService extends ChangeNotifier {
     // 退出调试模式时一并收起帧率徽标。
     if (!enabled) {
       _fpsBadgeVisible = false;
-      _glassFusion = false;
     }
     notifyListeners();
   }

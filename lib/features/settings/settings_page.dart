@@ -751,6 +751,24 @@ class SettingsPageState extends State<SettingsPage> {
                       : _showGlassOpacitySheet(display),
                 ),
                 const Divider(indent: 56),
+                _SettingSwitchTile(
+                  value: display.glassFusion,
+                  onChanged: display.setGlassFusion,
+                  icon: Icons.bubble_chart_outlined,
+                  title: l10n.glassFusion,
+                  subtitle: display.glassFusion && moyueReduceMotionOf(context)
+                      ? l10n.glassFusionPaused
+                      : l10n.glassFusionShort,
+                  onDetails: () => _showSwitchDetail(
+                    listenable: display,
+                    icon: Icons.bubble_chart_outlined,
+                    title: l10n.glassFusion,
+                    description: l10n.glassFusionDescription,
+                    value: () => display.glassFusion,
+                    onChanged: display.setGlassFusion,
+                  ),
+                ),
+                const Divider(indent: 56),
                 ValueListenableBuilder<MoyuePaperAppearance>(
                   valueListenable: display.paperAppearanceChanges,
                   builder: (context, appearance, _) => _SettingSummaryTile(
@@ -1009,13 +1027,6 @@ class SettingsPageState extends State<SettingsPage> {
                     icon: Icons.speed_rounded,
                     title: l10n.fpsDisplay,
                     subtitle: l10n.fpsDisplayShort,
-                  ),
-                  _SettingSwitchTile(
-                    value: debug.glassFusion,
-                    onChanged: (value) => debug.glassFusion = value,
-                    icon: Icons.water_drop_outlined,
-                    title: l10n.glassFusion,
-                    subtitle: l10n.glassFusionShort,
                   ),
                 ],
               ),

@@ -574,8 +574,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get glassFusion => 'Liquid fusion experiment';
 
   @override
-  String get glassFusionShort =>
-      'Join nearby glass controls on press for this session';
+  String get glassFusionShort => 'Join nearby glass edges on press';
+
+  @override
+  String get glassFusionPaused => 'Paused while motion is reduced';
+
+  @override
+  String get glassFusionDescription =>
+      'Press and hold the bottom navigation bar or a selection tool to merge nearby glass edges like droplets. Release to separate them. The effect also appears when you expand search. It pauses while motion is reduced or Ink Mode is on.';
 
   @override
   String get hidden => 'Hidden';

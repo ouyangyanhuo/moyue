@@ -72,6 +72,7 @@ abstract interface class DisplayModeController implements Listenable {
   ReadingDisplayMode get mode;
   bool get isInkMode;
   bool get reduceMotion;
+  bool get glassFusion;
 
   /// 生效值：墨模式强制减少动态效果，接管用户偏好。
   bool get effectiveReduceMotion;
@@ -109,6 +110,7 @@ abstract interface class DisplayModeController implements Listenable {
   /// 由新的引擎在启动时通过 [load] 应用，避免运行时热切换。
   Future<void> saveModePreference(ReadingDisplayMode mode);
   void setReduceMotion(bool value);
+  void setGlassFusion(bool value);
   void setLeftHandedMode(bool value);
   void setHtmlWebViewEnabled(bool value);
   void setSaveRssImagesLocally(bool value);
@@ -136,6 +138,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   ReadingDisplayMode _mode = ReadingDisplayMode.paper;
   bool _reduceMotion = false;
+  bool _glassFusion = false;
   final _leftHandedMode = ValueNotifier<bool>(false);
   bool _htmlWebViewEnabled = false;
   bool _saveRssImagesLocally = true;
@@ -169,6 +172,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const _imageCompressionPresetKey = 'storage.image_compression';
   static const _displayModeKey = 'display.reading_mode';
   static const _reduceMotionKey = 'display.reduce_motion';
+  static const _glassFusionKey = 'display.glass_fusion';
   static const _leftHandedModeKey = 'interaction.left_handed_mode';
   static const _appFontScaleKey = 'display.app_font_scale';
   static const _glassOpacityKey = 'display.glass_opacity';
@@ -189,6 +193,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _imageCompressionPresetKey,
     _displayModeKey,
     _reduceMotionKey,
+    _glassFusionKey,
     _leftHandedModeKey,
     _appFontScaleKey,
     _glassOpacityKey,
@@ -211,6 +216,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
   bool get isInkMode => _mode == ReadingDisplayMode.ink;
   @override
   bool get reduceMotion => _reduceMotion;
+  @override
+  bool get glassFusion => _glassFusion;
   @override
   bool get effectiveReduceMotion => _reduceMotion || isInkMode;
   @override
@@ -309,6 +316,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
         MoyueImageCompressionPreset.balanced,
       );
       final reduceMotionValue = read<bool>(_reduceMotionKey) ?? false;
+      final glassFusionValue = read<bool>(_glassFusionKey) ?? false;
       final leftHandedModeValue = read<bool>(_leftHandedModeKey) ?? false;
       final fontValue = read<num>(_appFontScaleKey)?.toDouble() ?? 1.0;
       final storedOpacity = read<num>(_glassOpacityKey)?.toDouble() ?? 0.0;
@@ -385,6 +393,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
           _saveRssImagesLocally != saveRssImagesValue ||
           _imageCompressionPreset != imageCompressionValue ||
           _reduceMotion != reduceMotionValue ||
+          _glassFusion != glassFusionValue ||
           _leftHandedMode.value != leftHandedModeValue ||
           _appFontScale != nextFont ||
           _themePreference != themeValue ||
@@ -403,6 +412,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _imageCompressionPreset = imageCompressionValue;
       ImageCompressionService.instance.updatePreset(imageCompressionValue);
       _reduceMotion = reduceMotionValue;
+      _glassFusion = glassFusionValue;
       _appFontScale = nextFont;
       _themePreference = themeValue;
       _localePreference = localeValue;
@@ -461,6 +471,14 @@ class MoyueDisplayPreferences extends ChangeNotifier
     _reduceMotion = value;
     notifyListeners();
     unawaited(_saveBool(_reduceMotionKey, value));
+  }
+
+  @override
+  void setGlassFusion(bool value) {
+    if (_glassFusion == value) return;
+    _glassFusion = value;
+    notifyListeners();
+    unawaited(_saveBool(_glassFusionKey, value));
   }
 
   @override
