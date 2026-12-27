@@ -31,11 +31,12 @@ import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
-import 'package:moyue_application/widgets/moyue_action_menu.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/moyue_prism_popup_menu.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 Route<void> rssArticleReaderRoute(
   BuildContext context,
@@ -57,19 +58,6 @@ Route<void> rssArticleReaderRoute(
     titleHeroTag: titleHeroTag,
   ),
 );
-
-enum _RssReaderMenuAction {
-  toggleTextOnly,
-  increaseFont,
-  decreaseFont,
-  resetFont,
-  saveToLibrary,
-  openInLibrary,
-  updateLibraryCopy,
-  deepExtract,
-  refreshExtract,
-  openInBrowser,
-}
 
 enum _ExtractionStage { idle, httpExtracting, webViewExtracting }
 
@@ -117,6 +105,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   late final MoyueStorageService _storage;
 
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _moreButtonKey = GlobalKey();
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final ValueNotifier<bool> _chromeVisible = ValueNotifier<bool>(true);
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
@@ -838,96 +827,116 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   Future<void> _showReaderMenu() async {
     final l10n = context.l10n;
     final hasLink = (_readerArticle.link ?? widget.article.link) != null;
-    final action = await showMoyueActionMenu<_RssReaderMenuAction>(
-      context: context,
-      title: l10n.rssReaderTitle,
-      enableDrag: true,
-      actions: [
-        MoyueMenuAction(
-          value: _RssReaderMenuAction.toggleTextOnly,
-          label: _textOnly
-              ? l10n.rssSwitchToWithImages
-              : l10n.rssSwitchToTextOnly,
-          icon: _textOnly
-              ? Icons.image_outlined
-              : Icons.notes_rounded,
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+    await showMoyuePrismPopupMenu(
+      context,
+      anchorKey: _moreButtonKey,
+      menuKey: const ValueKey('rss-more-menu'),
+      placement: leftHanded
+          ? prism.PopupPlacement.overAnchorStart
+          : prism.PopupPlacement.overAnchorEnd,
+      items: [
+        prism.PopupMenuItem(
+          label: l10n.rssFontSize,
+          glyph: MoyueMenuGlyphs.textSize,
+          detail: '${(_textScale * 100).round()}%',
+          subItems: [
+            prism.PopupMenuItem(
+              label: l10n.rssIncreaseFontSize,
+              onPressed: () {
+                if (!mounted) return;
+                setState(
+                  () => _textScale = (_textScale + 0.1).clamp(0.85, 1.45),
+                );
+              },
+            ),
+            prism.PopupMenuItem(
+              label: l10n.rssDecreaseFontSize,
+              onPressed: () {
+                if (!mounted) return;
+                setState(
+                  () => _textScale = (_textScale - 0.1).clamp(0.85, 1.45),
+                );
+              },
+            ),
+            if ((_textScale - 1.0).abs() > 0.01)
+              prism.PopupMenuItem(
+                label: l10n.rssResetFontSize,
+                onPressed: () {
+                  if (!mounted) return;
+                  setState(() => _textScale = 1.0);
+                },
+              ),
+          ],
         ),
-        if (_savedLibraryDocument != null) ...[
-          MoyueMenuAction(
-            value: _RssReaderMenuAction.openInLibrary,
-            label: l10n.rssOpenInLibrary,
-            icon: Icons.menu_book_outlined,
+        if (hasLink)
+          prism.PopupMenuItem(
+            label: l10n.rssExtractMenu,
+            glyph: MoyueMenuGlyphs.extract,
+            subItems: [
+              prism.PopupMenuItem(
+                label: l10n.rssRefreshExtractAction,
+                onPressed: () {
+                  if (!mounted) return;
+                  unawaited(
+                    _loadArticle(forceRefresh: true, preferDeepExtract: false),
+                  );
+                },
+              ),
+              if (_canRunWebViewExtract)
+                prism.PopupMenuItem(
+                  label: l10n.rssDeepExtractAction,
+                  onPressed: () {
+                    if (!mounted) return;
+                    unawaited(
+                      _loadArticle(forceRefresh: true, preferDeepExtract: true),
+                    );
+                  },
+                ),
+            ],
           ),
-          MoyueMenuAction(
-            value: _RssReaderMenuAction.updateLibraryCopy,
+        if (_savedLibraryDocument != null) ...[
+          prism.PopupMenuItem(
+            label: l10n.rssOpenInLibrary,
+            glyph: MoyueMenuGlyphs.bookmark,
+            onPressed: () {
+              if (mounted) unawaited(_openInLibrary());
+            },
+          ),
+          prism.PopupMenuItem(
             label: l10n.rssUpdateLibraryCopy,
-            icon: Icons.sync_rounded,
+            glyph: MoyueMenuGlyphs.extract,
+            onPressed: () {
+              if (mounted) unawaited(_saveToLibrary(updateExisting: true));
+            },
           ),
         ] else
-          MoyueMenuAction(
-            value: _RssReaderMenuAction.saveToLibrary,
+          prism.PopupMenuItem(
             label: l10n.rssSaveToLibrary,
-            icon: Icons.bookmark_add_outlined,
-          ),
-        MoyueMenuAction(
-          value: _RssReaderMenuAction.increaseFont,
-          label: l10n.rssIncreaseFontSize,
-          icon: Icons.text_increase_rounded,
-        ),
-        MoyueMenuAction(
-          value: _RssReaderMenuAction.decreaseFont,
-          label: l10n.rssDecreaseFontSize,
-          icon: Icons.text_decrease_rounded,
-        ),
-        if ((_textScale - 1.0).abs() > 0.01)
-          MoyueMenuAction(
-            value: _RssReaderMenuAction.resetFont,
-            label: l10n.rssResetFontSize,
-            icon: Icons.restart_alt_rounded,
+            glyph: MoyueMenuGlyphs.bookmark,
+            onPressed: () {
+              if (mounted) unawaited(_saveToLibrary());
+            },
           ),
         if (hasLink)
-          MoyueMenuAction(
-            value: _RssReaderMenuAction.refreshExtract,
-            label: l10n.rssRefreshExtractAction,
-            icon: Icons.refresh_rounded,
-          ),
-        if (hasLink && _canRunWebViewExtract)
-          MoyueMenuAction(
-            value: _RssReaderMenuAction.deepExtract,
-            label: l10n.rssDeepExtractAction,
-            icon: Icons.auto_fix_high_outlined,
-          ),
-        if (hasLink)
-          MoyueMenuAction(
-            value: _RssReaderMenuAction.openInBrowser,
+          prism.PopupMenuItem(
             label: l10n.rssOpenInBrowser,
-            icon: Icons.open_in_browser_rounded,
+            glyph: MoyueMenuGlyphs.openExternal,
+            onPressed: () {
+              if (mounted) unawaited(_openInBrowser());
+            },
           ),
+        prism.PopupMenuItem(
+          label: l10n.rssSwitchToTextOnly,
+          glyph: _textOnly ? Glyphs.eye : Glyphs.eyeOff,
+          checked: _textOnly,
+          section: const prism.PopupMenuSection(),
+          onPressed: () {
+            if (mounted) unawaited(_toggleTextOnly());
+          },
+        ),
       ],
     );
-    if (!mounted || action == null) return;
-    switch (action) {
-      case _RssReaderMenuAction.toggleTextOnly:
-        await _toggleTextOnly();
-      case _RssReaderMenuAction.increaseFont:
-        setState(() => _textScale = (_textScale + 0.1).clamp(0.85, 1.45));
-      case _RssReaderMenuAction.decreaseFont:
-        setState(() => _textScale = (_textScale - 0.1).clamp(0.85, 1.45));
-      case _RssReaderMenuAction.resetFont:
-        setState(() => _textScale = 1.0);
-      case _RssReaderMenuAction.saveToLibrary:
-        await _saveToLibrary();
-      case _RssReaderMenuAction.openInLibrary:
-        await _openInLibrary();
-      case _RssReaderMenuAction.updateLibraryCopy:
-        await _saveToLibrary(updateExisting: true);
-      case _RssReaderMenuAction.refreshExtract:
-        unawaited(_loadArticle(forceRefresh: true, preferDeepExtract: false));
-      case _RssReaderMenuAction.deepExtract:
-        unawaited(_loadArticle(forceRefresh: true, preferDeepExtract: true));
-      case _RssReaderMenuAction.openInBrowser:
-        await _openInBrowser();
-    }
   }
 
   void _stepInkPage(int direction) {
@@ -1447,6 +1456,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                       title: headerTitle,
                       onBack: () => Navigator.of(context).maybePop(),
                       trailing: IconButton(
+                        key: _moreButtonKey,
                         icon: const Icon(Icons.more_horiz_rounded, size: 22),
                         tooltip: context.l10n.rssReaderTitle,
                         color: Theme.of(context).colorScheme.onSurface,
@@ -1489,6 +1499,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                             onBack: () => Navigator.of(context).maybePop(),
                             actionIcon: Icons.more_horiz_rounded,
                             actionLabel: l10n.rssReaderTitle,
+                            actionKey: _moreButtonKey,
                             onAction: _showReaderMenu,
                             foregroundColor: titleColor,
                             leadingForegroundColor: moyueGlassForeground(
