@@ -5,7 +5,6 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
-import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/document_media_player.dart';
@@ -198,37 +197,36 @@ void main() {
       );
       expect(fullscreenBtn, findsOneWidget);
       final pair = find.byKey(const ValueKey('video-speed-volume'));
-      final slots = find.descendant(
-        of: pair,
-        matching: find.byType(MoyueGlassSlot),
-      );
-      Future<void> pressPairButton(Finder button) async {
-        final speed = tester.getRect(slots.first);
-        final volume = tester.getRect(slots.last);
-        final middle = Offset(
-          (speed.right + volume.left) / 2 - speed.left,
-          speed.height / 2,
+
+      void expectHorizontalTimeRow() {
+        final elapsed = tester.getRect(
+          find.byKey(const ValueKey('moyue-video-elapsed-time')),
         );
-        bool joined() =>
-            MoyueGlassStrip.debugOutlineOf(
-              tester.element(slots.first),
-            )?.contains(middle) ??
-            false;
-        expect(joined(), isFalse);
-        final touch = await tester.startGesture(tester.getCenter(button));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 180));
-        expect(joined(), isTrue);
-        await touch.up();
-        await tester.pumpAndSettle();
-        expect(joined(), isFalse);
+        final scrubber = tester.getRect(
+          find.byKey(const ValueKey('moyue-video-scrubber')),
+        );
+        final total = tester.getRect(
+          find.byKey(const ValueKey('moyue-video-total-time')),
+        );
+        expect(elapsed.right, lessThanOrEqualTo(scrubber.left));
+        expect(total.left, greaterThanOrEqualTo(scrubber.right));
+        expect((elapsed.center.dy - scrubber.center.dy).abs(), lessThan(4));
+        expect((total.center.dy - scrubber.center.dy).abs(), lessThan(4));
       }
 
-      expect(slots, findsNothing);
+      // Live video controls must use compositor BackdropFilter (not prism
+      // LiquidGlass layer replay) so live TextureLayer frames show through.
+      expect(
+        find.descendant(
+          of: find.byType(Video),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsWidgets,
+      );
+      expectHorizontalTimeRow();
       display.setGlassFusion(true);
       await tester.pump();
-      expect(slots, findsNWidgets(2));
-      await pressPairButton(find.byIcon(Icons.volume_up_rounded));
+      await tester.tap(find.byIcon(Icons.volume_up_rounded));
       await tester.pump();
       expect(calls.last.method, 'volume');
       expect(calls.last.arguments['value'], 0);
@@ -245,10 +243,8 @@ void main() {
       );
       expect(find.byIcon(Icons.replay_10_rounded), findsOneWidget);
       expect(find.byIcon(Icons.forward_10_rounded), findsOneWidget);
-      expect(slots, findsNWidgets(2));
-      await pressPairButton(
-        find.descendant(of: pair, matching: find.text('1.5×')),
-      );
+      expectHorizontalTimeRow();
+      await tester.tap(find.descendant(of: pair, matching: find.text('1.5×')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(

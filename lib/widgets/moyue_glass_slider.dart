@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,6 +34,7 @@ class MoyueGlassSlider extends StatefulWidget {
     this.thumbRadius = 14.0,
     this.height,
     this.motionNotifier,
+    this.overPlatformTexture = false,
     super.key,
   });
 
@@ -52,6 +54,12 @@ class MoyueGlassSlider extends StatefulWidget {
   final double thumbRadius;
   final double? height;
   final ValueNotifier<({double lift, double? thumbCenterX})>? motionNotifier;
+
+  /// When true, renders the lifted thumb droplet with a compositor-level
+  /// [BackdropFilter] instead of [prism.LiquidGlass] so live platform
+  /// [TextureLayer] surfaces (such as playing video) remain visible through
+  /// the glass instead of being covered by an opaque black layer-replay capture.
+  final bool overPlatformTexture;
 
   @override
   State<MoyueGlassSlider> createState() => _MoyueGlassSliderState();
@@ -340,25 +348,33 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
                           ),
                           if (lift > 0.01)
                             atThumb(
-                              prism.LiquidGlassGroup(
-                                shared: stripGroup,
-                                child: prism.LiquidGlass(
-                                  style: stripGroup != null
-                                      ? moyuePrismFrostedLensStyle(
-                                          context,
-                                          lift: lift,
-                                        )
-                                      : moyuePrismLensStyle(
-                                          context,
-                                        ).scale(lift),
-                                  hold:
-                                      (Offset.zero &
-                                              Size(totalWidth, controlHeight))
-                                          .inflate(8)
-                                          .shift(-offset),
-                                  steadyFrost: true,
-                                ),
-                              ),
+                              widget.overPlatformTexture
+                                  ? _buildTextureBackdropDroplet(
+                                      context,
+                                      lift: lift,
+                                    )
+                                  : prism.LiquidGlassGroup(
+                                      shared: stripGroup,
+                                      child: prism.LiquidGlass(
+                                        style: stripGroup != null
+                                            ? moyuePrismFrostedLensStyle(
+                                                context,
+                                                lift: lift,
+                                              )
+                                            : moyuePrismLensStyle(
+                                                context,
+                                              ).scale(lift),
+                                        hold:
+                                            (Offset.zero &
+                                                    Size(
+                                                      totalWidth,
+                                                      controlHeight,
+                                                    ))
+                                                .inflate(8)
+                                                .shift(-offset),
+                                        steadyFrost: true,
+                                      ),
+                                    ),
                             ),
                           // Changing progress repaints only this foreground, not
                           // the captured strip or the layout of the active rail.
@@ -410,6 +426,42 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
                   ),
                 );
               },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  Widget _buildTextureBackdropDroplet(
+    BuildContext context, {
+    required double lift,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sigma = 10.0 * lift;
+    return ClipOval(
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: isDark
+                  ? [
+                      Colors.white.withValues(alpha: 0.28 * lift),
+                      Colors.white.withValues(alpha: 0.08 * lift),
+                    ]
+                  : [
+                      Colors.white.withValues(alpha: 0.56 * lift),
+                      Colors.white.withValues(alpha: 0.22 * lift),
+                    ],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(
+                alpha: (isDark ? 0.45 : 0.85) * lift,
+              ),
+              width: 1.2,
             ),
           ),
         ),
