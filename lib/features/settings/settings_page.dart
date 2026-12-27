@@ -1010,6 +1010,13 @@ class SettingsPageState extends State<SettingsPage> {
                     title: l10n.fpsDisplay,
                     subtitle: l10n.fpsDisplayShort,
                   ),
+                  _SettingSwitchTile(
+                    value: debug.glassFusion,
+                    onChanged: (value) => debug.glassFusion = value,
+                    icon: Icons.water_drop_outlined,
+                    title: l10n.glassFusion,
+                    subtitle: l10n.glassFusionShort,
+                  ),
                 ],
               ),
             ),

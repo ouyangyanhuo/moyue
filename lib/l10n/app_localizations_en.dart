@@ -571,6 +571,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fpsDisplay => 'FPS display';
 
   @override
+  String get glassFusion => 'Liquid fusion experiment';
+
+  @override
+  String get glassFusionShort =>
+      'Join nearby glass controls on press for this session';
+
+  @override
   String get hidden => 'Hidden';
 
   @override

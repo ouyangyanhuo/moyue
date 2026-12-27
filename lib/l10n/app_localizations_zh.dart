@@ -525,6 +525,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fpsDisplay => '帧率显示';
 
   @override
+  String get glassFusion => '液态融合实验';
+
+  @override
+  String get glassFusionShort => '按压时让相邻玻璃连成一体，仅本次运行有效';
+
+  @override
   String get hidden => '已隐藏';
 
   @override

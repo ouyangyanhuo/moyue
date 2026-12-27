@@ -15,7 +15,12 @@ import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sam
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/debug_service.dart';
+import 'package:moyue_application/widgets/expandable_glass_search.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
+import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
+import 'package:moyue_application/widgets/moyue_glass_slider.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
@@ -25,6 +30,223 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
+  Future<void> pumpGlass(WidgetTester tester, Widget child) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (_, child) => MoyuePrismHost(inkMode: false, child: child!),
+          home: Scaffold(body: Center(child: child)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final host = tester.element(find.byType(prism.LiquidGlassHost));
+    expect(
+      prism.LiquidGlassScope.qualityOf(host),
+      prism.LiquidGlassQuality.ultra,
+    );
+  }
+
+  testWidgets('多选玻璃共用同一层，切换融合保留四个触控目标', (tester) async {
+    final debug = DebugService.instance;
+    addTearDown(() => debug.glassFusion = false);
+    final taps = <int>[];
+    await pumpGlass(
+      tester,
+      MoyueGlassStrip(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 4; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              MoyueGlassIconButton(
+                icon: const Icon(Icons.share),
+                semanticLabel: 'item$i',
+                onPressed: () => taps.add(i),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+    for (final fusion in [false, true, false]) {
+      debug.glassFusion = fusion;
+      await tester.pumpAndSettle();
+      final panes = prism.LiquidGlassDebug.lastCapture!.panes;
+      expect(panes, hasLength(fusion ? 1 : 4));
+      expect(panes.every((p) => p.level == 0), isTrue);
+      final target = find.byType(MoyueGlassIconButton).at(1);
+      final gesture = await tester.startGesture(tester.getCenter(target));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 140));
+      expect(
+        prism.LiquidGlassDebug.lastCapture!.panes,
+        hasLength(fusion ? 1 : 4),
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+    expect(taps, [1, 1, 1]);
+  });
+
+  testWidgets('Dock 融合在同一层绘制，拖动透镜仍独立且不重拍', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2608);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final debug = DebugService.instance;
+    addTearDown(() => debug.glassFusion = false);
+    await tester.pumpWidget(
+      MoyueApp(display: display, initialLibrary: const MoyueLibrarySnapshot()),
+    );
+    await tester.pumpAndSettle();
+    final dock = find.byKey(const ValueKey('moyue-glass-bottom-dock'));
+    Finder icon(IconData data) =>
+        find.descendant(of: dock, matching: find.byIcon(data));
+    final slots = find.descendant(
+      of: dock,
+      matching: find.byType(MoyueGlassSlot),
+    );
+    expect(slots, findsNothing);
+    debug.glassFusion = true;
+    await tester.pumpAndSettle();
+    expect(slots, findsNWidgets(2));
+    final start = tester.getCenter(icon(Icons.menu_book_rounded));
+    final end = tester.getCenter(icon(Icons.tune_outlined));
+    final gesture = await tester.startGesture(start);
+    await tester.pumpAndSettle();
+    final panes = prism.LiquidGlassDebug.lastCapture!.panes;
+    expect(panes.where((p) => p.pane.width >= 360), hasLength(1));
+    expect(panes.where((p) => p.level == 1), hasLength(1));
+    final shots = prism.LiquidGlassDebug.atlasRecorders;
+    for (var i = 1; i <= 24; i++) {
+      await gesture.moveTo(Offset.lerp(start, end, i / 24)!);
+      await tester.pump(const Duration(microseconds: 8333));
+    }
+    expect(prism.LiquidGlassDebug.atlasRecorders, shots);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(icon(Icons.tune_rounded), findsOneWidget);
+    debug.glassFusion = false;
+    await tester.pumpAndSettle();
+    expect(slots, findsNothing);
+    expect(icon(Icons.tune_rounded), findsOneWidget);
+  });
+
+  testWidgets('搜索展开复用采样，融合开关不打断输入或左右布局', (tester) async {
+    final debug = DebugService.instance;
+    addTearDown(() => debug.glassFusion = false);
+    for (final left in [false, true]) {
+      debug.glassFusion = left;
+      var query = '';
+      await pumpGlass(
+        tester,
+        ExpandableGlassSearch(
+          expandRight: left,
+          hintText: 'Search',
+          onChanged: (text) => query = text,
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('round-search-button')));
+      var shots = 0;
+      for (var i = 0; i < 50; i++) {
+        final before = prism.LiquidGlassDebug.captures;
+        await tester.pump(const Duration(microseconds: 8333));
+        if (prism.LiquidGlassDebug.captures != before) {
+          shots += prism.LiquidGlassDebug.lastCapture!.snapshots;
+        }
+      }
+      expect(shots, lessThanOrEqualTo(5));
+      await tester.enterText(find.byType(TextField), 'reader');
+      debug.glassFusion = !left;
+      await tester.pumpAndSettle();
+      expect(
+        prism.LiquidGlassDebug.lastCapture!.panes,
+        hasLength(left ? 2 : 1),
+      );
+      expect(find.text('reader'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
+        isTrue,
+      );
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(query, isEmpty);
+      expect(find.byType(TextField), findsNothing);
+    }
+  });
+
+  testWidgets('滑杆连续拖动更新数值，抬起后仅提交一次，不重拍轨道', (tester) async {
+    final changes = <double>[];
+    final ends = <double>[];
+    await pumpGlass(
+      tester,
+      SizedBox(
+        width: 320,
+        child: MoyueGlassSlider(
+          value: 0.05,
+          onChanged: changes.add,
+          onChangeEnd: ends.add,
+        ),
+      ),
+    );
+    final start = tester.getRect(find.byType(MoyueGlassSlider)).centerLeft;
+    final drag = await tester.startGesture(start + const Offset(22, 0));
+    await drag.moveBy(const Offset(30, 0));
+    await tester.pumpAndSettle();
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, hasLength(1));
+    final before = prism.LiquidGlassDebug.atlasRecorders;
+    for (var i = 0; i < 48; i++) {
+      await drag.moveTo(start + Offset(55 + i * 5, 0));
+      await tester.pump(const Duration(microseconds: 8333));
+    }
+    expect(prism.LiquidGlassDebug.atlasRecorders, before);
+    expect(changes.last, greaterThan(0.9));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(ends, [changes.last]);
+  });
+
+  testWidgets('阅读浮层回到原位后释放移动期间的额外采样高度', (tester) async {
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    await pumpGlass(
+      tester,
+      ValueListenableBuilder<bool>(
+        valueListenable: visible,
+        child: MoyueGlassIconButton(
+          icon: const Icon(Icons.edit),
+          semanticLabel: 'edit',
+          onPressed: () {},
+        ),
+        builder: (_, show, child) => MoyueFloatingGlassMotion(
+          visible: show,
+          hiddenOffset: const Offset(0, -1.5),
+          duration: const Duration(milliseconds: 300),
+          child: child!,
+        ),
+      ),
+    );
+    final initial = prism.LiquidGlassDebug.lastCapture!.panes.single.slot;
+    visible.value = false;
+    await tester.pumpAndSettle();
+    expect(prism.LiquidGlassDebug.lastCapture!.panes, isEmpty);
+    visible.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    final moving = prism.LiquidGlassDebug.lastCapture!.panes.single.slot;
+    expect(moving.height, closeTo(initial.height + 66, 1));
+    await tester.pumpAndSettle();
+    expect(prism.LiquidGlassDebug.lastCapture!.panes.single.slot, initial);
+  });
+
   testWidgets('背景取色仅更新浮动控件，不重建 Markdown 正文', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -218,7 +440,10 @@ void main() {
     await tester.pump();
 
     expect(find.byType(SingleChildScrollView), findsOneWidget);
-    expect(find.byKey(const ValueKey('scrolling-title-edge-fade')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('scrolling-title-edge-fade')),
+      findsOneWidget,
+    );
 
     await mouse.moveTo(const Offset(300, 300));
     await tester.pump();
@@ -277,9 +502,7 @@ void main() {
               semanticLabel: '删除',
             ),
             child: const CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(child: SizedBox(height: 1200)),
-              ],
+              slivers: [SliverToBoxAdapter(child: SizedBox(height: 1200))],
             ),
           ),
         ),
@@ -328,9 +551,7 @@ void main() {
     await tester.pumpWidget(
       DisplayPreferencesScope(
         controller: display,
-        child: MaterialApp(
-          home: RssArticleReaderPage(article: article),
-        ),
+        child: MaterialApp(home: RssArticleReaderPage(article: article)),
       ),
     );
     await tester.pumpAndSettle();
@@ -349,7 +570,10 @@ void main() {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
       await tester.pumpWidget(
-        MoyueApp(display: display, initialLibrary: const MoyueLibrarySnapshot()),
+        MoyueApp(
+          display: display,
+          initialLibrary: const MoyueLibrarySnapshot(),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -430,7 +654,8 @@ void main() {
           DisplayPreferencesScope(
             controller: display,
             child: MaterialApp(
-              builder: (_, child) => MoyuePrismHost(inkMode: false, child: child!),
+              builder: (_, child) =>
+                  MoyuePrismHost(inkMode: false, child: child!),
               home: Scaffold(
                 body: Center(
                   child: SizedBox(
@@ -511,10 +736,7 @@ void main() {
 
     // 1. 首页 Dock 横向滑动：首帧捕获后，持续横向拖动期间 0 次 contrast 烘焙、0 次重拍
     await tester.pumpWidget(
-      MoyueApp(
-        display: display,
-        initialLibrary: const MoyueLibrarySnapshot(),
-      ),
+      MoyueApp(display: display, initialLibrary: const MoyueLibrarySnapshot()),
     );
     await tester.pumpAndSettle();
 
@@ -547,7 +769,9 @@ void main() {
     // 2. 编辑器键盘平滑弹起（Android 原生逐帧进度事件）：
     // 开启垂直走廊 hold 后，中间连续帧 0 次 contrast 烘焙且 0 次重拍图集。
     const systemChannel = MethodChannel('com.moyue.application/system');
-    const eventsChannel = MethodChannel('com.moyue.application/editor_keyboard');
+    const eventsChannel = MethodChannel(
+      'com.moyue.application/editor_keyboard',
+    );
     const codec = StandardMethodCodec();
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

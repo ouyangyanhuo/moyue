@@ -5,13 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/widgets/expandable_glass_search.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// 首页（阅读/订阅/设置）通用骨架。
 ///
 /// 标题/副标题属于滚动内容（由 [FloatingPageTitle] 作为首个 sliver 提供，
-/// 随页面滚动自然收起）；添加/搜索按钮固定在右上角浮层，保持 premium
-/// 独立渲染，不与任何玻璃容器嵌套。
+/// 随页面滚动自然收起），相邻操作按钮共享背景采样。
 class FloatingPageShell extends StatefulWidget {
   const FloatingPageShell({
     required this.child,
@@ -65,9 +65,11 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
   }
 
   void _handleSearchProgress(double progress) {
+    // The title has completely faded by 35%. Leave its layer alone afterward.
+    progress = math.min(0.35, progress);
     if ((progress - _searchProgress.value).abs() > 0.005 ||
         progress == 0 ||
-        progress == 1) {
+        progress == 0.35) {
       _searchProgress.value = progress;
     }
   }
@@ -129,7 +131,9 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
             alignment: leftHanded
                 ? Alignment.centerLeft
                 : Alignment.centerRight,
-            child: actionsChild,
+            child: !inkMode && !hasSearch && widget.trailingActionCount > 1
+                ? MoyueGlassStrip(child: actionsChild)
+                : actionsChild,
           ),
         ),
       ),
@@ -137,7 +141,7 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
 
     final Widget content = Stack(
       children: [
-        Positioned.fill(child: widget.child),
+        Positioned.fill(child: RepaintBoundary(child: widget.child)),
         if (hasActions) actionsOverlay,
       ],
     );

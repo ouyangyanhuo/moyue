@@ -1085,6 +1085,18 @@ abstract class AppLocalizations {
   /// **'FPS display'**
   String get fpsDisplay;
 
+  /// No description provided for @glassFusion.
+  ///
+  /// In en, this message translates to:
+  /// **'Liquid fusion experiment'**
+  String get glassFusion;
+
+  /// No description provided for @glassFusionShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Join nearby glass controls on press for this session'**
+  String get glassFusionShort;
+
   /// No description provided for @hidden.
   ///
   /// In en, this message translates to:

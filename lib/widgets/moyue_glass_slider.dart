@@ -74,7 +74,8 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
 
   bool get _enabled => widget.onChanged != null;
   double get _span => widget.max - widget.min;
-  double get _effectiveValue => _dragging ? (_lastDragValue ?? widget.value) : widget.value;
+  double get _effectiveValue =>
+      _dragging ? (_lastDragValue ?? widget.value) : widget.value;
   double get _normalized => _span <= 0
       ? 0.0
       : ((_effectiveValue - widget.min) / _span).clamp(0.0, 1.0);
@@ -200,162 +201,202 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
       onDecrease: _enabled ? () => _stepBy(-1) : null,
       child: MouseRegion(
         cursor: _enabled ? SystemMouseCursors.click : MouseCursor.defer,
-        child: SizedBox(
-          height: controlHeight,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final totalWidth = constraints.maxWidth.isFinite
-                  ? constraints.maxWidth
-                  : 200.0;
-              final trackSpan = math.max(1.0, totalWidth - thumbInset * 2);
-              final progress = _normalized;
-              final visualProgress = rtl ? 1.0 - progress : progress;
-              final thumbCenterX = thumbInset + trackSpan * visualProgress;
-              final centerY = controlHeight / 2;
+        child: RepaintBoundary(
+          child: SizedBox(
+            height: controlHeight,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final totalWidth = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : 200.0;
+                final trackSpan = math.max(1.0, totalWidth - thumbInset * 2);
+                final progress = _normalized;
+                final visualProgress = rtl ? 1.0 - progress : progress;
+                final thumbCenterX = thumbInset + trackSpan * visualProgress;
+                final centerY = controlHeight / 2;
 
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                dragStartBehavior: DragStartBehavior.down,
-                onHorizontalDragDown: _enabled
-                    ? (d) => _beginInteraction(
-                        d.localPosition.dx,
-                        totalWidth,
-                        thumbInset,
-                      )
-                    : null,
-                onHorizontalDragStart: _enabled
-                    ? (d) => _beginInteraction(
-                        d.localPosition.dx,
-                        totalWidth,
-                        thumbInset,
-                      )
-                    : null,
-                onHorizontalDragUpdate: _enabled
-                    ? (d) => _updateInteraction(
-                        d.localPosition.dx,
-                        totalWidth,
-                        thumbInset,
-                      )
-                    : null,
-                onHorizontalDragEnd: _enabled ? (_) => _endInteraction() : null,
-                onHorizontalDragCancel: _enabled ? _endInteraction : null,
-                onTapUp: _enabled ? (_) => _endInteraction() : null,
-                child: AnimatedBuilder(
-                  animation: _lift,
-                  builder: (context, _) {
-                    final lift = inkMode ? 0.0 : _lift.value.clamp(0.0, 1.0);
-                    final trackH = widget.trackHeight + (inkMode ? 0.0 : 1.5 * lift);
-                    final thumbW = restDiameter + (inkMode ? 0.0 : 10.0 * lift);
-                    final thumbH = restDiameter + (inkMode ? 0.0 : 4.0 * lift);
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onHorizontalDragDown: _enabled
+                      ? (d) => _beginInteraction(
+                          d.localPosition.dx,
+                          totalWidth,
+                          thumbInset,
+                        )
+                      : null,
+                  onHorizontalDragStart: _enabled
+                      ? (d) => _beginInteraction(
+                          d.localPosition.dx,
+                          totalWidth,
+                          thumbInset,
+                        )
+                      : null,
+                  onHorizontalDragUpdate: _enabled
+                      ? (d) => _updateInteraction(
+                          d.localPosition.dx,
+                          totalWidth,
+                          thumbInset,
+                        )
+                      : null,
+                  onHorizontalDragEnd: _enabled
+                      ? (_) => _endInteraction()
+                      : null,
+                  onHorizontalDragCancel: _enabled ? _endInteraction : null,
+                  onTapUp: _enabled ? (_) => _endInteraction() : null,
+                  child: AnimatedBuilder(
+                    animation: _lift,
+                    builder: (context, _) {
+                      final lift = inkMode ? 0.0 : _lift.value.clamp(0.0, 1.0);
+                      final trackH =
+                          widget.trackHeight + (inkMode ? 0.0 : 1.5 * lift);
+                      final thumbW =
+                          restDiameter + (inkMode ? 0.0 : 10.0 * lift);
+                      final thumbH =
+                          restDiameter + (inkMode ? 0.0 : 4.0 * lift);
 
-                    final Widget thumbWidget;
-                    if (inkMode) {
-                      thumbWidget = DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: colors.surface,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: colors.onSurface,
-                            width: 1.8,
-                          ),
+                      final offset = Offset(
+                        thumbCenterX - thumbW / 2,
+                        centerY - thumbH / 2,
+                      );
+                      Widget atThumb(Widget child) => Positioned(
+                        left: 0,
+                        top: 0,
+                        width: thumbW,
+                        height: thumbH,
+                        child: Transform.translate(
+                          offset: offset,
+                          child: child,
                         ),
                       );
-                    } else {
                       final solidAlpha = (1.0 - lift * 0.92).clamp(0.0, 1.0);
-                      final solidFill = DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: widget.thumbColor.withValues(alpha: solidAlpha),
-                          shape: const StadiumBorder(),
-                          shadows: lift < 0.5
-                              ? [
+                      return Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          // Only the fixed rail belongs to the captured backdrop.
+                          Positioned(
+                            left: thumbInset,
+                            right: thumbInset,
+                            top: centerY - trackH / 2,
+                            height: trackH,
+                            child: RepaintBoundary(
+                              child: DecoratedBox(
+                                decoration: ShapeDecoration(
+                                  color: inactive,
+                                  shape: const StadiumBorder(),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (lift > 0.01)
+                            atThumb(
+                              prism.LiquidGlass(
+                                style: moyuePrismLensStyle(context).scale(lift),
+                                hold:
+                                    (Offset.zero &
+                                            Size(totalWidth, controlHeight))
+                                        .inflate(8)
+                                        .shift(-offset),
+                                steadyFrost: true,
+                                shadows: [
                                   BoxShadow(
                                     color: colors.shadow.withValues(
-                                      alpha: 0.16 * (1.0 - lift),
+                                      alpha: 0.16 * lift,
                                     ),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 3),
                                   ),
-                                ]
-                              : const [],
-                        ),
-                      );
-                      final thumbLeft = thumbCenterX - thumbW / 2;
-                      final thumbTop = centerY - thumbH / 2;
-                      // Pre-capture the full slider corridor on drag start so
-                      // dragging the refractive droplet across the track hits
-                      // the LiquidGlassHost atlas cache with zero toImageSync.
-                      final corridorHold = Rect.fromLTRB(
-                        -thumbLeft - 20,
-                        -thumbTop - 20,
-                        totalWidth - thumbLeft + 20,
-                        controlHeight - thumbTop + 20,
-                      );
-                      thumbWidget = lift > 0.01
-                          ? prism.LiquidGlass(
-                              style: moyuePrismLensStyle(context).scale(lift),
-                              hold: corridorHold,
-                              steadyFrost: true,
-                              shadows: [
-                                BoxShadow(
-                                  color: colors.shadow.withValues(
-                                    alpha: 0.16 * lift,
-                                  ),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ],
-                              child: solidFill,
-                            )
-                          : solidFill;
-                    }
-
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        // Inactive track
-                        Positioned(
-                          left: thumbInset,
-                          right: thumbInset,
-                          top: centerY - trackH / 2,
-                          height: trackH,
-                          child: DecoratedBox(
-                            decoration: ShapeDecoration(
-                              color: inactive,
-                              shape: const StadiumBorder(),
+                                ],
+                              ),
+                            ),
+                          // Changing progress repaints only this foreground, not
+                          // the captured strip or the layout of the active rail.
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: _ProgressPaint(
+                                start: rtl
+                                    ? totalWidth - thumbInset
+                                    : thumbInset,
+                                end: thumbCenterX,
+                                thickness: trackH,
+                                color: active,
+                              ),
                             ),
                           ),
-                        ),
-                        // Active track
-                        Positioned(
-                          left: rtl ? thumbCenterX : thumbInset,
-                          right: rtl ? thumbInset : (totalWidth - thumbCenterX),
-                          top: centerY - trackH / 2,
-                          height: trackH,
-                          child: DecoratedBox(
-                            decoration: ShapeDecoration(
-                              color: active,
-                              shape: const StadiumBorder(),
+                          atThumb(
+                            DecoratedBox(
+                              decoration: inkMode
+                                  ? BoxDecoration(
+                                      color: colors.surface,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: colors.onSurface,
+                                        width: 1.8,
+                                      ),
+                                    )
+                                  : ShapeDecoration(
+                                      color: widget.thumbColor.withValues(
+                                        alpha: solidAlpha,
+                                      ),
+                                      shape: const StadiumBorder(),
+                                      shadows: lift < 0.5
+                                          ? [
+                                              BoxShadow(
+                                                color: colors.shadow.withValues(
+                                                  alpha: 0.16 * (1 - lift),
+                                                ),
+                                                blurRadius: 6,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ]
+                                          : const [],
+                                    ),
                             ),
                           ),
-                        ),
-                        // Horizontally centered refractive droplet thumb
-                        Positioned(
-                          left: thumbCenterX - thumbW / 2,
-                          top: centerY - thumbH / 2,
-                          width: thumbW,
-                          height: thumbH,
-                          child: thumbWidget,
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              );
-            },
+                        ],
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _ProgressPaint extends CustomPainter {
+  const _ProgressPaint({
+    required this.start,
+    required this.end,
+    required this.thickness,
+    required this.color,
+  });
+  final double start;
+  final double end;
+  final double thickness;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (start == end) return;
+    final track = Rect.fromCenter(
+      center: Offset((start + end) / 2, size.height / 2),
+      width: (end - start).abs(),
+      height: thickness,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(track, Radius.circular(thickness / 2)),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ProgressPaint oldDelegate) =>
+      start != oldDelegate.start ||
+      end != oldDelegate.end ||
+      thickness != oldDelegate.thickness ||
+      color != oldDelegate.color;
 }

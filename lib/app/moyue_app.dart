@@ -24,6 +24,7 @@ import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_lens.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
@@ -1235,7 +1236,7 @@ class _MoyueGlassBottomDock extends StatelessWidget {
       ),
     );
 
-    final Widget positionedPill;
+    final Positioned positionedPill;
     final Widget positionedAction;
     if (splitWide) {
       positionedPill = Positioned(
@@ -1272,18 +1273,44 @@ class _MoyueGlassBottomDock extends StatelessWidget {
       );
     }
 
+    final dock = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // Paint both stationary shells before either set of animated icons.
+        // In fusion mode the strip paints the shell from its slot instead.
+        Positioned(
+          left: positionedPill.left,
+          right: positionedPill.right,
+          width: positionedPill.width,
+          top: 0,
+          bottom: 0,
+          child: Builder(
+            builder: (context) => MoyueGlassStrip.contains(context)
+                ? const SizedBox.shrink()
+                : RepaintBoundary(
+                    child: prism.LiquidGlass(
+                      style: moyuePrismRegularStyle(context),
+                      steadyFrost: true,
+                    ),
+                  ),
+          ),
+        ),
+        positionedAction,
+        positionedPill,
+      ],
+    );
     return SafeArea(
       top: false,
       child: Padding(
         padding: EdgeInsets.fromLTRB(horizontalPad, 0, horizontalPad, 14),
         child: SizedBox(
           height: 64,
-          // Paint the stationary action button before the sliding tab pill so
-          // the action button stays on level 0 and never replays the dock's
-          // moving lens or active-tab icon updates.
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [positionedAction, positionedPill],
+          // The two shells read the page at the same depth. The movable
+          // lens has its own group so it can still refract the pill.
+          child: prism.LiquidGlassGroup(
+            child: splitWide
+                ? dock
+                : MoyueGlassStrip(experimentOnly: true, child: dock),
           ),
         ),
       ),
@@ -1488,18 +1515,12 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final reduced = moyueReduceMotionOf(context);
-    final outerStyle = moyuePrismRegularStyle(context);
-    final ancestorHold = MoyueGlassMotionHold.of(context);
+    final fusion = MoyueGlassStrip.contains(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final totalWidth = constraints.maxWidth;
         final slotWidth = _slotWidth(totalWidth);
-        final outerHold = MoyueGlassMotionHold.resolveRect(
-          size: Size(totalWidth, _barHeight),
-          localMargin: const EdgeInsets.all(6),
-          ancestorMargin: ancestorHold,
-        );
         return RepaintBoundary(
           child: Listener(
             behavior: HitTestBehavior.opaque,
@@ -1520,28 +1541,29 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    // Layer 0: Rock-steady outer glass pill isolated in its own
-                    // RepaintBoundary so lens motion never dirties level 0.
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: prism.LiquidGlass(
-                          style: outerStyle,
-                          hold: outerHold,
-                          steadyFrost: true,
+                    if (fusion)
+                      Positioned.fill(
+                        child: ListenableBuilder(
+                          listenable: _lift,
+                          builder: (_, _) => MoyueGlassSlot(
+                            style: moyuePrismRegularStyle(context),
+                            lift: _lift.value.clamp(0.0, 1.0),
+                          ),
                         ),
                       ),
-                    ),
                     // Layer 1: Resting platter OR lifted refractive lens in its
                     // own RepaintBoundary with a full-bar hold corridor so
                     // dragging stays at 0 toImageSync per frame.
                     Positioned.fill(
                       child: RepaintBoundary(
-                        child: IgnorePointer(
-                          child: _buildIndicator(
-                            slotWidth: slotWidth,
-                            totalWidth: totalWidth,
-                            colors: colors,
-                            reduced: reduced,
+                        child: prism.LiquidGlassGroup(
+                          child: IgnorePointer(
+                            child: _buildIndicator(
+                              slotWidth: slotWidth,
+                              totalWidth: totalWidth,
+                              colors: colors,
+                              reduced: reduced,
+                            ),
                           ),
                         ),
                       ),
@@ -1652,10 +1674,13 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
   int? _previousIndex;
   int _direction = 1;
   bool _outgoingFinished = false;
+  late final _progress = _controller.drive(
+    CurveTween(curve: MoyueMotion.continuityCurve),
+  );
 
   void _stopOutgoing() {
     if (_previousIndex == null || _outgoingFinished ||
-        MoyueMotion.continuityCurve.transform(_controller.value) < .25) {
+        _progress.value < .25) {
       return;
     }
     _controller.removeListener(_stopOutgoing);
@@ -1700,9 +1725,6 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     final reduced = moyueReduceMotionOf(context);
     final inkMode = MoyueMotion.isInkModeOf(context);
     final transitioning = !inkMode && _previousIndex != null;
-    final progress = _controller.drive(
-      CurveTween(curve: MoyueMotion.continuityCurve),
-    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -1717,8 +1739,9 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
                 index: i,
                 child: widget.children[i],
                 transitioning: transitioning,
-                progress: progress,
+                progress: _progress,
                 travel: travel,
+                physicalWidth: width * MediaQuery.devicePixelRatioOf(context),
                 reduced: reduced,
               ),
           ],
@@ -1733,6 +1756,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     required bool transitioning,
     required Animation<double> progress,
     required double travel,
+    required double physicalWidth,
     required bool reduced,
   }) {
     final isCurrent = index == widget.index;
@@ -1760,7 +1784,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
           : progress.drive(CurveTween(curve: const Interval(0.0, 0.65)));
       if (!reduced) {
         position = progress.drive(
-          Tween(begin: Offset(_direction * travel, 0), end: Offset.zero),
+          _TabLandingTween(_direction * travel, physicalWidth),
         );
       }
     }
@@ -1783,6 +1807,21 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
         ),
       ),
     );
+  }
+}
+
+/// Once the remaining translation rounds to zero on this display, reuse the
+/// final transform so the glass can reuse its backdrop during the curve's tail.
+class _TabLandingTween extends Tween<Offset> {
+  _TabLandingTween(double travel, this.physicalWidth)
+    : super(begin: Offset(travel, 0), end: Offset.zero);
+
+  final double physicalWidth;
+
+  @override
+  Offset lerp(double t) {
+    final dx = begin!.dx * (1 - t);
+    return dx.abs() * physicalWidth < 0.5 ? Offset.zero : Offset(dx, 0);
   }
 }
 

@@ -177,6 +177,8 @@
   "copyCode": "Copy code",
   "codeCopied": "Copied",
   "fpsDisplay": "FPS display",
+  "glassFusion": "Liquid fusion experiment",
+  "glassFusionShort": "Join nearby glass controls on press for this session",
   "hidden": "Hidden",
   "apply": "Apply",
   "applyAndRestart": "Apply and restart",

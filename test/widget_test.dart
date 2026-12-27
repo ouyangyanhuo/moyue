@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/widgets/moyue_glass_slider.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/features/library/library_page.dart';
@@ -233,9 +234,9 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('expanded-search')),
-        matching: find.byType(prism.LiquidGlass),
+        matching: find.byType(MoyueGlassSlot),
       ),
-      findsWidgets,
+      findsNWidgets(2),
     );
     expect(
       find.descendant(

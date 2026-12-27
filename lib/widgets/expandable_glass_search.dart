@@ -6,7 +6,7 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 
 class ExpandableGlassSearch extends StatefulWidget {
   const ExpandableGlassSearch({
@@ -50,12 +50,15 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
   late final AnimationController _expandController = AnimationController(
     vsync: this,
   );
+  late final Animation<double> _shapeProgress = _expandController.drive(
+    CurveTween(curve: MoyueMotion.continuityCurve),
+  );
   late final Animation<double> _triggerMaterialize = ReverseAnimation(
     _expandController.drive(CurveTween(curve: const Interval(0.0, 0.30))),
   );
   late final Animation<double> _fieldMaterialize = _expandController.drive(
     CurveTween(
-      curve: const Interval(0.12, 1.0, curve: MoyueMotion.continuityCurve),
+      curve: const Interval(0.40, 0.90, curve: MoyueMotion.continuityCurve),
     ),
   );
   late final Animation<double> _closeMaterialize = _expandController.drive(
@@ -79,6 +82,9 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
 
   void _notifyProgress() {
     widget.onProgressChanged?.call(_expandController.value);
+    if (!_expanded && _expandController.value == 0) {
+      setState(() {}); // Remove the input only once the closing motion ends.
+    }
   }
 
   @override
@@ -148,131 +154,85 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
         widget.expandedWidth ??
         (MediaQuery.sizeOf(context).width - 36).clamp(160.0, 268.0);
 
-    return AnimatedBuilder(
-      animation: _expandController,
-      builder: (context, _) {
-        final raw = _expandController.value;
-        final t = reduced || inkMode
-            ? raw
-            : MoyueMotion.continuityCurve.transform(raw);
-
-        if (raw == 0 && !_expanded) {
-          return Focus(
-            focusNode: _triggerFocusNode,
-            child: MoyueGlassIconButton(
-              key: widget.triggerKey ?? const ValueKey('round-search-button'),
-              icon: const Icon(Icons.search_rounded),
-              onPressed: open,
-              semanticLabel: context.l10n.search,
-              size: 44,
-              useOwnLayer: widget.useOwnLayer,
-            ),
-          );
-        }
-
-        final expandRight = widget.expandRight;
-        final directionSign = expandRight ? -1.0 : 1.0;
-        final anchorAlignment = expandRight
-            ? Alignment.centerLeft
-            : Alignment.centerRight;
-        final fieldDx = reduced || inkMode
-            ? 0.0
-            : (1.0 - t) * 32.0 * directionSign;
-        final fieldScale = reduced || inkMode ? 1.0 : 0.90 + 0.10 * t;
-        final closeProgress = reduced || inkMode
-            ? t.clamp(0.0, 1.0)
-            : ((t - 0.45) / 0.55).clamp(0.0, 1.0);
-        final closeDx = reduced || inkMode
-            ? 0.0
-            : (1.0 - closeProgress) * 18.0 * directionSign;
-        final triggerOpacity = (1.0 - t / 0.30).clamp(0.0, 1.0);
-        final fieldAnimation = reduced ? _expandController : _fieldMaterialize;
-        final closeAnimation = reduced ? _expandController : _closeMaterialize;
-
-        Widget wrapMotion(Animation<double> animation, Widget child) {
-          if (inkMode) return child;
-          return prism.LiquidGlassFade(
-            opacity: _expanded
-                ? animation.drive(Tween<double>(begin: 0.01, end: 1.0))
-                : animation,
-            child: child,
-          );
-        }
-
-        final motionHold = _expandController.isAnimating
-            ? const EdgeInsets.symmetric(horizontal: 48)
-            : EdgeInsets.zero;
-        final fieldSlot = Expanded(
-          child: wrapMotion(
-            fieldAnimation,
-            MoyueGlassMotionHold(
-              margin: motionHold,
-              child: Transform.translate(
-                offset: Offset(fieldDx, 0),
-                child: Transform.scale(
-                  scale: fieldScale,
-                  alignment: anchorAlignment,
-                  child: _buildField(theme, colors, inkMode),
+    final anchor = widget.expandRight
+        ? Alignment.centerLeft
+        : Alignment.centerRight;
+    if (!_expanded && _expandController.value == 0) {
+      return Focus(
+        focusNode: _triggerFocusNode,
+        child: MoyueGlassIconButton(
+          key: widget.triggerKey ?? const ValueKey('round-search-button'),
+          icon: const Icon(Icons.search_rounded),
+          onPressed: open,
+          semanticLabel: context.l10n.search,
+          size: 44,
+          useOwnLayer: widget.useOwnLayer,
+        ),
+      );
+    }
+    final field = Expanded(
+      child: FadeTransition(
+        opacity: reduced ? _expandController : _fieldMaterialize,
+        child: _buildField(theme, colors, inkMode),
+      ),
+    );
+    final close = FadeTransition(
+      opacity: reduced ? _expandController : _closeMaterialize,
+      alwaysIncludeSemantics: true,
+      child: MoyueGlassIconButton(
+        icon: const Icon(Icons.close_rounded, size: 20),
+        onPressed: _close,
+        semanticLabel: context.l10n.closeSearch,
+        size: 44,
+        useOwnLayer: widget.useOwnLayer,
+      ),
+    );
+    final foreground = Stack(
+      alignment: anchor,
+      children: [
+        IgnorePointer(
+          ignoring: !_expanded,
+          child: Row(
+            textDirection: TextDirection.ltr,
+            children: widget.expandRight
+                ? [close, const SizedBox(width: 8), field]
+                : [field, const SizedBox(width: 8), close],
+          ),
+        ),
+        if (!reduced && !inkMode)
+          IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _triggerMaterialize,
+              child: FadeTransition(
+                opacity: _triggerMaterialize,
+                child: const SizedBox.square(
+                  dimension: 44,
+                  child: Icon(Icons.search_rounded),
                 ),
               ),
+              builder: (_, trigger) => _triggerMaterialize.value > 0
+                  ? trigger!
+                  : const SizedBox.shrink(),
             ),
           ),
-        );
-        final closeSlot = wrapMotion(
-          closeAnimation,
-          MoyueGlassMotionHold(
-            margin: motionHold,
-            child: Transform.translate(
-              offset: Offset(closeDx, 0),
-              child: MoyueGlassIconButton(
-                icon: const Icon(Icons.close_rounded, size: 20),
-                onPressed: _close,
-                semanticLabel: context.l10n.closeSearch,
-                size: 44,
-                useOwnLayer: widget.useOwnLayer,
+      ],
+    );
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
+      child: SizedBox(
+        key: const ValueKey('expanded-search'),
+        width: expandedWidth,
+        height: 46,
+        child: inkMode
+            ? foreground
+            : MoyueGlassStrip(
+                searchProgress: reduced
+                    ? const AlwaysStoppedAnimation(1.0)
+                    : _shapeProgress,
+                expandRight: widget.expandRight,
+                child: foreground,
               ),
-            ),
-          ),
-        );
-
-        return CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.escape): _close,
-          },
-          child: SizedBox(
-            key: const ValueKey('expanded-search'),
-            width: expandedWidth,
-            height: 46,
-            child: Stack(
-              alignment: anchorAlignment,
-              clipBehavior: Clip.none,
-              children: [
-                if (triggerOpacity > 0.01 && !inkMode)
-                  IgnorePointer(
-                    child: prism.LiquidGlassFade(
-                      opacity: _triggerMaterialize,
-                      child: MoyueGlassIconButton(
-                        icon: const Icon(Icons.search_rounded),
-                        onPressed: null,
-                        semanticLabel: context.l10n.search,
-                        size: 44,
-                        useOwnLayer: widget.useOwnLayer,
-                      ),
-                    ),
-                  ),
-                IgnorePointer(
-                  ignoring: !_expanded,
-                  child: Row(
-                    children: expandRight
-                        ? [closeSlot, const SizedBox(width: 8), fieldSlot]
-                        : [fieldSlot, const SizedBox(width: 8), closeSlot],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+      ),
     );
   }
 
@@ -311,73 +271,62 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
         ),
       );
     }
-    final ancestorHold = MoyueGlassMotionHold.of(context);
     return SizedBox(
       height: 46,
-      child: LayoutBuilder(
-        builder: (context, constraints) => prism.LiquidGlass(
-          style: moyuePrismPillStyle(context),
-          hold: MoyueGlassMotionHold.resolveRect(
-            size: Size(
-              constraints.hasBoundedWidth ? constraints.maxWidth : 200,
-              46,
-            ),
-            ancestorMargin: ancestorHold,
+      child: MoyueGlassSlot(
+        style: moyuePrismPillStyle(context),
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: widget.expandRight ? 16 : 12,
+            right: _controller.text.isEmpty ? 14 : 6,
           ),
-          steadyFrost: true,
-          child: Padding(
-            padding: EdgeInsets.only(
-              left: widget.expandRight ? 16 : 12,
-              right: _controller.text.isEmpty ? 14 : 6,
-            ),
-            child: Row(
-              children: [
-                if (!widget.expandRight) ...[
-                  Icon(
-                    Icons.search_rounded,
-                    size: 19,
-                    color: colors.onSurfaceVariant,
+          child: Row(
+            children: [
+              if (!widget.expandRight) ...[
+                Icon(
+                  Icons.search_rounded,
+                  size: 19,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  onChanged: _handleChanged,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurface,
                   ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    focusNode: _focusNode,
-                    onChanged: _handleChanged,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurface,
+                  cursorColor: colors.primary,
+                  decoration: InputDecoration(
+                    hintText: widget.hintText,
+                    hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
                     ),
-                    cursorColor: colors.primary,
-                    decoration: InputDecoration(
-                      hintText: widget.hintText,
-                      hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                      isCollapsed: true,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                ),
+              ),
+              if (_controller.text.isNotEmpty)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _clear,
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Icon(
+                      Icons.cancel_rounded,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
                 ),
-                if (_controller.text.isNotEmpty)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _clear,
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Icon(
-                        Icons.cancel_rounded,
-                        size: 18,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+            ],
           ),
         ),
       ),

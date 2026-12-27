@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Moyue's standalone circular liquid glass icon button.
@@ -124,27 +125,29 @@ class _MoyueGlassIconButtonState extends State<MoyueGlassIconButton> {
       ancestorMargin: MoyueGlassMotionHold.of(context),
     );
 
-    final glassPane = SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: prism.LiquidGlass(
-        style: glassStyle,
-        hold: hold,
-        steadyFrost: true,
-        pressed: enabled && _pressed,
-        child: Center(
-          child: IconTheme(
-            data: IconThemeData(
-              color: iconColor,
-              size: widget.size * 0.5,
-              shadows: enabled
-                  ? moyueGlassContrastShadows(widget.foregroundColor)
-                  : null,
-            ),
-            child: widget.icon,
-          ),
+    final foreground = Center(
+      child: IconTheme(
+        data: IconThemeData(
+          color: iconColor,
+          size: widget.size * 0.5,
+          shadows: enabled
+              ? moyueGlassContrastShadows(widget.foregroundColor)
+              : null,
         ),
+        child: widget.icon,
       ),
+    );
+    final glassPane = SizedBox.square(
+      dimension: widget.size,
+      child: MoyueGlassStrip.contains(context)
+          ? MoyueGlassSlot(style: glassStyle, child: foreground)
+          : prism.LiquidGlass(
+              style: glassStyle,
+              hold: hold,
+              steadyFrost: true,
+              pressed: enabled && _pressed,
+              child: foreground,
+            ),
     );
 
     return Semantics(

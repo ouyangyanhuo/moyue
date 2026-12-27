@@ -10,6 +10,7 @@ import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// 二级信息页面共用正文、顶部渐变和悬浮栏。墨模式的顶栏直接覆盖在正文上。
 Widget buildSecondaryPage(
@@ -392,7 +393,8 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
         },
       ),
     );
-    return header;
+    // An expanding search field overlaps the title and needs its own depth.
+    return showSearch ? header : prism.LiquidGlassGroup(child: header);
   }
 }
 

@@ -54,14 +54,20 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
 
   late bool _canShareBackdrop = widget.visible;
   bool _animating = false;
+  bool _releaseHold = false;
+  Size _extent = Size.zero;
 
   EdgeInsets get _motionHoldMargin {
     if (!_animating) return EdgeInsets.zero;
-    final dx = widget.hiddenOffset.dx.abs();
-    final dy = widget.hiddenOffset.dy.abs();
-    return EdgeInsets.symmetric(
-      horizontal: dx > 0.01 ? 160.0 : 0.0,
-      vertical: dy > 0.01 ? 140.0 : 0.0,
+    // SlideTransition is relative to the whole row (including safe areas).
+    final direction = widget.visible ? -1.0 : 1.0;
+    final dx = widget.hiddenOffset.dx * _extent.width * direction;
+    final dy = widget.hiddenOffset.dy * _extent.height * direction;
+    return EdgeInsets.fromLTRB(
+      dx < 0 ? -dx : 0,
+      dy < 0 ? -dy : 0,
+      dx > 0 ? dx : 0,
+      dy > 0 ? dy : 0,
     );
   }
 
@@ -76,6 +82,8 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
     final activeDuration = widget.visible
         ? widget.duration
         : (widget.reverseDuration ?? widget.duration);
+    final box = context.findRenderObject();
+    if (box is RenderBox && box.hasSize) _extent = box.size;
     if (activeDuration == Duration.zero) {
       _visibility.value = widget.visible ? 1.0 : 0.0;
     } else if (widget.visible) {
@@ -100,9 +108,15 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
     if (nextShare != _canShareBackdrop || nextAnimating != _animating) {
       final shareChanged = nextShare != _canShareBackdrop;
       setState(() {
+        _releaseHold = _animating && status == AnimationStatus.completed;
         _canShareBackdrop = nextShare;
         _animating = nextAnimating;
       });
+      if (_releaseHold) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _releaseHold) setState(() => _releaseHold = false);
+        });
+      }
       if (!shareChanged) return;
       final callback = widget.onBackdropNeededChanged;
       if (callback != null) {
@@ -140,6 +154,7 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
             opacity: _visibility,
             child: MoyueGlassMotionHold(
               margin: _motionHoldMargin,
+              release: _releaseHold,
               child: _GlassMotionScope(
                 canShareBackdrop: _canShareBackdrop,
                 // Pause internal tickers (e.g. title marquee) once chrome is

@@ -65,23 +65,28 @@ List<BoxShadow> moyueGlassShadow(double opacity) {
 class MoyueGlassMotionHold extends InheritedWidget {
   const MoyueGlassMotionHold({
     required this.margin,
+    this.release = false,
     required super.child,
     super.key,
   });
 
   final EdgeInsets margin;
+  final bool release;
 
-  static EdgeInsets of(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<MoyueGlassMotionHold>()
-          ?.margin ??
-      EdgeInsets.zero;
+  static EdgeInsets? of(BuildContext context) {
+    final hold = context.dependOnInheritedWidgetOfExactType<MoyueGlassMotionHold>();
+    // Prism keeps a larger slot while the new one fits in it. A frame with
+    // no hold releases it before reinstating the small local press margin.
+    if (hold?.release ?? false) return null;
+    return hold?.margin ?? EdgeInsets.zero;
+  }
 
   static Rect? resolveRect({
     required Size size,
     EdgeInsets localMargin = EdgeInsets.zero,
-    EdgeInsets ancestorMargin = EdgeInsets.zero,
+    EdgeInsets? ancestorMargin = EdgeInsets.zero,
   }) {
+    if (ancestorMargin == null) return null;
     final total = localMargin + ancestorMargin;
     if (total == EdgeInsets.zero || size.isEmpty) {
       return null;
@@ -96,7 +101,7 @@ class MoyueGlassMotionHold extends InheritedWidget {
 
   @override
   bool updateShouldNotify(MoyueGlassMotionHold oldWidget) =>
-      margin != oldWidget.margin;
+      margin != oldWidget.margin || release != oldWidget.release;
 }
 
 /// Converts Moyue's Material [ColorScheme] into a synchronized
