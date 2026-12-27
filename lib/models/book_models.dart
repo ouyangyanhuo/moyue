@@ -6,6 +6,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 enum EpubReadingMode { paged, scroll }
 
+enum EpubPageTurnStyle {
+  cover,
+  slide,
+  curl,
+  inkWash;
+
+  static EpubPageTurnStyle fromCode(Object? code) {
+    for (final value in values) {
+      if (value.name == code) return value;
+    }
+    return EpubPageTurnStyle.cover;
+  }
+}
+
 @immutable
 class BookTocEntry {
   const BookTocEntry({
@@ -400,6 +414,7 @@ class BookBookmark {
 class EpubReaderSettings {
   const EpubReaderSettings({
     this.readingMode = EpubReadingMode.paged,
+    this.pageTurnStyle = EpubPageTurnStyle.cover,
     this.fontSize = 17.0,
     this.lineHeight = 1.82,
     this.horizontalPadding = 22.0,
@@ -409,6 +424,7 @@ class EpubReaderSettings {
   });
 
   final EpubReadingMode readingMode;
+  final EpubPageTurnStyle pageTurnStyle;
   final double fontSize;
   final double lineHeight;
   final double horizontalPadding;
@@ -418,6 +434,7 @@ class EpubReaderSettings {
 
   EpubReaderSettings copyWith({
     EpubReadingMode? readingMode,
+    EpubPageTurnStyle? pageTurnStyle,
     double? fontSize,
     double? lineHeight,
     double? horizontalPadding,
@@ -426,6 +443,7 @@ class EpubReaderSettings {
     bool? tapToTurnPage,
   }) => EpubReaderSettings(
     readingMode: readingMode ?? this.readingMode,
+    pageTurnStyle: pageTurnStyle ?? this.pageTurnStyle,
     fontSize: fontSize ?? this.fontSize,
     lineHeight: lineHeight ?? this.lineHeight,
     horizontalPadding: horizontalPadding ?? this.horizontalPadding,
@@ -438,6 +456,7 @@ class EpubReaderSettings {
   bool operator ==(Object other) =>
       other is EpubReaderSettings &&
       other.readingMode == readingMode &&
+      other.pageTurnStyle == pageTurnStyle &&
       other.fontSize == fontSize &&
       other.lineHeight == lineHeight &&
       other.horizontalPadding == horizontalPadding &&
@@ -448,6 +467,7 @@ class EpubReaderSettings {
   @override
   int get hashCode => Object.hash(
     readingMode,
+    pageTurnStyle,
     fontSize,
     lineHeight,
     horizontalPadding,
@@ -480,6 +500,7 @@ class EpubReaderPreferences {
           final mode = decoded['mode'] == 'scroll'
               ? EpubReadingMode.scroll
               : EpubReadingMode.paged;
+          final turnStyle = EpubPageTurnStyle.fromCode(decoded['turnStyle']);
           final fontSize = ((decoded['fontSize'] as num?)?.toDouble() ?? 17.0)
               .clamp(13.0, 26.0);
           final lineHeight =
@@ -503,6 +524,7 @@ class EpubReaderPreferences {
               : true;
           notifier.value = EpubReaderSettings(
             readingMode: mode,
+            pageTurnStyle: turnStyle,
             fontSize: fontSize,
             lineHeight: lineHeight,
             horizontalPadding: horizontalPadding,
@@ -527,6 +549,7 @@ class EpubReaderPreferences {
         _storageKey,
         jsonEncode({
           'mode': next.readingMode.name,
+          'turnStyle': next.pageTurnStyle.name,
           'fontSize': next.fontSize,
           'lineHeight': next.lineHeight,
           'padding': next.horizontalPadding,
