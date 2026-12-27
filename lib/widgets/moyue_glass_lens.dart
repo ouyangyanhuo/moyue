@@ -80,6 +80,7 @@ class MoyueGlassLensTrack extends StatelessWidget {
     required this.restSize,
     required this.shadowColor,
     required this.frame,
+    this.axis = Axis.horizontal,
     this.restingIndicator,
     this.shadowBlur = 14,
     this.shadowOffset = 4,
@@ -89,7 +90,8 @@ class MoyueGlassLensTrack extends StatelessWidget {
   final Size barSize;
   final Size restSize;
   final Color shadowColor;
-  final ({double centerX, double lift, Size size}) Function() frame;
+  final Axis axis;
+  final ({double center, double lift, Size size}) Function() frame;
   final Widget? restingIndicator;
   final double shadowBlur;
   final double shadowOffset;
@@ -112,7 +114,7 @@ class MoyueGlassLensTrack extends StatelessWidget {
         listenable: motion,
         child: restingIndicator,
         builder: (context, resting) {
-          final (:centerX, :lift, :size) = frame();
+          final (:center, :lift, :size) = frame();
           final raised = lift > 0.01;
           if (!raised && resting == null) return const SizedBox.shrink();
           final width = raised
@@ -121,10 +123,9 @@ class MoyueGlassLensTrack extends StatelessWidget {
           final height = raised
               ? restSize.height + snap(size.height - restSize.height)
               : restSize.height;
-          final offset = Offset(
-            centerX - width / 2,
-            (barSize.height - height) / 2,
-          );
+          final offset = axis == Axis.horizontal
+              ? Offset(center - width / 2, (barSize.height - height) / 2)
+              : Offset((barSize.width - width) / 2, center - height / 2);
           return Transform.translate(
             offset: offset,
             child: SizedBox(

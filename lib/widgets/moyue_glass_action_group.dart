@@ -396,7 +396,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
               ? 0.0
               : (_lensX.velocity.abs() / 900.0).clamp(0.0, 0.22);
           return (
-            centerX: _lensX.value.clamp(
+            center: _lensX.value.clamp(
               widget.horizontalPadding + slotWidth / 2 - 4,
               totalWidth - widget.horizontalPadding - slotWidth / 2 + 4,
             ),

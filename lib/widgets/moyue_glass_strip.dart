@@ -12,12 +12,14 @@ class MoyueGlassStrip extends StatelessWidget {
   const MoyueGlassStrip({
     super.key,
     required this.child,
+    this.axis = Axis.horizontal,
     this.searchProgress,
     this.expandRight = false,
     this.experimentOnly = false,
   });
 
   final Widget child;
+  final Axis axis;
   final Animation<double>? searchProgress;
   final bool expandRight;
   final bool experimentOnly;
@@ -34,6 +36,7 @@ class MoyueGlassStrip extends StatelessWidget {
     return RepaintBoundary(
       child: _StripScope(
         child: _StripBox(
+          axis: axis,
           fuse: fuse,
           progress: searchProgress,
           expandRight: expandRight,
@@ -117,25 +120,29 @@ class _Slot extends RenderProxyBox {
 
 class _StripBox extends SingleChildRenderObjectWidget {
   const _StripBox({
+    required this.axis,
     required this.fuse,
     required this.progress,
     required this.expandRight,
     required super.child,
   });
+  final Axis axis;
   final bool fuse;
   final Animation<double>? progress;
   final bool expandRight;
   @override
   _Strip createRenderObject(BuildContext context) =>
-      _Strip(fuse, progress, expandRight);
+      _Strip(axis, fuse, progress, expandRight);
   @override
   void updateRenderObject(BuildContext context, _Strip renderObject) {
-    if (renderObject.fuse == fuse &&
+    if (renderObject.axis == axis &&
+        renderObject.fuse == fuse &&
         renderObject.progress == progress &&
         renderObject.expandRight == expandRight) {
       return;
     }
     renderObject
+      ..axis = axis
       ..fuse = fuse
       ..progress = progress
       ..expandRight = expandRight
@@ -146,7 +153,8 @@ class _StripBox extends SingleChildRenderObjectWidget {
 typedef _Part = ({Rect rect, double lift, prism.LiquidGlassStyle style});
 
 class _Strip extends RenderProxyBox {
-  _Strip(this.fuse, this._progress, this.expandRight);
+  _Strip(this.axis, this.fuse, this._progress, this.expandRight);
+  Axis axis;
   bool fuse;
   Animation<double>? _progress;
   Animation<double>? get progress => _progress;
@@ -169,12 +177,18 @@ class _Strip extends RenderProxyBox {
     super.detach();
   }
 
+  static const double _maxJoinGap = 24.0;
+
   bool expandRight;
   final slots = <_Slot>{};
   final _panes = <prism.LiquidGlassPane>[];
   final _group = Object();
-  prism.LiquidGlassGoo? _lastShape;
+  final _clusterShapes = <int, prism.LiquidGlassGoo>{};
   Offset? _touch;
+
+  double _gapBetween(Rect before, Rect after) => axis == Axis.horizontal
+      ? after.left - before.right
+      : after.top - before.bottom;
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
@@ -209,7 +223,11 @@ class _Strip extends RenderProxyBox {
                 .clamp(0.0, 1.0),
             style: slot.style,
           ),
-    ]..sort((a, b) => a.rect.left.compareTo(b.rect.left));
+    ]..sort(
+        (a, b) => axis == Axis.horizontal
+            ? a.rect.left.compareTo(b.rect.left)
+            : a.rect.top.compareTo(b.rect.top),
+      );
 
     // One circle grows into the field. Its trailing edge pulls away from
     // the close button; this never requires a third, overlapping pane.
@@ -223,30 +241,59 @@ class _Strip extends RenderProxyBox {
       parts[i] = (rect: rect, lift: field.lift, style: field.style);
       closeFade = ((t - 0.82) / 0.18).clamp(0.0, 1.0);
     }
-    final join = fuse && parts.length >= 2 && parts.length <= 6;
-    final count = join ? 1 : parts.length;
+
+    // Group adjacent parts into connected clusters so distant controls (e.g.
+    // opposite ends of a wide tablet top bar) never allocate a giant single
+    // backdrop capture spanning empty screen space.
+    final clusters = <List<_Part>>[];
+    if (fuse && parts.isNotEmpty) {
+      var current = <_Part>[parts.first];
+      for (var i = 1; i < parts.length; i++) {
+        final closeEnough =
+            t != null ||
+            (_gapBetween(current.last.rect, parts[i].rect) <= _maxJoinGap &&
+                current.length < 6);
+        if (closeEnough) {
+          current.add(parts[i]);
+        } else {
+          clusters.add(current);
+          current = <_Part>[parts[i]];
+        }
+      }
+      clusters.add(current);
+    } else {
+      for (final part in parts) {
+        clusters.add([part]);
+      }
+    }
+
+    final count = clusters.length;
     while (_panes.length < count) {
       _panes.add(prism.LiquidGlassPane(markNeedsPaint));
     }
     while (_panes.length > count) {
       _panes.removeLast().dispose();
     }
-    if (join) {
-      _paintJoined(context, offset, parts);
-    } else {
-      _lastShape = null;
-      for (var i = 0; i < parts.length; i++) {
-        final p = parts[i];
+    _clusterShapes.removeWhere((k, _) => k >= count);
+
+    var partCursor = 0;
+    for (var c = 0; c < count; c++) {
+      final cluster = clusters[c];
+      if (fuse && cluster.length >= 2) {
+        _paintJoinedCluster(c, context, offset, cluster);
+      } else {
+        _clusterShapes.remove(c);
+        final p = cluster.single;
         final rect = p.rect.shift(offset);
-        _panes[i].paint(
+        _panes[c].paint(
           context,
           rect,
           shape: prism.LiquidGlassCorners.circular(rect.shortestSide / 2),
           style: p.style,
           group: _group,
           steadyFrost: true,
-          fade: t != null && i == closeIndex ? closeFade : 1,
-          hold: t == null || i == closeIndex
+          fade: t != null && partCursor == closeIndex ? closeFade : 1,
+          hold: t == null || partCursor == closeIndex
               ? rect.inflate(8)
               : t < 1
               ? offset & size
@@ -254,6 +301,7 @@ class _Strip extends RenderProxyBox {
           glow: _glow(p, rect.topLeft - offset),
         );
       }
+      partCursor += cluster.length;
     }
     super.paint(context, offset);
   }
@@ -266,11 +314,16 @@ class _Strip extends RenderProxyBox {
                   ? _touch!
                   : p.rect.center) -
               origin,
-          reach: p.rect.height * 0.707,
+          reach: p.rect.shortestSide * 0.707,
           strength: p.lift * 0.16,
         );
 
-  void _paintJoined(PaintingContext context, Offset offset, List<_Part> parts) {
+  void _paintJoinedCluster(
+    int index,
+    PaintingContext context,
+    Offset offset,
+    List<_Part> parts,
+  ) {
     final bounds = parts
         .map((p) => p.rect)
         .reduce((a, b) => a.expandToInclude(b));
@@ -281,21 +334,28 @@ class _Strip extends RenderProxyBox {
       for (var i = 1; i < parts.length; i++)
         8.0 + 12.0 * math.max(parts[i].lift, parts[i - 1].lift),
     ];
-    final shape = _lastShape;
+    final shape = _clusterShapes[index];
     if (shape == null ||
         !listEquals(shape.pills, pills) ||
         !listEquals(shape.blends, blends)) {
-      _lastShape = prism.LiquidGlassGoo(_outline(pills, blends), pills, blends);
+      _clusterShapes[index] = prism.LiquidGlassGoo(
+        _outline(pills, blends),
+        pills,
+        blends,
+      );
     }
     final pressed = parts.reduce((a, b) => b.lift > a.lift ? b : a);
-    _panes.single.paint(
+    _panes[index].paint(
       context,
       bounds.shift(offset),
-      shape: _lastShape!,
+      shape: _clusterShapes[index]!,
       style: progress != null && expandRight
           ? parts.last.style
           : parts.first.style,
-      hold: (offset & size).inflate(8),
+      group: _group,
+      hold: progress != null
+          ? (offset & size).inflate(8)
+          : bounds.shift(offset).inflate(8),
       steadyFrost: true,
       glow: _glow(pressed, bounds.topLeft),
     );
@@ -310,7 +370,7 @@ class _Strip extends RenderProxyBox {
       if (i > 0) {
         final before = pills[i - 1];
         final blend = blends[i - 1];
-        if (pill.left - before.right < blend) {
+        if (_gapBetween(before, pill) < blend) {
           final pair = prism.gooPairOutline(
             before,
             before.shortestSide / 2,

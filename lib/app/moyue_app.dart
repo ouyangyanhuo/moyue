@@ -1504,7 +1504,7 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
         final growth = 10 * lift;
         final stretch = (_position.velocity.abs() * 0.04).clamp(0.0, 0.18);
         return (
-          centerX: _barPadding + (_position.value + 0.5) * slotWidth,
+          center: _barPadding + (_position.value + 0.5) * slotWidth,
           lift: lift,
           size: Size(
             (slotWidth + growth) * (1 + stretch),
