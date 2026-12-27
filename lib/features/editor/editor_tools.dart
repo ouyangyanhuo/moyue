@@ -560,36 +560,74 @@ extension _EditorTools on _DocumentEditorPageState {
   Future<void> _more() async {
     _editor.commitComposition();
     final l = context.l10n;
-    final choice = await _choose(l.editorMore, [
-      (Icons.find_replace, l.editorFind),
-      (Icons.bar_chart, l.editorStats),
-      (Icons.auto_awesome_outlined, l.suggestTitle),
-      (Icons.copy_all, l.editorCopyAll),
-    ]);
-    if (!mounted || choice == null) return;
     final raw = _body.value.text;
-    if (_mode.value != 0 && choice == 0) _showWriting();
-    switch (choice) {
-      case 0:
-        await _find();
-      case 1:
-        final words = RegExp(r'[\u3400-\u9fff]|[a-zA-Z0-9]+')
-            .allMatches(raw)
-            .length;
-        await _choose(l.editorStats, [
-          (Icons.short_text, l.characterCount(raw.characters.length)),
-          (Icons.notes, '${l.editorLines}   ${raw.split("\n").length}'),
-          (Icons.spellcheck, '${l.editorWords}   $words'),
-          (
-            Icons.timer_outlined,
-            '${l.editorMinutes}   ${(words / 300).ceil()}',
-          ),
-        ]);
-      case 2:
-        await _chooseTitle();
-      case 3:
-        await Clipboard.setData(ClipboardData(text: raw));
-    }
+    final words = RegExp(r'[\u3400-\u9fff]|[a-zA-Z0-9]+')
+        .allMatches(raw)
+        .length;
+    final lines = raw.split('\n').length;
+    final minutes = (words / 300).ceil();
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+    await showMoyuePrismPopupMenu(
+      context,
+      anchorKey: _moreButtonKey,
+      menuKey: const ValueKey('editor-more-menu'),
+      placement: leftHanded
+          ? prism.PopupPlacement.overAnchorStart
+          : prism.PopupPlacement.overAnchorEnd,
+      items: [
+        prism.PopupMenuItem(
+          label: l.editorFind,
+          glyph: Glyphs.search,
+          onPressed: () {
+            if (!mounted) return;
+            if (_mode.value != 0) _showWriting();
+            unawaited(_find());
+          },
+        ),
+        prism.PopupMenuItem(
+          label: l.editorStats,
+          glyph: MoyueMenuGlyphs.stats,
+          subItems: [
+            prism.PopupMenuItem(
+              label: l.editorChars,
+              detail: '${raw.characters.length}',
+              onPressed: () {},
+            ),
+            prism.PopupMenuItem(
+              label: l.editorLines,
+              detail: '$lines',
+              onPressed: () {},
+            ),
+            prism.PopupMenuItem(
+              label: l.editorWords,
+              detail: '$words',
+              onPressed: () {},
+            ),
+            prism.PopupMenuItem(
+              label: l.editorMinutes,
+              detail: zh ? '$minutes 分钟' : '$minutes min',
+              onPressed: () {},
+            ),
+          ],
+        ),
+        prism.PopupMenuItem(
+          label: l.suggestTitle,
+          glyph: MoyueMenuGlyphs.sparkle,
+          onPressed: () {
+            if (mounted) unawaited(_chooseTitle());
+          },
+        ),
+        prism.PopupMenuItem(
+          label: l.editorCopyAll,
+          glyph: Glyphs.copy,
+          section: const prism.PopupMenuSection(),
+          onPressed: () {
+            unawaited(Clipboard.setData(ClipboardData(text: raw)));
+          },
+        ),
+      ],
+    );
   }
 
   Future<void> _find() async {

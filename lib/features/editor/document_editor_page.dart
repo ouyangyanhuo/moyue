@@ -38,6 +38,7 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
+import 'package:moyue_application/widgets/moyue_prism_popup_menu.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
@@ -193,6 +194,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   bool _applyingEncodingReload = false;
   final GlobalKey _topActionsGuideKey = GlobalKey();
   final GlobalKey _formatBarGuideKey = GlobalKey();
+  final GlobalKey _moreButtonKey = GlobalKey();
   bool _showEditorGuide = false;
   bool _showGuideFormatDock = false;
   bool _editorGuideChecked = false;
@@ -1010,6 +1012,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                           )
                                         else ...[
                                           MoyueGlassGroupAction(
+                                            key: _moreButtonKey,
                                             icon: const Icon(
                                               Icons.more_horiz_rounded,
                                               size: 22,
