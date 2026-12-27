@@ -272,28 +272,164 @@ void main() {
       expectHorizontalTimeRow();
       final capturesBeforeMenu = prism.LiquidGlassDebug.atlasRecorders;
       await tester.tap(find.descendant(of: pair, matching: find.text('1.5×')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+      // Step through the open morph in 16ms increments to ensure 0 atlas captures.
+      for (var i = 0; i < 32; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       final videoMenu = find.byKey(const ValueKey('playback-speed-menu'));
       expect(videoMenu, findsOneWidget);
-      // 视频倍速菜单使用合成器磨砂超椭圆形变卡片：真模糊透底且零 LiquidGlassHost 重拍。
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      // 视频菜单复用共享 prism.PopupMenu，但局部关闭玻璃且不叠加 BackdropFilter。
       expect(
         find.descendant(of: videoMenu, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: videoMenu,
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.checked == true,
+          ),
+        ),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
       expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
-      await tester.tap(find.text('2.0×'));
-      await tester.pumpAndSettle();
-      expect(calls.last.method, 'rate');
-      expect(calls.last.arguments['value'], 2.0);
+
+      final rateCallsBeforePick = calls
+          .where((c) => c.method == 'rate')
+          .length;
+      await tester.tap(
+        find.descendant(of: videoMenu, matching: find.text('2.0×')),
+      );
+      for (var i = 0; i < 36; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(videoMenu, findsNothing);
+      final rateCallsAfterPick = calls
+          .where((c) => c.method == 'rate')
+          .toList();
+      expect(rateCallsAfterPick, hasLength(rateCallsBeforePick + 1));
+      expect(rateCallsAfterPick.last.arguments['value'], 2.0);
       expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
+
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 4));
       expect(calls.last.method, 'dispose');
+    },
+  );
+
+  testWidgets(
+    'Playing video speed menu suppresses auto-hide, handles cancel and reduced motion with zero atlas captures',
+    (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            localizationsDelegates: const [
+              DefaultMaterialLocalizations.delegate,
+              DefaultWidgetsLocalizations.delegate,
+              moyuePrismUiLocalizationsDelegate,
+            ],
+            builder: (_, child) =>
+                MoyuePrismHost(inkMode: false, child: child!),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 360,
+                  child: DocumentMediaPlayer(
+                    kind: DocumentMediaKind.video,
+                    sources: const ['运动画面.mp4'],
+                    loadMedia: (_) async =>
+                        const DocumentMediaSource.file('/library/运动画面.mp4'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(DocumentMediaPlayer));
+      await tester.pump();
+      final openCall = calls.firstWhere((call) => call.method == 'open');
+      final id = openCall.arguments['id'] as int;
+      await event('video', id, {'texture': 77, 'width': 1920, 'height': 1080});
+      await event('state', id, {...state, 'playing': true});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final pair = find.byKey(const ValueKey('video-speed-volume'));
+      final speedButton = find.descendant(
+        of: pair,
+        matching: find.text('1.5×'),
+      );
+      final menuFinder = find.byKey(const ValueKey('playback-speed-menu'));
+      final initialCaptures = prism.LiquidGlassDebug.atlasRecorders;
+
+      // 1. 播放中打开菜单，停留超过 3.2s 自动隐藏阈值，菜单与控制栏不自动消失；点空白取消不触发 setRate。
+      await tester.tap(speedButton);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(menuFinder, findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      expect(menuFinder, findsOneWidget);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      expect(menuFinder, findsNothing);
+      expect(calls.where((c) => c.method == 'rate'), isEmpty);
+      expect(prism.LiquidGlassDebug.atlasRecorders, initialCaptures);
+      expect(tester.widget<Texture>(find.byType(Texture)).textureId, 77);
+
+      // 2. 展开 80ms 后立即系统返回取消，不误选也不新增图集录制。
+      await tester.tap(speedButton);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(menuFinder, findsNothing);
+      expect(calls.where((c) => c.method == 'rate'), isEmpty);
+      expect(prism.LiquidGlassDebug.atlasRecorders, initialCaptures);
+
+      // 3. 菜单展开后在行间滑动选择 0.75×，松手仅触发一次 setRate(0.75)。
+      await tester.tap(speedButton);
+      await tester.pumpAndSettle();
+      expect(menuFinder, findsOneWidget);
+      final row150 = tester.getCenter(
+        find.descendant(of: menuFinder, matching: find.text('1.5×')),
+      );
+      final row075 = tester.getCenter(
+        find.descendant(of: menuFinder, matching: find.text('0.75×')),
+      );
+      final slide = await tester.startGesture(row150);
+      await tester.pump(const Duration(milliseconds: 32));
+      await slide.moveTo(row075);
+      await tester.pump(const Duration(milliseconds: 32));
+      await slide.up();
+      await tester.pumpAndSettle();
+      expect(menuFinder, findsNothing);
+      final rateCalls = calls.where((c) => c.method == 'rate').toList();
+      expect(rateCalls, hasLength(1));
+      expect(rateCalls.single.arguments['value'], 0.75);
+      expect(prism.LiquidGlassDebug.atlasRecorders, initialCaptures);
+
+      // 4. 减少动态效果下零时长直接打开与关闭，不触发图集录制。
+      display.setReduceMotion(true);
+      await tester.pump();
+      await tester.tap(speedButton);
+      await tester.pump();
+      expect(menuFinder, findsOneWidget);
+      await tester.tap(
+        find.descendant(of: menuFinder, matching: find.text('1.0×')),
+      );
+      await tester.pump();
+      expect(menuFinder, findsNothing);
+      expect(calls.where((c) => c.method == 'rate').last.arguments['value'], 1.0);
+      expect(prism.LiquidGlassDebug.atlasRecorders, initialCaptures);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 4));
     },
   );
 }

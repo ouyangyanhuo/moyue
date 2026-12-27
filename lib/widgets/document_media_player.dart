@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -41,6 +42,27 @@ String _formatPlaybackRate(double rate) {
   return '${s.endsWith('0') ? s.substring(0, s.length - 1) : s}×';
 }
 
+/// Shared `prism_ui` playback speed menu used by both inline audio cards and
+/// inline/fullscreen video controls so menu geometry, typography, checkmarks,
+/// scrolling, and row highlight behavior stay 100% identical.
+Widget _buildPlaybackSpeedMenu({
+  required double currentRate,
+  required ValueChanged<double> onSelected,
+}) {
+  return prism.PopupMenu(
+    key: const ValueKey('playback-speed-menu'),
+    maxVisibleItems: _playbackRates.length,
+    items: [
+      for (final rate in _playbackRates)
+        prism.PopupMenuItem(
+          label: _formatPlaybackRate(rate),
+          checked: (rate - currentRate).abs() < 0.01,
+          onPressed: () => onSelected(rate),
+        ),
+    ],
+  );
+}
+
 /// Native `prism_ui` droplet [prism.PopupMenu] trigger for the inline audio
 /// speed chip, which sits over static document content (`PictureLayer`) and
 /// enjoys full live refractive Liquid Glass without video-texture stalls.
@@ -63,17 +85,9 @@ class _AudioPlaybackSpeedAnchor extends StatelessWidget {
       placement: prism.PopupPlacement.overAnchorEnd,
       targetBuilder: targetBuilder,
       popupBuilder: (_) {
-        Widget menu = prism.PopupMenu(
-          key: const ValueKey('playback-speed-menu'),
-          maxVisibleItems: _playbackRates.length,
-          items: [
-            for (final rate in _playbackRates)
-              prism.PopupMenuItem(
-                label: _formatPlaybackRate(rate),
-                checked: (rate - currentRate).abs() < 0.01,
-                onPressed: () => onSelected(rate),
-              ),
-          ],
+        Widget menu = _buildPlaybackSpeedMenu(
+          currentRate: currentRate,
+          onSelected: onSelected,
         );
         if (inkMode) {
           menu = prism.LiquidGlassScope(enabled: false, child: menu);
@@ -88,69 +102,29 @@ class _AudioPlaybackSpeedAnchor extends StatelessWidget {
   }
 }
 
-/// Shows a compositor-level frosted superellipse menu that morphs directly out
-/// of the video speed pill (zero `toImageSync`, zero `LiquidGlassHost` capture)
-/// so live 60fps `Video` frames shine softly through the glass at full frame
-/// rate.
-Future<double?> _showVideoPlaybackSpeedMenu(
-  BuildContext context, {
-  required double currentRate,
-  required bool inkMode,
-}) {
-  final renderObject = context.findRenderObject();
-  final navigator = Navigator.of(context, rootNavigator: false);
-  final overlayBox = navigator.overlay?.context.findRenderObject();
-  Rect anchorRect = Rect.zero;
-  if (renderObject is RenderBox && renderObject.hasSize) {
-    final ancestor = overlayBox is RenderBox ? overlayBox : null;
-    final topLeft = renderObject.localToGlobal(
-      Offset.zero,
-      ancestor: ancestor,
-    );
-    anchorRect = topLeft & renderObject.size;
-  }
-  final reduced = moyueReduceMotionOf(context) || inkMode;
-  return navigator.push<double>(
-    _VideoFrostedMorphSpeedRoute(
-      anchorRect: anchorRect,
-      currentRate: currentRate,
-      inkMode: inkMode,
-      reduced: reduced,
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    ),
-  );
-}
-
-class _VideoFrostedMorphSpeedRoute extends PopupRoute<double> {
-  _VideoFrostedMorphSpeedRoute({
-    required this.anchorRect,
-    required this.currentRate,
-    required this.inkMode,
+/// Video-specific [prism.AnchoredPopupRoute] that disables [prism.LiquidGlassScope]
+/// inside BOTH its page and transition layers so the shared [prism.PopupMenu]
+/// keeps Prism's exact geometry and droplet morph/return motion over live
+/// `TextureLayer` video with zero `LiquidGlassHost` atlas recaptures.
+class _VideoPlaybackSpeedPopupRoute extends prism.AnchoredPopupRoute<void> {
+  _VideoPlaybackSpeedPopupRoute({
+    required super.builder,
+    required super.anchorOf,
+    required super.barrierLabel,
     required this.reduced,
-    required this.barrierLabel,
-  });
+    super.sourceColor = Colors.transparent,
+    super.sourceImage,
+  }) : super(placement: prism.PopupPlacement.overAnchorEnd);
 
-  final Rect anchorRect;
-  final double currentRate;
-  final bool inkMode;
   final bool reduced;
 
   @override
-  final String barrierLabel;
-
-  @override
-  Color? get barrierColor => Colors.transparent;
-
-  @override
-  bool get barrierDismissible => true;
-
-  @override
   Duration get transitionDuration =>
-      reduced ? Duration.zero : const Duration(milliseconds: 300);
+      reduced ? Duration.zero : super.transitionDuration;
 
   @override
   Duration get reverseTransitionDuration =>
-      reduced ? Duration.zero : const Duration(milliseconds: 220);
+      reduced ? Duration.zero : super.reverseTransitionDuration;
 
   @override
   Widget buildPage(
@@ -158,447 +132,27 @@ class _VideoFrostedMorphSpeedRoute extends PopupRoute<double> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    return MediaQuery.removeViewInsets(
-      context: context,
-      removeBottom: true,
-      child: _VideoFrostedMorphSpeedOverlay(
-        anchorRect: anchorRect,
-        currentRate: currentRate,
-        inkMode: inkMode,
-        reduced: reduced,
-        animation: animation,
+    return prism.LiquidGlassScope(
+      enabled: false,
+      child: Builder(
+        builder: (inner) =>
+            super.buildPage(inner, animation, secondaryAnimation),
       ),
     );
   }
-}
-
-class _VideoFrostedMorphSpeedOverlay extends StatefulWidget {
-  const _VideoFrostedMorphSpeedOverlay({
-    required this.anchorRect,
-    required this.currentRate,
-    required this.inkMode,
-    required this.reduced,
-    required this.animation,
-  });
-
-  final Rect anchorRect;
-  final double currentRate;
-  final bool inkMode;
-  final bool reduced;
-  final Animation<double> animation;
 
   @override
-  State<_VideoFrostedMorphSpeedOverlay> createState() =>
-      _VideoFrostedMorphSpeedOverlayState();
-}
-
-class _VideoFrostedMorphSpeedOverlayState
-    extends State<_VideoFrostedMorphSpeedOverlay> {
-  static const double _menuWidth = 172.0;
-  static const double _rowHeight = 42.0;
-  static const double _cardInset = 6.0;
-  static const double _screenMargin = 14.0;
-  static const double _cardRadius = 22.0;
-  static const double _itemRadius = 14.0;
-  static const Curve _openSpring = Cubic(0.20, 1.06, 0.34, 1.0);
-
-  int? _pressedIndex;
-  bool _picked = false;
-
-  void _pick(double rate) {
-    if (_picked) return;
-    _picked = true;
-    Navigator.of(context).pop(rate);
-  }
-
-  int? _rowIndexAt(double localY, int count) {
-    final y = localY - _cardInset;
-    if (y < 0) return null;
-    final idx = (y / _rowHeight).floor();
-    if (idx < 0 || idx >= count) return null;
-    return idx;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final size = MediaQuery.sizeOf(context);
-    final padding = MediaQuery.paddingOf(context);
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
-    final normalized = (opacity / MoyueDisplayPreferences.maxGlassOpacity)
-        .clamp(0.0, 1.0);
-
-    final safeLeft = padding.left + _screenMargin;
-    final safeRight = size.width - padding.right - _screenMargin;
-    final safeTop = padding.top + _screenMargin;
-    final safeBottom = size.height - padding.bottom - _screenMargin;
-    final maxMenuHeight = math.max(120.0, safeBottom - safeTop);
-    final naturalHeight = _playbackRates.length * _rowHeight + _cardInset * 2;
-
-    final anchor = widget.anchorRect;
-    final preferredLeft = anchor.isEmpty
-        ? (size.width - _menuWidth) / 2
-        : anchor.right - _menuWidth;
-    final targetLeft = preferredLeft
-        .clamp(safeLeft, math.max(safeLeft, safeRight - _menuWidth))
-        .toDouble();
-
-    final spaceBelow = anchor.isEmpty
-        ? maxMenuHeight
-        : safeBottom - anchor.top;
-    final spaceAbove = anchor.isEmpty
-        ? 0.0
-        : anchor.bottom - safeTop;
-    final openAbove =
-        !anchor.isEmpty &&
-        spaceBelow < math.min(naturalHeight, maxMenuHeight) &&
-        spaceAbove > spaceBelow;
-
-    final double targetHeight;
-    final double targetTop;
-    if (anchor.isEmpty) {
-      targetHeight = math.min(naturalHeight, maxMenuHeight);
-      targetTop = safeTop;
-    } else if (openAbove) {
-      targetHeight = math.min(naturalHeight, math.max(120.0, spaceAbove));
-      targetTop = (anchor.bottom - targetHeight).clamp(
-        safeTop,
-        math.max(safeTop, safeBottom - targetHeight),
-      );
-    } else {
-      targetHeight = math.min(naturalHeight, math.max(120.0, spaceBelow));
-      targetTop = anchor.top.clamp(
-        safeTop,
-        math.max(safeTop, safeBottom - targetHeight),
-      );
-    }
-
-    final targetRect = Rect.fromLTWH(
-      targetLeft,
-      targetTop,
-      _menuWidth,
-      targetHeight,
-    );
-    final startRect = anchor.isEmpty
-        ? Rect.fromCenter(
-            center: targetRect.center,
-            width: _menuWidth * 0.86,
-            height: targetHeight * 0.86,
-          )
-        : anchor;
-    final startRadius = widget.inkMode
-        ? 4.0
-        : math.max(12.0, startRect.shortestSide / 2);
-    final endRadius = widget.inkMode ? 6.0 : _cardRadius;
-    final itemRadius = widget.inkMode ? 3.0 : _itemRadius;
-
-    final frostedFill = widget.inkMode
-        ? colors.surface
-        : (isDark
-              ? const Color(0xFF1F1E1C).withValues(
-                  alpha: ui.lerpDouble(0.52, 0.78, normalized)!,
-                )
-              : Colors.white.withValues(
-                  alpha: ui.lerpDouble(0.56, 0.80, normalized)!,
-                ));
-    final sheenTop = Colors.white.withValues(alpha: isDark ? 0.14 : 0.34);
-    final sheenBottom = Colors.white.withValues(alpha: isDark ? 0.02 : 0.06);
-    final rimColor = widget.inkMode
-        ? colors.onSurface
-        : Colors.white.withValues(alpha: isDark ? 0.28 : 0.84);
-    final highlightColor = isDark
-        ? const Color(0x38FFFFFF)
-        : const Color(0x1E000000);
-    final needsScroll = naturalHeight > targetHeight + 1.0;
-
-    final Widget rowsColumn = Padding(
-      padding: const EdgeInsets.all(_cardInset),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < _playbackRates.length; i++)
-            _VideoSpeedMenuRow(
-              label: _formatPlaybackRate(_playbackRates[i]),
-              height: _rowHeight,
-              selected: (_playbackRates[i] - widget.currentRate).abs() < 0.01,
-              pressed: _pressedIndex == i,
-              itemRadius: itemRadius,
-              highlightColor: highlightColor,
-              inkMode: widget.inkMode,
-              onTap: () => _pick(_playbackRates[i]),
-            ),
-        ],
-      ),
-    );
-
-    final Widget menuContent = needsScroll
-        ? SingleChildScrollView(child: rowsColumn)
-        : Listener(
-            behavior: HitTestBehavior.translucent,
-            onPointerDown: (e) {
-              final idx = _rowIndexAt(
-                e.localPosition.dy,
-                _playbackRates.length,
-              );
-              if (idx != _pressedIndex) {
-                setState(() => _pressedIndex = idx);
-              }
-            },
-            onPointerMove: (e) {
-              final insideX =
-                  e.localPosition.dx >= 0 && e.localPosition.dx <= _menuWidth;
-              final idx = insideX
-                  ? _rowIndexAt(e.localPosition.dy, _playbackRates.length)
-                  : null;
-              if (idx != _pressedIndex) {
-                if (idx != null) unawaited(HapticFeedback.selectionClick());
-                setState(() => _pressedIndex = idx);
-              }
-            },
-            onPointerUp: (e) {
-              final idx = _pressedIndex;
-              if (idx != null) {
-                setState(() => _pressedIndex = null);
-                _pick(_playbackRates[idx]);
-              }
-            },
-            onPointerCancel: (_) {
-              if (_pressedIndex != null) {
-                setState(() => _pressedIndex = null);
-              }
-            },
-            child: rowsColumn,
-          );
-
-    final Widget sourcePillLabel = Center(
-      child: Text(
-        _formatPlaybackRate(widget.currentRate),
-        maxLines: 1,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: widget.inkMode ? colors.onSurface : Colors.white,
-          shadows: widget.inkMode
-              ? null
-              : const [Shadow(color: Color(0x66000000), blurRadius: 4)],
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
-
-    return AnimatedBuilder(
-      animation: widget.animation,
-      child: menuContent,
-      builder: (context, builtMenu) {
-        final rawT = widget.reduced ? 1.0 : widget.animation.value;
-        final isReversing =
-            widget.animation.status == AnimationStatus.reverse ||
-            widget.animation.status == AnimationStatus.dismissed;
-        final morphT = widget.reduced
-            ? 1.0
-            : (isReversing
-                  ? Curves.easeInCubic.transform(rawT)
-                  : _openSpring.transform(rawT));
-        final clampedT = morphT.clamp(0.0, 1.0);
-        final rect = Rect.lerp(startRect, targetRect, morphT)!;
-        final radius = ui.lerpDouble(startRadius, endRadius, clampedT)!;
-        final shape = widget.inkMode
-            ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius))
-            : RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(radius),
-              );
-        final borderShape = widget.inkMode
-            ? RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(radius),
-                side: BorderSide(color: rimColor, width: 1.4),
-              )
-            : RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(radius),
-                side: BorderSide(color: rimColor, width: 1.0),
-              );
-
-        final contentOpacity = widget.reduced
-            ? 1.0
-            : ((rawT - 0.16) / 0.56).clamp(0.0, 1.0);
-        final sourceOpacity = widget.reduced || anchor.isEmpty
-            ? 0.0
-            : (1.0 - rawT / 0.24).clamp(0.0, 1.0);
-        // Keep blur sigma constant across morph frames so the frosted pill
-        // blends seamlessly into the card without per-frame filter rebuilds.
-        const double blurSigma = 16.0;
-
-        final Widget innerBody = Stack(
-          fit: StackFit.expand,
-          children: [
-            if (contentOpacity > 0.01)
-              Opacity(
-                opacity: contentOpacity,
-                child: OverflowBox(
-                  alignment: openAbove
-                      ? Alignment.bottomRight
-                      : Alignment.topRight,
-                  minWidth: targetRect.width,
-                  maxWidth: targetRect.width,
-                  minHeight: targetRect.height,
-                  maxHeight: targetRect.height,
-                  child: SizedBox(
-                    width: targetRect.width,
-                    height: targetRect.height,
-                    child: builtMenu,
-                  ),
-                ),
-              ),
-            if (sourceOpacity > 0.01)
-              IgnorePointer(
-                child: Opacity(opacity: sourceOpacity, child: sourcePillLabel),
-              ),
-          ],
-        );
-
-        final Widget glassCard = widget.inkMode
-            ? DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: frostedFill,
-                  shape: borderShape,
-                ),
-                child: innerBody,
-              )
-            : ClipPath(
-                clipper: ShapeBorderClipper(shape: shape),
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(
-                    sigmaX: blurSigma,
-                    sigmaY: blurSigma,
-                  ),
-                  child: ColoredBox(
-                    color: frostedFill,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        shape: borderShape,
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [sheenTop, sheenBottom],
-                        ),
-                      ),
-                      child: innerBody,
-                    ),
-                  ),
-                ),
-              );
-
-        return Stack(
-          children: [
-            Positioned(
-              left: rect.left,
-              top: rect.top,
-              width: math.max(1.0, rect.width),
-              height: math.max(1.0, rect.height),
-              child: RepaintBoundary(
-                child: Material(
-                  key: const ValueKey('playback-speed-menu'),
-                  type: MaterialType.transparency,
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      shape: shape,
-                      shadows: widget.inkMode
-                          ? null
-                          : [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: (isDark ? 0.42 : 0.16) * clampedT,
-                                ),
-                                blurRadius: (isDark ? 28 : 24) * clampedT,
-                                offset: Offset(0, 10 * clampedT),
-                              ),
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: (isDark ? 0.22 : 0.06) * clampedT,
-                                ),
-                                blurRadius: 8 * clampedT,
-                                offset: Offset(0, 2 * clampedT),
-                              ),
-                            ],
-                    ),
-                    child: glassCard,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _VideoSpeedMenuRow extends StatelessWidget {
-  const _VideoSpeedMenuRow({
-    required this.label,
-    required this.height,
-    required this.selected,
-    required this.pressed,
-    required this.itemRadius,
-    required this.highlightColor,
-    required this.inkMode,
-    required this.onTap,
-  });
-
-  final String label;
-  final double height;
-  final bool selected;
-  final bool pressed;
-  final double itemRadius;
-  final Color highlightColor;
-  final bool inkMode;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final fg = colors.onSurface;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: height,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: pressed ? highlightColor : Colors.transparent,
-            borderRadius: BorderRadius.circular(itemRadius),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontSize: 15,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: fg,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              if (selected)
-                Icon(
-                  Icons.check_rounded,
-                  size: 18,
-                  color: inkMode ? fg : colors.onSurface,
-                ),
-            ],
-          ),
-        ),
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return prism.LiquidGlassScope(
+      enabled: false,
+      child: Builder(
+        builder: (inner) =>
+            super.buildTransitions(inner, animation, secondaryAnimation, child),
       ),
     );
   }
@@ -1596,6 +1150,7 @@ class _VideoGlassPillButton extends StatelessWidget {
     required this.inkMode,
     this.height = 34,
     this.overLiveVideo = false,
+    this.foregroundBoundaryKey,
   });
 
   final Widget child;
@@ -1604,6 +1159,7 @@ class _VideoGlassPillButton extends StatelessWidget {
   final bool inkMode;
   final double height;
   final bool overLiveVideo;
+  final GlobalKey? foregroundBoundaryKey;
 
   @override
   Widget build(BuildContext context) {
@@ -1639,10 +1195,15 @@ class _VideoGlassPillButton extends StatelessWidget {
     final reduced = moyueReduceMotionOf(context);
     final enabled = onTap != null;
     final style = _videoGlassStyle(context);
-    final content = Padding(
+    final padded = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Center(child: child),
     );
+    // Keep the foreground snapshot boundary inside the blurred backdrop so
+    // capturing the rate label never includes BackdropFilter or video frames.
+    final content = foregroundBoundaryKey == null
+        ? padded
+        : RepaintBoundary(key: foregroundBoundaryKey, child: padded);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -1836,8 +1397,12 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
   Timer? _hideTimer;
   bool _visible = true;
   bool _sheetOpen = false;
+  bool _hideSpeedButton = false;
   double? _dragFraction;
   double _volumeBeforeMute = 100.0;
+  final GlobalKey _speedAnchorKey = GlobalKey();
+  final GlobalKey _speedForegroundKey = GlobalKey();
+  _VideoPlaybackSpeedPopupRoute? _speedMenuRoute;
 
   bool _playing = false;
   bool _buffering = false;
@@ -1948,33 +1513,103 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
     _scheduleAutoHide();
   }
 
-  Future<void> _openSpeedMenu(
-    BuildContext buttonContext, {
-    required bool inkMode,
-  }) async {
+  void _openSpeedMenu({required bool inkMode}) {
+    if (_speedMenuRoute != null || _sheetOpen) return;
     _hideTimer?.cancel();
-    if (!_sheetOpen && mounted) {
-      setState(() => _sheetOpen = true);
-    } else {
-      _sheetOpen = true;
+    final navigator = Navigator.of(context, rootNavigator: false);
+    final reduced = moyueReduceMotionOf(context) || inkMode;
+    final openingPlayer = _player;
+    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
+    final normalized = (opacity / MoyueDisplayPreferences.maxGlassOpacity)
+        .clamp(0.0, 1.0);
+    final sourceColor = inkMode
+        ? Theme.of(context).colorScheme.surface
+        : const Color(0xFF1A1A1A).withValues(
+            alpha: ui.lerpDouble(0.14, 0.36, normalized)!,
+          );
+
+    // Capture only the small transparent foreground label once (outside any
+    // BackdropFilter or TextureLayer). If unavailable on this frame or under
+    // reduced motion / ink mode, fall back cleanly to the no-sourceImage path.
+    ui.Image? captured;
+    if (!reduced) {
+      final boundary = _speedForegroundKey.currentContext?.findRenderObject();
+      if (boundary is RenderRepaintBoundary &&
+          boundary.hasSize &&
+          !boundary.debugNeedsPaint) {
+        try {
+          captured = boundary.toImageSync(
+            pixelRatio: MediaQuery.devicePixelRatioOf(context),
+          );
+        } on Object {
+          captured = null;
+        }
+      }
     }
-    try {
-      final selected = await _showVideoPlaybackSpeedMenu(
-        buttonContext,
-        currentRate: _rate,
-        inkMode: inkMode,
+    final ValueNotifier<ui.Image?>? snapshot = captured == null
+        ? null
+        : ValueNotifier<ui.Image?>(captured);
+
+    Rect? resolveAnchor() {
+      if (!mounted) return null;
+      final renderBox =
+          _speedAnchorKey.currentContext?.findRenderObject() as RenderBox?;
+      if (renderBox == null || !renderBox.attached || !renderBox.hasSize) {
+        return null;
+      }
+      final navigatorBox = navigator.context.findRenderObject() as RenderBox?;
+      final origin = renderBox.localToGlobal(
+        Offset.zero,
+        ancestor: navigatorBox,
       );
-      if (selected != null && mounted) {
-        await _player.setRate(selected);
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _sheetOpen = false);
-        _scheduleAutoHide();
-      } else {
-        _sheetOpen = false;
+      return origin & renderBox.size;
+    }
+
+    final route = _speedMenuRoute = _VideoPlaybackSpeedPopupRoute(
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      anchorOf: resolveAnchor,
+      reduced: reduced,
+      sourceColor: sourceColor,
+      sourceImage: snapshot,
+      builder: (_) => _buildPlaybackSpeedMenu(
+        currentRate: _rate,
+        onSelected: (rate) {
+          if (mounted && identical(_player, openingPlayer)) {
+            unawaited(openingPlayer.setRate(rate));
+          }
+        },
+      ),
+    );
+
+    _sheetOpen = true;
+    if (snapshot != null && mounted) {
+      setState(() => _hideSpeedButton = true);
+    }
+
+    unawaited(navigator.push(route));
+
+    void reveal() {
+      if (mounted && _hideSpeedButton) {
+        setState(() => _hideSpeedButton = false);
       }
     }
+
+    route.animation?.addStatusListener((status) {
+      if (status.isDismissed) reveal();
+    });
+
+    unawaited(
+      route.completed.whenComplete(() {
+        if (identical(_speedMenuRoute, route)) {
+          _speedMenuRoute = null;
+        }
+        _sheetOpen = false;
+        reveal();
+        snapshot?.value?.dispose();
+        snapshot?.dispose();
+        if (mounted) _scheduleAutoHide();
+      }),
+    );
   }
 
   Widget _buildScrubber({
@@ -2228,27 +1863,25 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Opacity(
-              opacity: _sheetOpen ? 0.0 : 1.0,
+              key: _speedAnchorKey,
+              opacity: _hideSpeedButton ? 0.0 : 1.0,
               child: IgnorePointer(
-                ignoring: _sheetOpen,
-                child: Builder(
-                  builder: (buttonContext) => _VideoGlassPillButton(
-                    height: topBtnSize,
-                    inkMode: inkMode,
-                    overLiveVideo: true,
-                    label: l10n.playbackSpeed,
-                    onTap: () => unawaited(
-                      _openSpeedMenu(buttonContext, inkMode: inkMode),
-                    ),
-                    child: Text(
-                      _formatPlaybackRate(_rate),
-                      style: TextStyle(
-                        fontSize: fullscreen ? 12.5 : 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: fg,
-                        shadows: shadows,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                ignoring: _hideSpeedButton,
+                child: _VideoGlassPillButton(
+                  height: topBtnSize,
+                  inkMode: inkMode,
+                  overLiveVideo: true,
+                  foregroundBoundaryKey: _speedForegroundKey,
+                  label: l10n.playbackSpeed,
+                  onTap: () => _openSpeedMenu(inkMode: inkMode),
+                  child: Text(
+                    _formatPlaybackRate(_rate),
+                    style: TextStyle(
+                      fontSize: fullscreen ? 12.5 : 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                      shadows: shadows,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
