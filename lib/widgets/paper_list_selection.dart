@@ -528,10 +528,13 @@ class _PaperSelectionMarkSlotState extends State<PaperSelectionMarkSlot>
         return ClipRect(
           child: SizedBox(
             width: _slotWidth * spaceT,
+            height: 24,
             child: OverflowBox(
               alignment: Alignment.centerRight,
-              minWidth: 19,
+              minWidth: _slotWidth,
               maxWidth: _slotWidth,
+              minHeight: 24,
+              maxHeight: 24,
               child: Align(
                 alignment: Alignment.centerRight,
                 child: Opacity(

@@ -457,10 +457,11 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
 
   void _onSelectionOrDragChanged() {}
 
-  void _finishDrag() {
+  void _finishDrag({bool accepted = false}) {
     _cancelPressCharge();
     _endDrag();
     if (!mounted) return;
+    if (accepted) _dragAccepted = true;
     final enterSelectionInPlace =
         !_wasSelectingBeforeDrag &&
         !_dragMovedSignificantly &&
@@ -555,7 +556,6 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
       _wasSelectingBeforeDrag = wasSelecting;
       _dragMovedSignificantly = false;
       _dragAccepted = false;
-      _dragStartGlobalPosition = null;
       _pendingSelectTarget = selection;
       _pendingSelectKey = key;
       _activeDragDocumentIds.clear();
@@ -622,18 +622,16 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
         buildData: dragData,
         delay: const Duration(milliseconds: 280),
         hapticFeedbackOnStart: false,
-        onDragStartMetrics: (offset, width) {
+        onDragStartMetrics: (offset, width, globalPosition) {
           _dragStartOffsetX = offset.dx;
           _dragStartOffsetY = offset.dy;
           _dragFeedbackWidth = width;
+          _dragStartGlobalPosition = globalPosition;
         },
         onDragStarted: () => _startDrag(selection, id, isFolder: isFolder),
         onDragUpdate: _handleDragUpdate,
-        onDragEnd: (_) => _finishDrag(),
-        onDragCompleted: () {
-          _dragAccepted = true;
-          _finishDrag();
-        },
+        onDragEnd: (details) => _finishDrag(accepted: details.wasAccepted),
+        onDragCompleted: () => _finishDrag(accepted: true),
         onDraggableCanceled: (_, _) => _finishDrag(),
         feedback: Builder(
           builder: (feedbackContext) {
@@ -2140,7 +2138,7 @@ class LibraryPageState extends State<LibraryPage>
     // 标题随页面滚动正常收起；玻璃按钮固定在视口之外的浮层里
     // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
     _syncBottomOverlayActive();
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final zh = l10n.localeName.startsWith('zh');
     final allVisibleSelected =
         totalEntries > 0 &&
         filteredFolders.every((f) => _selectedFolderKeys.contains(f.id)) &&
@@ -2337,8 +2335,6 @@ class LibraryPageState extends State<LibraryPage>
                   child: ValueListenableBuilder<_DragAvatarState>(
                     valueListenable: _avatarState,
                     builder: (context, avatar, _) {
-                      final zh =
-                          Localizations.localeOf(context).languageCode == 'zh';
                       final dragCount = _activeDragCount;
                       final armedDeleteLabel = zh
                           ? (dragCount > 1 ? '松手删除 $dragCount 项' : '松手删除')
@@ -2980,7 +2976,7 @@ class _LibraryFolderRow extends StatelessWidget {
     final colors = theme.colorScheme;
     final showMark = selecting || selected;
     final emphasized = dropTarget || selected;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final zh = context.l10n.localeName.startsWith('zh');
     final subtitle = [
       context.l10n.documentCount(docCount),
       if (latestUpdatedAt != null) _formatDocumentTime(context, latestUpdatedAt!),
@@ -3585,8 +3581,7 @@ class _FolderPageState extends State<_FolderPage>
                   reduced: reduced,
                   child: Builder(
                     builder: (context) {
-                      final zh =
-                          Localizations.localeOf(context).languageCode == 'zh';
+                      final zh = l10n.localeName.startsWith('zh');
                       final selectedDocs = _folder.documents
                           .where((doc) => _selectedIds.contains(doc.id))
                           .toList(growable: false);
@@ -3669,9 +3664,7 @@ class _FolderPageState extends State<_FolderPage>
                     child: ValueListenableBuilder<_DragAvatarState>(
                       valueListenable: _avatarState,
                       builder: (context, avatar, _) {
-                        final zh =
-                            Localizations.localeOf(context).languageCode ==
-                            'zh';
+                        final zh = l10n.localeName.startsWith('zh');
                         final dragCount = _activeDragCount;
                         final armedDeleteLabel = zh
                             ? (dragCount > 1 ? '松手删 $dragCount 项' : '松手删除')
@@ -4924,13 +4917,14 @@ class _DeferredLongPressDraggable<T extends Object>
            // Compensate for PaperSelectableRow's 3px vertical outer padding so
            // the elevated feedback card spawns at the exact visual Y of the row.
            final aligned = Offset(raw.dx, math.max(0.0, raw.dy - 3.0));
-           onDragStartMetrics?.call(aligned, width);
+           onDragStartMetrics?.call(aligned, width, position);
            return aligned;
          },
        );
 
   final T Function() buildData;
-  final void Function(Offset offset, double? width)? onDragStartMetrics;
+  final void Function(Offset offset, double? width, Offset globalPosition)?
+  onDragStartMetrics;
 
   @override
   T get data => buildData();
@@ -5058,7 +5052,7 @@ class _CompactDragSlip extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final zh = context.l10n.localeName.startsWith('zh');
     final accent = danger ? colors.error : colors.primary;
 
     return Material(
