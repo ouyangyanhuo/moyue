@@ -781,4 +781,116 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'MoyueAnimatedListItem 在入场、FLIP 让位与退场全过程中零逐帧重建子树并准确广播 animating 门控',
+    (tester) async {
+      final tracker = MoyueListReorderTracker();
+      addTearDown(tracker.dispose);
+      final buildCounts = <String, int>{};
+
+      Widget buildList({
+        required List<String> items,
+        required MoyueListChangeKind kind,
+        Set<String> exitingIds = const <String>{},
+      }) {
+        tracker.syncOrder(items, kind: kind);
+        final indexByKey = <Key, int>{
+          for (var i = 0; i < items.length; i++) ValueKey(items[i]): i,
+        };
+        return _wrapApp(
+          Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final id = items[index];
+                      return MoyueAnimatedListItem(
+                        key: ValueKey(id),
+                        itemId: id,
+                        tracker: tracker,
+                        exiting: exitingIds.contains(id),
+                        opacityKey: ValueKey('perf-opacity-$id'),
+                        child: Builder(
+                          builder: (_) {
+                            buildCounts[id] = (buildCounts[id] ?? 0) + 1;
+                            return SizedBox(
+                              height: 64,
+                              child: Center(child: Text(id)),
+                            );
+                          },
+                        ),
+                      );
+                    },
+                    childCount: items.length,
+                    findChildIndexCallback: (key) => indexByKey[key],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      // 1) 冷启动错峰入场：多帧推进期间 child 仅初次构建 1 次，animating 先 true 后 false。
+      await tester.pumpWidget(
+        buildList(items: const ['a', 'b'], kind: MoyueListChangeKind.initial),
+      );
+      expect(tracker.animating.value, isTrue);
+      expect(buildCounts['a'], 1);
+      expect(buildCounts['b'], 1);
+
+      for (var step = 0; step < 5; step++) {
+        await tester.pump(const Duration(milliseconds: 45));
+      }
+      expect(buildCounts['a'], 1);
+      expect(buildCounts['b'], 1);
+      await tester.pumpAndSettle();
+      expect(tracker.animating.value, isFalse);
+      expect(buildCounts['a'], 1);
+      expect(buildCounts['b'], 1);
+
+      // 2) 头部插入触发旧项下移让位 + 新项侧滑：除本次列表数据更新重建外零逐帧重建。
+      await tester.pumpWidget(
+        buildList(
+          items: const ['x', 'a', 'b'],
+          kind: MoyueListChangeKind.mutation,
+        ),
+      );
+      expect(tracker.animating.value, isTrue);
+      final afterInsertA = buildCounts['a']!;
+      final afterInsertX = buildCounts['x']!;
+      for (var step = 0; step < 6; step++) {
+        await tester.pump(const Duration(milliseconds: 45));
+      }
+      expect(buildCounts['a'], afterInsertA);
+      expect(buildCounts['x'], afterInsertX);
+      await tester.pumpAndSettle();
+      expect(tracker.animating.value, isFalse);
+      expect(buildCounts['a'], afterInsertA);
+      expect(buildCounts['x'], afterInsertX);
+
+      // 3) 退场轻缩侧拂：同样零逐帧重建子树并在完成后自动复位 animating。
+      await tester.pumpWidget(
+        buildList(
+          items: const ['x', 'a', 'b'],
+          kind: MoyueListChangeKind.mutation,
+          exitingIds: const {'x'},
+        ),
+      );
+      expect(tracker.animating.value, isTrue);
+      final afterExitMarkX = buildCounts['x']!;
+      await tester.pump(const Duration(milliseconds: 80));
+      final exitOpacity = tester
+          .widget<FadeTransition>(find.byKey(const ValueKey('perf-opacity-x')))
+          .opacity
+          .value;
+      expect(exitOpacity, lessThan(1.0));
+      expect(buildCounts['x'], afterExitMarkX);
+      await tester.pumpAndSettle();
+      expect(tracker.animating.value, isFalse);
+      expect(buildCounts['x'], afterExitMarkX);
+    },
+  );
 }
