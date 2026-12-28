@@ -2455,7 +2455,7 @@ typedef _FolderChildren = ({
 });
 
 class _FolderPageState extends State<_FolderPage>
-    with SingleTickerProviderStateMixin, _LibraryDrag<_FolderPage> {
+    with TickerProviderStateMixin, _LibraryDrag<_FolderPage> {
   late LibraryFolder _folder;
   late String _subPath = widget.subPath;
 
