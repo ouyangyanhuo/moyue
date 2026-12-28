@@ -216,25 +216,6 @@ class MoyueAnimatedListItem extends StatefulWidget {
   /// Order index among simultaneously exiting items for the 24ms micro-cascade.
   final int exitRank;
 
-  /// Exposes the current compositor translation offset for tests.
-  @visibleForTesting
-  static Offset debugCurrentOffsetOf(BuildContext itemContext) {
-    final render = _findCompositorTransform(itemContext.findRenderObject());
-    return render?.currentTransform.offset ?? Offset.zero;
-  }
-
-  static RenderMoyueCompositorTransform? _findCompositorTransform(
-    RenderObject? root,
-  ) {
-    if (root == null) return null;
-    if (root is RenderMoyueCompositorTransform) return root;
-    RenderMoyueCompositorTransform? found;
-    root.visitChildren((child) {
-      found ??= _findCompositorTransform(child);
-    });
-    return found;
-  }
-
   @override
   State<MoyueAnimatedListItem> createState() => _MoyueAnimatedListItemState();
 }
@@ -762,8 +743,6 @@ class RenderMoyueCompositorTransform extends RenderProxyBox {
     _alwaysComposite = value;
     markNeedsCompositingBitsUpdate();
   }
-
-  ({Offset offset, double scale}) get currentTransform => _resolve();
 
   @override
   bool get alwaysNeedsCompositing => _alwaysComposite && child != null;

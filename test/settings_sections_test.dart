@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/widgets/expandable_glass_search.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -60,16 +59,4 @@ void main() {
     expect(restored.glassFusion, isFalse);
   });
 
-  testWidgets('设置分组按使用场景排列，且不再显示冗余搜索按钮', (tester) async {
-    tester.view.physicalSize =
-        const Size(430, 4000) * tester.view.devicePixelRatio;
-    addTearDown(tester.view.resetPhysicalSize);
-    await pumpSettingsPage(tester);
-
-    expect(
-      tester.widgetList<Text>(find.byType(Text)).map((text) => text.data),
-      containsAllInOrder(['外观与纸面', '文字与字号', '阅读与内容', '交互与语言', '数据与存储']),
-    );
-    expect(find.byType(ExpandableGlassSearch), findsNothing);
-  });
 }

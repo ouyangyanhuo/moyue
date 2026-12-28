@@ -239,7 +239,6 @@ class _PaperSelectableRowState extends State<PaperSelectableRow>
         bottom: 2,
         child: IgnorePointer(
           child: Container(
-            key: const ValueKey('paper-row-charge-bar'),
             height: 2.5,
             decoration: BoxDecoration(
               color: barColor.withValues(alpha: isSlot ? 0.72 : 0.85),
@@ -270,7 +269,6 @@ class _PaperSelectableRowState extends State<PaperSelectableRow>
                     1.0,
                   ),
                   child: Container(
-                    key: const ValueKey('paper-row-charge-bar'),
                     height: 2.5,
                     decoration: BoxDecoration(
                       color: barColor,

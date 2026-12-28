@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -40,23 +40,6 @@ class MoyueGlassStrip extends StatefulWidget {
   /// updates never trigger per-frame lens atlas recaptures.
   static Object? groupOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_StripScope>()?.group;
-
-  /// Strip-local outline used by the shader for the connected group owning
-  /// [slotContext], or `null` when that slot is currently rendered standalone.
-  @visibleForTesting
-  static Path? debugOutlineOf(BuildContext slotContext) {
-    final strip = slotContext.findAncestorRenderObjectOfType<_Strip>();
-    if (strip == null) return null;
-    final slot = slotContext.findRenderObject();
-    final clusterIndex = slot is _Slot ? strip._slotClusters[slot] : 0;
-    if (clusterIndex == null) return null;
-    final shape = strip._clusterShapes[clusterIndex];
-    final origin = strip._clusterOrigins[clusterIndex];
-    if (shape == null) return null;
-    return origin == null || origin == Offset.zero
-        ? shape.path
-        : shape.path.shift(origin);
-  }
 
   @override
   State<MoyueGlassStrip> createState() => _MoyueGlassStripState();
@@ -225,7 +208,6 @@ class _StripBox extends SingleChildRenderObjectWidget {
 }
 
 typedef _Part = ({
-  _Slot slot,
   Rect rect,
   double lift,
   prism.LiquidGlassStyle style,
@@ -276,8 +258,6 @@ class _Strip extends RenderProxyBox {
   final slots = <_Slot>{};
   final _panes = <prism.LiquidGlassPane>[];
   final _clusterShapes = <int, prism.LiquidGlassGoo>{};
-  final _clusterOrigins = <int, Offset>{};
-  final _slotClusters = <_Slot, int>{};
   Offset? _touch;
 
   double _gapBetween(Rect before, Rect after) => axis == Axis.horizontal
@@ -321,7 +301,6 @@ class _Strip extends RenderProxyBox {
                 !slot.size.isEmpty &&
                 !_isSlotHidden(slot))
               (
-                slot: slot,
                 rect: MatrixUtils.transformRect(
                   slot.getTransformTo(this),
                   prism.ElasticPress.paintBoundsOf(slot),
@@ -350,7 +329,6 @@ class _Strip extends RenderProxyBox {
       final field = parts[i];
       final rect = Rect.lerp(parts[closeIndex].rect, field.rect, t)!;
       parts[i] = (
-        slot: field.slot,
         rect: rect,
         lift: field.lift,
         style: field.style,
@@ -402,20 +380,14 @@ class _Strip extends RenderProxyBox {
       _panes.removeLast().dispose();
     }
     _clusterShapes.removeWhere((k, _) => k >= count);
-    _clusterOrigins.removeWhere((k, _) => k >= count);
-    _slotClusters.clear();
 
     var partCursor = 0;
     for (var c = 0; c < count; c++) {
       final cluster = clusters[c];
-      for (final p in cluster) {
-        _slotClusters[p.slot] = c;
-      }
       if (fuse && cluster.length >= 2) {
         _paintJoinedCluster(c, context, offset, cluster);
       } else {
         _clusterShapes.remove(c);
-        _clusterOrigins.remove(c);
         final p = cluster.single;
         final rect = p.rect.shift(offset);
         _panes[c].paint(
@@ -462,7 +434,6 @@ class _Strip extends RenderProxyBox {
     final bounds = parts
         .map((p) => p.rect)
         .reduce((a, b) => a.expandToInclude(b));
-    _clusterOrigins[index] = bounds.topLeft;
     final pills = [for (final p in parts) p.rect.shift(-bounds.topLeft)];
     final panelRadius = axis == Axis.vertical && parts.length == 2
         ? parts.first.panelRadius

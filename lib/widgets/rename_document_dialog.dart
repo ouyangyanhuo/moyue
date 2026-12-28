@@ -91,7 +91,6 @@ Future<String?> showRenameDocumentDialog(
 
 List<Widget> inputSheetHeader(
   BuildContext context, {
-  required Key handleKey,
   required String title,
   required String cancelLabel,
   required String saveLabel,
@@ -128,7 +127,6 @@ List<Widget> inputSheetHeader(
   return [
     Center(
       child: Container(
-        key: handleKey,
         width: 34,
         height: 4,
         decoration: BoxDecoration(
@@ -265,7 +263,6 @@ class _RenameInputSheetState extends State<_RenameInputSheet> {
         : 1.0;
 
     return Padding(
-      key: const ValueKey('moyue-rename-input-sheet'),
       padding: EdgeInsets.only(top: 10, bottom: bottomPadding),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -273,7 +270,6 @@ class _RenameInputSheetState extends State<_RenameInputSheet> {
         children: [
           ...inputSheetHeader(
             context,
-            handleKey: const ValueKey('moyue-rename-sheet-handle'),
             title: widget.title,
             cancelLabel: widget.cancelLabel,
             saveLabel: widget.saveLabel,
@@ -288,7 +284,6 @@ class _RenameInputSheetState extends State<_RenameInputSheet> {
                 // Style 1: fixed-height soft filled box with subtle top corners,
                 // flat square bottom, and a crisp bottom indicator line.
                 Container(
-                  key: const ValueKey('moyue-rename-input-box'),
                   height: 48,
                   decoration: BoxDecoration(
                     color: inkMode

@@ -38,7 +38,6 @@ class ReaderTopEdgeScrim extends StatelessWidget {
         height: totalHeight,
         width: double.infinity,
         child: CustomPaint(
-          key: const ValueKey('reader-top-edge-scrim'),
           painter: _ReaderTopEdgeScrimPainter(
             scrimColor: scrimColor,
             isDark: isDark,

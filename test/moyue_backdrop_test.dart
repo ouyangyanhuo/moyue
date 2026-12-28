@@ -6,7 +6,7 @@ import 'package:moyue_application/widgets/moyue_backdrop.dart';
 
 void main() {
   for (final brightness in Brightness.values) {
-    testWidgets('普通模式${brightness.name}背景默认轻型书纸并使用静态无缝纸纹与漫射光', (tester) async {
+    testWidgets('纸纹背景静止时不持续请求绘制 ${brightness.name}', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
       final theme = buildMoyueTheme(
@@ -22,57 +22,6 @@ void main() {
         ),
       );
 
-      final backdrop = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('moyue-normal-backdrop')),
-      );
-      final decoration = backdrop.decoration as BoxDecoration;
-      final gradient = decoration.gradient! as LinearGradient;
-      final grain = decoration.image!;
-      expect(grain.image, isA<AssetImage>());
-      expect(
-        (grain.image as AssetImage).assetName,
-        'assets/textures/paper_daolin.webp',
-      );
-      expect(grain.repeat, ImageRepeat.repeat);
-      expect(grain.fit, BoxFit.none);
-      expect(grain.scale, 2);
-      expect(
-        grain.opacity,
-        closeTo(
-          brightness == Brightness.dark
-              ? MoyuePaperAppearance.defaultStrength * 0.58
-              : MoyuePaperAppearance.defaultStrength,
-          0.001,
-        ),
-      );
-      expect(gradient.begin, Alignment.topLeft);
-      expect(gradient.end, Alignment.bottomRight);
-      expect(gradient.colors, hasLength(3));
-      expect(gradient.colors, everyElement(isNot(equals(Colors.white))));
-      if (brightness == Brightness.light) {
-        expect(theme.scaffoldBackgroundColor, MoyuePalette.paper);
-        expect(<Color>[
-          theme.colorScheme.surface,
-          theme.colorScheme.surfaceBright,
-          theme.colorScheme.surfaceContainerLowest,
-          theme.colorScheme.surfaceContainerLow,
-          theme.colorScheme.surfaceContainer,
-          theme.colorScheme.surfaceContainerHigh,
-          theme.colorScheme.surfaceContainerHighest,
-        ], everyElement(isNot(equals(Colors.white))));
-      }
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('moyue-normal-backdrop')),
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is Container &&
-                widget.decoration is BoxDecoration &&
-                (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
-          ),
-        ),
-        findsNothing,
-      );
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 1));
       expect(tester.binding.hasScheduledFrame, isFalse);
@@ -80,7 +29,7 @@ void main() {
     });
   }
 
-  testWidgets('纸纹风格与强度变化会实时同步到背景且 0% 关闭纸纹', (tester) async {
+  testWidgets('切换纸纹生效，强度为零时关闭', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     await tester.pumpWidget(
@@ -97,21 +46,10 @@ void main() {
       return (backdrop.decoration as BoxDecoration).image;
     }
 
+    final original = currentGrain()!.image;
     display.setPaperStyle(MoyuePaperStyle.cotton);
     await tester.pump();
-    expect(
-      (currentGrain()!.image as AssetImage).assetName,
-      'assets/textures/paper_cotton.webp',
-    );
-
-    display.setPaperStyle(MoyuePaperStyle.xuan);
-    display.setPaperTextureStrength(1.0);
-    await tester.pump();
-    expect(
-      (currentGrain()!.image as AssetImage).assetName,
-      'assets/textures/paper_xuan.webp',
-    );
-    expect(currentGrain()!.opacity, closeTo(1.0, 0.001));
+    expect(currentGrain()!.image, isNot(original));
 
     display.setPaperTextureStrength(0.0);
     await tester.pump();

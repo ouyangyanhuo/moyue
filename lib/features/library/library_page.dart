@@ -1626,7 +1626,6 @@ class LibraryPageState extends State<LibraryPage>
           key: ValueKey('lib-folder-row-${folder.id}'),
           itemId: folderItemId,
           tracker: _reorderTracker,
-          opacityKey: const ValueKey('library-entrance-opacity'),
           exiting: exitRank != null,
           exitRank: exitRank ?? 0,
           child: wrapRowBody(index, folderTile),
@@ -1665,7 +1664,6 @@ class LibraryPageState extends State<LibraryPage>
         key: ValueKey('lib-doc-row-${document.id}'),
         itemId: docItemId,
         tracker: _reorderTracker,
-        opacityKey: const ValueKey('library-entrance-opacity'),
         exiting: docExitRank != null,
         exitRank: docExitRank ?? 0,
         child: wrapRowBody(index, docTile),
@@ -1769,7 +1767,6 @@ class LibraryPageState extends State<LibraryPage>
                   return Transform.translate(
                     offset: Offset(0, dy),
                     child: Opacity(
-                      key: const ValueKey('library-empty-opacity'),
                       opacity: inkMode ? 1.0 : t.clamp(0.0, 1.0),
                       alwaysIncludeSemantics: true,
                       child: child,

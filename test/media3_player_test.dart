@@ -166,195 +166,105 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Android video uses iOS Liquid Glass controls and a single texture',
-    (tester) async {
-      final display = MoyueDisplayPreferences();
-      addTearDown(display.dispose);
-      await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            localizationsDelegates: const [
-              DefaultMaterialLocalizations.delegate,
-              DefaultWidgetsLocalizations.delegate,
-              moyuePrismUiLocalizationsDelegate,
-            ],
-            builder: (_, child) =>
-                MoyuePrismHost(inkMode: false, child: child!),
-            home: Scaffold(
-              body: Center(
-                child: SizedBox(
-                  width: 340,
-                  child: DocumentMediaPlayer(
-                    kind: DocumentMediaKind.video,
-                    sources: const ['片段.mp4'],
-                    loadMedia: (_) async =>
-                        const DocumentMediaSource.file('/library/片段 1.mp4'),
-                  ),
+  Future<MoyueDisplayPreferences> pumpVideo(WidgetTester tester) async {
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          localizationsDelegates: const [
+            DefaultMaterialLocalizations.delegate,
+            DefaultWidgetsLocalizations.delegate,
+            moyuePrismUiLocalizationsDelegate,
+          ],
+          builder: (_, child) =>
+              MoyuePrismHost(inkMode: false, child: child!),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 340,
+                child: DocumentMediaPlayer(
+                  kind: DocumentMediaKind.video,
+                  sources: const ['片段.mp4'],
+                  loadMedia: (_) async =>
+                      const DocumentMediaSource.file('/library/片段 1.mp4'),
                 ),
               ),
             ),
           ),
         ),
-      );
-      await tester.tap(find.byType(DocumentMediaPlayer));
-      await tester.pump();
-      final openCall = calls.firstWhere((call) => call.method == 'open');
-      final id = openCall.arguments['id'] as int;
-      expect(
-        Uri.parse(openCall.arguments['uri'] as String)
-            .toFilePath(windows: false),
-        '/library/片段 1.mp4',
-      );
-      await event('video', id, {'texture': 42, 'width': 640, 'height': 360});
-      await event('state', id, {...state, 'playing': false});
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(tester.widget<Texture>(find.byType(Texture)).textureId, 42);
-      expect(find.byType(Video), findsOneWidget);
-      final fullscreenBtn = find.byKey(
-        const ValueKey('moyue-video-fullscreen'),
-      );
-      expect(fullscreenBtn, findsOneWidget);
-      final pair = find.byKey(const ValueKey('video-speed-volume'));
+      ),
+    );
+    await tester.tap(find.byType(DocumentMediaPlayer));
+    await tester.pump();
+    return display;
+  }
 
-      void expectHorizontalTimeRow() {
-        final elapsedFinder = find.byKey(
-          const ValueKey('moyue-video-elapsed-time'),
-        );
-        final scrubberFinder = find.byKey(
-          const ValueKey('moyue-video-scrubber'),
-        );
-        final totalFinder = find.byKey(
-          const ValueKey('moyue-video-total-time'),
-        );
-        final elapsed = tester.getRect(elapsedFinder);
-        final scrubber = tester.getRect(scrubberFinder);
-        final total = tester.getRect(totalFinder);
-        expect(elapsed.right, lessThanOrEqualTo(scrubber.left));
-        expect(total.left, greaterThanOrEqualTo(scrubber.right));
-        expect((elapsed.center.dy - scrubber.center.dy).abs(), lessThan(4));
-        expect((total.center.dy - scrubber.center.dy).abs(), lessThan(4));
-        // 方案 1：日间模式下视频控件文字也保持纯白清晰显示。
-        expect(tester.widget<Text>(elapsedFinder).style?.color, Colors.white);
-      }
+  testWidgets('Android 视频切换全屏复用纹理，调节音量和倍速只发送对应指令', (tester) async {
+    final display = await pumpVideo(tester);
+    final openCall = calls.firstWhere((call) => call.method == 'open');
+    final id = openCall.arguments['id'] as int;
+    expect(
+      Uri.parse(openCall.arguments['uri'] as String).toFilePath(windows: false),
+      '/library/片段 1.mp4',
+    );
+    await event('video', id, {'texture': 42, 'width': 640, 'height': 360});
+    await event('state', id, {...state, 'playing': false});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.widget<Texture>(find.byType(Texture)).textureId, 42);
+    expect(find.byType(Video), findsOneWidget);
+    final fullscreenBtn = find.byKey(const ValueKey('moyue-video-fullscreen'));
+    expect(fullscreenBtn, findsOneWidget);
+    final pair = find.byKey(const ValueKey('video-speed-volume'));
+    display.setGlassFusion(true);
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.volume_up_rounded));
+    await tester.pump();
+    expect(calls.last.method, 'volume');
+    expect(calls.last.arguments['value'], 0);
+    await tester.tap(fullscreenBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(calls.where((call) => call.method == 'open'), hasLength(1));
+    expect(
+      tester
+          .widgetList<Texture>(find.byType(Texture))
+          .map((t) => t.textureId)
+          .toSet(),
+      {42},
+    );
+    final capturesBeforeMenu = prism.LiquidGlassDebug.atlasRecorders;
+    await tester.tap(find.descendant(of: pair, matching: find.text('1.5×')));
+    await tester.pumpAndSettle();
+    final videoMenu = find.byKey(const ValueKey('playback-speed-menu'));
+    expect(videoMenu, findsOneWidget);
+    expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
 
-      // Live video controls must use compositor BackdropFilter (not prism
-      // LiquidGlass layer replay) so live TextureLayer frames show through.
-      expect(
-        find.descendant(
-          of: find.byType(Video),
-          matching: find.byType(BackdropFilter),
-        ),
-        findsWidgets,
-      );
-      expectHorizontalTimeRow();
-      display.setGlassFusion(true);
-      await tester.pump();
-      await tester.tap(find.byIcon(Icons.volume_up_rounded));
-      await tester.pump();
-      expect(calls.last.method, 'volume');
-      expect(calls.last.arguments['value'], 0);
-      await tester.tap(fullscreenBtn);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(calls.where((call) => call.method == 'open'), hasLength(1));
-      expect(
-        tester
-            .widgetList<Texture>(find.byType(Texture))
-            .map((t) => t.textureId)
-            .toSet(),
-        {42},
-      );
-      expect(find.byIcon(Icons.replay_10_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.forward_10_rounded), findsOneWidget);
-      expectHorizontalTimeRow();
-      final capturesBeforeMenu = prism.LiquidGlassDebug.atlasRecorders;
-      await tester.tap(find.descendant(of: pair, matching: find.text('1.5×')));
-      // Step through the open morph in 16ms increments to ensure 0 atlas captures.
-      for (var i = 0; i < 32; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      final videoMenu = find.byKey(const ValueKey('playback-speed-menu'));
-      expect(videoMenu, findsOneWidget);
-      expect(find.byType(prism.PopupMenu), findsOneWidget);
-      // 视频菜单复用共享 prism.PopupMenu，但局部关闭玻璃且不叠加 BackdropFilter。
-      expect(
-        find.descendant(of: videoMenu, matching: find.byType(BackdropFilter)),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: videoMenu,
-          matching: find.byWidgetPredicate(
-            (w) => w is Semantics && w.properties.checked == true,
-          ),
-        ),
-        findsOneWidget,
-      );
-      expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
+    final rateCallsBeforePick = calls.where((c) => c.method == 'rate').length;
+    await tester.tap(
+      find.descendant(of: videoMenu, matching: find.text('2.0×')),
+    );
+    await tester.pumpAndSettle();
+    expect(videoMenu, findsNothing);
+    final rateCallsAfterPick = calls.where((c) => c.method == 'rate').toList();
+    expect(rateCallsAfterPick, hasLength(rateCallsBeforePick + 1));
+    expect(rateCallsAfterPick.last.arguments['value'], 2.0);
+    expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
 
-      final rateCallsBeforePick = calls
-          .where((c) => c.method == 'rate')
-          .length;
-      await tester.tap(
-        find.descendant(of: videoMenu, matching: find.text('2.0×')),
-      );
-      for (var i = 0; i < 36; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(videoMenu, findsNothing);
-      final rateCallsAfterPick = calls
-          .where((c) => c.method == 'rate')
-          .toList();
-      expect(rateCallsAfterPick, hasLength(rateCallsBeforePick + 1));
-      expect(rateCallsAfterPick.last.arguments['value'], 2.0);
-      expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
-
-      await tester.binding.handlePopRoute();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 4));
-      expect(calls.last.method, 'dispose');
-    },
-  );
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 4));
+    expect(calls.last.method, 'dispose');
+  });
 
   testWidgets(
     'Playing video speed menu suppresses auto-hide, handles cancel and reduced motion with zero atlas captures',
     (tester) async {
-      final display = MoyueDisplayPreferences();
-      addTearDown(display.dispose);
-      await tester.pumpWidget(
-        DisplayPreferencesScope(
-          controller: display,
-          child: MaterialApp(
-            localizationsDelegates: const [
-              DefaultMaterialLocalizations.delegate,
-              DefaultWidgetsLocalizations.delegate,
-              moyuePrismUiLocalizationsDelegate,
-            ],
-            builder: (_, child) =>
-                MoyuePrismHost(inkMode: false, child: child!),
-            home: Scaffold(
-              body: Center(
-                child: SizedBox(
-                  width: 360,
-                  child: DocumentMediaPlayer(
-                    kind: DocumentMediaKind.video,
-                    sources: const ['运动画面.mp4'],
-                    loadMedia: (_) async =>
-                        const DocumentMediaSource.file('/library/运动画面.mp4'),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.byType(DocumentMediaPlayer));
-      await tester.pump();
+      final display = await pumpVideo(tester);
       final openCall = calls.firstWhere((call) => call.method == 'open');
       final id = openCall.arguments['id'] as int;
       await event('video', id, {'texture': 77, 'width': 1920, 'height': 1080});

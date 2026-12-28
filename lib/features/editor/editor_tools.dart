@@ -1238,7 +1238,6 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
         children: [
           ...inputSheetHeader(
             context,
-            handleKey: const ValueKey('editor-fields-sheet-handle'),
             title: widget.title,
             cancelLabel: l.cancel,
             saveLabel: l.save,

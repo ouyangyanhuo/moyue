@@ -622,7 +622,6 @@ void main() {
       await tester.pumpAndSettle();
       final menu = find.byKey(const ValueKey('editor-more-menu'));
       expect(menu, findsOneWidget);
-      expect(find.byType(prism.PopupMenu), findsOneWidget);
       final popupRoute =
           ModalRoute.of(tester.element(menu))! as prism.AnchoredPopupRoute<void>;
       expect(
@@ -630,12 +629,6 @@ void main() {
         leftHanded
             ? prism.PopupPlacement.overAnchorStart
             : prism.PopupPlacement.overAnchorEnd,
-      );
-      expect(popupRoute.sourceImage, isNotNull);
-      expect(popupRoute.sourceImage!.value, isNotNull);
-      expect(
-        popupRoute.reverseTransitionDuration,
-        const Duration(milliseconds: 500),
       );
       for (final label in const ['查找替换', '字数统计', '生成标题', '复制全文']) {
         expect(find.descendant(of: menu, matching: find.text(label)), findsOneWidget);

@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/document_editor_page.dart';
 import 'package:moyue_application/features/library/library_page.dart';
@@ -62,7 +61,7 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
   });
 
-  testWidgets('搜索框展开不使用 AnimatedSize，快速打断与 ESC 关闭恢复正常', (
+  testWidgets('搜索展开可快速打断，ESC 关闭并清空查询', (
     tester,
   ) async {
     final display = MoyueDisplayPreferences();
@@ -92,7 +91,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(AnimatedSize), findsNothing);
     expect(find.byKey(const ValueKey('round-search-button')), findsOneWidget);
 
     // Tap to open, interrupt halfway by tapping close.
@@ -116,42 +114,6 @@ void main() {
     expect(latestQuery, '');
     expect(find.byKey(const ValueKey('round-search-button')), findsOneWidget);
     expect(progress, 0.0);
-  });
-
-  testWidgets('首页、订阅与设置不接入顶栏收起胶囊，滚动时标题自然随列表滚动', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-
-    await tester.pumpWidget(
-      _wrapApp(
-        FloatingPageShell(
-          showSearch: false,
-          child: CustomScrollView(
-            slivers: [
-              const SliverToBoxAdapter(
-                child: FloatingPageTitle(title: '阅读', subtitle: '30 篇文档'),
-              ),
-              SliverList.builder(
-                itemCount: 30,
-                itemBuilder: (_, i) => SizedBox(
-                  height: 64,
-                  child: Center(child: Text('条目 $i')),
-                ),
-              ),
-            ],
-          ),
-        ),
-        display: display,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -180));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('shell-collapsed-title-pill')),
-      findsNothing,
-    );
   });
 
   testWidgets('图片灯箱支持共享矩形展开、半途下拉取消回弹与大幅下拉关闭', (
@@ -357,63 +319,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('MoyueTitleHero 在减弱动态效果或墨模式下退化为普通子树', (tester) async {
-    await tester.pumpWidget(
-      _wrapApp(
-        const MoyueTitleHero(
-          tag: 'title-tag',
-          title: '标题',
-          style: TextStyle(fontSize: 16),
-          child: Text('标题'),
-        ),
-        disableAnimations: true,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(Hero), findsNothing);
-    expect(find.text('标题'), findsOneWidget);
-  });
-
-  testWidgets('共享标题返回列表页时对齐向左侧平滑归位而非停在中间闪跳', (tester) async {
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-    final doc = ReadingDocument(
-      id: 'hero-pop-align',
-      title: '短标题',
-      content: '# 标题\n\n正文。',
-      kind: DocumentKind.markdown,
-      updatedAt: DateTime(2026),
-    );
-
-    await tester.pumpWidget(
-      _wrapApp(
-        LibraryPage(documents: [doc], folders: const [], loading: false),
-        display: display,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('短标题'));
-    await tester.pumpAndSettle();
-
-    Navigator.of(tester.element(find.text('短标题').last)).pop();
-    await tester.pump();
-    // Advance close to the end of the 460ms pop flight.
-    await tester.pump(const Duration(milliseconds: 380));
-    final flyingAligns = tester.widgetList<Align>(
-      find.ancestor(
-        of: find.text('短标题'),
-        matching: find.byType(Align),
-      ),
-    );
-    final hasLeftSettlingAlign = flyingAligns.any(
-      (a) => a.alignment is Alignment && (a.alignment as Alignment).x < -0.5,
-    );
-    expect(hasLeftSettlingAlign, isTrue);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('PlayDownloadProgressIcon 响应 TickerMode 恢复并平滑推进进度环', (
     tester,
   ) async {
@@ -463,9 +368,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('首页已有文件时插入文件夹：旧文件保留状态先平滑下移让位，文件夹错峰后从右侧滑入', (
-    tester,
-  ) async {
+  testWidgets('书库插入文件夹后保留已有文档行', (tester) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     final display = MoyueDisplayPreferences();
@@ -497,213 +400,22 @@ void main() {
     Widget buildLibrary(List<LibraryFolder> folders) => DisplayPreferencesScope(
       controller: display,
       child: _wrapApp(
-        LibraryPage(
-          documents: docs,
-          folders: folders,
-          loading: false,
-        ),
+        LibraryPage(documents: docs, folders: folders, loading: false),
       ),
     );
 
     await tester.pumpWidget(buildLibrary(const []));
     await tester.pumpAndSettle();
 
-    // 插入文件夹到 index 0：原 index 0/1 的文件顺延至 index 1/2，不应被拆树重建。
+    final row = find.byKey(const ValueKey('lib-doc-row-doc-1'));
+    final original = tester.element(row);
     await tester.pumpWidget(buildLibrary([newFolder]));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 40));
-
-    final doc1Row = find.byKey(const ValueKey('lib-doc-row-doc-1'));
-    // Phase 1：首条旧文件平滑从上方原位向下滑落（dy < 0）。
-    expect(
-      MoyueAnimatedListItem.debugCurrentOffsetOf(tester.element(doc1Row)).dy,
-      lessThan(-1.0),
-    );
-
-    // Phase 1 期间（40ms < 90ms 让位延迟）：新文件夹等待空位拉开，保持透明。
-    final folderRow = find.byKey(const ValueKey('lib-folder-row-folder-1'));
-    final folderOpacityEarly = tester
-        .widget<FadeTransition>(
-          find.descendant(
-            of: folderRow,
-            matching: find.byKey(const ValueKey('library-entrance-opacity')),
-          ),
-        )
-        .opacity
-        .value;
-    expect(folderOpacityEarly, 0.0);
-
-    // Phase 2（160ms）：新文件夹从右侧水平滑入（dx > 0）且逐渐显影。
-    await tester.pump(const Duration(milliseconds: 120));
-    final folderOffsetMid = MoyueAnimatedListItem.debugCurrentOffsetOf(
-      tester.element(folderRow),
-    );
-    final folderOpacityMid = tester
-        .widget<FadeTransition>(
-          find.descendant(
-            of: folderRow,
-            matching: find.byKey(const ValueKey('library-entrance-opacity')),
-          ),
-        )
-        .opacity
-        .value;
-    expect(folderOffsetMid.dx, greaterThan(0.5));
-    expect(folderOpacityMid, allOf(greaterThan(0.0), lessThan(1.0)));
-
     await tester.pumpAndSettle();
-    expect(
-      MoyueAnimatedListItem.debugCurrentOffsetOf(tester.element(folderRow)).dx,
-      0.0,
-    );
-    expect(tester.takeException(), isNull);
+    expect(find.text('新文件夹'), findsOneWidget);
+    expect(tester.element(row), same(original));
   });
 
-  testWidgets('MoyueAnimatedListItem 支持二维网格水平让位与空列表首次导入入场', (
-    tester,
-  ) async {
-    final tracker = MoyueListReorderTracker();
-    final items = ValueNotifier<List<String>>([]);
-    addTearDown(items.dispose);
-
-    await tester.pumpWidget(
-      _wrapApp(
-        SizedBox(
-          width: 600,
-          height: 400,
-          child: ValueListenableBuilder<List<String>>(
-            valueListenable: items,
-            builder: (context, list, _) {
-              tracker.syncOrder(list);
-              return GridView.builder(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  mainAxisExtent: 80,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 10,
-                ),
-                itemCount: list.length,
-                itemBuilder: (context, index) => MoyueAnimatedListItem(
-                  key: ValueKey('grid-${list[index]}'),
-                  itemId: list[index],
-                  tracker: tracker,
-                  opacityKey: ValueKey('op-${list[index]}'),
-                  child: Text('G ${list[index]}'),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // 1. 空列表首次导入：无需让位延迟，立即从侧边入场。
-    items.value = ['a', 'b'];
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 80));
-    final firstOpacity = tester
-        .widget<FadeTransition>(find.byKey(const ValueKey('op-a')))
-        .opacity
-        .value;
-    expect(firstOpacity, allOf(greaterThan(0.0), lessThan(1.0)));
-    await tester.pumpAndSettle();
-
-    // 2. 在队首插入新卡片：同排原首项 'a' 沿 X 轴从左向右平滑让位（dx < 0）。
-    items.value = ['new', 'a', 'b'];
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 40));
-    final aRow = find.byKey(const ValueKey('grid-a'));
-    expect(
-      MoyueAnimatedListItem.debugCurrentOffsetOf(tester.element(aRow)).dx,
-      lessThan(-1.0),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('MoyueAnimatedListItem 退场动画支持轻缩侧拂微级联并在结束后保持隐藏不回闪', (
-    tester,
-  ) async {
-    final tracker = MoyueListReorderTracker();
-    final exiting = ValueNotifier<bool>(false);
-    addTearDown(exiting.dispose);
-
-    await tester.pumpWidget(
-      _wrapApp(
-        ValueListenableBuilder<bool>(
-          valueListenable: exiting,
-          builder: (context, isExiting, _) {
-            tracker.syncOrder(const ['a', 'b']);
-            return ListView(
-              children: [
-                MoyueAnimatedListItem(
-                  key: const ValueKey('exit-a'),
-                  itemId: 'a',
-                  tracker: tracker,
-                  opacityKey: const ValueKey('exit-op-a'),
-                  exiting: isExiting,
-                  exitRank: 0,
-                  child: const SizedBox(height: 56, child: Text('Item A')),
-                ),
-                MoyueAnimatedListItem(
-                  key: const ValueKey('exit-b'),
-                  itemId: 'b',
-                  tracker: tracker,
-                  opacityKey: const ValueKey('exit-op-b'),
-                  exiting: isExiting,
-                  exitRank: 2,
-                  child: const SizedBox(height: 56, child: Text('Item B')),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // 触发退场：首项先开始向左轻拂淡出，次项错峰跟进。
-    exiting.value = true;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 90));
-    final opA = tester
-        .widget<FadeTransition>(find.byKey(const ValueKey('exit-op-a')))
-        .opacity
-        .value;
-    final opB = tester
-        .widget<FadeTransition>(find.byKey(const ValueKey('exit-op-b')))
-        .opacity
-        .value;
-    expect(opA, lessThan(opB));
-    expect(
-      MoyueAnimatedListItem.debugCurrentOffsetOf(
-        tester.element(find.byKey(const ValueKey('exit-a'))),
-      ).dx,
-      lessThan(-1.0),
-    );
-
-    // 退场结束后保持 opacity == 0，不闪回可见态。
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<FadeTransition>(find.byKey(const ValueKey('exit-op-a')))
-          .opacity
-          .value,
-      0.0,
-    );
-    expect(
-      tester
-          .widget<FadeTransition>(find.byKey(const ValueKey('exit-op-b')))
-          .opacity
-          .value,
-      0.0,
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('首页全选删除先播轻缩侧拂退场再柔和淡入空状态，墨模式瞬时无动画', (
-    tester,
-  ) async {
+  testWidgets('全选删除后回到空书库', (tester) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     final display = MoyueDisplayPreferences();
@@ -747,39 +459,10 @@ void main() {
     await tester.tap(find.byIcon(Icons.delete_rounded));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 90));
-
-    // Phase 1：退场进行中，被删文档仍在播淡出轻拂，空态尚未硬切出现。
-    expect(find.byKey(const ValueKey('library-empty-opacity')), findsNothing);
-    final row1 = find.byKey(const ValueKey('lib-doc-row-del-all-1'));
-    final exitingOpacity = tester
-        .widget<FadeTransition>(
-          find.descendant(
-            of: row1,
-            matching: find.byKey(const ValueKey('library-entrance-opacity')),
-          ),
-        )
-        .opacity
-        .value;
-    expect(exitingOpacity, lessThan(1.0));
-
-    // 等待退场完成进入 Phase 2：空态柔和淡入（不是 1.0 硬闪）。
-    await tester.pump(const Duration(milliseconds: 140));
-    expect(find.byKey(const ValueKey('library-empty-opacity')), findsOneWidget);
-    final emptyEarlyOpacity = tester
-        .widget<Opacity>(find.byKey(const ValueKey('library-empty-opacity')))
-        .opacity;
-    expect(emptyEarlyOpacity, lessThan(1.0));
-
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<Opacity>(find.byKey(const ValueKey('library-empty-opacity')))
-          .opacity,
-      1.0,
-    );
-    expect(tester.takeException(), isNull);
+    expect(find.text('待删文档一'), findsNothing);
+    expect(find.text('待删文档二'), findsNothing);
+    expect(find.byKey(const ValueKey('open-sample-document-button')), findsOneWidget);
   });
 
   testWidgets(

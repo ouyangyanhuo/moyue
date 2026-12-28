@@ -409,7 +409,6 @@ class _DragFeedbackStack extends StatelessWidget {
           top: -8,
           right: -6,
           child: AnimatedContainer(
-            key: const ValueKey('drag-selection-count-badge'),
             duration: inkMode
                 ? Duration.zero
                 : const Duration(milliseconds: 160),
@@ -554,7 +553,6 @@ class _DragFeedbackAvatar extends StatelessWidget {
               );
 
         final stacked = RepaintBoundary(
-          key: const ValueKey('drag-feedback-repaint-boundary'),
           child: _DragFeedbackStack(
             count: count,
             danger: state.armedDelete,
@@ -614,7 +612,6 @@ class _CompactDragSlip extends StatelessWidget {
     final zh = context.l10n.localeName.startsWith('zh');
 
     return Material(
-      key: const ValueKey('drag-compact-slip'),
       color: dark ? colors.surfaceContainerHigh : colors.surfaceContainerLowest,
       elevation: 8,
       shadowColor: danger

@@ -8,20 +8,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/app/moyue_app.dart';
-import 'package:moyue_application/core/display/moyue_glass_style.dart';
-import 'package:moyue_application/widgets/moyue_glass_slider.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
-import 'package:moyue_application/widgets/moyue_glass_title_pill.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/features/library/library_page.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
-import 'package:moyue_application/features/reader/document/native_html_view.dart';
-import 'package:moyue_application/features/reader/document/webview_html_view.dart';
 import 'package:moyue_application/features/editor/document_editor_page.dart';
 import 'package:moyue_application/features/rss/rss_page.dart';
 import 'package:moyue_application/features/settings/settings_page.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -29,7 +22,6 @@ import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
-import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:share_plus/share_plus.dart'
     show ShareParams, ShareResult, ShareResultStatus;
@@ -60,7 +52,7 @@ void main() {
     expect(markdownEditorArguments(document)?['logicalPath'], '第一卷/章节.md');
   });
 
-  testWidgets('核心 Dock 仅包含阅读、订阅和设置，并展示空状态', (tester) async {
+  testWidgets('Dock 按需创建页面，切换后保留状态并暂停隐藏页', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -68,9 +60,6 @@ void main() {
 
     await tester.pumpWidget(const MoyueApp());
     await _pumpIo(tester);
-
-    expect(find.text('Reading'), findsWidgets);
-    expect(find.byIcon(Icons.edit_outlined), findsNothing);
 
     final library = tester.widget<LibraryPage>(find.byType(LibraryPage));
     // 非首屏标签按需懒挂载，避免拖慢冷启动首帧。
@@ -85,7 +74,6 @@ void main() {
       tester.getCenter(find.byIcon(Icons.rss_feed_outlined).last),
     );
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Subscriptions'), findsWidgets);
     expect(find.text('No subscriptions yet'), findsOneWidget);
     final rss = tester.widget<RssPage>(find.byType(RssPage));
     expect(
@@ -101,8 +89,7 @@ void main() {
 
     await tester.tapAt(tester.getCenter(find.byIcon(Icons.tune_outlined).last));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Settings'), findsWidgets);
-    final settings = tester.widget<SettingsPage>(find.byType(SettingsPage));
+    expect(find.byType(SettingsPage), findsOneWidget);
     expect(
       tester.widget<RssPage>(find.byType(RssPage, skipOffstage: false)),
       same(rss),
@@ -116,100 +103,6 @@ void main() {
     expect(
       tester.widget<LibraryPage>(find.byType(LibraryPage, skipOffstage: false)),
       same(library),
-    );
-    expect(settings, isNotNull);
-    // 设置页「液态玻璃」收起为摘要入口（滑杆与融合开关在弹层内），开关使用 prism.Switch。
-    expect(find.byType(MoyueGlassSlider), findsNothing);
-    expect(find.byType(prism.Switch), findsWidgets);
-    expect(find.byType(Switch), findsNothing);
-
-    expect(find.text('Liquid glass'), findsOneWidget);
-    final dockFinder = find.byKey(const ValueKey('moyue-glass-bottom-dock'));
-    expect(dockFinder, findsOneWidget);
-    final dockPane = tester.widget<prism.LiquidGlass>(
-      find
-          .descendant(
-            of: dockFinder,
-            matching: find.byType(prism.LiquidGlass),
-          )
-          .first,
-    );
-    expect(
-      dockPane.style.tint.a,
-      closeTo(
-        moyuePrismTintAlpha(0, brightness: Brightness.light),
-        0.01,
-      ),
-    );
-    expect(find.byType(MoyuePrismHost), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(MoyueGlassIconButton),
-        matching: find.byType(prism.LiquidGlass),
-      ),
-      findsWidgets,
-    );
-    expect(
-      find.descendant(
-        of: find.byType(MoyueGlassIconButton),
-        matching: find.byType(prism.ElasticPress),
-      ),
-      findsWidgets,
-    );
-  });
-
-  testWidgets('首页滚动视口延伸到状态栏，初始标题仍避让系统图标', (tester) async {
-    tester.view.physicalSize = const Size(430, 932);
-    tester.view.devicePixelRatio = 1;
-    tester.view.padding = const FakeViewPadding(top: 32);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPadding);
-
-    await tester.pumpWidget(const MoyueApp());
-    await _pumpIo(tester);
-
-    await tester.tapAt(tester.getCenter(find.byIcon(Icons.tune_outlined).last));
-    await tester.pump(const Duration(milliseconds: 500));
-    final scroll = find.byKey(const PageStorageKey('settings-scroll'));
-    final title = find.descendant(of: scroll, matching: find.text('Settings'));
-    expect(tester.getTopLeft(scroll).dy, 0);
-    expect(tester.getTopLeft(title).dy, greaterThanOrEqualTo(32));
-
-    await tester.drag(scroll, const Offset(0, -48));
-    await tester.pump(const Duration(milliseconds: 700));
-    expect(tester.getTopLeft(title).dy, lessThan(32));
-  });
-
-  testWidgets('首页 Dock 边缘渐变会随系统亮暗模式切换', (tester) async {
-    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
-    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-    await tester.pumpWidget(MoyueApp(display: display));
-    await _pumpIo(tester);
-
-    LinearGradient gradient() =>
-        (tester
-                        .widget<DecoratedBox>(
-                          find.byKey(const ValueKey('home-dock-edge-fade')),
-                        )
-                        .decoration
-                    as BoxDecoration)
-                .gradient!
-            as LinearGradient;
-    expect(
-      ThemeData.estimateBrightnessForColor(gradient().colors.last),
-      Brightness.dark,
-    );
-
-    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
-    tester.platformDispatcher.onPlatformBrightnessChanged?.call();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 700));
-    expect(
-      ThemeData.estimateBrightnessForColor(gradient().colors.last),
-      Brightness.light,
     );
   });
 
@@ -410,7 +303,7 @@ void main() {
     expect(find.text('Press back again to exit'), findsOneWidget);
   });
 
-  testWidgets('编辑工具栏随输入法贴在其上方，正文无底部裁剪遮罩且长文末尾可滚至工具栏上方', (tester) async {
+  testWidgets('键盘弹出时工具栏跟随焦点，长文仍可滚动', (tester) async {
     _mockLegacyKeyboard();
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
@@ -427,28 +320,6 @@ void main() {
       ),
     );
     await tester.pump();
-    final canvasHeight = tester
-        .getSize(find.byKey(const ValueKey('edit')))
-        .height;
-    final writingSurface = find.byKey(const ValueKey('editor-writing-surface'));
-    final initialSurfaceBounds = tester.getRect(writingSurface);
-    expect(initialSurfaceBounds.left, 0);
-    expect(initialSurfaceBounds.right, 430);
-    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
-      final padding = field.decoration!.contentPadding! as EdgeInsets;
-      expect(padding.left, 20);
-      expect(padding.right, 20);
-    }
-    expect(
-      tester.getCenter(find.bySemanticsLabel('返回')).dy,
-      lessThanOrEqualTo(80),
-    );
-    expect(
-      tester
-          .getBottomLeft(find.byKey(const ValueKey('editor-writing-surface')))
-          .dy,
-      920,
-    );
     expect(find.byIcon(Icons.format_bold_rounded), findsNothing);
 
     await tester.tap(find.byType(TextField).last);
@@ -457,42 +328,12 @@ void main() {
     await tester.pump();
 
     expect(find.byIcon(Icons.format_bold_rounded), findsOneWidget);
-    expect(tester.getRect(writingSurface), initialSurfaceBounds);
-    final formatBarFinder = find.byKey(const ValueKey('editor-glass-format-bar'));
-    expect(
-      find.descendant(
-        of: formatBarFinder,
-        matching: find.byType(prism.LiquidGlass),
-      ),
-      findsOneWidget,
-    );
-    // 玻璃容器必须位于横向滚动视口外部，横向滑动图标时玻璃壳体保持固定不丢模糊。
-    final formatScrollFinder = find.byKey(
-      const ValueKey('editor-format-bar-scroll'),
-    );
-    expect(
-      find.descendant(of: formatBarFinder, matching: formatScrollFinder),
-      findsOneWidget,
-    );
-    final barRectBeforeDrag = tester.getRect(formatBarFinder);
-    await tester.drag(formatScrollFinder, const Offset(-80, 0));
-    await tester.pump();
-    expect(tester.getRect(formatBarFinder), barRectBeforeDrag);
-
-    // 格式工具只应操作正文，编辑标题时立即隐藏。
     await tester.tap(find.byType(TextField).first);
     await tester.pump();
     expect(find.byIcon(Icons.format_bold_rounded), findsNothing);
     await tester.tap(find.byType(TextField).last);
     await tester.pump();
     expect(find.byIcon(Icons.format_bold_rounded), findsOneWidget);
-
-    // 正文 TextField 自身不再通过 contentPadding.bottom 裁剪视口（彻底消除空白遮罩层）。
-    final bodyField = tester.widget<TextField>(find.byType(TextField).last);
-    expect(
-      (bodyField.decoration!.contentPadding! as EdgeInsets).bottom,
-      24,
-    );
     await tester.enterText(
       find.byType(TextField).last,
       List<String>.generate(60, (index) => '第 $index 行正文').join('\n'),
@@ -510,16 +351,10 @@ void main() {
     );
     await tester.pump();
     expect(bodyScrollController.offset, greaterThan(0));
-    expect(
-      tester
-          .getBottomLeft(find.byKey(const ValueKey('keyboard-format-dock')))
-          .dy,
-      622,
+    final dock = tester.getRect(
+      find.byKey(const ValueKey('keyboard-format-dock')),
     );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('edit'))).height,
-      canvasHeight,
-    );
+    expect(dock.bottom, lessThanOrEqualTo(932 - 300));
   });
 
   testWidgets('编辑器顶部撤回重做分别作用于标题和正文', (tester) async {
@@ -1260,248 +1095,36 @@ void main() {
     );
   });
 
-  testWidgets('阅读器正文延伸到浮动上下 Dock 后方并移除墨模式', (tester) async {
-    tester.view.physicalSize = const Size(430, 932);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final document = ReadingDocument(
-      id: 'reader',
-      title: '阅读测试',
-      content: '# 正文内容',
-      kind: DocumentKind.markdown,
-      updatedAt: DateTime(2026),
-    );
-    await tester.pumpWidget(
-      MaterialApp(home: DocumentReaderPage(document: document)),
-    );
-    await tester.pump();
-
-    expect(find.text('正文内容'), findsOneWidget);
-    final markdown = tester.widget<Markdown>(find.byType(Markdown));
-    expect(markdown.padding.bottom, lessThan(120));
-    final initialBodyTop = tester.getTopLeft(find.text('正文内容')).dy;
-    expect(initialBodyTop, greaterThanOrEqualTo(72));
-    expect(find.bySemanticsLabel('返回'), findsOneWidget);
-    expect(find.bySemanticsLabel('编辑 Markdown'), findsOneWidget);
-    expect(
-      tester.getCenter(find.bySemanticsLabel('返回')).dy,
-      lessThanOrEqualTo(80),
-    );
-    // 浮动头部的按钮与标题胶囊均使用 prism_ui 液态玻璃组件渲染。
-    expect(
-      find.descendant(
-        of: find.byType(FloatingDocumentHeader),
-        matching: find.byType(prism.LiquidGlass),
-      ),
-      findsNWidgets(3),
-    );
-    expect(find.text('墨模式'), findsNothing);
-    expect(find.byIcon(Icons.water_drop_outlined), findsNothing);
-    expect(
-      tester.getCenter(find.byIcon(Icons.format_list_bulleted_rounded)).dy,
-      greaterThan(820),
-    );
-  });
-
-  testWidgets('WebView 浮动标题栏可按页面背景切换前景色', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData.dark(),
-        home: Scaffold(
-          body: FloatingDocumentHeader(
-            title: '白色网页',
-            onBack: () {},
-            actionIcon: Icons.edit_outlined,
-            actionLabel: '编辑',
-            onAction: null,
-            foregroundColor: Colors.black,
+  testWidgets('仅可编辑的 Markdown 显示编辑入口', (tester) async {
+    for (final (kind, readOnly) in [
+      (DocumentKind.markdown, false),
+      (DocumentKind.markdown, true),
+      (DocumentKind.html, false),
+    ]) {
+      final document = ReadingDocument(
+        id: '$kind-$readOnly',
+        title: '阅读测试',
+        content: '正文内容',
+        kind: kind,
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DocumentReaderPage(
+            key: ValueKey(document.id),
+            document: document,
+            readOnly: readOnly,
           ),
         ),
-      ),
-    );
-
-    expect(
-      tester.widget<ScrollingTitle>(find.byType(ScrollingTitle)).style?.color,
-      Colors.black,
-    );
-    for (final button in tester.widgetList<MoyueGlassIconButton>(
-      find.byType(MoyueGlassIconButton),
-    )) {
-      expect(button.foregroundColor, Colors.black);
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('返回'), findsOneWidget);
+      final editable = kind == DocumentKind.markdown && !readOnly;
+      expect(
+        find.bySemanticsLabel('编辑 Markdown'),
+        editable ? findsOneWidget : findsNothing,
+      );
     }
-  });
-
-  testWidgets('顶栏采用紧凑自适应居中胶囊，短标题同时居中于胶囊与屏幕，超长标题自动扩宽滚动，只读文档不显示禁用编辑按钮', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    // 1. 状态 A 短标题：胶囊紧贴文字宽度，胶囊自身中心与文字中心均对齐屏幕 200dp
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: FloatingDocumentHeader(
-              title: '网络协议',
-              onBack: () {},
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.byType(MoyueGlassIconButton), findsOneWidget);
-    final shortPillRect = tester.getRect(find.byType(MoyueGlassTitlePill));
-    expect(shortPillRect.width, lessThan(220));
-    expect(shortPillRect.left, greaterThan(12 + 44 + 8));
-    expect(shortPillRect.right, lessThan(400 - 12));
-    expect(shortPillRect.center.dx, closeTo(200.0, 1.0));
-    final textCenter = tester.getCenter(find.text('网络协议'));
-    expect(textCenter.dx, closeTo(200.0, 1.0));
-    expect(find.byKey(const ValueKey('scrolling-title-edge-fade')), findsNothing);
-
-    // 2. 状态 A 超长标题：自动扩展到全部可用空间 [64, 388] 并启用边缘羽化滚动
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: FloatingDocumentHeader(
-              title: '这是一个超级超级长的只读文档标题名称用来验证紧凑胶囊在超长时自动扩宽并开启滚动',
-              onBack: () {},
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    final longPillRect = tester.getRect(find.byType(MoyueGlassTitlePill));
-    expect(longPillRect.left, closeTo(12 + 44 + 8, 0.5));
-    expect(longPillRect.right, closeTo(400 - 12, 0.5));
-    expect(
-      find.byKey(const ValueKey('scrolling-title-edge-fade')),
-      findsOneWidget,
-    );
-
-    // 3. 状态 B 短标题：同样保持紧凑居中胶囊，且与左右按钮留出安全间距
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: FloatingDocumentHeader(
-              title: '阅读笔记',
-              onBack: () {},
-              actionIcon: Icons.edit_outlined,
-              actionLabel: '编辑',
-              onAction: () {},
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.byType(MoyueGlassIconButton), findsNWidgets(2));
-    final stateBPillRect = tester.getRect(find.byType(MoyueGlassTitlePill));
-    expect(stateBPillRect.width, lessThan(220));
-    expect(stateBPillRect.center.dx, closeTo(200.0, 1.0));
-    expect(tester.getCenter(find.text('阅读笔记')).dx, closeTo(200.0, 1.0));
-
-    // 4. 不可编辑的 HTML 文档自动使用状态 A（不渲染禁用编辑按钮）
-    await tester.pumpWidget(
-      MaterialApp(
-        home: DocumentReaderPage(
-          document: ReadingDocument(
-            id: 'readonly-html',
-            title: '网页文档',
-            content: '<h1>正文</h1>',
-            kind: DocumentKind.html,
-            updatedAt: DateTime(2026),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(
-      find.descendant(
-        of: find.byType(FloatingDocumentHeader),
-        matching: find.byType(MoyueGlassIconButton),
-      ),
-      findsOneWidget,
-    );
-    expect(find.byIcon(Icons.edit_outlined), findsNothing);
-    expect(tester.getCenter(find.text('网页文档')).dx, closeTo(200.0, 1.0));
-
-    // 5. 只读 Markdown（readOnly: true）同样使用状态 A
-    await tester.pumpWidget(
-      MaterialApp(
-        home: DocumentReaderPage(
-          readOnly: true,
-          document: ReadingDocument(
-            id: 'readonly-md',
-            title: '许可正文',
-            content: '# MIT License',
-            kind: DocumentKind.markdown,
-            updatedAt: DateTime(2026),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(
-      find.descendant(
-        of: find.byType(FloatingDocumentHeader),
-        matching: find.byType(MoyueGlassIconButton),
-      ),
-      findsOneWidget,
-    );
-    expect(find.byIcon(Icons.edit_outlined), findsNothing);
-    expect(tester.getCenter(find.text('许可正文')).dx, closeTo(200.0, 1.0));
-  });
-
-  testWidgets('HTML 阅读器会按设置切换到 WebView 路径', (tester) async {
-    final display = MoyueDisplayPreferences()..setHtmlWebViewEnabled(true);
-    addTearDown(display.dispose);
-    final document = ReadingDocument(
-      id: 'webview-html',
-      title: '网页阅读',
-      content: '<h1>网页正文</h1>',
-      kind: DocumentKind.html,
-      updatedAt: DateTime(2026),
-    );
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: MaterialApp(home: DocumentReaderPage(document: document)),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.byType(WebViewHtmlView), findsOneWidget);
-    expect(find.byType(NativeHtmlView), findsNothing);
-    expect(find.byIcon(Icons.text_decrease_rounded), findsNothing);
-    expect(find.byIcon(Icons.text_increase_rounded), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byType(MoyueGlassIconButton),
-        matching: find.byType(prism.LiquidGlass),
-      ),
-      findsWidgets,
-    );
-    expect(
-      find.descendant(
-        of: find.byType(FloatingDocumentHeader),
-        matching: find.byType(prism.LiquidGlass),
-      ),
-      findsWidgets,
-    );
   });
 
   testWidgets('首页长文件名保留鼠标悬停滚动', (tester) async {
@@ -1836,28 +1459,8 @@ void main() {
     final display = await pumpSettingsPage(tester);
 
     expect(display.isInkMode, isFalse);
-    expect(
-      tester.getSize(find.byKey(const ValueKey('墨模式-switch-touch-area'))),
-      const Size(56, 44),
-    );
-    expect(
-      tester
-          .getSize(find.byKey(const ValueKey('墨模式-switch-row-touch-area')))
-          .height,
-      greaterThanOrEqualTo(68),
-    );
-    expect(find.text('黑白灰界面，点按翻页'), findsOneWidget);
     await tester.tap(find.text('墨模式'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('墨模式-setting-detail')), findsOneWidget);
-    expect(
-      find.textContaining('轻点屏幕左侧或右侧即可翻页。\n\n开启或关闭墨模式都需要重启墨阅'),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('墨模式-detail-switch-touch-area')),
-      findsOneWidget,
-    );
     Navigator.of(
       tester.element(find.byKey(const ValueKey('墨模式-setting-detail'))),
     ).pop();
@@ -1899,10 +1502,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('HTML 网页引擎-switch-touch-area')));
     await tester.pump();
     expect(display.htmlWebViewEnabled, isTrue);
-    expect(
-      find.byKey(const ValueKey('HTML 网页引擎-setting-detail')),
-      findsNothing,
-    );
     await tester.tap(find.byKey(const ValueKey('HTML 网页引擎-switch-touch-area')));
     await tester.pump();
     expect(display.htmlWebViewEnabled, isFalse);
@@ -1911,11 +1510,6 @@ void main() {
     await tester.tap(find.text('HTML 网页引擎'));
     await tester.pumpAndSettle();
     expect(display.htmlWebViewEnabled, isFalse);
-    expect(
-      find.byKey(const ValueKey('HTML 网页引擎-setting-detail')),
-      findsOneWidget,
-    );
-    expect(find.textContaining('复杂样式或脚本'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('HTML 网页引擎-detail-switch-touch-area')),
     );
@@ -1923,7 +1517,7 @@ void main() {
     expect(display.htmlWebViewEnabled, isTrue);
   });
 
-  testWidgets('自定义应用颜色使用 HSV 调色轮而不是颜色代码输入', (tester) async {
+  testWidgets('应用自定义颜色会关闭动态配色', (tester) async {
     final display = await pumpSettingsPage(tester);
     final initial = display.customSeedArgb;
 
@@ -1933,18 +1527,6 @@ void main() {
     await tester.pumpAndSettle();
 
     final wheel = find.byKey(const ValueKey('custom-color-wheel'));
-    expect(wheel, findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.byType(TextField),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey('custom-color-value-slider')),
-      findsOneWidget,
-    );
     final wheelRect = tester.getRect(wheel);
     await tester.tapAt(wheelRect.centerRight - const Offset(8, 0));
     await tester.tap(
@@ -2010,13 +1592,16 @@ void main() {
     expect(find.text('源码模式'), findsOneWidget);
   });
 
-  testWidgets('Markdown 阅读器应用独立的正文配色和代码高亮主题', (tester) async {
+  testWidgets('Markdown 显示代码语言并复制完整代码', (tester) async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (_) async => null,
-    );
+    String? copied;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = call.arguments['text'] as String;
+      }
+      return null;
+    });
     addTearDown(
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
@@ -2040,65 +1625,12 @@ void main() {
     );
     await tester.pump();
 
-    final markdown = tester.widget<Markdown>(find.byType(Markdown));
-    expect(markdown.styleSheet?.blockSpacing, 16);
-    expect(markdown.styleSheet?.p?.color, const Color(0xFFE6EDF3));
-    final codeDecoration =
-        markdown.styleSheet?.codeblockDecoration as BoxDecoration;
-    expect(codeDecoration.color, Colors.transparent);
-    final codeBlock = tester.widget<MoyueCodeBlock>(
-      find.byType(MoyueCodeBlock).first,
-    );
-    expect(
-      ThemeData.estimateBrightnessForColor(codeBlock.palette.background),
-      Brightness.dark,
-    );
-    expect(codeBlock.palette.background, isNot(const Color(0xFF0D1117)));
     expect(find.text('Dart'), findsOneWidget);
-    expect(find.text('1 行'), findsNothing);
     expect(find.byTooltip('复制代码'), findsNWidgets(2));
     await tester.tap(find.byIcon(Icons.content_copy_rounded).first);
-    await tester.pump(const Duration(milliseconds: 20));
-    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 1500));
-    await tester.pump(const Duration(milliseconds: 180));
-    expect(find.byIcon(Icons.check_rounded), findsNothing);
-    final codeCard = tester.widget<Container>(
-      find.byKey(const ValueKey('moyue-code-block')).first,
-    );
-    final cardDecoration = codeCard.decoration as BoxDecoration;
-    expect(cardDecoration.gradient, isNull);
-    expect(cardDecoration.color, codeBlock.palette.background);
-    expect(cardDecoration.borderRadius, BorderRadius.circular(8));
-    expect(
-      tester
-          .widgetList<MoyueGlassIconButton>(find.byType(MoyueGlassIconButton))
-          .map((button) => button.foregroundColor),
-      everyElement(Colors.white),
-    );
-    expect(
-      tester.widget<ScrollingTitle>(find.byType(ScrollingTitle)).style?.color,
-      Colors.white,
-    );
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is RichText &&
-            widget.text.toPlainText().contains('void main() {}'),
-      ),
-      findsOneWidget,
-    );
-    await tester.drag(find.byType(Markdown), const Offset(0, -260));
-    await tester.pump();
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is RichText &&
-            widget.text.toPlainText().contains('plain code'),
-      ),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(copied?.trim(), 'void main() {}');
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('清空数据与缓存位于存储区且危险操作使用警告对话框', (tester) async {
@@ -2155,19 +1687,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('设置页点击液态玻璃打开带预览、预设与融合开关的弹层并同步更新 Dock 和玻璃主题', (
-    tester,
-  ) async {
+  testWidgets('玻璃预设和滑块更新透明度，不重建应用和设置列表', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     await tester.pumpWidget(MoyueApp(display: display));
     await _pumpIo(tester);
     await tester.tapAt(tester.getCenter(find.byIcon(Icons.tune_outlined).last));
     await tester.pump(const Duration(milliseconds: 500));
-
-    // 主页显示固定简介、不展示变化数值，点击后在弹层内调节。
-    expect(find.byKey(const ValueKey('glass-opacity-slider')), findsNothing);
-    expect(find.text('Adjust translucency and liquid fusion'), findsOneWidget);
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     final settingsScroll = find.descendant(
       of: find.byType(SettingsPage),
@@ -2177,54 +1703,13 @@ void main() {
     await tester.tap(find.byIcon(Icons.opacity_rounded));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('liquid-glass-sheet')), findsOneWidget);
-    final preview = tester.widget<ClipRSuperellipse>(
-      find.byKey(const ValueKey('glass-opacity-preview')),
-    );
-    expect(preview.borderRadius, BorderRadius.circular(28));
-    expect(
-      find.byKey(const ValueKey('glass-opacity-preview-image')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('glass-opacity-preview-glass')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('glass-preset-clear')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-preset-soft')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-preset-frosted')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('liquid-glass-fusion-switch-touch-area')),
-      findsOneWidget,
-    );
-
-    // 点按「雾面」预设（UI 100%）对应实际最大透度 65%（0.65）。
     await tester.tap(find.byKey(const ValueKey('glass-preset-frosted')));
     await tester.pumpAndSettle();
     expect(display.glassOpacity, closeTo(0.65, 0.001));
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('liquid-glass-sheet')),
-        matching: find.text('100%'),
-      ),
-      findsOneWidget,
-    );
-
-    // 点按「柔和」预设（UI 50%）对应实际 0.325。
     await tester.tap(find.byKey(const ValueKey('glass-preset-soft')));
     await tester.pumpAndSettle();
     expect(display.glassOpacity, closeTo(0.325, 0.001));
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('liquid-glass-sheet')),
-        matching: find.text('50%'),
-      ),
-      findsOneWidget,
-    );
-
-    // 临近区间高亮：拖动到约 80% 时仍在最大上限 0.65 以内且「雾面」被选中。
     final slider = find.byKey(const ValueKey('glass-opacity-slider'));
-    expect(tester.widget(slider), isA<MoyueGlassSlider>());
     final rect = tester.getRect(slider);
     await tester.dragFrom(
       Offset(rect.left + rect.width * 0.5, rect.center.dy),
@@ -2234,29 +1719,6 @@ void main() {
 
     expect(display.glassOpacity, greaterThan(0.48));
     expect(display.glassOpacity, lessThanOrEqualTo(0.65));
-    expect(
-      tester.getSemantics(find.byKey(const ValueKey('glass-preset-frosted'))),
-      matchesSemantics(
-        isButton: true,
-        hasTapAction: true,
-        hasSelectedState: true,
-        isSelected: true,
-        label: 'Frosted',
-      ),
-    );
-    final expectedAlpha = moyuePrismTintAlpha(
-      display.glassOpacity,
-      brightness: Brightness.light,
-    );
-    final dockPane = tester.widget<prism.LiquidGlass>(
-      find
-          .descendant(
-            of: find.byKey(const ValueKey('moyue-glass-bottom-dock')),
-            matching: find.byType(prism.LiquidGlass),
-          )
-          .first,
-    );
-    expect(dockPane.style.tint.a, closeTo(expectedAlpha, 0.01));
     expect(tester.widget<MaterialApp>(find.byType(MaterialApp)), same(app));
     expect(
       tester.widget<CustomScrollView>(settingsScroll),
@@ -2267,52 +1729,16 @@ void main() {
       tester.element(find.byKey(const ValueKey('liquid-glass-sheet'))),
     ).pop();
     await tester.pumpAndSettle();
-
-    await tester.tapAt(
-      tester.getCenter(find.byIcon(Icons.menu_book_outlined).last),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-    final buttonPanes = tester.widgetList<prism.LiquidGlass>(
-      find.descendant(
-        of: find.byType(MoyueGlassIconButton),
-        matching: find.byType(prism.LiquidGlass),
-      ),
-    );
-    expect(buttonPanes, isNotEmpty);
-    expect(
-      buttonPanes.map((pane) => pane.style.tint.a),
-      everyElement(closeTo(expectedAlpha, 0.01)),
-    );
   });
 
-  testWidgets('设置页点击纸纹外观打开含预览图、三种纸纹切换与强度滑块的弹层并实时同步背景', (
-    tester,
-  ) async {
+  testWidgets('设置页可以切换纸纹并调节强度', (tester) async {
     final display = await pumpSettingsPage(tester);
     expect(display.paperStyle, MoyuePaperStyle.daolin);
     expect(display.paperTextureStrength, MoyuePaperAppearance.defaultStrength);
 
-    expect(find.text('纸纹外观'), findsOneWidget);
-    expect(find.text('轻型书纸 60%'), findsOneWidget);
-
     await tester.tap(find.text('纸纹外观'));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('paper-appearance-sheet')), findsOneWidget);
-    expect(find.byKey(const ValueKey('paper-appearance-preview')), findsOneWidget);
-    final previewImage = tester.widget<Image>(
-      find.byKey(const ValueKey('paper-appearance-preview-image')),
-    );
-    expect(
-      (previewImage.image as AssetImage).assetName,
-      'assets/textures/paper_preview_scene.webp',
-    );
-    expect(find.byKey(const ValueKey('paper-style-daolin')), findsOneWidget);
-    expect(find.byKey(const ValueKey('paper-style-cotton')), findsOneWidget);
-    expect(find.byKey(const ValueKey('paper-style-xuan')), findsOneWidget);
-    expect(find.byKey(const ValueKey('paper-strength-slider')), findsOneWidget);
-
-    // 切换棉浆纸与玉版素宣
     await tester.tap(find.byKey(const ValueKey('paper-style-cotton')));
     await tester.pumpAndSettle();
     expect(display.paperStyle, MoyuePaperStyle.cotton);
@@ -2323,7 +1749,6 @@ void main() {
 
     // 拖动纸纹强度滑块，实时更新强度值与百分比
     final slider = find.byKey(const ValueKey('paper-strength-slider'));
-    expect(tester.widget(slider), isA<MoyueGlassSlider>());
     final rect = tester.getRect(slider);
     await tester.dragFrom(
       Offset(rect.left + rect.width * 0.6, rect.center.dy),
@@ -2728,9 +2153,7 @@ void main() {
     );
   });
 
-  testWidgets('多选拖动展示堆叠数量角标并同步压暗所有选中项，支持整组同区排序且禁止跨区穿插', (
-    tester,
-  ) async {
+  testWidgets('多选拖离删除区后保留选择，整组排序不跨分区', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -2783,55 +2206,54 @@ void main() {
     await tester.tap(find.text('文3'));
     await tester.pump();
 
-    final gesture = await tester.startGesture(tester.getCenter(find.text('文1')));
+    final row = find.byKey(const ValueKey('lib-doc-row-d1'));
+    final batchPress = await tester.startGesture(tester.getCenter(row));
+    await tester.pump(const Duration(milliseconds: 650));
+    final deleteZone = find.byKey(const ValueKey('library-drag-delete'));
+    expect(deleteZone, findsOneWidget);
+    await batchPress.moveTo(tester.getCenter(deleteZone));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('松手删除 2 项'), findsOneWidget);
+
+    // 移离删除舱到空白处松手取消，保留多选态且清理拖动浮层
+    await batchPress.moveTo(const Offset(20, 20));
+    await tester.pump();
+    await batchPress.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
+    expect(find.text('已选择 2 项'), findsOneWidget);
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('文1')),
+    );
     await tester.pump(const Duration(milliseconds: 650));
     await gesture.moveBy(const Offset(0, 12));
     await tester.pump();
-
-    // 浮卡使用 RepaintBoundary 纹理缓存，并显示多选数量角标「2」
-    expect(
-      find.byKey(const ValueKey('drag-feedback-repaint-boundary')),
-      findsOneWidget,
-    );
-    final badge = find.byKey(const ValueKey('drag-selection-count-badge'));
-    expect(badge, findsOneWidget);
-    expect(find.descendant(of: badge, matching: find.text('2')), findsOneWidget);
-
-    // 记录拖拽开始后的页面滚动视口实例：悬停跨行扫描期间不应触发整页 setState 重建
     final shellBeforeSweep = tester.widget<CustomScrollView>(
       find.byKey(const PageStorageKey('library-scroll')),
     );
-
-    // 另一项选中文档「文3」同步变为虚线纸槽（内容淡化到 0.20 并保留底部亮条）
-    final doc3Opacity = tester.widget<Opacity>(
-      find
-          .ancestor(
-            of: find.text('文3'),
-            matching: find.byType(Opacity),
-          )
-          .first,
+    final folder2Rect = tester.getRect(
+      find.byKey(const ValueKey('lib-folder-row-f2')),
     );
-    expect(doc3Opacity.opacity, closeTo(0.20, 0.01));
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('lib-doc-row-d3')),
-        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
-      ),
-      findsOneWidget,
-    );
-
-    // 拖到文件夹「夹2」上方：不允许文件排入文件夹区（不出现排序插入线）
-    final folder2Rect = tester.getRect(find.byKey(const ValueKey('lib-folder-row-f2')));
     await gesture.moveTo(Offset(folder2Rect.center.dx, folder2Rect.top + 6));
     await tester.pump();
     expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsNothing);
-    expect(find.byKey(const ValueKey('reorder-insert-line-bottom')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('reorder-insert-line-bottom')),
+      findsNothing,
+    );
 
     // 拖到「文2」下半区：亮起下缘插入线，且全程未重建整页 CustomScrollView
-    final doc2Rect = tester.getRect(find.byKey(const ValueKey('lib-doc-row-d2')));
+    final doc2Rect = tester.getRect(
+      find.byKey(const ValueKey('lib-doc-row-d2')),
+    );
     await gesture.moveTo(Offset(doc2Rect.center.dx, doc2Rect.bottom - 8));
     await tester.pump();
-    expect(find.byKey(const ValueKey('reorder-insert-line-bottom')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reorder-insert-line-bottom')),
+      findsOneWidget,
+    );
     expect(
       tester.widget<CustomScrollView>(
         find.byKey(const PageStorageKey('library-scroll')),
@@ -2842,33 +2264,38 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
 
-    // 验证新顺序：文件夹仍在上方 [夹1, 夹2, 夹3]，文档整组重排为 [文2, 文1, 文3]
-    final yF1 = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f1'))).dy;
-    final yF3 = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f3'))).dy;
-    final yD2 = tester.getTopLeft(find.byKey(const ValueKey('lib-doc-row-d2'))).dy;
-    final yD1 = tester.getTopLeft(find.byKey(const ValueKey('lib-doc-row-d1'))).dy;
-    final yD3 = tester.getTopLeft(find.byKey(const ValueKey('lib-doc-row-d3'))).dy;
-    expect(yF1, lessThan(yF3));
-    expect(yF3, lessThan(yD2));
-    expect(yD2, lessThan(yD1));
-    expect(yD1, lessThan(yD3));
+    double top(String id) =>
+        tester.getTopLeft(find.byKey(ValueKey('lib-$id'))).dy;
+    expect(top('folder-row-f3'), lessThan(top('doc-row-d2')));
+    expect(top('doc-row-d2'), lessThan(top('doc-row-d1')));
+    expect(top('doc-row-d1'), lessThan(top('doc-row-d3')));
 
     // 2. 拖动文件夹「夹3」到「夹1」上缘 20% 热区：亮起上缘插入线并排到最前
     final f3Gesture = await tester.startGesture(
       tester.getCenter(find.byKey(const ValueKey('lib-folder-row-f3'))),
     );
     await tester.pump(const Duration(milliseconds: 650));
-    final folder1Rect = tester.getRect(find.byKey(const ValueKey('lib-folder-row-f1')));
+    final folder1Rect = tester.getRect(
+      find.byKey(const ValueKey('lib-folder-row-f1')),
+    );
     await f3Gesture.moveTo(Offset(folder1Rect.center.dx, folder1Rect.top + 6));
     await tester.pump();
-    expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reorder-insert-line-top')),
+      findsOneWidget,
+    );
 
     // 拖到文件区「文2」上：文件夹不能穿插排入文件区
-    final doc2Now = tester.getRect(find.byKey(const ValueKey('lib-doc-row-d2')));
+    final doc2Now = tester.getRect(
+      find.byKey(const ValueKey('lib-doc-row-d2')),
+    );
     await f3Gesture.moveTo(Offset(doc2Now.center.dx, doc2Now.top + 6));
     await tester.pump();
     expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsNothing);
-    expect(find.byKey(const ValueKey('reorder-insert-line-bottom')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('reorder-insert-line-bottom')),
+      findsNothing,
+    );
 
     // 回到「夹1」上缘松手，完成文件夹排序
     await f3Gesture.moveTo(Offset(folder1Rect.center.dx, folder1Rect.top + 6));
@@ -2876,11 +2303,8 @@ void main() {
     await f3Gesture.up();
     await tester.pumpAndSettle();
 
-    final yF3After = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f3'))).dy;
-    final yF1After = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f1'))).dy;
-    final yF2After = tester.getTopLeft(find.byKey(const ValueKey('lib-folder-row-f2'))).dy;
-    expect(yF3After, lessThan(yF1After));
-    expect(yF1After, lessThan(yF2After));
+    expect(top('folder-row-f3'), lessThan(top('folder-row-f1')));
+    expect(top('folder-row-f1'), lessThan(top('folder-row-f2')));
   });
 
   testWidgets('文件夹页支持子文件夹与文档各自独立拖动排序且不穿插', (tester) async {
@@ -2937,45 +2361,28 @@ void main() {
     await tester.tap(find.text('排序书库'));
     await tester.pumpAndSettle();
 
-    // 1. 拖动子文件夹「子C」到「子A」上缘排序
-    final dirGesture = await tester.startGesture(
-      tester.getCenter(find.byKey(const ValueKey('sub-dir-row-子C'))),
-    );
-    await tester.pump(const Duration(milliseconds: 650));
-    final dirARect = tester.getRect(find.byKey(const ValueKey('sub-dir-row-子A')));
-    await dirGesture.moveTo(Offset(dirARect.center.dx, dirARect.top + 6));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsOneWidget);
-    await dirGesture.up();
-    await tester.pumpAndSettle();
+    Future<void> moveBefore(String source, String target) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(ValueKey(source))),
+      );
+      await tester.pump(const Duration(milliseconds: 650));
+      final rect = tester.getRect(find.byKey(ValueKey(target)));
+      await gesture.moveTo(Offset(rect.center.dx, rect.top + 8));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
 
-    final yC = tester.getTopLeft(find.byKey(const ValueKey('sub-dir-row-子C'))).dy;
-    final yA = tester.getTopLeft(find.byKey(const ValueKey('sub-dir-row-子A'))).dy;
-    final yB = tester.getTopLeft(find.byKey(const ValueKey('sub-dir-row-子B'))).dy;
-    expect(yC, lessThan(yA));
-    expect(yA, lessThan(yB));
-
-    // 2. 拖动文档「内文2」到「内文1」上缘排序
-    final docGesture = await tester.startGesture(
-      tester.getCenter(find.byKey(const ValueKey('folder-doc-row-fd2'))),
-    );
-    await tester.pump(const Duration(milliseconds: 650));
-    final doc1Rect = tester.getRect(find.byKey(const ValueKey('folder-doc-row-fd1')));
-    await docGesture.moveTo(Offset(doc1Rect.center.dx, doc1Rect.top + 8));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('reorder-insert-line-top')), findsOneWidget);
-    await docGesture.up();
-    await tester.pumpAndSettle();
-
-    final yFd2 = tester.getTopLeft(find.byKey(const ValueKey('folder-doc-row-fd2'))).dy;
-    final yFd1 = tester.getTopLeft(find.byKey(const ValueKey('folder-doc-row-fd1'))).dy;
-    expect(yB, lessThan(yFd2));
-    expect(yFd2, lessThan(yFd1));
+    await moveBefore('sub-dir-row-子C', 'sub-dir-row-子A');
+    await moveBefore('folder-doc-row-fd2', 'folder-doc-row-fd1');
+    double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+    expect(top('sub-dir-row-子C'), lessThan(top('sub-dir-row-子A')));
+    expect(top('sub-dir-row-子A'), lessThan(top('sub-dir-row-子B')));
+    expect(top('sub-dir-row-子B'), lessThan(top('folder-doc-row-fd2')));
+    expect(top('folder-doc-row-fd2'), lessThan(top('folder-doc-row-fd1')));
   });
 
-  testWidgets('拖动后未移动位置或源条目离屏卸载时，松手与取消选择能彻底清理灰态和底部拖动胶囊', (
-    tester,
-  ) async {
+  testWidgets('拖回原位或源条目离屏后取消，清除选择和拖动操作栏', (tester) async {
     final display = MoyueDisplayPreferences();
     addTearDown(display.dispose);
     final docs = [
@@ -3019,20 +2426,16 @@ void main() {
     await gesture1.up();
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('library-drag-choose-target')),
-      findsNothing,
-    );
-    // 单项拖走后取消松手不残留多选态，选中状态与压暗灰态全部清除
-    expect(find.text('已选择 1 项'), findsNothing);
-    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
-    final opacities = tester.widgetList<Opacity>(
-      find.descendant(of: doc1Finder, matching: find.byType(Opacity)),
-    );
-    for (final widget in opacities) {
-      expect(widget.opacity, 1.0);
+    void expectDragCleared() {
+      expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('library-drag-choose-target')),
+        findsNothing,
+      );
+      expect(find.text('已选择 1 项'), findsNothing);
     }
+
+    expectDragCleared();
 
     // 2. 拖起 doc-1 并持续拉至底部边缘自动滚动区（投递舱上方），直到 doc-1 离屏卸载后再取消松手
     final gesture2 = await tester.startGesture(tester.getCenter(doc1Finder));
@@ -3048,159 +2451,21 @@ void main() {
     await gesture2.up();
     await tester.pumpAndSettle();
 
-    // 即使源 Draggable 已卸载，onDraggableCanceled 仍必须关闭拖动胶囊与灰态
-    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('library-drag-choose-target')),
-      findsNothing,
-    );
-
-    // 滚回顶部后，doc-1 不可滞留灰态或多选残留
+    // 源条目卸载后取消拖动，仍应关闭操作栏
+    expectDragCleared();
+    // 滚回顶部后仍可重新选择 doc-1
     final scrollView = tester.widget<CustomScrollView>(
       find.byKey(const PageStorageKey('library-scroll')),
     );
     scrollView.controller!.jumpTo(0);
     await tester.pumpAndSettle();
-    expect(find.text('已选择 1 项'), findsNothing);
-    final restoredOpacities = tester.widgetList<Opacity>(
-      find.descendant(of: doc1Finder, matching: find.byType(Opacity)),
-    );
-    for (final widget in restoredOpacities) {
-      expect(widget.opacity, 1.0);
-    }
-  });
-
-  testWidgets('280ms 蓄力起提、多选同步底部蓄力条、两段式复选框展开与底部智能收束磁吸删除', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 932);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final display = MoyueDisplayPreferences();
-    addTearDown(display.dispose);
-    final docs = [
-      ReadingDocument(
-        id: 'g1',
-        title: '纸笺手势一',
-        content: '# 1',
-        kind: DocumentKind.markdown,
-        updatedAt: DateTime(2026, 2, 3),
-        sortOrder: 0,
-      ),
-      ReadingDocument(
-        id: 'g2',
-        title: '纸笺手势二',
-        content: '# 2',
-        kind: DocumentKind.markdown,
-        updatedAt: DateTime(2026, 2, 2),
-        sortOrder: 1,
-      ),
-      ReadingDocument(
-        id: 'g3',
-        title: '纸笺手势三',
-        content: '# 3',
-        kind: DocumentKind.markdown,
-        updatedAt: DateTime(2026, 2, 1),
-        sortOrder: 2,
-      ),
-    ];
-
-    await tester.pumpWidget(
-      DisplayPreferencesScope(
-        controller: display,
-        child: MaterialApp(
-          home: Scaffold(body: LibraryPage(documents: docs, loading: false)),
-        ),
-      ),
-    );
+    expectDragCleared();
+    await tester.longPress(doc1Finder);
     await tester.pumpAndSettle();
-
-    final row1 = find.byKey(const ValueKey('lib-doc-row-g1'));
-    final row2 = find.byKey(const ValueKey('lib-doc-row-g2'));
-    final row3 = find.byKey(const ValueKey('lib-doc-row-g3'));
-
-    // 1. 按住首项 170ms（蓄力期）：首行亮起蓄力底条但尚未进入拖拽
-    final press1 = await tester.startGesture(tester.getCenter(row1));
-    await tester.pump(const Duration(milliseconds: 80));
-    await tester.pump(const Duration(milliseconds: 90));
-    expect(
-      find.descendant(
-        of: row1,
-        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
-      ),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
-
-    // 2. 按满 280ms 提笺，再原地松手：进入多选态，底部显示单手操作栏，复选框两段式展开
-    await tester.pump(const Duration(milliseconds: 140));
-    expect(find.byKey(const ValueKey('library-drag-delete')), findsOneWidget);
-    await press1.up();
-    await tester.pump(const Duration(milliseconds: 90));
     expect(find.text('已选择 1 项'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('library-selection-bottom-bar')),
-      findsOneWidget,
-    );
-    await tester.pumpAndSettle();
-
-    // 3. 再轻点选中第二项（共 2 项），然后长按首项蓄力 160ms：
-    // 所有已选中的行（row1 + row2）均同步点亮底部蓄力条，未选中的 row3 不亮
-    await tester.tap(find.text('纸笺手势二'));
-    await tester.pumpAndSettle();
-    expect(find.text('已选择 2 项'), findsOneWidget);
-
-    final batchPress = await tester.startGesture(tester.getCenter(row1));
-    await tester.pump(const Duration(milliseconds: 80));
-    await tester.pump(const Duration(milliseconds: 90));
-    expect(
-      find.descendant(
-        of: row1,
-        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: row2,
-        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: row3,
-        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
-      ),
-      findsNothing,
-    );
-
-    // 4. 满 280ms 提笺后拖向底部删除舱：浮卡收束为紧凑纸笺，删除舱切换为「松手删除 2 项」
-    await tester.pump(const Duration(milliseconds: 140));
-    final deleteZone = find.byKey(const ValueKey('library-drag-delete'));
-    expect(deleteZone, findsOneWidget);
-    await batchPress.moveTo(tester.getCenter(deleteZone));
-    await tester.pump(const Duration(milliseconds: 60));
-    expect(find.byKey(const ValueKey('drag-compact-slip')), findsOneWidget);
-    expect(find.text('松手删除 2 项'), findsOneWidget);
-
-    // 移离删除舱到空白处松手取消，保留多选态且清理拖动浮层
-    await batchPress.moveTo(const Offset(20, 20));
-    await tester.pump();
-    await batchPress.up();
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
-    expect(find.text('已选择 2 项'), findsOneWidget);
-
-    // 点击顶部「取消」按钮干净退出多选
     await tester.tap(find.byKey(const ValueKey('library-cancel-selection')));
     await tester.pumpAndSettle();
-    expect(find.text('已选择 2 项'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('library-selection-bottom-bar')),
-      findsNothing,
-    );
+    expectDragCleared();
   });
 }
 

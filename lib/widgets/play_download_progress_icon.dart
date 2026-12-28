@@ -223,7 +223,6 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
               ),
             ),
             AnimatedScale(
-              key: const ValueKey('play-progress-inner-scale'),
               scale: widget.active ? 0.62 : 1.0,
               duration: scaleDuration,
               curve: scaleCurve,

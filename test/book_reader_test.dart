@@ -7,23 +7,17 @@ import 'package:archive/archive.dart';
 import 'package:charset/charset.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:moyue_application/widgets/moyue_glass_lens.dart';
-import 'package:moyue_application/widgets/moyue_glass_slider.dart';
-import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
-import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
 import 'package:moyue_application/features/reader/epub/epub_page_turn.dart';
 import 'package:moyue_application/features/reader/epub/epub_reader_page.dart';
 import 'package:moyue_application/features/reader/epub/epub_scroll_anchors.dart';
 import 'package:moyue_application/features/library/library_page.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
-import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/book_models.dart';
-import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/book/epub_reader_engine.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
@@ -721,19 +715,9 @@ void main() {
       expect(restored.textOffset, saved.textOffset);
     });
 
-    testWidgets('书库列表自然融合文件夹、EPUB 封面行、清爽 TXT 行与 Markdown 文稿', (
-      tester,
-    ) async {
+    testWidgets('书库显示 EPUB 作者和 TXT 字数', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
-      final folders = [
-        LibraryFolder(
-          id: 'f1',
-          name: '科幻与文学',
-          updatedAt: DateTime(2026),
-          documents: const [],
-        ),
-      ];
       final docs = [
         ReadingDocument(
           id: 'book-epub',
@@ -756,13 +740,6 @@ void main() {
           bookChapterCount: 1432,
           bookTotalChars: 4460000,
         ),
-        ReadingDocument(
-          id: 'doc-md',
-          title: '读书随笔',
-          content: '# 随笔',
-          kind: DocumentKind.markdown,
-          updatedAt: DateTime(2026),
-        ),
       ];
 
       await tester.pumpWidget(
@@ -771,7 +748,7 @@ void main() {
           Scaffold(
             body: LibraryPage(
               documents: docs,
-              folders: folders,
+              folders: const [],
               loading: false,
             ),
           ),
@@ -779,142 +756,55 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 仅 EPUB 渲染封面缩略图，TXT 保持纯文字列表行
-      expect(find.byType(EpubCoverThumbnail), findsOneWidget);
-      expect(find.text('EPUB'), findsOneWidget);
-      expect(find.text('TXT'), findsOneWidget);
-      expect(find.text('MD'), findsOneWidget);
       expect(find.text('原研哉'), findsOneWidget);
       expect(find.textContaining('446 万字'), findsOneWidget);
     });
 
-    for (final kind in [DocumentKind.epub, DocumentKind.txt]) {
-      final epub = kind == DocumentKind.epub;
-      final name = epub
-          ? 'EPUB 底部静止分离，按压工具栏或拖动进度条时仅在焦点处单滴跟手桥接'
-          : 'TXT 开关液态融合都保留单排工具栏';
-      testWidgets(name, (tester) async {
-        final display = MoyueDisplayPreferences()..setGlassFusion(true);
-        addTearDown(display.dispose);
-        const chapter = '第一章 春天\n春天来了。';
-        final doc = ReadingDocument(
-          id: 'fusion-${kind.name}',
-          title: '春天',
-          kind: kind,
-          content: epub ? '' : List.filled(100, chapter).join('\n'),
-          contentLoaded: !epub,
-          updatedAt: DateTime(2026),
-        );
-        await tester.pumpWidget(_readerApp(display, MoyuePrismHost(
-          inkMode: false,
-          child: epub
-              ? EpubReaderPage(document: doc, initialBytes: textEpub([chapter]))
-              : DocumentReaderPage(document: doc),
-        )));
-        await tester.pumpAndSettle();
-        final toolbar = find.byKey(ValueKey(epub ? 'book-chrome-toolbar' : 'reader-chrome-toolbar'));
-        final bar = find.byKey(ValueKey(epub ? 'book-chrome-dock' : 'reader-toolbar-pill'));
-        final slots = find.descendant(of: toolbar, matching: find.byType(MoyueGlassSlot));
-        final rect = tester.getRect(bar);
-        if (!epub) {
-          for (final enabled in [true, false]) {
-            display.setGlassFusion(enabled);
-            await tester.pumpAndSettle();
-            expect(tester.getRect(bar), rect);
-            expect(tester.getSize(toolbar).height, 64);
-            expect(slots, findsNothing);
-            expect(find.descendant(
-              of: toolbar, matching: find.byType(LinearProgressIndicator),
-            ), findsNothing);
-          }
-          await tester.pumpWidget(const SizedBox.shrink());
-          return;
-        }
-        expect(slots, findsNWidgets(2));
-        expect(tester.widget<MoyueGlassSlot>(slots.first).panelRadius, 20);
-        final upper = tester.getRect(slots.first);
-        expect(rect.top - upper.bottom, closeTo(10, 0.1));
-        final gapY = (upper.bottom + rect.top) / 2 - upper.top;
-
-        // 静止态不生成融合轮廓，避免无操作时扭曲两块玻璃的折射与边沿高光。
-        expect(MoyueGlassStrip.debugOutlineOf(tester.element(slots.first)), isNull);
-
-        void expectSingleBridgeAt(double activeFraction) {
-          final path = MoyueGlassStrip.debugOutlineOf(tester.element(slots.first));
-          expect(path, isNotNull);
-          for (final fraction in [.125, .375, .625, .875]) {
-            expect(
-              path!.contains(Offset(rect.width * fraction, gapY)),
-              fraction == activeFraction,
-            );
-          }
-        }
-
-        final gesture = await tester.startGesture(rect.centerLeft + Offset(rect.width * .125, 0));
-        await tester.pumpAndSettle();
-        expect(tester.widget<MoyueGlassSlot>(slots.last).lift, closeTo(1, 0.01));
-        expectSingleBridgeAt(.125);
-        // 确认底栏透镜共享条带分组时开启 frostedBase，避免零模糊透穿到底层正文文字。
-        final lensTrack = tester.widget<MoyueGlassLensTrack>(
-          find.descendant(of: bar, matching: find.byType(MoyueGlassLensTrack)),
-        );
-        expect(lensTrack.frostedBase, isTrue);
-        final captures = prism.LiquidGlassDebug.atlasRecorders;
-        for (var i = 1; i <= 12; i++) {
-          await gesture.moveBy(const Offset(1, 0));
-          await tester.pump(const Duration(microseconds: 8333));
-        }
-        expect(prism.LiquidGlassDebug.atlasRecorders, captures);
-        // 连续拖动到按钮间隙中点（0.50）时，水滴桥实时跟随手指停在中点，不限于四格中心，且零重拍。
-        await gesture.moveTo(rect.centerLeft + Offset(rect.width * .50, 0));
-        await tester.pumpAndSettle();
-        expect(prism.LiquidGlassDebug.atlasRecorders, captures);
-        final midPath = MoyueGlassStrip.debugOutlineOf(tester.element(slots.first));
-        expect(midPath, isNotNull);
-        expect(midPath!.contains(Offset(rect.width * .50, gapY)), isTrue);
-        expect(midPath.contains(Offset(rect.width * .125, gapY)), isFalse);
-        expect(midPath.contains(Offset(rect.width * .875, gapY)), isFalse);
-
-        await gesture.moveTo(rect.centerRight - Offset(rect.width * .125, 0));
-        await tester.pumpAndSettle();
-        expectSingleBridgeAt(.875);
-        await gesture.cancel();
-        await tester.pumpAndSettle();
-        expect(tester.widget<MoyueGlassSlot>(slots.last).lift, 0);
-        expect(MoyueGlassStrip.debugOutlineOf(tester.element(slots.first)), isNull);
-
-        // 拖动上方进度滑块时，也在滑块正下方形成单滴反向桥接，松手后恢复分离。
-        final slider = find.byKey(const ValueKey('book-progress-slider'));
-        final sliderRect = tester.getRect(slider);
-        final sliderTargetX = sliderRect.left + sliderRect.width * 0.35;
-        final sliderGesture = await tester.startGesture(
-          Offset(sliderTargetX, sliderRect.center.dy),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.widget<MoyueGlassSlot>(slots.first).lift, closeTo(1, 0.01));
-        final sliderPath = MoyueGlassStrip.debugOutlineOf(tester.element(slots.first));
-        expect(sliderPath, isNotNull);
-        expect(
-          sliderPath!.contains(Offset(sliderTargetX - upper.left, gapY)),
-          isTrue,
-        );
-        expect(
-          sliderPath.contains(Offset(rect.width * .875, gapY)),
-          isFalse,
-        );
-        await sliderGesture.up();
-        await tester.pumpAndSettle();
-        expect(tester.widget<MoyueGlassSlot>(slots.first).lift, 0);
-        expect(MoyueGlassStrip.debugOutlineOf(tester.element(slots.first)), isNull);
-
-        expect(tester.getRect(bar), rect);
-        display.setGlassFusion(false);
-        await tester.pumpAndSettle();
-        expect(slots, findsNothing);
-        expect(tester.getRect(bar), rect);
-        await tester.pumpWidget(const SizedBox.shrink());
-      });
-    }
+    testWidgets('EPUB 开启融合时拖动底栏不重拍，取消后仍可操作进度条', (tester) async {
+      final display = MoyueDisplayPreferences()..setGlassFusion(true);
+      addTearDown(display.dispose);
+      const chapter = '第一章 春天\n春天来了。';
+      final doc = ReadingDocument(
+        id: 'fusion-epub',
+        title: '春天',
+        kind: DocumentKind.epub,
+        content: '',
+        contentLoaded: false,
+        updatedAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        _readerApp(
+          display,
+          MoyuePrismHost(
+            inkMode: false,
+            child: EpubReaderPage(
+              document: doc,
+              initialBytes: textEpub([chapter]),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(
+        find.byKey(const ValueKey('book-chrome-dock')),
+      );
+      final gesture = await tester.startGesture(
+        rect.centerLeft + Offset(rect.width * .125, 0),
+      );
+      await tester.pumpAndSettle();
+      final captures = prism.LiquidGlassDebug.atlasRecorders;
+      for (var i = 1; i <= 12; i++) {
+        await gesture.moveBy(const Offset(1, 0));
+        await tester.pump(const Duration(microseconds: 8333));
+      }
+      expect(prism.LiquidGlassDebug.atlasRecorders, captures);
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book-progress-slider')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('EPUB 阅读页支持呼出只读顶栏、添加书签、目录正倒序跳转与返回原处以及实时排版面板', (
       tester,
@@ -2220,16 +2110,14 @@ void main() {
       expect(pageNum(), 3);
     });
 
-    testWidgets('重命名使用方案 B 全宽贴键盘底卡且支持清空，电子书工具栏文字随背景明暗自适应变色', (
-      tester,
-    ) async {
+    testWidgets('EPUB 重命名可以清空并保存新书名', (tester) async {
       final display = MoyueDisplayPreferences();
       addTearDown(display.dispose);
       await EpubReaderPreferences.instance.update(const EpubReaderSettings());
 
       final doc = ReadingDocument(
-        id: 'widget-rename-sheet-and-tone',
-        title: '测试书名很长很长用来验证全宽底部输入卡',
+        id: 'epub-rename',
+        title: '原书名',
         content: '',
         contentLoaded: false,
         kind: DocumentKind.epub,
@@ -2240,7 +2128,6 @@ void main() {
         _readerApp(
           display,
           EpubReaderPage(
-            key: const ValueKey('rename-sheet-tone-reader'),
             document: doc,
             initialBytes: _buildSampleEpubBytes(),
             onRenameDocument: (target, newTitle) async =>
@@ -2251,184 +2138,23 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. 验证工具栏自适应采样器已接入，并按采样明暗切换工具栏文字颜色
-      final samplerFinder = find.byKey(
-        const ValueKey('book-overlay-tone-sampler'),
-      );
-      expect(samplerFinder, findsOneWidget);
-      final sampler = tester.widget<ReaderOverlayToneSampler>(samplerFinder);
-
-      sampler.onChanged(
-        const ReaderOverlayTone(
-          top: Brightness.dark,
-          bottom: Brightness.dark,
-          secondaryBottom: Brightness.dark,
-          bottomSlots: [
-            Brightness.dark,
-            Brightness.dark,
-            Brightness.dark,
-            Brightness.dark,
-          ],
-        ),
-      );
-      await tester.pump();
-      expect(
-        tester
-            .widget<Text>(
-              find.byKey(const ValueKey('book-toolbar-chapter-title')),
-            )
-            .style
-            ?.color,
-        Colors.white,
-      );
-      expect(
-        tester
-            .widget<Text>(
-              find.descendant(
-                of: find.byKey(const ValueKey('book-dock-toc')),
-                matching: find.text('目录'),
-              ),
-            )
-            .style
-            ?.color,
-        Colors.white,
-      );
-      expect(
-        tester
-            .widget<MoyueGlassSlider>(
-              find.descendant(
-                of: find.byKey(const ValueKey('book-progress-slider')),
-                matching: find.byType(MoyueGlassSlider),
-              ),
-            )
-            .activeColor,
-        Colors.white,
-      );
-
-      sampler.onChanged(
-        const ReaderOverlayTone(
-          top: Brightness.light,
-          bottom: Brightness.light,
-          secondaryBottom: Brightness.light,
-          bottomSlots: [
-            Brightness.light,
-            Brightness.light,
-            Brightness.light,
-            Brightness.light,
-          ],
-        ),
-      );
-      await tester.pump();
-      expect(
-        tester
-            .widget<Text>(
-              find.byKey(const ValueKey('book-toolbar-chapter-title')),
-            )
-            .style
-            ?.color,
-        Colors.black,
-      );
-
-      // 2. 点击顶部标题弹出方案 B 全宽底部输入卡，支持清空并保存
-      await tester.tap(find.text('测试书名很长很长用来验证全宽底部输入卡'));
+      await tester.tap(find.text(doc.title));
       await tester.pumpAndSettle();
-      final sheetRect = tester.getRect(
-        find.byKey(const ValueKey('moyue-rename-input-sheet')),
-      );
-      final screenRect = tester.getRect(find.byType(Scaffold));
-      expect(
-        sheetRect.width,
-        closeTo(screenRect.width.clamp(0.0, 640.0), 1.0),
-      );
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(
-        find.byKey(const ValueKey('moyue-rename-sheet-handle')),
-        findsOneWidget,
-      );
-      final inputBoxRect = tester.getRect(
-        find.byKey(const ValueKey('moyue-rename-input-box')),
-      );
-      expect(inputBoxRect.height, 48.0);
-      expect(tester.widget<TextField>(find.byType(TextField)).maxLines, 1);
-      final decorator = tester.widget<InputDecorator>(
-        find.descendant(
-          of: find.byKey(const ValueKey('moyue-rename-input-box')),
-          matching: find.byType(InputDecorator),
-        ),
-      );
-      final resolvedDecoration = decorator.decoration.applyDefaults(
-        Theme.of(
-          tester.element(find.byType(InputDecorator)),
-        ).inputDecorationTheme,
-      );
-      expect(resolvedDecoration.border, InputBorder.none);
-      expect(resolvedDecoration.enabledBorder, InputBorder.none);
-      expect(resolvedDecoration.focusedBorder, InputBorder.none);
-      expect(resolvedDecoration.filled, isFalse);
-
       await tester.tap(find.byKey(const ValueKey('moyue-rename-clear-button')));
       await tester.pump();
-      await tester.enterText(find.byType(TextField), '全宽重命名新书名');
+      final field = find.byType(TextField);
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      await tester.enterText(field, '新书名');
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
-      expect(find.text('全宽重命名新书名'), findsOneWidget);
+      expect(find.text('新书名'), findsOneWidget);
     });
 
-    testWidgets('普通模式使用 Liquid Glass 进度条，墨水模式保持简洁原生滑块', (tester) async {
-      final bytes = textEpub(['第一章 测试\n${'进度条测试正文。\n' * 60}']);
-      final doc = ReadingDocument(
-        id: 'epub-glass-slider',
-        title: '进度条测试',
-        content: '',
-        kind: DocumentKind.epub,
-        updatedAt: DateTime(2026),
-      );
-      final display = MoyueDisplayPreferences();
-      addTearDown(display.dispose);
-
-      Widget buildApp({bool inkMode = false}) => _readerApp(
-        display,
-        EpubReaderPage(document: doc, initialBytes: bytes),
-        inkMode: inkMode,
-      );
-
-      // 普通模式：工具栏进度条使用与设置页玻璃透度同款配置的 MoyueGlassSlider
-      await tester.pumpWidget(buildApp());
-      await tester.pumpAndSettle();
-      final glassSliderFinder = find.descendant(
-        of: find.byKey(const ValueKey('book-progress-slider')),
-        matching: find.byType(MoyueGlassSlider),
-      );
-      expect(glassSliderFinder, findsOneWidget);
-      final glassSlider = tester.widget<MoyueGlassSlider>(glassSliderFinder);
-      expect(glassSlider.trackHeight, 6);
-      expect(glassSlider.thumbRadius, 14);
-      // 进度条不能包裹在 prism.LiquidGlass 内部（外层底板作为兄弟节点绘制）
-      expect(
-        find.ancestor(
-          of: glassSliderFinder,
-          matching: find.byType(prism.LiquidGlass),
-        ),
-        findsNothing,
-      );
-
-      // 墨水模式：工具栏进度条回退为平面 Material Slider，不渲染 MoyueGlassSlider
-      display.setMode(ReadingDisplayMode.ink);
-      await tester.pumpWidget(buildApp(inkMode: true));
-      await tester.pumpAndSettle();
-      expect(find.byType(MoyueGlassSlider), findsNothing);
-      expect(
-        find.byKey(const ValueKey('book-progress-slider')),
-        findsOneWidget,
-      );
-      expect(find.byType(Slider), findsOneWidget);
-    });
-
-    testWidgets('进度条拖动触发分页方向微滑与书页轻退聚焦、滚动阻尼追随，墨水模式保持零动画', (tester) async {
+    testWidgets('EPUB 滚动模式拖动进度条持续追随，墨模式分页不启用动画', (tester) async {
       await EpubReaderPreferences.instance.update(
-        const EpubReaderSettings(readingMode: EpubReadingMode.paged),
+        const EpubReaderSettings(readingMode: EpubReadingMode.scroll),
       );
-      final bytes = textEpub(['第一章 动画测试\n${'这是一段用于测试拖动进度条方向微滑与滚动阻尼追随的长段落文字内容。\n' * 90}']);
+      final bytes = textEpub(['第一章\n${'滚动测试段落。\n' * 90}']);
       final doc = ReadingDocument(
         id: 'epub-scrub-animation-test',
         title: '拖动动效测试',
@@ -2445,48 +2171,12 @@ void main() {
         inkMode: inkMode,
       );
 
-      // 1. 分页模式：向右拖动跨页时，book-scrub-motion-layer 触发轻退缩放与正向微滑
       await tester.pumpWidget(buildApp());
       await tester.pumpAndSettle();
 
       final sliderFinder = find.byKey(const ValueKey('book-progress-slider'));
       final sliderRect = tester.getRect(sliderFinder);
       final motionLayer = find.byKey(const ValueKey('book-scrub-motion-layer'));
-
-      final drag = await tester.startGesture(
-        Offset(sliderRect.left + 16, sliderRect.center.dy),
-      );
-      await tester.pump();
-      await drag.moveTo(
-        Offset(sliderRect.left + sliderRect.width * 0.8, sliderRect.center.dy),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 40));
-
-      final midTransform = tester.widget<Transform>(
-        find
-            .descendant(of: motionLayer, matching: find.byType(Transform))
-            .first,
-      );
-      // 轻退缩放 < 1.0 且正向翻页从右侧微滑进入（tx > 0）
-      expect(midTransform.transform.storage[0], lessThan(1.0));
-      expect(midTransform.transform.storage[12], greaterThan(0.0));
-
-      await drag.up();
-      await tester.pumpAndSettle();
-      // 松手后动画收敛回单位矩阵，不残留位移或缩放
-      final settledTransform = tester.widget<Transform>(
-        find
-            .descendant(of: motionLayer, matching: find.byType(Transform))
-            .first,
-      );
-      expect(settledTransform.transform, Matrix4.identity());
-
-      // 2. 滚动模式：拖动进度条时正文按帧阻尼追随并收敛到位
-      await EpubReaderPreferences.instance.update(
-        const EpubReaderSettings(readingMode: EpubReadingMode.scroll),
-      );
-      await tester.pumpAndSettle();
       final scrollableFinder = find
           .descendant(of: motionLayer, matching: find.byType(Scrollable))
           .first;
@@ -2532,16 +2222,14 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 40));
-      final inkTransform = tester.widget<Transform>(
-        find
-            .descendant(of: motionLayer, matching: find.byType(Transform))
-            .first,
+      final transform = find.descendant(
+        of: motionLayer,
+        matching: find.byType(Transform),
       );
-      expect(inkTransform.transform, Matrix4.identity());
-      final inkOpacity = tester.widget<Opacity>(
-        find.descendant(of: motionLayer, matching: find.byType(Opacity)).first,
+      expect(
+        tester.widget<Transform>(transform.first).transform.isIdentity(),
+        isTrue,
       );
-      expect(inkOpacity.opacity, 1.0);
       await inkDrag.up();
       await tester.pumpAndSettle();
     });

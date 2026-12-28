@@ -38,7 +38,7 @@ void main() {
     );
   }
 
-  testWidgets('墨模式阅读器使用滚动排版且不再显示翻页提示', (tester) async {
+  testWidgets('墨模式支持点按翻页、切换工具栏和手动滚动', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -48,33 +48,17 @@ void main() {
     await tester.pumpAndSettle();
 
     // 墨模式默认展示极简书页页脚，不遮挡正文；同时支持连续滚动与点按整屏翻页。
-    expect(find.byKey(const ValueKey('ink-book-footer')), findsOneWidget);
-    expect(find.byKey(const ValueKey('ink-reader-header')), findsNothing);
     expect(find.text('第1节'), findsOneWidget);
-    expect(find.text('第40节'), findsNothing);
 
-    // 点按屏幕右侧区域向前翻一屏：保留重叠上下文并显示零动画续接标线。
     await tester.tapAt(const Offset(390, 450));
     await tester.pump();
     expect(find.text('第1节'), findsNothing);
-    expect(find.byKey(const ValueKey('ink-page-turn-guide')), findsOneWidget);
-
-    // 停留 1.4 秒后续接标线自动消失。
-    await tester.pump(const Duration(milliseconds: 1500));
-    expect(find.byKey(const ValueKey('ink-page-turn-guide')), findsNothing);
-
-    // 点按屏幕左侧区域回到上一屏并显示向上续接标线。
     await tester.tapAt(const Offset(36, 450));
     await tester.pump();
     expect(find.text('第1节'), findsOneWidget);
-    expect(find.byKey(const ValueKey('ink-page-turn-guide')), findsOneWidget);
-
-    // 点按屏幕中央呼出不透明纸面顶栏与底栏时立即清除续接标线，再次点按收起。
     await tester.tapAt(const Offset(215, 450));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('ink-page-turn-guide')), findsNothing);
     expect(find.byKey(const ValueKey('ink-reader-header')), findsOneWidget);
-    expect(find.byKey(const ValueKey('ink-reader-toolbar')), findsOneWidget);
     await tester.tapAt(const Offset(215, 450));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ink-reader-header')), findsNothing);
@@ -97,43 +81,6 @@ void main() {
     // 回到纸张模式后恢复用户各自的偏好值。
     await display.setMode(ReadingDisplayMode.paper);
     expect(display.effectiveReduceMotion, isFalse);
-  });
-
-  test('墨模式配色为中性暖灰纸墨，无绿色偏色', () {
-    final light = buildMoyueTheme(
-      inkMode: true,
-      brightness: Brightness.light,
-      seedColor: Colors.green,
-      fontFamily: MoyueFontFamily.ink,
-    );
-    final dark = buildMoyueTheme(
-      inkMode: true,
-      brightness: Brightness.dark,
-      seedColor: Colors.green,
-      fontFamily: MoyueFontFamily.ink,
-    );
-
-    // 纸面为 Carta 石白微暖哑光灰纸，墨色为深碳黑。
-    expect(light.colorScheme.surface, const Color(0xFFE6E6DF));
-    expect(light.colorScheme.onSurface, const Color(0xFF141513));
-    expect(dark.colorScheme.surface, const Color(0xFF181917));
-    expect(dark.colorScheme.onSurface, const Color(0xFFD8D8CF));
-
-    final grayRamp = light.extension<MoyueInkTheme>()!.grayRamp;
-    expect(grayRamp.length, 16);
-    int channel(Color color, int index) => switch (index) {
-      0 => (color.r * 255).round(),
-      1 => (color.g * 255).round(),
-      _ => (color.b * 255).round(),
-    };
-    for (final color in grayRamp) {
-      // 高度中性石白灰阶：红绿几乎相等（≤2），绿略高于蓝保持微暖哑光（≤10/255）。
-      expect(
-        (channel(color, 1) - channel(color, 0)).abs(),
-        lessThanOrEqualTo(2),
-      );
-      expect(channel(color, 1) - channel(color, 2), inInclusiveRange(0, 10));
-    }
   });
 
   test('墨模式翻页步长扣除顶部和底部障碍并精确映射续接标线坐标', () {

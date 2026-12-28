@@ -1699,7 +1699,6 @@ Widget _appearanceControls(
   BuildContext context, {
   required String title,
   required double value,
-  required Key previewKey,
   required List<Widget> preview,
   required Widget presets,
   required Key sliderKey,
@@ -1741,7 +1740,6 @@ Widget _appearanceControls(
           ),
           const SizedBox(height: 16),
           ClipRSuperellipse(
-            key: previewKey,
             borderRadius: BorderRadius.circular(28),
             child: SizedBox(
               height: 148,
@@ -1848,11 +1846,9 @@ class _LiquidGlassSheet extends StatelessWidget {
       context,
       title: l10n.liquidGlass,
       value: level,
-      previewKey: const ValueKey('glass-opacity-preview'),
       preview: [
         Image.asset(
           'assets/textures/glass_preview_backdrop.jpg',
-          key: const ValueKey('glass-opacity-preview-image'),
           fit: BoxFit.cover,
           alignment: const Alignment(0, 0.25),
           filterQuality: FilterQuality.medium,
@@ -2081,13 +2077,11 @@ class _PaperAppearanceSheet extends StatelessWidget {
       title: l10n.paperAppearance,
       value: strength,
       percentageKey: const ValueKey('paper-strength-percentage'),
-      previewKey: const ValueKey('paper-appearance-preview'),
       preview: [
         MoyueBackdrop(appearanceOverride: appearance, textureScale: 1.45),
         IgnorePointer(
           child: Image.asset(
             'assets/textures/paper_preview_scene.webp',
-            key: const ValueKey('paper-appearance-preview-image'),
             fit: BoxFit.cover,
             filterQuality: FilterQuality.medium,
             gaplessPlayback: true,
