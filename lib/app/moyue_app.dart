@@ -1150,7 +1150,8 @@ class _MoyueVerticalDock extends StatelessWidget {
     final dockColumn = Column(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        _MoyueVerticalGlassTabPill(
+        _MoyueGlassTabPill(
+          axis: Axis.vertical,
           items: items,
           selectedIndex: selectedIndex,
           onTabSelected: onTabSelected,
@@ -1179,331 +1180,6 @@ class _MoyueVerticalDock extends StatelessWidget {
           axis: Axis.vertical,
           experimentOnly: true,
           child: dockColumn,
-        ),
-      ),
-    );
-  }
-}
-
-class _MoyueVerticalGlassTabPill extends StatefulWidget {
-  const _MoyueVerticalGlassTabPill({
-    required this.items,
-    required this.selectedIndex,
-    required this.onTabSelected,
-  });
-
-  final List<_DockTabItem> items;
-  final int selectedIndex;
-  final ValueChanged<int> onTabSelected;
-
-  @override
-  State<_MoyueVerticalGlassTabPill> createState() =>
-      _MoyueVerticalGlassTabPillState();
-}
-
-class _MoyueVerticalGlassTabPillState extends State<_MoyueVerticalGlassTabPill>
-    with TickerProviderStateMixin {
-  static const double _barWidth = MoyueLayoutMetrics.verticalDockWidth;
-  static const double _barPadding = 5;
-  static const double _slotHeight = 56;
-
-  static final _slideSpring = SpringDescription.withDurationAndBounce(
-    duration: const Duration(milliseconds: 360),
-    bounce: 0.16,
-  );
-  static final _dragSpring = SpringDescription.withDurationAndBounce(
-    duration: const Duration(milliseconds: 140),
-    bounce: 0.08,
-  );
-  static final _liftSpring = SpringDescription.withDurationAndBounce(
-    duration: const Duration(milliseconds: 240),
-  );
-
-  late final _position = MoyueGlassSpring(
-    this,
-    widget.selectedIndex.toDouble(),
-  );
-  late final _lift = MoyueGlassSpring(this, 0);
-  late final _motion = Listenable.merge([_position, _lift]);
-
-  final ValueNotifier<int?> _dragIndex = ValueNotifier<int?>(null);
-  int? _activePointer;
-  double? _pointerDownY;
-  bool _dragging = false;
-
-  double get _totalHeight =>
-      _barPadding * 2 + widget.items.length * _slotHeight;
-
-  @override
-  void didUpdateWidget(covariant _MoyueVerticalGlassTabPill oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedIndex != widget.selectedIndex && !_dragging) {
-      final reduced = moyueReduceMotionOf(context);
-      if (reduced) {
-        _position.jumpTo(widget.selectedIndex.toDouble());
-      } else {
-        _position.springTo(widget.selectedIndex.toDouble(), _slideSpring);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _dragIndex.dispose();
-    _position.dispose();
-    _lift.dispose();
-    super.dispose();
-  }
-
-  int _indexAt(double localY) => ((localY - _barPadding) / _slotHeight)
-      .floor()
-      .clamp(0, widget.items.length - 1);
-
-  void _handlePointerDown(PointerDownEvent event, bool reduced) {
-    if (_activePointer != null) return;
-    _activePointer = event.pointer;
-    _pointerDownY = event.localPosition.dy;
-    _dragging = false;
-    final idx = _indexAt(event.localPosition.dy);
-    _dragIndex.value = idx;
-    if (!reduced) {
-      _lift.springTo(1, _liftSpring);
-      if (idx != widget.selectedIndex) {
-        _position.springTo(idx.toDouble(), _slideSpring);
-      }
-    }
-  }
-
-  void _handlePointerMove(PointerMoveEvent event, bool reduced) {
-    if (event.pointer != _activePointer) return;
-    if (!_dragging &&
-        _pointerDownY != null &&
-        (event.localPosition.dy - _pointerDownY!).abs() > 6) {
-      _dragging = true;
-    }
-    final raw = ((event.localPosition.dy - _barPadding) / _slotHeight - 0.5)
-        .clamp(-0.08, widget.items.length - 1 + 0.08);
-    final idx = _indexAt(event.localPosition.dy);
-    if (idx != _dragIndex.value) {
-      HapticFeedback.selectionClick();
-      _dragIndex.value = idx;
-    }
-    if (reduced) {
-      _position.jumpTo(idx.toDouble());
-    } else if (_dragging) {
-      _position.springTo(raw, _dragSpring);
-    }
-  }
-
-  void _handlePointerUp(PointerUpEvent event, bool reduced) {
-    if (event.pointer != _activePointer) return;
-    final target = _dragIndex.value ?? _indexAt(event.localPosition.dy);
-    _activePointer = null;
-    _pointerDownY = null;
-    _dragging = false;
-    _dragIndex.value = null;
-    if (reduced) {
-      _position.jumpTo(target.toDouble());
-      _lift.jumpTo(0);
-    } else {
-      _position.springTo(target.toDouble(), _slideSpring);
-      _lift.springTo(0, _liftSpring);
-    }
-    widget.onTabSelected(target);
-  }
-
-  void _handlePointerCancel(PointerCancelEvent event, bool reduced) {
-    if (event.pointer != _activePointer) return;
-    _activePointer = null;
-    _pointerDownY = null;
-    _dragging = false;
-    _dragIndex.value = null;
-    if (reduced) {
-      _position.jumpTo(widget.selectedIndex.toDouble());
-      _lift.jumpTo(0);
-    } else {
-      _position.springTo(widget.selectedIndex.toDouble(), _slideSpring);
-      _lift.springTo(0, _liftSpring);
-    }
-  }
-
-  Widget _buildIndicator({
-    required ColorScheme colors,
-    required bool reduced,
-  }) {
-    const restW = _barWidth - _barPadding * 2;
-    const restH = _slotHeight - 2;
-    return MoyueGlassLensTrack(
-      axis: Axis.vertical,
-      motion: _motion,
-      barSize: Size(_barWidth, _totalHeight),
-      restSize: const Size(restW, restH),
-      shadowColor: colors.shadow,
-      restingIndicator: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: colors.primary.withValues(alpha: 0.20),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-        ),
-      ),
-      frame: () {
-        final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.0);
-        final growth = 8 * lift;
-        final stretch = (_position.velocity.abs() * 0.04).clamp(0.0, 0.18);
-        return (
-          center: _barPadding + (_position.value + 0.5) * _slotHeight,
-          lift: lift,
-          size: Size(
-            (restW + growth) * (1 - stretch * 0.22),
-            (restH + growth) * (1 + stretch),
-          ),
-        );
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final reduced = moyueReduceMotionOf(context);
-    final fusion = MoyueGlassStrip.contains(context);
-    final glassStyle = moyuePrismRegularStyle(context);
-
-    return RepaintBoundary(
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (e) => _handlePointerDown(e, reduced),
-        onPointerMove: (e) => _handlePointerMove(e, reduced),
-        onPointerUp: (e) => _handlePointerUp(e, reduced),
-        onPointerCancel: (e) => _handlePointerCancel(e, reduced),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: () {},
-          onVerticalDragStart: (_) {},
-          onVerticalDragUpdate: (_) {},
-          onVerticalDragEnd: (_) {},
-          onVerticalDragCancel: () {},
-          child: SizedBox(
-            key: const ValueKey('moyue-vertical-glass-tab-pill'),
-            width: _barWidth,
-            height: _totalHeight,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                if (fusion)
-                  Positioned.fill(
-                    child: ListenableBuilder(
-                      listenable: _lift,
-                      builder: (_, _) => MoyueGlassSlot(
-                        style: glassStyle,
-                        lift: _lift.value.clamp(0.0, 1.0),
-                      ),
-                    ),
-                  )
-                else
-                  Positioned.fill(
-                    child: RepaintBoundary(
-                      child: prism.LiquidGlass(
-                        style: glassStyle,
-                        borderRadius: BorderRadius.circular(30),
-                        hold: Rect.fromLTRB(
-                          -12,
-                          -12,
-                          _barWidth + 12,
-                          _totalHeight + 12,
-                        ),
-                        steadyFrost: true,
-                      ),
-                    ),
-                  ),
-                Positioned.fill(
-                  child: RepaintBoundary(
-                    child: prism.LiquidGlassGroup(
-                      child: IgnorePointer(
-                        child: _buildIndicator(
-                          colors: colors,
-                          reduced: reduced,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: RepaintBoundary(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: _barPadding,
-                        horizontal: _barPadding,
-                      ),
-                      child: ValueListenableBuilder<int?>(
-                        valueListenable: _dragIndex,
-                        builder: (context, dragIdx, _) {
-                          final activeIndex = dragIdx ?? widget.selectedIndex;
-                          return Column(
-                            children: [
-                              for (var i = 0; i < widget.items.length; i++)
-                                SizedBox(
-                                  height: _slotHeight,
-                                  child: Semantics(
-                                    button: true,
-                                    selected: i == widget.selectedIndex,
-                                    label: widget.items[i].label,
-                                    onTap: () => widget.onTabSelected(i),
-                                    child: AnimatedScale(
-                                      scale: !reduced && dragIdx == i
-                                          ? 1.08
-                                          : 1.0,
-                                      duration: const Duration(
-                                        milliseconds: 120,
-                                      ),
-                                      curve: Curves.easeOutCubic,
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            activeIndex == i
-                                                ? widget.items[i].activeIcon
-                                                : widget.items[i].icon,
-                                            size: 21,
-                                            color: activeIndex == i
-                                                ? colors.onSurface
-                                                : colors.onSurfaceVariant,
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            widget.items[i].label,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.labelSmall
-                                                ?.copyWith(
-                                                  fontSize: 10,
-                                                  fontWeight: activeIndex == i
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w500,
-                                                  color: activeIndex == i
-                                                      ? colors.onSurface
-                                                      : colors.onSurfaceVariant,
-                                                ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -1643,16 +1319,20 @@ class _MoyueGlassBottomDock extends StatelessWidget {
   }
 }
 
+/// Unified horizontal/vertical Liquid Glass tab pill with spring-tracked
+/// refractive droplet lens.
 class _MoyueGlassTabPill extends StatefulWidget {
   const _MoyueGlassTabPill({
     required this.items,
     required this.selectedIndex,
     required this.onTabSelected,
+    this.axis = Axis.horizontal,
   });
 
   final List<_DockTabItem> items;
   final int selectedIndex;
   final ValueChanged<int> onTabSelected;
+  final Axis axis;
 
   @override
   State<_MoyueGlassTabPill> createState() => _MoyueGlassTabPillState();
@@ -1660,8 +1340,11 @@ class _MoyueGlassTabPill extends StatefulWidget {
 
 class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     with TickerProviderStateMixin {
-  static const double _barHeight = 64;
-  static const double _barPadding = 4;
+  static const double _hBarHeight = 64;
+  static const double _hPadding = 4;
+  static const double _vBarWidth = MoyueLayoutMetrics.verticalDockWidth;
+  static const double _vPadding = 5;
+  static const double _vSlotHeight = 56;
 
   static final _slideSpring = SpringDescription.withDurationAndBounce(
     duration: const Duration(milliseconds: 360),
@@ -1675,14 +1358,35 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     duration: const Duration(milliseconds: 240),
   );
 
-  late final _position = MoyueGlassSpring(this, widget.selectedIndex.toDouble());
+  late final _position = MoyueGlassSpring(
+    this,
+    widget.selectedIndex.toDouble(),
+  );
   late final _lift = MoyueGlassSpring(this, 0);
   late final _motion = Listenable.merge([_position, _lift]);
 
   final ValueNotifier<int?> _dragIndex = ValueNotifier<int?>(null);
   int? _activePointer;
-  double? _pointerDownX;
+  double? _pointerDownCoord;
   bool _dragging = false;
+
+  bool get _vertical => widget.axis == Axis.vertical;
+  double get _padding => _vertical ? _vPadding : _hPadding;
+  double get _verticalTotalHeight =>
+      _vPadding * 2 + widget.items.length * _vSlotHeight;
+
+  double _coordOf(Offset local) => _vertical ? local.dy : local.dx;
+
+  double _slotExtent(double mainAxisLength) => _vertical
+      ? _vSlotHeight
+      : math.max(1.0, (mainAxisLength - _hPadding * 2) / widget.items.length);
+
+  int _indexAt(double coord, double mainAxisLength) {
+    final slot = _slotExtent(mainAxisLength);
+    return ((coord - _padding) / slot)
+        .floor()
+        .clamp(0, widget.items.length - 1);
+  }
 
   @override
   void didUpdateWidget(covariant _MoyueGlassTabPill oldWidget) {
@@ -1705,26 +1409,17 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
     super.dispose();
   }
 
-  double _slotWidth(double totalWidth) =>
-      math.max(1.0, (totalWidth - _barPadding * 2) / widget.items.length);
-
-  int _indexAt(double localX, double totalWidth) {
-    final slot = _slotWidth(totalWidth);
-    return ((localX - _barPadding) / slot)
-        .floor()
-        .clamp(0, widget.items.length - 1);
-  }
-
   void _handlePointerDown(
     PointerDownEvent event,
-    double totalWidth,
+    double mainAxisLength,
     bool reduced,
   ) {
     if (_activePointer != null) return;
     _activePointer = event.pointer;
-    _pointerDownX = event.localPosition.dx;
+    final coord = _coordOf(event.localPosition);
+    _pointerDownCoord = coord;
     _dragging = false;
-    final idx = _indexAt(event.localPosition.dx, totalWidth);
+    final idx = _indexAt(coord, mainAxisLength);
     _dragIndex.value = idx;
     if (!reduced) {
       _lift.springTo(1, _liftSpring);
@@ -1736,21 +1431,22 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
 
   void _handlePointerMove(
     PointerMoveEvent event,
-    double totalWidth,
+    double mainAxisLength,
     bool reduced,
   ) {
     if (event.pointer != _activePointer) return;
+    final coord = _coordOf(event.localPosition);
     if (!_dragging &&
-        _pointerDownX != null &&
-        (event.localPosition.dx - _pointerDownX!).abs() > 6) {
+        _pointerDownCoord != null &&
+        (coord - _pointerDownCoord!).abs() > 6) {
       _dragging = true;
     }
-    final slot = _slotWidth(totalWidth);
-    final raw = ((event.localPosition.dx - _barPadding) / slot - 0.5).clamp(
+    final slot = _slotExtent(mainAxisLength);
+    final raw = ((coord - _padding) / slot - 0.5).clamp(
       -0.08,
       widget.items.length - 1 + 0.08,
     );
-    final idx = _indexAt(event.localPosition.dx, totalWidth);
+    final idx = _indexAt(coord, mainAxisLength);
     if (idx != _dragIndex.value) {
       HapticFeedback.selectionClick();
       _dragIndex.value = idx;
@@ -1764,14 +1460,14 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
 
   void _handlePointerUp(
     PointerUpEvent event,
-    double totalWidth,
+    double mainAxisLength,
     bool reduced,
   ) {
     if (event.pointer != _activePointer) return;
     final target =
-        _dragIndex.value ?? _indexAt(event.localPosition.dx, totalWidth);
+        _dragIndex.value ?? _indexAt(_coordOf(event.localPosition), mainAxisLength);
     _activePointer = null;
-    _pointerDownX = null;
+    _pointerDownCoord = null;
     _dragging = false;
     _dragIndex.value = null;
     if (reduced) {
@@ -1787,7 +1483,7 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
   void _handlePointerCancel(PointerCancelEvent event, bool reduced) {
     if (event.pointer != _activePointer) return;
     _activePointer = null;
-    _pointerDownX = null;
+    _pointerDownCoord = null;
     _dragging = false;
     _dragIndex.value = null;
     if (reduced) {
@@ -1800,180 +1496,220 @@ class _MoyueGlassTabPillState extends State<_MoyueGlassTabPill>
   }
 
   Widget _buildIndicator({
-    required double slotWidth,
-    required double totalWidth,
+    required double mainAxisLength,
     required ColorScheme colors,
     required bool reduced,
   }) {
-    const height = _barHeight - 2 * _barPadding;
+    final slot = _slotExtent(mainAxisLength);
+    final barSize = _vertical
+        ? Size(_vBarWidth, mainAxisLength)
+        : Size(mainAxisLength, _hBarHeight);
+    final restSize = _vertical
+        ? const Size(_vBarWidth - _vPadding * 2, _vSlotHeight - 2)
+        : Size(slot, _hBarHeight - 2 * _hPadding);
+    final ShapeBorder restShape = _vertical
+        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))
+        : const StadiumBorder();
+
     return MoyueGlassLensTrack(
+      axis: widget.axis,
       motion: _motion,
-      barSize: Size(totalWidth, _barHeight),
-      restSize: Size(slotWidth, height),
+      barSize: barSize,
+      restSize: restSize,
       shadowColor: colors.shadow,
       restingIndicator: DecoratedBox(
         decoration: ShapeDecoration(
           color: colors.primary.withValues(alpha: 0.20),
-          shape: const StadiumBorder(),
+          shape: restShape,
         ),
       ),
       frame: () {
         final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.0);
-        final growth = 10 * lift;
+        final growth = (_vertical ? 8 : 10) * lift;
         final stretch = (_position.velocity.abs() * 0.04).clamp(0.0, 0.18);
+        final w = _vertical
+            ? (restSize.width + growth) * (1 - stretch * 0.22)
+            : (restSize.width + growth) * (1 + stretch);
+        final h = _vertical
+            ? (restSize.height + growth) * (1 + stretch)
+            : (restSize.height + growth) * (1 - stretch * 0.22);
         return (
-          center: _barPadding + (_position.value + 0.5) * slotWidth,
+          center: _padding + (_position.value + 0.5) * slot,
           lift: lift,
-          size: Size(
-            (slotWidth + growth) * (1 + stretch),
-            (height + growth) * (1 - stretch * 0.22),
-          ),
+          size: Size(w, h),
         );
       },
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildTabCell(
+    BuildContext context, {
+    required int index,
+    required int activeIndex,
+    required int? dragIdx,
+    required bool reduced,
+    required ColorScheme colors,
+    required TextTheme textTheme,
+  }) {
+    final item = widget.items[index];
+    final isActive = index == activeIndex;
+    final cell = Semantics(
+      button: true,
+      selected: index == widget.selectedIndex,
+      label: item.label,
+      onTap: () => widget.onTabSelected(index),
+      child: AnimatedScale(
+        scale: !reduced && dragIdx == index ? 1.08 : 1.0,
+        duration: Duration(milliseconds: _vertical ? 120 : 140),
+        curve: _vertical ? Curves.easeOutCubic : Curves.easeOutBack,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              isActive ? item.activeIcon : item.icon,
+              size: _vertical ? 21 : 24,
+              color: isActive ? colors.onSurface : colors.onSurfaceVariant,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall?.copyWith(
+                fontSize: _vertical ? 10 : 11,
+                fontWeight: isActive
+                    ? (_vertical ? FontWeight.w700 : FontWeight.w600)
+                    : FontWeight.w500,
+                color: isActive ? colors.onSurface : colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return _vertical
+        ? SizedBox(height: _vSlotHeight, child: cell)
+        : Expanded(child: cell);
+  }
+
+  Widget _buildBody(BuildContext context, double mainAxisLength) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final reduced = moyueReduceMotionOf(context);
     final fusion = MoyueGlassStrip.contains(context);
+    final glassStyle = moyuePrismRegularStyle(context);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final totalWidth = constraints.maxWidth;
-        final slotWidth = _slotWidth(totalWidth);
-        return RepaintBoundary(
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (e) => _handlePointerDown(e, totalWidth, reduced),
-            onPointerMove: (e) => _handlePointerMove(e, totalWidth, reduced),
-            onPointerUp: (e) => _handlePointerUp(e, totalWidth, reduced),
-            onPointerCancel: (e) => _handlePointerCancel(e, reduced),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              excludeFromSemantics: true,
-              onTap: () {},
-              onHorizontalDragStart: (_) {},
-              onHorizontalDragUpdate: (_) {},
-              onHorizontalDragEnd: (_) {},
-              onHorizontalDragCancel: () {},
-              child: SizedBox(
-                height: _barHeight,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    if (fusion)
-                      Positioned.fill(
-                        child: ListenableBuilder(
-                          listenable: _lift,
-                          builder: (_, _) => MoyueGlassSlot(
-                            style: moyuePrismRegularStyle(context),
-                            lift: _lift.value.clamp(0.0, 1.0),
-                          ),
-                        ),
+    return RepaintBoundary(
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (e) => _handlePointerDown(e, mainAxisLength, reduced),
+        onPointerMove: (e) => _handlePointerMove(e, mainAxisLength, reduced),
+        onPointerUp: (e) => _handlePointerUp(e, mainAxisLength, reduced),
+        onPointerCancel: (e) => _handlePointerCancel(e, reduced),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: () {},
+          onVerticalDragStart: _vertical ? (_) {} : null,
+          onVerticalDragUpdate: _vertical ? (_) {} : null,
+          onVerticalDragEnd: _vertical ? (_) {} : null,
+          onVerticalDragCancel: _vertical ? () {} : null,
+          onHorizontalDragStart: _vertical ? null : (_) {},
+          onHorizontalDragUpdate: _vertical ? null : (_) {},
+          onHorizontalDragEnd: _vertical ? null : (_) {},
+          onHorizontalDragCancel: _vertical ? null : () {},
+          child: SizedBox(
+            key: _vertical
+                ? const ValueKey('moyue-vertical-glass-tab-pill')
+                : null,
+            width: _vertical ? _vBarWidth : null,
+            height: _vertical ? mainAxisLength : _hBarHeight,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                if (fusion)
+                  Positioned.fill(
+                    child: ListenableBuilder(
+                      listenable: _lift,
+                      builder: (_, _) => MoyueGlassSlot(
+                        style: glassStyle,
+                        lift: _lift.value.clamp(0.0, 1.0),
                       ),
-                    // Layer 1: Resting platter OR lifted refractive lens in its
-                    // own RepaintBoundary with a full-bar hold corridor so
-                    // dragging stays at 0 toImageSync per frame.
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: prism.LiquidGlassGroup(
-                          child: IgnorePointer(
-                            child: _buildIndicator(
-                              slotWidth: slotWidth,
-                              totalWidth: totalWidth,
-                              colors: colors,
-                              reduced: reduced,
-                            ),
-                          ),
+                    ),
+                  )
+                else if (_vertical)
+                  Positioned.fill(
+                    child: RepaintBoundary(
+                      child: prism.LiquidGlass(
+                        style: glassStyle,
+                        borderRadius: BorderRadius.circular(30),
+                        hold: Rect.fromLTRB(
+                          -12,
+                          -12,
+                          _vBarWidth + 12,
+                          mainAxisLength + 12,
+                        ),
+                        steadyFrost: true,
+                      ),
+                    ),
+                  ),
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: prism.LiquidGlassGroup(
+                      child: IgnorePointer(
+                        child: _buildIndicator(
+                          mainAxisLength: mainAxisLength,
+                          colors: colors,
+                          reduced: reduced,
                         ),
                       ),
                     ),
-                    // Layer 2: Icons & labels isolated in a RepaintBoundary
-                    // above the lens so active-tab visual updates never trigger
-                    // lens atlas re-capture.
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: _barPadding,
-                          ),
-                          child: ValueListenableBuilder<int?>(
-                            valueListenable: _dragIndex,
-                            builder: (context, dragIdx, _) {
-                              final activeIndex =
-                                  dragIdx ?? widget.selectedIndex;
-                              return Row(
-                                children: [
-                                  for (var i = 0; i < widget.items.length; i++)
-                                    Expanded(
-                                      child: Semantics(
-                                        button: true,
-                                        selected: i == widget.selectedIndex,
-                                        label: widget.items[i].label,
-                                        onTap: () => widget.onTabSelected(i),
-                                        child: AnimatedScale(
-                                          scale: !reduced && dragIdx == i
-                                              ? 1.08
-                                              : 1.0,
-                                          duration: const Duration(
-                                            milliseconds: 140,
-                                          ),
-                                          curve: Curves.easeOutBack,
-                                          child: Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              Icon(
-                                                i == activeIndex
-                                                    ? widget.items[i].activeIcon
-                                                    : widget.items[i].icon,
-                                                size: 24,
-                                                color: i == activeIndex
-                                                    ? colors.onSurface
-                                                    : colors.onSurfaceVariant,
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                widget.items[i].label,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme
-                                                    .textTheme
-                                                    .labelSmall
-                                                    ?.copyWith(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          i == activeIndex
-                                                          ? FontWeight.w600
-                                                          : FontWeight.w500,
-                                                      color: i == activeIndex
-                                                          ? colors.onSurface
-                                                          : colors
-                                                                .onSurfaceVariant,
-                                                    ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: Padding(
+                      padding: _vertical
+                          ? const EdgeInsets.all(_vPadding)
+                          : const EdgeInsets.symmetric(horizontal: _hPadding),
+                      child: ValueListenableBuilder<int?>(
+                        valueListenable: _dragIndex,
+                        builder: (context, dragIdx, _) {
+                          final activeIndex = dragIdx ?? widget.selectedIndex;
+                          final cells = [
+                            for (var i = 0; i < widget.items.length; i++)
+                              _buildTabCell(
+                                context,
+                                index: i,
+                                activeIndex: activeIndex,
+                                dragIdx: dragIdx,
+                                reduced: reduced,
+                                colors: colors,
+                                textTheme: theme.textTheme,
+                              ),
+                          ];
+                          return _vertical
+                              ? Column(children: cells)
+                              : Row(children: cells);
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_vertical) return _buildBody(context, _verticalTotalHeight);
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          _buildBody(context, constraints.maxWidth),
     );
   }
 }
