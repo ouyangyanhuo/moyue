@@ -540,12 +540,7 @@ class LiveMarkdownController extends TextEditingController {
       index = 0;
       return;
     }
-    final chunks = splitMarkdownIntoChunks(text, targetChunkChars: 3200).chunks;
-    for (final part in chunks.skip(1)) {
-      if (part.startChar > _starts.last && part.startChar < text.length) {
-        _starts.add(part.startChar);
-      }
-    }
+    _starts.addAll(markdownEditorStarts(text));
     index = 0;
   }
 
