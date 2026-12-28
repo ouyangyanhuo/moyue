@@ -6,6 +6,7 @@
 - **文件与内存 SHA-256**（`hash.cpp`、`third_party/sha256/sha-256.c`）
 - **墨模式 16 阶图像量化**（`ink_image.cpp`）
 - **HTML / EPUB 原生解析、按偏移直读与章节分块**（`html.cpp`、`html_section.cpp`、`epub_section.cpp`、`epub.cpp`、`epub_scan.cpp`、`third_party/lexbor/`）
+- **Markdown 分块、目录、任务与资源索引**（`markdown.cpp`）
 - **大 TXT 分块索引与按段读取**（`txt.cpp`）
 
 动态库按需加载，每个 isolate 独立缓存。纯内存 ZIP 编解码与 Web 平台沿用 Dart 实现。
@@ -67,6 +68,15 @@ HTML 与 EPUB 解析集成离线逐文件编译的 [Lexbor v3.0.0](https://githu
 - **EPUB 章节清洗与分块（`moyue_epub_prepare`）**：接收解压后的 XHTML 原始字节与章节书内目录 `baseDir`，一次性完成正文清洗，提取脚注、书签位置与图片路径并输出 `P` 格式分块数据（供持久化章节缓存 `epub:4` 原生字节直写与按需解码）；无正文时回退返回节点流。
 - **自动回退**：原生库或符号不可用时自动回退至 Dart 的 `html` / `archive` 实现。
 
+## Markdown 结构索引
+
+`moyue_markdown_index` 顺序读取 UTF-16 原文，返回连续的 `uint32_t` 索引。前四项依次指向标题、资源、任务、引用定义，块表紧随表头。每块 16 字节，保存起点、终点、首标题序号和引用标记。范围都是左闭右开，直接对应 Dart 的 `substring`。FFI 复制结果后调用 `moyue_markdown_free`。
+
+- 阅读器对不足 1800 个码元的正文保留单块，长文的目标块长为 480。缓存按原文与索引估算大小，最多保留四篇、合计 4 MiB。视口请求分块时才截取正文，跨块引用定义按需附加。
+- 目录按标题区间解析行内格式。任务框保留勾选字符的绝对偏移，等长替换直接复用索引。长图分享读取图片链接，文档移动和导出额外收集媒体、封面及附件。路径校验和实际读取仍由 Dart 处理。
+- 即时编辑器从 16000 个码元起只请求分块边界，目标块长为 3200。Web 和缺少该接口的旧库沿用 Dart 路径。索引不写入数据库。
+- 使用 `flutter test tool/markdown_benchmark.dart -r expanded` 并传入下方的动态库参数。基准预热四次，取九次中位数，涵盖 UTF-16 传输、原生扫描和结果复制，不含 Flutter 排版和绘制。
+
 ## TXT 分块索引与按段读取
 
 大体积 TXT 文档的连续滚动阅读由 `native/moyue_core/src/txt.cpp` 与 `lib/native/txt.dart` 提供索引与按需读取：
@@ -93,7 +103,7 @@ cmake --build build/core-host --config Release
 Linux 下运行
 
 ```sh
-flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart test/native_html_parser_test.dart test/native_epub_test.dart test/native_txt_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
+flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart test/native_html_parser_test.dart test/native_epub_test.dart test/native_txt_test.dart test/native_markdown_test.dart --dart-define=MOYUE_CORE_TEST_LIBRARY="$PWD/build/core-host/libmoyue_core.so"
 ```
 
 Windows PowerShell 下运行
@@ -101,7 +111,7 @@ Windows PowerShell 下运行
 ```powershell
 $dll = Get-ChildItem build/core-host -Recurse -Filter moyue_core.dll | Select-Object -First 1
 if (!$dll) { throw "找不到 moyue_core.dll" }
-flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart test/native_html_parser_test.dart test/native_epub_test.dart test/native_txt_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
+flutter test test/moyue_core_test.dart test/native_hash_test.dart test/document_package_validation_test.dart test/archive_writer_test.dart test/image_compression_and_cas_test.dart test/ink_mode_test.dart test/ink_image_native_test.dart test/native_html_parser_test.dart test/native_epub_test.dart test/native_txt_test.dart test/native_markdown_test.dart "--dart-define=MOYUE_CORE_TEST_LIBRARY=$($dll.FullName)"
 ```
 
 不传测试路径且宿主机没有原生库时，测试 ZIP 的 Dart 回退和墨模式图片的不可用处理。指定测试库时，缺少哈希或墨模式符号会使测试失败。发布工作流在 Linux 上验证真实 FFI 调用，并检查分包和通用 APK 的动态库。
