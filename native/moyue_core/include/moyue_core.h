@@ -39,6 +39,25 @@ typedef wchar_t MoyuePathChar;
 typedef char MoyuePathChar;
 #endif
 
+/**
+ * @brief 顺序扫描 Markdown，所有位置均为 Dart UTF-16 码元偏移，区间左闭右开。
+ * @param text 原文，无需结尾零字符。
+ * @param length 原文码元数。
+ * @param target 目标块长，传 0 时整篇保留一块。
+ * @param chunks_only 编辑器传 1，只取块边界。
+ * @param output 返回 uint32_t 索引，前四项是标题、资源、任务、引用定义表的起点。
+ *               块表紧跟表头，每块四项，依次为起点、终点、首标题序号和标记。
+ * @return 索引总项数，使用 moyue_markdown_free 释放。
+ */
+MOYUE_API size_t moyue_markdown_index(const void* text, uint32_t length, uint32_t target,
+                                       int chunks_only, uint32_t** output);
+
+/**
+ * @brief 释放一次 Markdown 扫描返回的整张索引。
+ * @param output moyue_markdown_index 返回的索引首地址。
+ */
+MOYUE_API void moyue_markdown_free(uint32_t* output);
+
 /* TXT 的逻辑块只记录原文件位置，不保存正文。 */
 typedef struct MoyueTxtBlock
 {
