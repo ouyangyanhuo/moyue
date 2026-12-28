@@ -240,8 +240,16 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     _initializedDependencies = true;
     if (_mode == _ItemMotionMode.enter) {
       _startEnterAnimation();
+      _scheduleMeasure(allowAnimate: false);
+    } else {
+      // Surviving items may be recreated at a new index when a parent builder
+      // lacks findChildIndexCallback; animate from their previously recorded
+      // 2D content position when the tracker has an active order change.
+      final shouldFlipOnRemount =
+          _seenGeneration > 0 &&
+          widget.tracker.previousPosition(widget.itemId) != null;
+      _scheduleMeasure(allowAnimate: shouldFlipOnRemount);
     }
-    _scheduleMeasure(allowAnimate: false);
   }
 
   void _startEnterAnimation() {

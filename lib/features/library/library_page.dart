@@ -1299,6 +1299,14 @@ class LibraryPageState extends State<LibraryPage>
     final bottomClearance = MoyueShellDockMetrics.bottomClearanceOf(context);
     final totalEntries = filteredFolders.length + filtered.length;
 
+    final entryIndexByKey = <Key, int>{
+      for (var i = 0; i < filteredFolders.length; i++)
+        ValueKey('lib-folder-row-${filteredFolders[i].id}'): i,
+      for (var i = 0; i < filtered.length; i++)
+        ValueKey('lib-doc-row-${filtered[i].id}'): filteredFolders.length + i,
+    };
+    int? findEntryIndex(Key key) => entryIndexByKey[key];
+
     Widget wrapRowBody(int index, Widget tile) {
       final Widget guided = index == 0
           ? KeyedSubtree(key: _guideFirstRowKey, child: tile)
@@ -1679,10 +1687,12 @@ class LibraryPageState extends State<LibraryPage>
                               mainAxisExtent: 88,
                             ),
                         itemCount: totalEntries,
+                        findChildIndexCallback: findEntryIndex,
                         itemBuilder: buildEntryItem,
                       )
                     : SliverList.builder(
                         itemCount: totalEntries,
+                        findChildIndexCallback: findEntryIndex,
                         itemBuilder: buildEntryItem,
                       ),
               ),
@@ -2471,6 +2481,17 @@ class _FolderPageState extends State<_FolderPage>
     final currentName = _subPath.isEmpty
         ? _folder.name
         : _subPath.split('/').last;
+    final folderEntryIndexByKey = <Key, int>{
+      for (var i = 0; i < children.dirs.length; i++)
+        ValueKey(
+          'sub-dir-row-${_subPath.isEmpty ? children.dirs[i] : '$_subPath/${children.dirs[i]}'}',
+        ): i,
+      for (var i = 0; i < children.docs.length; i++)
+        ValueKey('folder-doc-row-${children.docs[i].id}'):
+            children.dirs.length + i,
+    };
+    int? findFolderEntryIndex(Key key) => folderEntryIndexByKey[key];
+
     Widget wrapFolderRow(int index, Widget tile) {
       if (isGrid || index >= itemCount - 1) return tile;
       bool isSelectedAt(int i) {
@@ -2751,6 +2772,7 @@ class _FolderPageState extends State<_FolderPage>
               mainAxisExtent: 88,
             ),
             itemCount: itemCount,
+            findChildIndexCallback: findFolderEntryIndex,
             itemBuilder: buildFolderEntry,
           )
         : ListView.builder(
@@ -2762,6 +2784,7 @@ class _FolderPageState extends State<_FolderPage>
               MediaQuery.paddingOf(context).bottom + 24,
             ),
             itemCount: itemCount,
+            findChildIndexCallback: findFolderEntryIndex,
             itemBuilder: buildFolderEntry,
           );
     final parentDestination = _subPath.isNotEmpty
