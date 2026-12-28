@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -817,10 +818,14 @@ class _DragEdgeAutoScroller {
 }
 
 /// Pure GPU-composited micro-motion for rows reacting to an active drag:
-/// - Neighbors around an insertion gap gently part (±4px via Transform.translate)
-/// - Folder targeted for drop-inside softly swells to 1.015x (Transform.scale)
+/// - Neighbors around an insertion gap gently part (±3px via TransformLayer)
+/// - Folder targeted for drop-inside softly swells to 1.015x (TransformLayer)
 /// - Animated insertion hairline fades and extends cleanly without layout reflow
-class _ReorderRowMotion extends StatelessWidget {
+///
+/// Allocates zero [AnimationController]s and zero compositor layers on idle
+/// rows while keeping the widget tree shape strictly constant so an active
+/// [LongPressDraggable] is never unmounted.
+class _ReorderRowMotion extends StatefulWidget {
   const _ReorderRowMotion({
     required this.shift,
     required this.swell,
@@ -838,42 +843,231 @@ class _ReorderRowMotion extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final inkMode = MoyueMotion.isInkModeOf(context);
-    final reduced = moyueReduceMotionOf(context);
-    final motionDisabled = inkMode || reduced;
-    final targetScale = (!motionDisabled && swell) ? 1.015 : 1.0;
-    final targetShift = motionDisabled ? 0.0 : shift;
-    final duration = motionDisabled
-        ? Duration.zero
-        : const Duration(milliseconds: 120);
+  State<_ReorderRowMotion> createState() => _ReorderRowMotionState();
+}
 
-    // Keep widget tree shape strictly constant (TweenAnimationBuilder ->
-    // Transform.translate -> TweenAnimationBuilder -> Transform.scale -> child)
-    // so hovering/animating never unmounts an active LongPressDraggable.
-    final movedChild = TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: targetShift),
-      duration: duration,
-      curve: Curves.easeOutCubic,
-      builder: (context, delta, inner) => Transform.translate(
-        offset: horizontal ? Offset(delta, 0) : Offset(0, delta),
-        child: inner,
-      ),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween<double>(end: targetScale),
-        duration: duration,
-        curve: Curves.easeOutCubic,
-        builder: (context, scale, inner) =>
-            Transform.scale(scale: scale, child: inner),
-        child: child,
+class _ReorderRowMotionState extends State<_ReorderRowMotion>
+    with SingleTickerProviderStateMixin {
+  static const Duration _motionDuration = Duration(milliseconds: 120);
+
+  AnimationController? _controller;
+  double _fromShift = 0.0;
+  double _toShift = 0.0;
+  double _fromScale = 1.0;
+  double _toScale = 1.0;
+  bool _initialized = false;
+
+  double _currentShift() {
+    final controller = _controller;
+    if (controller == null || !controller.isAnimating) return _toShift;
+    final t = Curves.easeOutCubic.transform(controller.value);
+    return _fromShift + (_toShift - _fromShift) * t;
+  }
+
+  double _currentScale() {
+    final controller = _controller;
+    if (controller == null || !controller.isAnimating) return _toScale;
+    final t = Curves.easeOutCubic.transform(controller.value);
+    return _fromScale + (_toScale - _fromScale) * t;
+  }
+
+  void _syncTargets({required bool animate}) {
+    final motionDisabled =
+        MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
+    final targetShift = motionDisabled ? 0.0 : widget.shift;
+    final targetScale = (!motionDisabled && widget.swell) ? 1.015 : 1.0;
+    if (targetShift == _toShift && targetScale == _toScale) return;
+
+    if (!animate || motionDisabled) {
+      _fromShift = _toShift = targetShift;
+      _fromScale = _toScale = targetScale;
+      _controller?.value = 1;
+      return;
+    }
+
+    _fromShift = _currentShift();
+    _fromScale = _currentScale();
+    _toShift = targetShift;
+    _toScale = targetScale;
+    final controller = _controller ??= AnimationController(
+      vsync: this,
+      duration: _motionDuration,
+    );
+    controller.forward(from: 0);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncTargets(animate: _initialized);
+    _initialized = true;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReorderRowMotion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.shift != widget.shift ||
+        oldWidget.swell != widget.swell ||
+        oldWidget.horizontal != widget.horizontal) {
+      _syncTargets(animate: true);
+    }
+  }
+
+  ({Offset offset, double scale}) _resolveTransform() {
+    final shift = _currentShift();
+    final scale = _currentScale();
+    if (shift == 0.0 && scale == 1.0) {
+      return const (offset: Offset.zero, scale: 1.0);
+    }
+    return (
+      offset: widget.horizontal ? Offset(shift, 0) : Offset(0, shift),
+      scale: scale,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _ReorderInsertionOverlay(
+      showLeading: widget.showLeadingLine,
+      showTrailing: widget.showTrailingLine,
+      horizontal: widget.horizontal,
+      child: _ReorderCompositorTransform(
+        listenable: _controller ?? kAlwaysCompleteAnimation,
+        resolve: _resolveTransform,
+        child: widget.child,
       ),
     );
+  }
+}
 
-    return _ReorderInsertionOverlay(
-      showLeading: showLeadingLine,
-      showTrailing: showTrailingLine,
-      horizontal: horizontal,
-      child: movedChild,
+class _ReorderCompositorTransform extends SingleChildRenderObjectWidget {
+  const _ReorderCompositorTransform({
+    required this.listenable,
+    required this.resolve,
+    required super.child,
+  });
+
+  final Listenable listenable;
+  final ({Offset offset, double scale}) Function() resolve;
+
+  @override
+  _RenderReorderCompositorTransform createRenderObject(BuildContext context) =>
+      _RenderReorderCompositorTransform(listenable, resolve);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderReorderCompositorTransform renderObject,
+  ) {
+    renderObject
+      ..listenable = listenable
+      ..resolve = resolve;
+  }
+}
+
+class _RenderReorderCompositorTransform extends RenderProxyBox {
+  _RenderReorderCompositorTransform(this._listenable, this._resolve);
+
+  final LayerHandle<TransformLayer> _transformLayer =
+      LayerHandle<TransformLayer>();
+
+  Listenable _listenable;
+  set listenable(Listenable value) {
+    if (identical(_listenable, value)) return;
+    if (attached) {
+      _listenable.removeListener(markNeedsPaint);
+      value.addListener(markNeedsPaint);
+    }
+    _listenable = value;
+    markNeedsPaint();
+  }
+
+  ({Offset offset, double scale}) Function() _resolve;
+  set resolve(({Offset offset, double scale}) Function() value) {
+    _resolve = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _listenable.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _listenable.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _transformLayer.layer = null;
+    super.dispose();
+  }
+
+  Matrix4? _buildMatrix(({Offset offset, double scale}) state) {
+    final dx = state.offset.dx;
+    final dy = state.offset.dy;
+    final scale = state.scale;
+    if (dx == 0.0 && dy == 0.0 && scale == 1.0) return null;
+    final matrix = Matrix4.identity();
+    if (dx != 0.0 || dy != 0.0) {
+      matrix.translateByDouble(dx, dy, 0.0, 1.0);
+    }
+    if (scale != 1.0) {
+      final cx = size.width * 0.5;
+      final cy = size.height * 0.5;
+      matrix
+        ..translateByDouble(cx, cy, 0.0, 1.0)
+        ..scaleByDouble(scale, scale, 1.0, 1.0)
+        ..translateByDouble(-cx, -cy, 0.0, 1.0);
+    }
+    return matrix;
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final matrix = _buildMatrix(_resolve());
+    if (matrix == null) return super.hitTest(result, position: position);
+    return result.addWithPaintTransform(
+      transform: matrix,
+      position: position,
+      hitTest: (BoxHitTestResult result, Offset position) =>
+          super.hitTest(result, position: position),
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final matrix = _buildMatrix(_resolve());
+    if (matrix != null) {
+      transform.multiply(matrix);
+    }
+    super.applyPaintTransform(child, transform);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    final matrix = _buildMatrix(_resolve());
+    if (matrix == null) {
+      _transformLayer.layer = null;
+      context.paintChild(child!, offset);
+      return;
+    }
+    _transformLayer.layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      matrix,
+      (context, offset) => context.paintChild(child!, offset),
+      oldLayer: _transformLayer.layer,
     );
   }
 }
@@ -1218,6 +1412,7 @@ class LibraryPageState extends State<LibraryPage>
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
     _progress.dispose();
+    _reorderTracker.dispose();
     _initialReveal.dispose();
     _previewExit.removeStatusListener(_onPreviewExitStatus);
     _previewExit.dispose();
@@ -2548,6 +2743,7 @@ class _FolderPageState extends State<_FolderPage>
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
     _progress.dispose();
+    _reorderTracker.dispose();
     _emptyReveal.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
     super.dispose();
