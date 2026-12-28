@@ -319,6 +319,7 @@ class _MoyueShellState extends State<MoyueShell> {
   List<LibraryFolder> _folders = const [];
   bool _loading = true;
   bool _libraryLoadFailed = false;
+  bool _libraryBottomOverlayActive = false;
   bool _exitArmed = false;
   Timer? _exitTimer;
   int _reloadGeneration = 0;
@@ -539,6 +540,10 @@ class _MoyueShellState extends State<MoyueShell> {
         onRetry: () {
           if (!_indexReloading) unawaited(_reloadDocuments());
         },
+        onBottomOverlayActiveChanged: (active) {
+          if (_libraryBottomOverlayActive == active || !mounted) return;
+          setState(() => _libraryBottomOverlayActive = active);
+        },
       ),
       if (_mountedTabs.contains(1))
         _rssPage ??= RssPage(key: _rssKey)
@@ -596,6 +601,7 @@ class _MoyueShellState extends State<MoyueShell> {
             ),
     );
 
+    final hideBottomDock = _selectedIndex == 0 && _libraryBottomOverlayActive;
     final Widget shellBody;
     if (useVerticalDock) {
       final verticalDock = Positioned(
@@ -633,17 +639,19 @@ class _MoyueShellState extends State<MoyueShell> {
             Positioned.fill(child: pageBody),
           ],
         ),
-        bottomNavigationBar: _InkBottomNavigationBar(
-          key: const ValueKey('ink-bottom-bar'),
-          selectedIndex: _selectedIndex,
-          onTabSelected: _selectTab,
-          onPrimaryAction: _invokePrimaryAction,
-          onPrimaryLongPress:
-              _selectedIndex == 0 ? _invokePrimaryLongPress : null,
-          primaryActionKey: _addButtonKey,
-          leftHanded: leftHanded,
-          splitWide: isPortraitSplitDock,
-        ),
+        bottomNavigationBar: hideBottomDock
+            ? null
+            : _InkBottomNavigationBar(
+                key: const ValueKey('ink-bottom-bar'),
+                selectedIndex: _selectedIndex,
+                onTabSelected: _selectTab,
+                onPrimaryAction: _invokePrimaryAction,
+                onPrimaryLongPress:
+                    _selectedIndex == 0 ? _invokePrimaryLongPress : null,
+                primaryActionKey: _addButtonKey,
+                leftHanded: leftHanded,
+                splitWide: isPortraitSplitDock,
+              ),
       );
     } else {
       shellBody = Scaffold(
@@ -664,18 +672,40 @@ class _MoyueShellState extends State<MoyueShell> {
               left: 0,
               right: 0,
               bottom: 0,
-              child: RepaintBoundary(
-                child: _MoyueGlassBottomDock(
-                  key: const ValueKey('moyue-glass-bottom-dock'),
-                  selectedIndex: _selectedIndex,
-                  onTabSelected: _selectTab,
-                  onPrimaryAction: _invokePrimaryAction,
-                  onPrimaryLongPress: _selectedIndex == 0
-                      ? _invokePrimaryLongPress
-                      : null,
-                  primaryActionKey: _addButtonKey,
-                  leftHanded: leftHanded,
-                  splitWide: isPortraitSplitDock,
+              child: IgnorePointer(
+                ignoring: hideBottomDock,
+                child: AnimatedSlide(
+                  offset: hideBottomDock ? const Offset(0, 1.3) : Offset.zero,
+                  duration: moyueReduceMotionOf(context)
+                      ? MoyueMotion.reducedFade
+                      : MoyueMotion.duration(
+                          context,
+                          const Duration(milliseconds: 220),
+                        ),
+                  curve: MoyueMotion.continuityCurve,
+                  child: AnimatedOpacity(
+                    opacity: hideBottomDock ? 0.0 : 1.0,
+                    duration: moyueReduceMotionOf(context)
+                        ? MoyueMotion.reducedFade
+                        : MoyueMotion.duration(
+                            context,
+                            const Duration(milliseconds: 180),
+                          ),
+                    child: RepaintBoundary(
+                      child: _MoyueGlassBottomDock(
+                        key: const ValueKey('moyue-glass-bottom-dock'),
+                        selectedIndex: _selectedIndex,
+                        onTabSelected: _selectTab,
+                        onPrimaryAction: _invokePrimaryAction,
+                        onPrimaryLongPress: _selectedIndex == 0
+                            ? _invokePrimaryLongPress
+                            : null,
+                        primaryActionKey: _addButtonKey,
+                        leftHanded: leftHanded,
+                        splitWide: isPortraitSplitDock,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

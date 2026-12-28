@@ -1564,6 +1564,7 @@ class LibraryPage extends StatefulWidget {
     this.loadFailed = false,
     this.previewMode = false,
     this.onRetry,
+    this.onBottomOverlayActiveChanged,
     super.key,
   });
   final List<ReadingDocument> documents;
@@ -1572,6 +1573,10 @@ class LibraryPage extends StatefulWidget {
   final bool loadFailed;
   final bool previewMode;
   final VoidCallback? onRetry;
+
+  /// Notifies the parent shell when the bottom selection bar or drag drop dock
+  /// is active so the main navigation dock can smoothly step aside.
+  final ValueChanged<bool>? onBottomOverlayActiveChanged;
 
   @override
   State<LibraryPage> createState() => LibraryPageState();
@@ -1712,9 +1717,64 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   final Object _importToastOwner = Object();
+  bool _reportedBottomOverlayActive = false;
+
+  void _syncBottomOverlayActive() {
+    final active = _dragging || _showSelectionVisuals;
+    if (active == _reportedBottomOverlayActive) return;
+    _reportedBottomOverlayActive = active;
+    final callback = widget.onBottomOverlayActiveChanged;
+    if (callback == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) callback(_reportedBottomOverlayActive);
+    });
+  }
+
+  @override
+  void _onSelectionOrDragChanged() {
+    _syncBottomOverlayActive();
+  }
+
+  void _clearSelection() {
+    if (!_selecting) return;
+    setState(() {
+      _selectedIds.clear();
+      _selectedFolderKeys.clear();
+    });
+    _syncBottomOverlayActive();
+  }
+
+  void _toggleSelectAllVisible(
+    List<LibraryFolder> folders,
+    List<ReadingDocument> docs,
+  ) {
+    final totalVisible = folders.length + docs.length;
+    final allSelected =
+        totalVisible > 0 &&
+        folders.every((f) => _selectedFolderKeys.contains(f.id)) &&
+        docs.every((d) => _selectedIds.contains(d.id));
+    setState(() {
+      if (allSelected) {
+        _selectedFolderKeys.clear();
+        _selectedIds.clear();
+      } else {
+        for (final f in folders) {
+          _selectedFolderKeys.add(f.id);
+        }
+        for (final d in docs) {
+          _selectedIds.add(d.id);
+        }
+      }
+    });
+    _syncBottomOverlayActive();
+  }
 
   @override
   void dispose() {
+    if (_reportedBottomOverlayActive) {
+      _reportedBottomOverlayActive = false;
+      widget.onBottomOverlayActiveChanged?.call(false);
+    }
     dismissMoyueOverlayMessage(owner: _importToastOwner);
     _progress.dispose();
     _reorderTracker.dispose();
@@ -2079,64 +2139,44 @@ class LibraryPageState extends State<LibraryPage>
 
     // 标题随页面滚动正常收起；玻璃按钮固定在视口之外的浮层里
     // （与阅读页浮动头部一致），获得完全相同的 premium 按压效果。
+    _syncBottomOverlayActive();
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final allVisibleSelected =
+        totalEntries > 0 &&
+        filteredFolders.every((f) => _selectedFolderKeys.contains(f.id)) &&
+        filtered.every((d) => _selectedIds.contains(d.id));
+
     return Stack(
       children: [
         FloatingPageShell(
           searchHint: l10n.searchDocuments,
           onSearch: (value) => setState(() => _query = value),
-          showSearch: !_selecting,
+          showSearch: !_showSelectionVisuals,
           actionsHorizontalInset: math.max(18.0, contentHorizontalInset),
-          trailingActionCount: _selecting
-              ? (_selectionCount == 1 ? 4 : 3)
-              : 0,
-          trailing: _selecting
-              ? Builder(
-                  builder: (context) => Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_selectionCount == 1) ...[
-                        MoyueGlassIconButton(
-                          key: const ValueKey('library-rename-selected'),
-                          icon: const Icon(Icons.drive_file_rename_outline),
-                          onPressed: _renameSelected,
-                          semanticLabel:
-                              Localizations.localeOf(context).languageCode ==
-                                  'zh'
-                              ? '重命名所选项目'
-                              : 'Rename selected item',
-                          size: 44,
-                          useOwnLayer: true,
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      MoyueGlassIconButton(
-                        icon: const Icon(Icons.drive_file_move_outline),
-                        onPressed: _moveSelected,
-                        semanticLabel: l10n.moveSelectedItems,
-                        size: 44,
-                        useOwnLayer: true,
-                      ),
-                      const SizedBox(width: 8),
-                      MoyueGlassIconButton(
-                        icon: const Icon(Icons.ios_share_rounded),
-                        onPressed: _shareSelected,
-                        semanticLabel: l10n.shareSelectedItems,
-                        size: 44,
-                        useOwnLayer: true,
-                      ),
-                      const SizedBox(width: 8),
-                      MoyueGlassIconButton(
-                        icon: Icon(
-                          Icons.delete_rounded,
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                        onPressed: _deleteSelected,
-                        semanticLabel: l10n.deleteSelectedItems,
-                        size: 44,
-                        useOwnLayer: true,
-                      ),
-                    ],
-                  ),
+          trailingActionCount: _showSelectionVisuals ? 2 : 0,
+          trailing: _showSelectionVisuals
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _HeaderGlassTextPill(
+                      key: const ValueKey('library-select-all'),
+                      label: allVisibleSelected
+                          ? (zh ? '取消全选' : 'Clear all')
+                          : (zh ? '全选' : 'Select all'),
+                      inkMode: inkMode,
+                      onPressed: () =>
+                          _toggleSelectAllVisible(filteredFolders, filtered),
+                    ),
+                    const SizedBox(width: 8),
+                    MoyueGlassIconButton(
+                      key: const ValueKey('library-cancel-selection'),
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: _clearSelection,
+                      semanticLabel: l10n.cancel,
+                      size: 42,
+                      useOwnLayer: true,
+                    ),
+                  ],
                 )
               : null,
           child: CustomScrollView(
@@ -2145,7 +2185,7 @@ class LibraryPageState extends State<LibraryPage>
         slivers: [
           SliverToBoxAdapter(
             child: FloatingPageTitle(
-              title: _selecting ? selectingTitle : l10n.libraryTitle,
+              title: _showSelectionVisuals ? selectingTitle : l10n.libraryTitle,
               horizontalInset: titleHorizontalInset,
             ),
           ),
@@ -2238,6 +2278,51 @@ class LibraryPageState extends State<LibraryPage>
         ],
       ),
         ),
+        if (_showSelectionVisuals && !_dragging)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: MediaQuery.paddingOf(context).bottom + 18,
+            child: Center(
+              child: _DragBarReveal(
+                inkMode: inkMode,
+                reduced: reduced,
+                child: _SelectionGlassBar(
+                  key: const ValueKey('library-selection-bottom-bar'),
+                  inkMode: inkMode,
+                  actions: [
+                    if (_selectionCount == 1)
+                      _SelectionBarAction(
+                        key: const ValueKey('library-rename-selected'),
+                        icon: Icons.drive_file_rename_outline,
+                        label: zh ? '重命名' : 'Rename',
+                        semanticLabel: zh ? '重命名所选项目' : 'Rename selected item',
+                        onPressed: _renameSelected,
+                      ),
+                    _SelectionBarAction(
+                      icon: Icons.drive_file_move_outline,
+                      label: zh ? '移动' : 'Move',
+                      semanticLabel: l10n.moveSelectedItems,
+                      onPressed: _moveSelected,
+                    ),
+                    _SelectionBarAction(
+                      icon: Icons.ios_share_rounded,
+                      label: zh ? '分享' : 'Share',
+                      semanticLabel: l10n.shareSelectedItems,
+                      onPressed: _shareSelected,
+                    ),
+                    _SelectionBarAction(
+                      icon: Icons.delete_rounded,
+                      label: l10n.delete,
+                      semanticLabel: l10n.deleteSelectedItems,
+                      destructive: true,
+                      onPressed: _deleteSelected,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (_dragging)
           Positioned(
             left: 16,
@@ -3489,6 +3574,87 @@ class _FolderPageState extends State<_FolderPage>
         children: [
           const Positioned.fill(child: MoyueBackdrop()),
           Positioned.fill(child: listContent),
+          if (_showSelectionVisuals && !_dragging)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: MediaQuery.paddingOf(context).bottom + 16,
+              child: Center(
+                child: _DragBarReveal(
+                  inkMode: inkMode,
+                  reduced: reduced,
+                  child: Builder(
+                    builder: (context) {
+                      final zh =
+                          Localizations.localeOf(context).languageCode == 'zh';
+                      final selectedDocs = _folder.documents
+                          .where((doc) => _selectedIds.contains(doc.id))
+                          .toList(growable: false);
+                      final selectedDirs = _selectedFolderKeys.toList(
+                        growable: false,
+                      );
+                      final selectionPayload = _FolderMovePayload(
+                        sourceRoot: _folder,
+                        documents: selectedDocs,
+                        directories: selectedDirs,
+                      );
+                      return _SelectionGlassBar(
+                        key: const ValueKey('folder-selection-bottom-bar'),
+                        inkMode: inkMode,
+                        actions: [
+                          if (_selectionCount == 1)
+                            _SelectionBarAction(
+                              icon: Icons.drive_file_rename_outline,
+                              label: zh ? '重命名' : 'Rename',
+                              semanticLabel: zh
+                                  ? '重命名所选项目'
+                                  : 'Rename selected item',
+                              onPressed: () {
+                                if (selectedDirs.length == 1 &&
+                                    selectedDocs.isEmpty) {
+                                  unawaited(
+                                    _renameSubfolderPath(selectedDirs.first),
+                                  );
+                                } else if (selectedDocs.length == 1 &&
+                                    selectedDirs.isEmpty) {
+                                  unawaited(
+                                    _renameFolderDocument(selectedDocs.first),
+                                  );
+                                }
+                              },
+                            ),
+                          _SelectionBarAction(
+                            icon: Icons.drive_file_move_outline,
+                            label: zh ? '移动' : 'Move',
+                            semanticLabel: l10n.moveSelectedItems,
+                            onPressed: () =>
+                                unawaited(_chooseMoveDestination(selectionPayload)),
+                          ),
+                          _SelectionBarAction(
+                            icon: Icons.ios_share_rounded,
+                            label: zh ? '分享' : 'Share',
+                            semanticLabel: l10n.shareSelectedItems,
+                            onPressed: () => unawaited(
+                              _shareSelectedFolderItems(
+                                selectedDocs,
+                                selectedDirs,
+                              ),
+                            ),
+                          ),
+                          _SelectionBarAction(
+                            icon: Icons.delete_rounded,
+                            label: l10n.delete,
+                            semanticLabel: l10n.deleteSelectedItems,
+                            destructive: true,
+                            onPressed: _deleteSelected,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
           if (_dragging)
             Positioned(
               left: 16,
@@ -3677,21 +3843,27 @@ class _FolderPageState extends State<_FolderPage>
                 ),
                 child: FloatingDocumentHeader(
                   titleKey: _folderTitleKey,
-                  title: _selecting
+                  title: _showSelectionVisuals
                       ? l10n.selectedItems(_selectionCount)
                       : currentName,
-                  titleHeroTag: _selecting ? null : widget.titleHeroTag,
+                  titleHeroTag: _showSelectionVisuals
+                      ? null
+                      : widget.titleHeroTag,
                   onBack: () => moyuePopCurrentRoute(context),
-                  actionIcon: _selecting
+                  actionIcon: _showSelectionVisuals
                       ? Icons.more_horiz_rounded
                       : Icons.add_rounded,
-                  actionLabel: _selecting
+                  actionLabel: _showSelectionVisuals
                       ? l10n.selectedItemActions
                       : l10n.newOrImportDocument,
-                  onAction: _selecting ? _showSelectionActions : _showAddMenu,
-                  onActionLongPress: _selecting ? null : _createMarkdown,
+                  onAction: _showSelectionVisuals
+                      ? _showSelectionActions
+                      : _showAddMenu,
+                  onActionLongPress: _showSelectionVisuals
+                      ? null
+                      : _createMarkdown,
                   // 根文件夹与任意深度的嵌套子文件夹均支持点击标题重命名。
-                  onTitleTap: _selecting ? null : _renameFolder,
+                  onTitleTap: _showSelectionVisuals ? null : _renameFolder,
                 ),
               ),
             ),
@@ -5004,6 +5176,202 @@ class _DragBarReveal extends StatelessWidget {
               ),
       ),
       child: child,
+    );
+  }
+}
+
+class _HeaderGlassTextPill extends StatelessWidget {
+  const _HeaderGlassTextPill({
+    required this.label,
+    required this.inkMode,
+    required this.onPressed,
+    super.key,
+  });
+
+  final String label;
+  final bool inkMode;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final radius = BorderRadius.circular(inkMode ? 6 : 21);
+    final content = InkWell(
+      onTap: onPressed,
+      borderRadius: radius,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Center(
+          child: Text(
+            label,
+            maxLines: 1,
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: colors.onSurface,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (inkMode) {
+      return Material(
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: colors.onSurface, width: 1.1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(height: 40, child: content),
+      );
+    }
+
+    return SizedBox(
+      height: 42,
+      child: prism.LiquidGlass(
+        style: moyuePrismRegularStyle(context),
+        borderRadius: radius,
+        steadyFrost: true,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: content,
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectionBarAction {
+  const _SelectionBarAction({
+    this.key,
+    required this.icon,
+    required this.label,
+    required this.semanticLabel,
+    required this.onPressed,
+    this.destructive = false,
+  });
+
+  final Key? key;
+  final IconData icon;
+  final String label;
+  final String semanticLabel;
+  final VoidCallback onPressed;
+  final bool destructive;
+}
+
+/// Thumb-reachable bottom Liquid Glass action bar shown in multi-select mode,
+/// anchored in the exact same bottom slot as the Dock and Magnetic Drop Dock.
+class _SelectionGlassBar extends StatelessWidget {
+  const _SelectionGlassBar({
+    required this.inkMode,
+    required this.actions,
+    super.key,
+  });
+
+  final bool inkMode;
+  final List<_SelectionBarAction> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final height = inkMode ? 54.0 : 58.0;
+    final radius = BorderRadius.circular(inkMode ? 6 : height * 0.5);
+
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final action in actions)
+            Semantics(
+              key: action.key,
+              button: true,
+              label: action.semanticLabel,
+              excludeSemantics: true,
+              child: Tooltip(
+                message: action.semanticLabel,
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(inkMode ? 4 : 22),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: action.onPressed,
+                    borderRadius: BorderRadius.circular(inkMode ? 4 : 22),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            action.icon,
+                            size: 18,
+                            color: action.destructive && !inkMode
+                                ? colors.error
+                                : colors.onSurface,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            action.label,
+                            maxLines: 1,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: action.destructive && !inkMode
+                                  ? colors.error
+                                  : colors.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (inkMode) {
+      return Material(
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: colors.onSurface, width: 1.2),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(height: height, child: row),
+      );
+    }
+
+    final ancestorHold = MoyueGlassMotionHold.of(context);
+    return SizedBox(
+      height: height,
+      child: LayoutBuilder(
+        builder: (context, constraints) => prism.LiquidGlass(
+          style: moyuePrismRegularStyle(context),
+          borderRadius: radius,
+          hold: MoyueGlassMotionHold.resolveRect(
+            size: Size(
+              constraints.hasBoundedWidth ? constraints.maxWidth : 280,
+              height,
+            ),
+            localMargin: const EdgeInsets.symmetric(vertical: 16),
+            ancestorMargin: ancestorHold,
+          ),
+          steadyFrost: true,
+          child: ClipRRect(borderRadius: radius, child: row),
+        ),
+      ),
     );
   }
 }
