@@ -587,17 +587,106 @@ class MoyueStorageService extends ChangeNotifier {
 
   Future<void> deleteDocument(ReadingDocument document) async {
     try {
-      if (document.folderId == null) {
-        await _backend.deleteDocument(document);
-      } else {
-        await _packages.deleteDocument(document);
-      }
-      unawaited(
-        RssArticleCacheService.instance.unlinkByDocumentId(document.id),
-      );
+      await _deleteDocumentSilent(document);
     } finally {
       notifyListeners();
     }
+  }
+
+  Future<void> _deleteDocumentSilent(ReadingDocument document) async {
+    if (document.folderId == null) {
+      await _backend.deleteDocument(document);
+    } else {
+      await _packages.deleteDocument(document);
+    }
+    unawaited(
+      RssArticleCacheService.instance.unlinkByDocumentId(document.id),
+    );
+  }
+
+  Future<void> _deleteFolderSilent(LibraryFolder folder) async {
+    await _packages.deleteFolderById(folder.id);
+    for (final doc in folder.documents) {
+      unawaited(RssArticleCacheService.instance.unlinkByDocumentId(doc.id));
+    }
+  }
+
+  Future<void> _deleteSubfolderSilent({
+    required LibraryFolder rootFolder,
+    required String logicalPath,
+  }) async {
+    await _packages.deleteSubfolder(
+      rootFolder: rootFolder,
+      logicalPath: logicalPath,
+    );
+    final prefix = '$logicalPath/';
+    for (final doc in rootFolder.documents) {
+      final path = doc.logicalPath;
+      if (path != null && (path == logicalPath || path.startsWith(prefix))) {
+        unawaited(RssArticleCacheService.instance.unlinkByDocumentId(doc.id));
+      }
+    }
+  }
+
+  /// 首页批量删除只在所有文档和文件夹处理完毕后统一通知一次，避免逐条重绘闪烁。
+  /// 返回删除失败的条目数量。
+  Future<int> deleteLibraryItems({
+    List<ReadingDocument> documents = const [],
+    List<LibraryFolder> folders = const [],
+  }) async {
+    if (documents.isEmpty && folders.isEmpty) return 0;
+    var failed = 0;
+    try {
+      for (final document in documents) {
+        try {
+          await _deleteDocumentSilent(document);
+        } on Object {
+          failed++;
+        }
+      }
+      for (final folder in folders) {
+        try {
+          await _deleteFolderSilent(folder);
+        } on Object {
+          failed++;
+        }
+      }
+    } finally {
+      notifyListeners();
+    }
+    return failed;
+  }
+
+  /// 文件夹页批量删除子目录与文档，合并为单次通知刷新。返回删除失败的条目数量。
+  Future<int> deleteFolderItems({
+    required LibraryFolder rootFolder,
+    List<ReadingDocument> documents = const [],
+    List<String> directoryPaths = const [],
+  }) async {
+    if (documents.isEmpty && directoryPaths.isEmpty) return 0;
+    var failed = 0;
+    try {
+      for (final document in documents) {
+        try {
+          await _deleteDocumentSilent(document);
+        } on Object {
+          failed++;
+        }
+      }
+      for (final path in directoryPaths) {
+        try {
+          await _deleteSubfolderSilent(
+            rootFolder: rootFolder,
+            logicalPath: path,
+          );
+        } on Object {
+          failed++;
+        }
+      }
+    } finally {
+      notifyListeners();
+    }
+    return failed;
   }
 
   Future<List<FeedSource>> loadFeedSources() => _packages.loadFeedSources();
