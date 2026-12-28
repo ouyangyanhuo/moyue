@@ -690,6 +690,33 @@ void main() {
     expect(upwardAnchor.fraction, lessThan(restoredAnchor.fraction));
   });
 
+  testWidgets('目录按位置跳到未挂载的第二个同名 Markdown 标题', (tester) async {
+    final document = ReadingDocument(
+      id: 'repeated-heading',
+      title: '重复标题定位',
+      content: '# 同名\n\n${'📝 段落内容。\n\n' * 900}## **同名**\n\n末段已显示',
+      kind: DocumentKind.markdown,
+      updatedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: DocumentReaderPage(document: document)),
+    );
+    await tester.pumpAndSettle();
+    final last = find.textContaining('末段已显示', findRichText: true);
+    expect(last, findsNothing);
+    await tester.tap(find.bySemanticsLabel('目录'));
+    await tester.pumpAndSettle();
+    final headings = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text('同名'),
+    );
+    expect(headings, findsNWidgets(2));
+    await tester.tap(headings.last);
+    await tester.pumpAndSettle();
+    expect(last, findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('splitMarkdownIntoChunks 保护围栏代码块、公式块并保留引用式链接定义', () {
     final source = [
       for (var i = 0; i < 18; i++)
