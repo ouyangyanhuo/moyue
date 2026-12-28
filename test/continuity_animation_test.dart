@@ -10,6 +10,7 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/editor/document_editor_page.dart';
 import 'package:moyue_application/features/library/library_page.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
+import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_page_shell.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
@@ -458,6 +459,161 @@ void main() {
     progress.value = 1.0;
     await tester.pumpAndSettle();
     active.value = false;
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('首页已有文件时插入文件夹：旧文件保留状态先平滑下移让位，文件夹错峰后从右侧滑入', (
+    tester,
+  ) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    final docs = [
+      ReadingDocument(
+        id: 'doc-1',
+        title: '文件一',
+        content: '',
+        kind: DocumentKind.markdown,
+        updatedAt: DateTime(2026, 1, 2),
+      ),
+      ReadingDocument(
+        id: 'doc-2',
+        title: '文件二',
+        content: '',
+        kind: DocumentKind.markdown,
+        updatedAt: DateTime(2026, 1, 1),
+      ),
+    ];
+    final newFolder = LibraryFolder(
+      id: 'folder-1',
+      name: '新文件夹',
+      updatedAt: DateTime(2026, 1, 3),
+      documents: const [],
+    );
+
+    Widget buildLibrary(List<LibraryFolder> folders) => DisplayPreferencesScope(
+      controller: display,
+      child: _wrapApp(
+        LibraryPage(
+          documents: docs,
+          folders: folders,
+          loading: false,
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildLibrary(const []));
+    await tester.pumpAndSettle();
+
+    // 插入文件夹到 index 0：原 index 0/1 的文件顺延至 index 1/2，不应被拆树重建。
+    await tester.pumpWidget(buildLibrary([newFolder]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+
+    final doc1Row = find.byKey(const ValueKey('lib-doc-row-doc-1'));
+    final doc1Transform = tester.widget<Transform>(
+      find.descendant(of: doc1Row, matching: find.byType(Transform)).first,
+    );
+    // Phase 1：首条旧文件平滑从上方原位向下滑落（dy < 0）。
+    expect(doc1Transform.transform.getTranslation().y, lessThan(-1.0));
+
+    // Phase 1 期间（40ms < 90ms 让位延迟）：新文件夹等待空位拉开，保持透明。
+    final folderRow = find.byKey(const ValueKey('lib-folder-row-folder-1'));
+    final folderOpacityEarly = tester
+        .widget<Opacity>(
+          find.descendant(
+            of: folderRow,
+            matching: find.byKey(const ValueKey('library-entrance-opacity')),
+          ),
+        )
+        .opacity;
+    expect(folderOpacityEarly, 0.0);
+
+    // Phase 2（160ms）：新文件夹从右侧水平滑入（dx > 0）且逐渐显影。
+    await tester.pump(const Duration(milliseconds: 120));
+    final folderTransformMid = tester.widget<Transform>(
+      find.descendant(of: folderRow, matching: find.byType(Transform)).first,
+    );
+    final folderOpacityMid = tester
+        .widget<Opacity>(
+          find.descendant(
+            of: folderRow,
+            matching: find.byKey(const ValueKey('library-entrance-opacity')),
+          ),
+        )
+        .opacity;
+    expect(folderTransformMid.transform.getTranslation().x, greaterThan(0.5));
+    expect(folderOpacityMid, allOf(greaterThan(0.0), lessThan(1.0)));
+
+    await tester.pumpAndSettle();
+    final folderTransformSettled = tester.widget<Transform>(
+      find.descendant(of: folderRow, matching: find.byType(Transform)).first,
+    );
+    expect(folderTransformSettled.transform.getTranslation().x, 0.0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MoyueAnimatedListItem 支持二维网格水平让位与空列表首次导入入场', (
+    tester,
+  ) async {
+    final tracker = MoyueListReorderTracker();
+    final items = ValueNotifier<List<String>>([]);
+    addTearDown(items.dispose);
+
+    await tester.pumpWidget(
+      _wrapApp(
+        SizedBox(
+          width: 600,
+          height: 400,
+          child: ValueListenableBuilder<List<String>>(
+            valueListenable: items,
+            builder: (context, list, _) {
+              tracker.syncOrder(list);
+              return GridView.builder(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisExtent: 80,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 10,
+                ),
+                itemCount: list.length,
+                itemBuilder: (context, index) => MoyueAnimatedListItem(
+                  key: ValueKey('grid-${list[index]}'),
+                  itemId: list[index],
+                  tracker: tracker,
+                  opacityKey: ValueKey('op-${list[index]}'),
+                  child: Text('G ${list[index]}'),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 空列表首次导入：无需让位延迟，立即从侧边入场。
+    items.value = ['a', 'b'];
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    final firstOpacity = tester
+        .widget<Opacity>(find.byKey(const ValueKey('op-a')))
+        .opacity;
+    expect(firstOpacity, allOf(greaterThan(0.0), lessThan(1.0)));
+    await tester.pumpAndSettle();
+
+    // 2. 在队首插入新卡片：同排原首项 'a' 沿 X 轴从左向右平滑让位（dx < 0）。
+    items.value = ['new', 'a', 'b'];
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    final aRow = find.byKey(const ValueKey('grid-a'));
+    final aTransform = tester.widget<Transform>(
+      find.descendant(of: aRow, matching: find.byType(Transform)).first,
+    );
+    expect(aTransform.transform.getTranslation().x, lessThan(-1.0));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
