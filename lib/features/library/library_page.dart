@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -389,7 +389,10 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
   final Set<String> _selectedFolderKeys = {};
   final Set<String> _activeDragDocumentIds = {};
   final Set<String> _activeDragFolderKeys = {};
-  final _progress = _DocumentListProgress();
+  MoyueListReorderTracker get _reorderTracker;
+  late final _progress = _DocumentListProgress(
+    deferPublish: _reorderTracker.animating,
+  );
   bool _dragging = false;
   bool get _selecting =>
       _selectedIds.isNotEmpty || _selectedFolderKeys.isNotEmpty;
@@ -522,6 +525,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
       buildRow: (feedback, ghost, onTap) => _DocumentTile(
         document: document,
         progress: progress,
+        deferCoverReveal: feedback ? null : _reorderTracker.animating,
         titleHeroTag: feedback ? null : docHeroTag,
         onTap: onTap,
         selected: feedback || _selectedIds.contains(document.id),
@@ -1190,13 +1194,16 @@ class _ReorderInsertionOverlay extends StatelessWidget {
 }
 
 class _DocumentListProgress {
-  _DocumentListProgress() {
+  _DocumentListProgress({this.deferPublish}) {
     _service.updates.addListener(_onProgressSaved);
+    deferPublish?.addListener(_onDeferChanged);
   }
 
   final _service = ReadingProgressService.instance;
+  final ValueListenable<bool>? deferPublish;
   final _values = <String, ReadingProgress>{};
   final _rows = <String, ValueNotifier<ReadingProgress?>>{};
+  final _pendingPublish = <String, ReadingProgress?>{};
   Set<String> _ids = const {};
   final _loaded = <String>{};
   Set<String>? _updatedWhileLoading;
@@ -1213,6 +1220,7 @@ class _DocumentListProgress {
     final generation = ++_generation;
     final updatedWhileLoading = _updatedWhileLoading = <String>{};
     _values.removeWhere((id, _) => !ids.contains(id));
+    _pendingPublish.removeWhere((id, _) => !ids.contains(id));
     for (final id in _rows.keys.where((id) => !ids.contains(id)).toList()) {
       _rows.remove(id)?.dispose();
     }
@@ -1220,10 +1228,28 @@ class _DocumentListProgress {
     final values = await _service.readMany(requested);
     if (_generation != generation) return;
     _loaded.addAll(requested);
+    final defer = deferPublish?.value ?? false;
     for (final id in requested) {
-      if (!updatedWhileLoading.contains(id)) _set(id, values[id]);
+      if (updatedWhileLoading.contains(id)) continue;
+      if (defer) {
+        _pendingPublish[id] = values[id];
+      } else {
+        _set(id, values[id]);
+      }
     }
     _updatedWhileLoading = null;
+  }
+
+  void _onDeferChanged() {
+    if (deferPublish?.value ?? false) return;
+    if (_pendingPublish.isEmpty) return;
+    final entries = Map<String, ReadingProgress?>.of(_pendingPublish);
+    _pendingPublish.clear();
+    for (final entry in entries.entries) {
+      if (_ids.contains(entry.key)) {
+        _set(entry.key, entry.value);
+      }
+    }
   }
 
   void _onProgressSaved() {
@@ -1231,6 +1257,7 @@ class _DocumentListProgress {
     if (change == null || !_ids.contains(change.id)) return;
     _loaded.add(change.id);
     _updatedWhileLoading?.add(change.id);
+    _pendingPublish.remove(change.id);
     _set(change.id, change.progress);
   }
 
@@ -1245,6 +1272,8 @@ class _DocumentListProgress {
 
   void dispose() {
     _generation++;
+    _pendingPublish.clear();
+    deferPublish?.removeListener(_onDeferChanged);
     _service.updates.removeListener(_onProgressSaved);
     for (final row in _rows.values) {
       row.dispose();
@@ -1296,6 +1325,7 @@ class LibraryPageState extends State<LibraryPage>
     begin: 1.0,
     end: 0.0,
   ).animate(CurvedAnimation(parent: _previewExit, curve: Curves.easeOutCubic));
+  @override
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
   String? _visibleQuery;
   String _lastSyncedQuery = '';
@@ -2660,6 +2690,7 @@ class _FolderPageState extends State<_FolderPage>
   int _reloadGeneration = 0;
   bool _indexReloading = false;
   bool _deleting = false;
+  @override
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
   Map<Object, int> _exitingItemRanks = const <Object, int>{};
   late final AnimationController _emptyReveal = AnimationController(
@@ -4005,6 +4036,7 @@ class _DocumentTile extends StatelessWidget {
     required this.selected,
     this.selecting = false,
     required this.progress,
+    this.deferCoverReveal,
     this.elevated = false,
     this.ghost = false,
     this.titleHeroTag,
@@ -4014,6 +4046,7 @@ class _DocumentTile extends StatelessWidget {
   final bool selected;
   final bool selecting;
   final ValueNotifier<ReadingProgress?> progress;
+  final ValueListenable<bool>? deferCoverReveal;
   final bool elevated;
   final bool ghost;
   final Object? titleHeroTag;
@@ -4051,6 +4084,7 @@ class _DocumentTile extends StatelessWidget {
                 coverBlobPath: document.bookCoverBlobPath,
                 width: 42,
                 height: 58,
+                deferReveal: deferCoverReveal,
               ),
               const SizedBox(width: 12),
             ],

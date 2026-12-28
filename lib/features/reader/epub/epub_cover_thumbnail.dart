@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
@@ -108,6 +109,7 @@ class EpubCoverThumbnail extends StatefulWidget {
     this.coverBlobPath,
     this.width = 42,
     this.height = 58,
+    this.deferReveal,
     super.key,
   });
 
@@ -116,13 +118,21 @@ class EpubCoverThumbnail extends StatefulWidget {
   final double width;
   final double height;
 
+  /// Optional motion gate (e.g. [MoyueListReorderTracker.animating]).
+  /// Disk loading still runs immediately in the background, but applying an
+  /// uncached cover via [setState] waits until this notifier becomes false so
+  /// list entrance animations stay free of mid-flight image decodes.
+  final ValueListenable<bool>? deferReveal;
+
   @override
   State<EpubCoverThumbnail> createState() => _EpubCoverThumbnailState();
 }
 
 class _EpubCoverThumbnailState extends State<EpubCoverThumbnail> {
   _Cover? _cover;
+  _Cover? _pendingCover;
   String? _loadedPath;
+  ValueListenable<bool>? _listeningGate;
 
   @override
   void initState() {
@@ -134,14 +144,50 @@ class _EpubCoverThumbnailState extends State<EpubCoverThumbnail> {
   void didUpdateWidget(covariant EpubCoverThumbnail oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.coverBlobPath != widget.coverBlobPath) {
+      _detachGate();
+      _pendingCover = null;
       _syncCover();
+      return;
     }
+    if (oldWidget.deferReveal != widget.deferReveal && _pendingCover != null) {
+      _detachGate();
+      final nextGate = widget.deferReveal;
+      if (nextGate != null && nextGate.value) {
+        _attachGate(nextGate);
+      } else {
+        _cover = _pendingCover;
+        _pendingCover = null;
+      }
+    }
+  }
+
+  void _attachGate(ValueListenable<bool> gate) {
+    if (identical(_listeningGate, gate)) return;
+    _detachGate();
+    _listeningGate = gate;
+    gate.addListener(_onGateChanged);
+  }
+
+  void _detachGate() {
+    _listeningGate?.removeListener(_onGateChanged);
+    _listeningGate = null;
+  }
+
+  void _onGateChanged() {
+    final gate = _listeningGate;
+    if (gate == null || gate.value) return;
+    _detachGate();
+    final pending = _pendingCover;
+    _pendingCover = null;
+    if (!mounted || pending == null) return;
+    setState(() => _cover = pending);
   }
 
   void _syncCover() {
     final path = widget.coverBlobPath;
     _loadedPath = path;
     _cover = null;
+    _pendingCover = null;
     if (path == null || path.isEmpty) return;
     final cached = _coverBytesCache.remove(path);
     if (cached != null) {
@@ -151,8 +197,21 @@ class _EpubCoverThumbnailState extends State<EpubCoverThumbnail> {
     }
     _loadCover(path).then((loaded) {
       if (!mounted || _loadedPath != path || loaded == null) return;
+      final gate = widget.deferReveal;
+      if (gate != null && gate.value) {
+        _pendingCover = loaded;
+        _attachGate(gate);
+        return;
+      }
       setState(() => _cover = loaded);
     });
+  }
+
+  @override
+  void dispose() {
+    _detachGate();
+    _pendingCover = null;
+    super.dispose();
   }
 
   @override
