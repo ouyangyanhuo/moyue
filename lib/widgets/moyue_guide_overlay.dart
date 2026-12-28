@@ -1075,49 +1075,36 @@ class _GuideSurfaceCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-
-    if (inkMode) {
-      return ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: colors.onSurface, width: 1.5),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(17, 16, 17, 12),
-            child: child,
-          ),
+    final card = DecoratedBox(
+      decoration: BoxDecoration(
+        color: inkMode
+            ? colors.surface
+            : (isDark ? const Color(0xF5262421) : const Color(0xF7FBF8F2)),
+        borderRadius: BorderRadius.circular(inkMode ? 6 : 20),
+        border: Border.all(
+          color: inkMode
+              ? colors.onSurface
+              : (isDark ? const Color(0x28FFFFFF) : const Color(0xCCFFFFFF)),
+          width: inkMode ? 1.5 : 1,
         ),
-      );
-    }
-
-    final bg = isDark ? const Color(0xF5262421) : const Color(0xF7FBF8F2);
-    final border = isDark ? const Color(0x28FFFFFF) : const Color(0xCCFFFFFF);
-
+        boxShadow: inkMode
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.14),
+                  blurRadius: 24,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(17, 16, 17, 12),
+        child: child,
+      ),
+    );
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      child: RepaintBoundary(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: border, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.14),
-                blurRadius: 24,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(17, 16, 17, 12),
-            child: child,
-          ),
-        ),
-      ),
+      child: inkMode ? card : RepaintBoundary(child: card),
     );
   }
 }
@@ -1138,39 +1125,30 @@ class _EpubDismissButton extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-
-    if (inkMode) {
-      return FilledButton(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(
-          backgroundColor: colors.onSurface,
-          foregroundColor: colors.surface,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-        ),
-        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-      );
-    }
-
     return GestureDetector(
       onTap: onTap,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xF2262421) : const Color(0xF5FBF8F2),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: isDark
-                ? const Color(0x28FFFFFF)
-                : const Color(0xC8FFFFFF),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.12),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          color: inkMode
+              ? colors.onSurface
+              : (isDark ? const Color(0xF2262421) : const Color(0xF5FBF8F2)),
+          borderRadius: BorderRadius.circular(inkMode ? 4 : 999),
+          border: inkMode
+              ? null
+              : Border.all(
+                  color: isDark
+                      ? const Color(0x28FFFFFF)
+                      : const Color(0xC8FFFFFF),
+                ),
+          boxShadow: inkMode
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.12),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
@@ -1179,7 +1157,7 @@ class _EpubDismissButton extends StatelessWidget {
             style: theme.textTheme.labelLarge?.copyWith(
               fontSize: 13.5,
               fontWeight: FontWeight.w600,
-              color: colors.onSurface,
+              color: inkMode ? colors.surface : colors.onSurface,
             ),
           ),
         ),
@@ -1279,45 +1257,36 @@ class _EditorFormatBarSchematic extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(inkMode ? 4 : 9),
-              border: Border.all(
-                color: inkMode
-                    ? colors.onSurface
-                    : colors.onSurface.withValues(alpha: 0.1),
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 11,
-                      children: [
-                        for (final token in tokens)
-                          Text(
-                            token,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: colors.onSurface.withValues(alpha: 0.85),
-                            ),
+          _SchematicTile(
+            inkMode: inkMode,
+            filled: false,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 11,
+                    children: [
+                      for (final token in tokens)
+                        Text(
+                          token,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: colors.onSurface.withValues(alpha: 0.85),
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
-                  Text(
-                    l10n.guideEditorDockSwipeHint,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 11,
-                      color: colors.onSurfaceVariant,
-                    ),
+                ),
+                Text(
+                  l10n.guideEditorDockSwipeHint,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 11,
+                    color: colors.onSurfaceVariant,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 7),
@@ -1352,55 +1321,19 @@ class _HomeLongPressSchematic extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: inkMode
-                  ? colors.surface
-                  : colors.onSurface.withValues(alpha: 0.065),
-              borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
-              border: Border.all(
-                color: inkMode
-                    ? colors.onSurface
-                    : colors.onSurface.withValues(alpha: 0.14),
+          _SchematicSampleRow(
+            inkMode: inkMode,
+            icon: Icons.description_outlined,
+            title: l10n.guideHomeSelectSampleDoc,
+            emphasized: true,
+            trailing: Container(
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                color: colors.onSurface,
+                shape: BoxShape.circle,
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.description_outlined,
-                    size: 16,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      l10n.guideHomeSelectSampleDoc,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    width: 16,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      color: colors.onSurface,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.check_rounded,
-                      size: 11,
-                      color: colors.surface,
-                    ),
-                  ),
-                ],
-              ),
+              child: Icon(Icons.check_rounded, size: 11, color: colors.surface),
             ),
           ),
           const SizedBox(height: 7),
@@ -1427,56 +1360,22 @@ class _HomeDragIntoFolderSchematic extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
+    final badgeStyle = theme.textTheme.labelSmall?.copyWith(
+      fontSize: 11,
+      color: colors.onSurfaceVariant,
+    );
 
     return _SchematicBox(
       inkMode: inkMode,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: inkMode
-                  ? colors.surface
-                  : colors.onSurface.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
-              border: Border.all(
-                color: inkMode
-                    ? colors.onSurface
-                    : colors.onSurface.withValues(alpha: 0.16),
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.folder_outlined,
-                    size: 16,
-                    color: colors.onSurface,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      l10n.guideHomeDragSampleFolder,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    l10n.guideHomeDragDropBadge,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 11,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          _SchematicSampleRow(
+            inkMode: inkMode,
+            icon: Icons.folder_outlined,
+            title: l10n.guideHomeDragSampleFolder,
+            emphasized: true,
+            trailing: Text(l10n.guideHomeDragDropBadge, style: badgeStyle),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),
@@ -1486,57 +1385,114 @@ class _HomeDragIntoFolderSchematic extends StatelessWidget {
               color: colors.onSurfaceVariant,
             ),
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
-              border: Border.all(
-                color: inkMode ? colors.onSurface : colors.outlineVariant,
-              ),
-              boxShadow: inkMode
-                  ? const []
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.06),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.menu_book_outlined,
-                    size: 15,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      l10n.guideHomeDragSampleBook,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12.5,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    l10n.guideHomeDragDragging,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 11,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          _SchematicSampleRow(
+            inkMode: inkMode,
+            icon: Icons.menu_book_outlined,
+            title: l10n.guideHomeDragSampleBook,
+            elevated: true,
+            trailing: Text(l10n.guideHomeDragDragging, style: badgeStyle),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SchematicSampleRow extends StatelessWidget {
+  const _SchematicSampleRow({
+    required this.inkMode,
+    required this.icon,
+    required this.title,
+    required this.trailing,
+    this.emphasized = false,
+    this.elevated = false,
+  });
+
+  final bool inkMode;
+  final IconData icon;
+  final String title;
+  final Widget trailing;
+  final bool emphasized;
+  final bool elevated;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return _SchematicTile(
+      inkMode: inkMode,
+      filled: !elevated,
+      elevated: elevated,
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: elevated ? 7 : 8),
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: elevated ? 15 : 16,
+            color: emphasized ? colors.onSurface : colors.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 12.5,
+                fontWeight: emphasized ? FontWeight.w600 : FontWeight.w400,
+                color: colors.onSurface,
+              ),
+            ),
+          ),
+          trailing,
+        ],
+      ),
+    );
+  }
+}
+
+class _SchematicTile extends StatelessWidget {
+  const _SchematicTile({
+    required this.inkMode,
+    required this.filled,
+    required this.padding,
+    required this.child,
+    this.elevated = false,
+  });
+
+  final bool inkMode;
+  final bool filled;
+  final bool elevated;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: inkMode || !filled
+            ? colors.surface
+            : colors.onSurface.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
+        border: Border.all(
+          color: inkMode
+              ? colors.onSurface
+              : elevated
+              ? colors.outlineVariant
+              : colors.onSurface.withValues(alpha: 0.14),
+        ),
+        boxShadow: elevated && !inkMode
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ]
+            : null,
+      ),
+      child: Padding(padding: padding, child: child),
     );
   }
 }
