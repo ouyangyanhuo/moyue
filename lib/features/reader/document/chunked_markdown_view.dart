@@ -109,6 +109,7 @@ class ChunkedMarkdownViewState extends State<ChunkedMarkdownView> {
   );
 
   Widget _buildChunk(BuildContext context, int chunkIndex) {
+    // 仅在视口请求该块时截取正文，引用定义由整篇文档共享。
     final chunks = widget.chunkDocument.chunks;
     final chunk = chunks[chunkIndex];
     final blockSpacing = widget.styleSheet.blockSpacing ?? 16.0;

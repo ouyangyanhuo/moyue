@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart' show compute;
 import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
 
-final _recent = <String, ({MarkdownChunkDocument document, int characters})>{};
+final _recent = <String, MarkdownChunkDocument>{};
 final _pending = <String, Future<MarkdownChunkDocument>>{};
-const _characterBudget = 2 * 1024 * 1024;
-var _cachedCharacters = 0;
+const _byteBudget = 4 * 1024 * 1024;
+var _cachedBytes = 0;
 
 /// Reuses completed and in-flight work for the same decoded document body.
 Future<MarkdownChunkDocument> prepareMarkdownChunks(
@@ -14,7 +14,7 @@ Future<MarkdownChunkDocument> prepareMarkdownChunks(
   final recent = _recent.remove(fingerprint);
   if (recent != null) {
     _recent[fingerprint] = recent;
-    return Future.value(recent.document);
+    return Future.value(recent);
   }
   return _pending.putIfAbsent(fingerprint, () async {
     try {
@@ -23,20 +23,13 @@ Future<MarkdownChunkDocument> prepareMarkdownChunks(
         content,
         debugLabel: 'Prepare Markdown chunks',
       );
-      final characters = result.chunks.fold(0, (total, chunk) {
-        return total +
-            chunk.text.length +
-            (identical(chunk.text, chunk.renderText)
-                ? 0
-                : chunk.renderText.length);
-      });
-      if (characters <= _characterBudget) {
-        while (_recent.length >= 4 ||
-            _cachedCharacters + characters > _characterBudget) {
-          _cachedCharacters -= _recent.remove(_recent.keys.first)!.characters;
+      final size = result.cacheBytes;
+      if (size <= _byteBudget) {
+        while (_recent.length >= 4 || _cachedBytes + size > _byteBudget) {
+          _cachedBytes -= _recent.remove(_recent.keys.first)!.cacheBytes;
         }
-        _recent[fingerprint] = (document: result, characters: characters);
-        _cachedCharacters += characters;
+        _recent[fingerprint] = result;
+        _cachedBytes += size;
       }
       return result;
     } finally {

@@ -1,51 +1,96 @@
+import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:moyue_application/native/markdown.dart';
 
 const markdownChunkMinimumLength = 1800;
 
-/// A top-level semantic slice of a Markdown document that can be parsed and
-/// rendered independently on demand.
+/// 当前可见块的轻量视图，未挂载的段落不创建正文副本。
 class MarkdownChunk {
-  const MarkdownChunk({
-    required this.index,
-    required this.text,
-    required this.renderText,
-    required this.startChar,
-    required this.endChar,
-    required this.firstHeadingIndex,
-  });
+  MarkdownChunk(this._document, this.index);
 
+  final MarkdownChunkDocument _document;
   final int index;
-
-  /// Original slice text without appended link reference definitions.
-  final String text;
-
-  /// Text passed to `MarkdownBody`, including any referenced document-level
-  /// link definitions when needed.
-  final String renderText;
-
-  /// Inclusive start character offset in the full Markdown source.
-  final int startChar;
-
-  /// Exclusive end character offset in the full Markdown source.
-  final int endChar;
-
-  /// Zero-based index of the first heading inside this chunk across the full
-  /// document, so TOC heading keys align even when middle chunks mount first.
-  final int firstHeadingIndex;
-
+  int get startChar => _document._bounds[index * 4];
+  int get endChar => _document._bounds[index * 4 + 1];
+  int get firstHeadingIndex => _document._bounds[index * 4 + 2];
   int get charLength => math.max(1, endChar - startChar);
+  String get text => _document.source.substring(startChar, endChar);
+
+  String get renderText {
+    final slice = text;
+    if (_document._bounds[index * 4 + 3] == 0) return slice;
+    final definitions = _document._definitions;
+    if (definitions.isEmpty ||
+        !slice.contains('[') ||
+        slice.contains(definitions)) {
+      return slice;
+    }
+    return '$slice\n\n$definitions';
+  }
+
+  /// 任务已按原文位置排序，二分查找当前块对应的区间。
+  List<int>? get tasks {
+    final positions = _document.nativeIndex?.tasks;
+    if (positions == null) return null;
+    int lowerBound(int offset) {
+      var lo = 0;
+      var hi = positions.length;
+      while (lo < hi) {
+        final mid = (lo + hi) >> 1;
+        if (positions[mid] < offset) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      return lo;
+    }
+
+    return Uint32List.sublistView(
+      positions,
+      lowerBound(startChar),
+      lowerBound(endChar),
+    );
+  }
 }
 
-/// Pre-sliced Markdown document produced by a single O(N) scan (no full AST).
+class _Chunks extends ListBase<MarkdownChunk> {
+  _Chunks(this.document);
+  final MarkdownChunkDocument document;
+
+  @override
+  int get length => document._bounds.length ~/ 4;
+  @override
+  MarkdownChunk operator [](int index) => MarkdownChunk(document, index);
+  @override
+  set length(int value) => throw UnsupportedError('Fixed index');
+  @override
+  void operator []=(int index, MarkdownChunk value) =>
+      throw UnsupportedError('Fixed index');
+}
+
 class MarkdownChunkDocument {
-  const MarkdownChunkDocument({
-    required this.chunks,
-    required this.totalChars,
-  });
+  MarkdownChunkDocument._(
+    this.source,
+    this._bounds, {
+    this.nativeIndex,
+    String? definitions,
+  }) : _fallbackDefinitions = definitions;
 
-  final List<MarkdownChunk> chunks;
-  final int totalChars;
-
+  final String source;
+  final Uint32List _bounds;
+  final NativeMarkdownIndex? nativeIndex;
+  final String? _fallbackDefinitions;
+  late final String _definitions =
+      _fallbackDefinitions ?? nativeIndex?.definitions(source) ?? '';
+  late final List<MarkdownChunk> chunks = _Chunks(this);
+  int get totalChars => source.length;
+  int get cacheBytes =>
+      source.length * 2 +
+      (nativeIndex?.sizeInBytes ?? _bounds.lengthInBytes) +
+      (_fallbackDefinitions?.length ?? 0) * 2;
   bool get isMultiChunk => chunks.length > 1;
 
   /// Binary-searches the chunk containing [charOffset].
@@ -89,57 +134,63 @@ class MarkdownChunkDocument {
     return (charPos / totalChars).clamp(0.0, 1.0);
   }
 
-  /// Returns a new [MarkdownChunkDocument] with a single character at
-  /// [charOffset] replaced in-place (preserving chunk bounds & scroll anchor).
-  MarkdownChunkDocument replaceCharInChunk(int charOffset, String replacement) {
-    assert(replacement.length == 1);
-    if (chunks.isEmpty || charOffset < 0 || charOffset >= totalChars) {
-      return this;
-    }
-    final idx = chunkIndexForCharOffset(charOffset);
-    final chunk = chunks[idx];
-    final local = charOffset - chunk.startChar;
-    if (local < 0 || local >= chunk.text.length) return this;
-    final nextChunks = List<MarkdownChunk>.of(chunks);
-    nextChunks[idx] = MarkdownChunk(
-      index: chunk.index,
-      text: chunk.text.replaceRange(local, local + 1, replacement),
-      renderText: chunk.renderText.replaceRange(local, local + 1, replacement),
-      startChar: chunk.startChar,
-      endChar: chunk.endChar,
-      firstHeadingIndex: chunk.firstHeadingIndex,
+  /// 勾选任务只改变一个等长字符，沿用块边界和索引，原缓存仍指向旧正文。
+  MarkdownChunkDocument withTaskChange(String updated) {
+    assert(updated.length == source.length);
+    return MarkdownChunkDocument._(
+      updated,
+      _bounds,
+      nativeIndex: nativeIndex,
+      definitions: _fallbackDefinitions,
     );
-    return MarkdownChunkDocument(chunks: nextChunks, totalChars: totalChars);
   }
 }
 
-/// Splits [source] into lazily-renderable top-level Markdown chunks in O(N)
-/// without running a full Markdown AST parse.
-///
-/// - Documents shorter than [markdownChunkMinimumLength] stay in one chunk.
-/// - Fenced code blocks (` ``` ` / `~~~`), display math blocks (`$$`), lists,
-///   blockquotes, and contiguous tables are never split mid-block.
-/// - Document-level reference link definitions (`[id]: url`) are preserved and
-///   attached to chunks that contain reference-style link syntax (`[`).
+/// 编辑器只取分段起点，不建立目录、任务和资源表。
+Iterable<int> markdownEditorStarts(String source) sync* {
+  if (nativeMarkdownAvailable) {
+    final bounds = NativeMarkdownIndex(
+      source,
+      target: 3200,
+      chunksOnly: true,
+    ).chunks;
+    for (var i = 4; i < bounds.length; i += 4) {
+      yield bounds[i];
+    }
+    return;
+  }
+  for (final chunk in splitMarkdownIntoChunks(
+    source,
+    targetChunkChars: 3200,
+  ).chunks.skip(1)) {
+    yield chunk.startChar;
+  }
+}
+
 MarkdownChunkDocument splitMarkdownIntoChunks(
   String source, {
   int targetChunkChars = 480,
 }) {
-  if (source.length < markdownChunkMinimumLength) {
-    return MarkdownChunkDocument(
-      chunks: [
-        MarkdownChunk(
-          index: 0,
-          text: source,
-          renderText: source,
-          startChar: 0,
-          endChar: source.length,
-          firstHeadingIndex: 0,
-        ),
-      ],
-      totalChars: source.length,
+  if (nativeMarkdownAvailable) {
+    final index = NativeMarkdownIndex(
+      source,
+      target: source.length < markdownChunkMinimumLength ? 0 : targetChunkChars,
     );
+    return MarkdownChunkDocument._(source, index.chunks, nativeIndex: index);
   }
+  return splitMarkdownInDart(source, targetChunkChars: targetChunkChars);
+}
+
+/// Web 和没有原生库的环境也只保留偏移与一份引用定义。
+MarkdownChunkDocument splitMarkdownInDart(
+  String source, {
+  int targetChunkChars = 480,
+}) {
+  MarkdownChunkDocument single() => MarkdownChunkDocument._(
+    source,
+    Uint32List.fromList([0, source.length, 0, 0]),
+  );
+  if (source.length < markdownChunkMinimumLength) return single();
 
   final blocks = <_TopLevelBlock>[];
   final linkRefLines = <String>[];
@@ -260,25 +311,10 @@ MarkdownChunkDocument splitMarkdownIntoChunks(
   }
   flushBlock(length);
 
-  if (blocks.length <= 1) {
-    return MarkdownChunkDocument(
-      chunks: [
-        MarkdownChunk(
-          index: 0,
-          text: source,
-          renderText: source,
-          startChar: 0,
-          endChar: source.length,
-          firstHeadingIndex: 0,
-        ),
-      ],
-      totalChars: source.length,
-    );
-  }
+  if (blocks.length <= 1) return single();
 
-  final linkRefBlock = linkRefLines.isEmpty ? null : linkRefLines.join('\n');
   final headingBreakThreshold = (targetChunkChars * 0.55).round();
-  final chunks = <MarkdownChunk>[];
+  final bounds = <int>[];
 
   var groupStartIndex = 0;
   var groupStartChar = blocks.first.startChar;
@@ -287,22 +323,7 @@ MarkdownChunkDocument splitMarkdownIntoChunks(
   var runningHeadings = 0;
 
   void emitGroup() {
-    final text = source.substring(groupStartChar, groupEndChar);
-    final needsLinkRefs =
-        linkRefBlock != null &&
-        text.contains('[') &&
-        !text.contains(linkRefBlock);
-    final renderText = needsLinkRefs ? '$text\n\n$linkRefBlock' : text;
-    chunks.add(
-      MarkdownChunk(
-        index: chunks.length,
-        text: text,
-        renderText: renderText,
-        startChar: groupStartChar,
-        endChar: groupEndChar,
-        firstHeadingIndex: runningHeadings,
-      ),
-    );
+    bounds.addAll([groupStartChar, groupEndChar, runningHeadings, 1]);
     runningHeadings += groupHeadings;
   }
 
@@ -329,7 +350,11 @@ MarkdownChunkDocument splitMarkdownIntoChunks(
   }
   emitGroup();
 
-  return MarkdownChunkDocument(chunks: chunks, totalChars: source.length);
+  return MarkdownChunkDocument._(
+    source,
+    Uint32List.fromList(bounds),
+    definitions: linkRefLines.join('\n'),
+  );
 }
 
 class _TopLevelBlock {

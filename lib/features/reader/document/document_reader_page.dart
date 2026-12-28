@@ -30,6 +30,7 @@ import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sam
 import 'package:moyue_application/features/reader/document/reader_scroll_controller.dart';
 import 'package:moyue_application/features/reader/document/webview_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/native/markdown.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/ink_image_processor.dart';
 import 'package:moyue_application/services/png_vertical_stitcher.dart';
@@ -140,7 +141,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   final Map<int, GlobalKey> _markdownHeadingKeys = {};
   String? _chunkedContent;
   MarkdownChunkDocument? _chunkDocument;
-  bool _chunksPending = false;
+  Future<MarkdownChunkDocument>? _pendingChunks;
   int _initialChunkIndex = 0;
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final _readerMenuVisible = ValueNotifier<bool>(false);
@@ -229,7 +230,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       );
       _contentHash = nextHash;
       if (_chunkDocument != null) {
-        _chunkDocument = _chunkDocument!.replaceCharInChunk(charOffset, nextChar);
+        _chunkDocument = _chunkDocument!.withTaskChange(nextContent);
         _chunkedContent = nextContent;
       }
     });
@@ -266,10 +267,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
             );
             _contentHash = restoredHash;
             if (_chunkDocument != null) {
-              _chunkDocument = _chunkDocument!.replaceCharInChunk(
-                charOffset,
-                currentChar,
-              );
+              _chunkDocument = _chunkDocument!.withTaskChange(restored);
               _chunkedContent = restored;
             }
           });
@@ -285,7 +283,6 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     if (_expandedMarkdownSelection ||
         document.kind != DocumentKind.markdown ||
         !document.contentLoaded ||
-        content.length < markdownChunkMinimumLength ||
         _chunkedContent == content) {
       return;
     }
@@ -294,8 +291,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       _chunkDocument = splitMarkdownIntoChunks(content);
       return;
     }
-    _chunksPending = true;
     final pending = prepareMarkdownChunks(_contentHash, content);
+    _pendingChunks = pending;
     bool isCurrent() =>
         mounted && document.id == _document.id && _chunkedContent == content;
     unawaited(
@@ -303,14 +300,14 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
         (chunks) {
           if (!isCurrent()) return;
           setState(() {
-            _chunksPending = false;
+            _pendingChunks = null;
             _chunkDocument = chunks;
           });
         },
         onError: (Object error, StackTrace stack) {
           if (!isCurrent()) return;
           logMoyueFailure('Prepare Markdown chunks', error, stack);
-          setState(() => _chunksPending = false);
+          setState(() => _pendingChunks = null);
         },
       ),
     );
@@ -899,7 +896,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
           ];
     final bodyReady = (_document.contentLoaded || _txtSource != null) &&
         _progressReady &&
-        (_expandedMarkdownSelection || !_chunksPending);
+        (_expandedMarkdownSelection || _pendingChunks == null);
     final chunkDoc = bodyReady ? _chunkDocument : null;
     final useChunkedMarkdown =
         !_expandedMarkdownSelection &&
@@ -928,7 +925,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
               headingKeys: _markdownHeadingKeys,
               bottomInset: readerBottomInset,
               imageCache: _imageCache,
-              chunkDocument: useChunkedMarkdown ? chunkDoc : null,
+              chunkDocument: chunkDoc,
               chunkedMarkdownKey: _chunkedMarkdownKey,
               initialChunkIndex: _initialChunkIndex,
               onInteractiveTap: _suppressChromeToggle,
@@ -1751,7 +1748,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   void _resetMarkdownChunks() {
     _chunkedContent = null;
     _chunkDocument = null;
-    _chunksPending = false;
+    _pendingChunks = null;
   }
 
   Future<List<_DocumentHeading>> get _headings {
@@ -1760,30 +1757,59 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
         _headingsKind != _document.kind) {
       _headingsContent = _document.content;
       _headingsKind = _document.kind;
-      final input = (_document.kind, _document.content);
-      _cachedHeadings =
-          _document.content.length < backgroundDocumentTextThreshold
-          ? Future.sync(() => _parseHeadings(input))
-          : compute(
-              _parseHeadings,
-              input,
-              debugLabel: 'Read document headings',
-            );
+      _cachedHeadings = _readHeadings();
     }
     return _cachedHeadings!;
   }
 
-  static List<_DocumentHeading> _parseHeadings((DocumentKind, String) input) {
-    final (kind, content) = input;
+  Future<List<_DocumentHeading>> _readHeadings() async {
+    final document = _document;
+    // 目录按钮可能在后台分块结束前被点击，共用正在执行的索引任务。
+    final chunks = _chunkDocument ?? await _pendingChunks;
+    final input = (document.kind, document.content, chunks?.nativeIndex);
+    if (document.content.length < backgroundDocumentTextThreshold) {
+      return _parseHeadings(input);
+    }
+    return compute(_parseHeadings, input, debugLabel: 'Read document headings');
+  }
+
+  static List<_DocumentHeading> _parseHeadings(
+    (DocumentKind, String, NativeMarkdownIndex?) input,
+  ) {
+    final (kind, content, index) = input;
     if (kind == DocumentKind.txt) {
       return const <_DocumentHeading>[];
     }
     if (kind == DocumentKind.markdown) {
-      final nodes = md.Document(
+      final parser = md.Document(
         extensionSet: md.ExtensionSet.gitHubWeb,
         blockSyntaxes: [MediaBlockSyntax(), ...buildMoyueMarkdownBlockSyntaxes()],
         inlineSyntaxes: [MediaInlineSyntax(), ...buildMoyueMarkdownInlineSyntaxes()],
-      ).parseLines(content.split('\n'));
+      );
+      if (index != null) {
+        // 只处理标题内的行内样式，跳转位置直接来自原文，重名标题互不影响。
+        final definitions = index.definitions(content);
+        if (definitions.isNotEmpty) parser.parseLines(definitions.split('\n'));
+        final headings = <_DocumentHeading>[];
+        for (final item in index.headings) {
+          final raw = content.substring(item.start, item.end).trim();
+          final title = parser
+              .parseInline(raw)
+              .map((node) => node.textContent)
+              .join();
+          headings.add(
+            _DocumentHeading(
+              index: headings.length,
+              level: item.level,
+              title: title.trim(),
+              offset: item.start,
+            ),
+          );
+        }
+        return headings;
+      }
+
+      final nodes = parser.parseLines(content.split('\n'));
       final headingElements = <md.Element>[];
       void collect(md.Node node) {
         if (node is! md.Element) return;
@@ -1799,7 +1825,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       for (final node in nodes) {
         collect(node);
       }
-      var index = 0;
+      var headingIndex = 0;
       var searchOffset = 0;
       return headingElements
           .map((element) {
@@ -1807,7 +1833,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
             final offset = content.indexOf(title, searchOffset);
             if (offset >= 0) searchOffset = offset + title.length;
             return _DocumentHeading(
-              index: index++,
+              index: headingIndex++,
               level: int.parse(element.tag.substring(1)),
               title: title,
               offset: offset < 0 ? 0 : offset,
@@ -2253,25 +2279,38 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
 
   Future<Map<String, ui.Image>> _loadMarkdownShareImages() async {
     final sources = <String>{};
-    final nodes = md.Document(extensionSet: md.ExtensionSet.gitHubWeb)
-        .parseLines(_document.content.split('\n'));
-    void collect(md.Node node) {
-      if (node is! md.Element) return;
-      if (node.tag == 'img') {
-        final source = node.attributes['src'];
-        if (source != null &&
-            source.isNotEmpty &&
-            DocumentMediaKind.fromUri(Uri.tryParse(source)) == null) {
-          sources.add(source);
+    final chunks = _chunkDocument ?? await _pendingChunks;
+    if (!mounted) return {};
+    final index = chunks?.nativeIndex;
+    if (index != null) {
+      for (final link in index.links(chunks!.source)) {
+        if (link.kind != MarkdownLinkKind.image) continue;
+        final uri = Uri.tryParse(link.url);
+        if (uri != null && DocumentMediaKind.fromUri(uri) == null) {
+          sources.add(uri.toString());
         }
       }
-      for (final child in node.children ?? const <md.Node>[]) {
-        collect(child);
+    } else {
+      final nodes = md.Document(extensionSet: md.ExtensionSet.gitHubWeb)
+          .parseLines(_document.content.split('\n'));
+      void collect(md.Node node) {
+        if (node is! md.Element) return;
+        if (node.tag == 'img') {
+          final source = node.attributes['src'];
+          if (source != null &&
+              source.isNotEmpty &&
+              DocumentMediaKind.fromUri(Uri.tryParse(source)) == null) {
+            sources.add(source);
+          }
+        }
+        for (final child in node.children ?? const <md.Node>[]) {
+          collect(child);
+        }
       }
-    }
 
-    for (final node in nodes) {
-      collect(node);
+      for (final node in nodes) {
+        collect(node);
+      }
     }
     final result = <String, ui.Image>{};
     final display = DisplayPreferencesScope.maybeOf(context);
@@ -2707,14 +2746,16 @@ class _MarkdownView extends StatelessWidget {
       unawaited(media.openLink(context, uri, title: text));
     }
 
-    MarkdownCheckboxBuilder buildCheckboxBuilder(
-      String source, {
-      int baseOffset = 0,
-    }) {
+    MarkdownCheckboxBuilder buildCheckboxBuilder([MarkdownChunk? chunk]) {
       final toggle = onToggleTaskCheckbox;
       final offsets = toggle == null
           ? const <int>[]
-          : _findMarkdownTaskCheckboxOffsets(source, baseOffset: baseOffset);
+          : chunk?.tasks ??
+              chunkDocument?.nativeIndex?.tasks ??
+              _findMarkdownTaskCheckboxOffsets(
+                chunk?.text ?? data,
+                baseOffset: chunk?.startChar ?? 0,
+              );
       final palette = moyueMarkdownPaletteOf(context);
       final inkMode =
           DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
@@ -2816,7 +2857,7 @@ class _MarkdownView extends StatelessWidget {
           blockSyntaxes: blockSyntaxes,
           inlineSyntaxes: inlineSyntaxes,
           builders: buildElementBuilders(),
-          checkboxBuilder: buildCheckboxBuilder(data),
+          checkboxBuilder: buildCheckboxBuilder(),
           imageBuilder: imageBuilder,
           onTapLink: onTapLink,
           styleSheet: styleSheet,
@@ -2837,10 +2878,7 @@ class _MarkdownView extends StatelessWidget {
           headingStartIndex: chunk.firstHeadingIndex,
           mediaScope: 'chunk:${chunk.index}',
         ),
-        checkboxBuilderForChunk: (chunk) => buildCheckboxBuilder(
-          chunk.text,
-          baseOffset: chunk.startChar,
-        ),
+        checkboxBuilderForChunk: buildCheckboxBuilder,
         imageBuilder: imageBuilder,
         imageBuilderForChunk: (chunk) =>
             buildImageBuilder('chunk:${chunk.index}'),
@@ -2864,7 +2902,7 @@ class _MarkdownView extends StatelessWidget {
           bottomInset,
         ),
         builders: buildElementBuilders(),
-        checkboxBuilder: buildCheckboxBuilder(data),
+        checkboxBuilder: buildCheckboxBuilder(),
         imageBuilder: imageBuilder,
         onTapLink: onTapLink,
         styleSheet: styleSheet,
