@@ -16,6 +16,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/native/hash.dart';
+import 'package:moyue_application/native/markdown.dart';
 import 'package:moyue_application/native/txt.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
@@ -410,7 +411,9 @@ class DocumentPackageService {
 
     final referenced = <String>{};
     if (pendingContent != null) {
-      referenced.addAll(extractImageReferences(pendingContent));
+      referenced.addAll(
+        extractImageReferences(pendingContent, kind: document.kind),
+      );
     }
     final siblings =
         await (_documentsLoader?.call() ??
@@ -419,7 +422,9 @@ class DocumentPackageService {
       final siblingPath = sibling.relativePath;
       if (siblingPath == null) continue;
       if (p.posix.dirname(siblingPath) != documentDir) continue;
-      referenced.addAll(extractImageReferences(sibling.content));
+      referenced.addAll(
+        extractImageReferences(sibling.content, kind: sibling.kind),
+      );
     }
 
     final deletedLogicalPaths = <String>{};
@@ -510,21 +515,45 @@ class DocumentPackageService {
   /// 从 Markdown / HTML 文本中提取本地图片引用，
   /// 归一化为相对文档目录的链接（忽略网络与 data: URI）。
   @visibleForTesting
-  static Set<String> extractImageReferences(String content) {
+  static Set<String> extractImageReferences(
+    String content, {
+    DocumentKind kind = DocumentKind.markdown,
+    bool includeAttachments = false,
+  }) {
     final references = <String>{};
     void addMatch(String raw) {
       var link = raw.trim();
       if (link.isEmpty || link.contains('://')) return;
       final uri = Uri.tryParse(link);
-      if (uri == null || uri.hasScheme) return;
+      if (uri == null || uri.hasScheme || uri.hasAuthority) return;
       link = uri.path;
       if (link.startsWith('./')) link = link.substring(2);
       if (link.isEmpty || link.startsWith('/')) return;
       try {
-        references.add(Uri.decodeComponent(link));
+        final path = Uri.decodeComponent(link);
+        if (path.startsWith('/') || path.contains('\\') || path.contains(':')) {
+          return;
+        }
+        references.add(path);
       } on FormatException {
         // Ignore malformed optional links during cleanup and export.
       }
+    }
+
+    // 清理只关注图片与视频封面。移动、导出还需要附件和指向音视频的链接。
+    if (kind == DocumentKind.markdown && nativeMarkdownAvailable) {
+      final index = NativeMarkdownIndex(content);
+      for (final link in index.links(content)) {
+        if (link.kind == MarkdownLinkKind.image ||
+            link.kind == MarkdownLinkKind.htmlImage) {
+          addMatch(link.url);
+        } else if (includeAttachments &&
+            (link.kind == MarkdownLinkKind.htmlAsset ||
+                DocumentMediaKind.fromUri(Uri.tryParse(link.url)) != null)) {
+          addMatch(link.url);
+        }
+      }
+      return references;
     }
 
     final markdown = RegExp(r'!\[[^\]]*\]\(\s*<?([^)<>\s]+)>?\s*');
@@ -2497,7 +2526,7 @@ class DocumentPackageService {
     for (final link
         in document.kind.isBook
             ? const <String>{}
-            : _localAssetReferences(document.content)) {
+            : _localAssetReferences(document.content, document.kind)) {
       final sourceResource = p.posix.normalize(
         p.posix.join(p.posix.dirname(sourcePath), link),
       );
@@ -3675,7 +3704,10 @@ class DocumentPackageService {
         final bytes = await _files.readBytes(relativePath);
         if (local == null) addExportFile(archivePath, bytes);
         if (!kind.isBook) {
-          documentLinks[id] = _localAssetReferences(decodeImportedText(bytes));
+          documentLinks[id] = _localAssetReferences(
+            decodeImportedText(bytes),
+            kind,
+          );
         }
       }
       documentMeta.add({
@@ -4246,8 +4278,13 @@ class DocumentPackageService {
     return parent == '.' ? fileName : p.posix.join(parent, fileName);
   }
 
-  Set<String> _localAssetReferences(String content) {
-    final links = extractImageReferences(content);
+  Set<String> _localAssetReferences(String content, DocumentKind kind) {
+    final links = extractImageReferences(
+      content,
+      kind: kind,
+      includeAttachments: true,
+    );
+    if (kind == DocumentKind.markdown && nativeMarkdownAvailable) return links;
     void addLocal(String raw, {bool mediaOnly = false}) {
       final uri = Uri.tryParse(raw);
       if (uri == null ||
