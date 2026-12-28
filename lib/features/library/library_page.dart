@@ -1104,21 +1104,17 @@ class LibraryPageState extends State<LibraryPage>
   ).animate(CurvedAnimation(parent: _previewExit, curve: Curves.easeOutCubic));
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
   String? _visibleQuery;
+  String _lastSyncedQuery = '';
+  bool _listInitialRevealDone = false;
   late List<ReadingDocument> _visibleDocuments;
   late List<LibraryFolder> _visibleFolders;
-  static const int _maxEntranceAnimatedItems = 8;
-  static const Duration _entranceDuration = Duration(milliseconds: 380);
+  static const Duration _emptyRevealDuration = Duration(milliseconds: 300);
   late final _initialReveal = AnimationController(
     vsync: this,
-    duration: _entranceDuration,
+    duration: _emptyRevealDuration,
     value: 0,
-  )..addStatusListener(_onInitialRevealStatus);
-  bool _entrancePlayed = false;
-  bool _entranceReduced = false;
-  bool _entranceSettled = false;
-
-  bool get _entranceActive =>
-      !widget.loading && !widget.loadFailed && !_entranceSettled;
+  );
+  bool _emptyRevealPlayed = false;
 
   @override
   void initState() {
@@ -1163,15 +1159,16 @@ class LibraryPageState extends State<LibraryPage>
 
   void _onPreviewExitStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed || !mounted) return;
+    _reorderTracker.resetForInitialReveal();
+    _listInitialRevealDone = false;
     setState(() {
       _retiringPreviewFolders = null;
       _retiringPreviewDocuments = null;
       _visibleQuery = null;
-      _entranceSettled = false;
     });
     _initialReveal.duration = moyueReduceMotionOf(context)
         ? MoyueMotion.reducedFade
-        : const Duration(milliseconds: 300);
+        : _emptyRevealDuration;
     _initialReveal.forward(from: 0);
   }
 
@@ -1181,14 +1178,12 @@ class LibraryPageState extends State<LibraryPage>
       if (_initialReveal.value < 1) _initialReveal.value = 1;
       return;
     }
-    if (_entrancePlayed) return;
-    _entrancePlayed = true;
+    if (_emptyRevealPlayed) return;
+    _emptyRevealPlayed = true;
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
-    _entranceReduced = reduced;
     if (inkMode) {
       _initialReveal.value = 1;
-      _entranceSettled = true;
       return;
     }
     if (reduced) {
@@ -1196,14 +1191,11 @@ class LibraryPageState extends State<LibraryPage>
       _initialReveal.forward(from: 0);
       return;
     }
-    _initialReveal.duration = MoyueMotion.duration(context, _entranceDuration);
+    _initialReveal.duration = MoyueMotion.duration(
+      context,
+      _emptyRevealDuration,
+    );
     _initialReveal.forward(from: 0);
-  }
-
-  void _onInitialRevealStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed && mounted && !_dragging) {
-      setState(() => _entranceSettled = true);
-    }
   }
 
   final Object _importToastOwner = Object();
@@ -1212,7 +1204,6 @@ class LibraryPageState extends State<LibraryPage>
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
     _progress.dispose();
-    _initialReveal.removeStatusListener(_onInitialRevealStatus);
     _initialReveal.dispose();
     _previewExit.removeStatusListener(_onPreviewExitStatus);
     _previewExit.dispose();
@@ -1245,10 +1236,24 @@ class LibraryPageState extends State<LibraryPage>
         : sourceFolders
               .where((folder) => folder.name.toLowerCase().contains(query))
               .toList(growable: false);
-    _reorderTracker.syncOrder([
+    if (widget.loading || widget.loadFailed) return;
+    final ids = <Object>[
       for (final folder in _visibleFolders) 'folder:${folder.id}',
       for (final document in _visibleDocuments) 'doc:${document.id}',
-    ]);
+    ];
+    final MoyueListChangeKind kind;
+    if (!_listInitialRevealDone) {
+      _listInitialRevealDone = true;
+      kind = ids.isNotEmpty
+          ? MoyueListChangeKind.initial
+          : MoyueListChangeKind.mutation;
+    } else if (query != _lastSyncedQuery) {
+      kind = MoyueListChangeKind.filter;
+    } else {
+      kind = MoyueListChangeKind.mutation;
+    }
+    _lastSyncedQuery = query;
+    _reorderTracker.syncOrder(ids, kind: kind);
   }
 
   _LibraryMovePayload _dragSelection({
@@ -1293,6 +1298,46 @@ class LibraryPageState extends State<LibraryPage>
     final titleHorizontalInset = math.max(22.0, contentHorizontalInset + 4.0);
     final bottomClearance = MoyueShellDockMetrics.bottomClearanceOf(context);
     final totalEntries = filteredFolders.length + filtered.length;
+
+    Widget wrapRowBody(int index, Widget tile) {
+      final Widget guided = index == 0
+          ? KeyedSubtree(key: _guideFirstRowKey, child: tile)
+          : index == 1
+          ? KeyedSubtree(key: _guideSecondRowKey, child: tile)
+          : tile;
+      if (isGrid || index >= totalEntries - 1) return guided;
+      bool isSelectedAt(int i) => i < filteredFolders.length
+          ? _selectedFolderKeys.contains(filteredFolders[i].id)
+          : _selectedIds.contains(filtered[i - filteredFolders.length].id);
+      final Widget separator;
+      if (isSelectedAt(index) || isSelectedAt(index + 1)) {
+        separator = const SizedBox(height: 2);
+      } else {
+        final divider = Divider(
+          height: 2,
+          thickness: 0.6,
+          indent: 8,
+          endIndent: 8,
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.55),
+        );
+        separator = _dragging
+            ? ValueListenableBuilder<_DragHoverState>(
+                valueListenable: _hoverState,
+                child: divider,
+                builder: (context, hover, child) => hover.hidesSeparatorAt(
+                  listIndex: index,
+                  folderCount: filteredFolders.length,
+                )
+                    ? const SizedBox(height: 2)
+                    : child!,
+              )
+            : divider;
+      }
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [guided, separator],
+      );
+    }
 
     Widget buildEntryItem(BuildContext context, int index) {
       final canReorder = query.isEmpty;
@@ -1458,27 +1503,13 @@ class LibraryPageState extends State<LibraryPage>
                 ),
           ),
         );
-        final row = MoyueAnimatedListItem(
+        return MoyueAnimatedListItem(
           key: ValueKey('lib-folder-row-${folder.id}'),
           itemId: 'folder:${folder.id}',
           tracker: _reorderTracker,
-          child: _entranceActive && index < _maxEntranceAnimatedItems
-              ? _LibraryEntranceItem(
-                  animation: _initialReveal,
-                  index: index,
-                  maxAnimatedItems: _maxEntranceAnimatedItems,
-                  reduced: _entranceReduced,
-                  child: folderTile,
-                )
-              : folderTile,
+          opacityKey: const ValueKey('library-entrance-opacity'),
+          child: wrapRowBody(index, folderTile),
         );
-        if (index == 0) {
-          return KeyedSubtree(key: _guideFirstRowKey, child: row);
-        }
-        if (index == 1) {
-          return KeyedSubtree(key: _guideSecondRowKey, child: row);
-        }
-        return row;
       }
       final docIndex = index - filteredFolders.length;
       final document = filtered[docIndex];
@@ -1507,27 +1538,13 @@ class LibraryPageState extends State<LibraryPage>
           insertAfter: after,
         ),
       );
-      final row = MoyueAnimatedListItem(
+      return MoyueAnimatedListItem(
         key: ValueKey('lib-doc-row-${document.id}'),
         itemId: 'doc:${document.id}',
         tracker: _reorderTracker,
-        child: _entranceActive && index < _maxEntranceAnimatedItems
-            ? _LibraryEntranceItem(
-                animation: _initialReveal,
-                index: index,
-                maxAnimatedItems: _maxEntranceAnimatedItems,
-                reduced: _entranceReduced,
-                child: docTile,
-              )
-            : docTile,
+        opacityKey: const ValueKey('library-entrance-opacity'),
+        child: wrapRowBody(index, docTile),
       );
-      if (index == 0) {
-        return KeyedSubtree(key: _guideFirstRowKey, child: row);
-      }
-      if (index == 1) {
-        return KeyedSubtree(key: _guideSecondRowKey, child: row);
-      }
-      return row;
     }
 
     // 标题随页面滚动正常收起；玻璃按钮固定在视口之外的浮层里
@@ -1664,55 +1681,8 @@ class LibraryPageState extends State<LibraryPage>
                         itemCount: totalEntries,
                         itemBuilder: buildEntryItem,
                       )
-                    : SliverList.separated(
+                    : SliverList.builder(
                         itemCount: totalEntries,
-                        separatorBuilder: (_, index) {
-                          bool isSelectedAt(int i) =>
-                              i < filteredFolders.length
-                              ? _selectedFolderKeys.contains(
-                                  filteredFolders[i].id,
-                                )
-                              : _selectedIds.contains(
-                                  filtered[i - filteredFolders.length].id,
-                                );
-                          if (isSelectedAt(index) || isSelectedAt(index + 1)) {
-                            return const SizedBox(height: 2);
-                          }
-                          final divider = Divider(
-                            height: 2,
-                            thickness: 0.6,
-                            indent: 8,
-                            endIndent: 8,
-                            color: theme.colorScheme.outlineVariant.withValues(
-                              alpha: 0.55,
-                            ),
-                          );
-                          if (_dragging) {
-                            return ValueListenableBuilder<_DragHoverState>(
-                              valueListenable: _hoverState,
-                              child: divider,
-                              builder: (context, hover, child) =>
-                                  hover.hidesSeparatorAt(
-                                    listIndex: index,
-                                    folderCount: filteredFolders.length,
-                                  )
-                                  ? const SizedBox(height: 2)
-                                  : child!,
-                            );
-                          }
-                          if (!_entranceActive ||
-                              index >= _maxEntranceAnimatedItems) {
-                            return divider;
-                          }
-                          return _LibraryEntranceItem(
-                            animation: _initialReveal,
-                            index: index,
-                            maxAnimatedItems: _maxEntranceAnimatedItems,
-                            reduced: _entranceReduced,
-                            translate: false,
-                            child: divider,
-                          );
-                        },
                         itemBuilder: buildEntryItem,
                       ),
               ),
@@ -1795,20 +1765,15 @@ class LibraryPageState extends State<LibraryPage>
   void _finishDrag() {
     _endDrag();
     if (!mounted) return;
-    final shouldSettleEntrance =
-        !_entranceSettled &&
-        _initialReveal.status == AnimationStatus.completed;
     if (!_dragging &&
         _activeDragDocumentIds.isEmpty &&
-        _activeDragFolderKeys.isEmpty &&
-        !shouldSettleEntrance) {
+        _activeDragFolderKeys.isEmpty) {
       return;
     }
     setState(() {
       _dragging = false;
       _activeDragDocumentIds.clear();
       _activeDragFolderKeys.clear();
-      if (shouldSettleEntrance) _entranceSettled = true;
     });
   }
 
@@ -4177,52 +4142,6 @@ Future<void> _showNotice(
   String message,
 ) async {
   showMoyueSnackBar(context, message, title: title);
-}
-
-class _LibraryEntranceItem extends StatelessWidget {
-  const _LibraryEntranceItem({
-    required this.animation,
-    required this.index,
-    required this.maxAnimatedItems,
-    required this.reduced,
-    required this.child,
-    this.translate = true,
-  });
-
-  final Animation<double> animation;
-  final int index;
-  final int maxAnimatedItems;
-  final bool reduced;
-  final bool translate;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final step = maxAnimatedItems <= 1 ? 0.0 : 0.5 / (maxAnimatedItems - 1);
-    final start = reduced ? 0.0 : (index * step).clamp(0.0, 0.5);
-    final end = reduced ? 1.0 : (start + 0.5).clamp(0.0, 1.0);
-    return AnimatedBuilder(
-      animation: animation,
-      child: child,
-      builder: (context, child) {
-        final raw = ((animation.value - start) / (end - start)).clamp(0.0, 1.0);
-        final t = reduced ? raw : MoyueMotion.continuityCurve.transform(raw);
-        final opacity = t.clamp(0.0, 1.0);
-        final content = translate && !reduced
-            ? Transform.translate(
-                offset: Offset(0, 14.0 * (1.0 - t)),
-                child: child,
-              )
-            : child!;
-        return Opacity(
-          key: const ValueKey('library-entrance-opacity'),
-          opacity: opacity,
-          alwaysIncludeSemantics: true,
-          child: content,
-        );
-      },
-    );
-  }
 }
 
 class _LibraryLoadingPlaceholder extends StatelessWidget {
