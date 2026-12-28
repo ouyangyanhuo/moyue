@@ -617,4 +617,159 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('MoyueAnimatedListItem 退场动画支持轻缩侧拂微级联并在结束后保持隐藏不回闪', (
+    tester,
+  ) async {
+    final tracker = MoyueListReorderTracker();
+    final exiting = ValueNotifier<bool>(false);
+    addTearDown(exiting.dispose);
+
+    await tester.pumpWidget(
+      _wrapApp(
+        ValueListenableBuilder<bool>(
+          valueListenable: exiting,
+          builder: (context, isExiting, _) {
+            tracker.syncOrder(const ['a', 'b']);
+            return ListView(
+              children: [
+                MoyueAnimatedListItem(
+                  key: const ValueKey('exit-a'),
+                  itemId: 'a',
+                  tracker: tracker,
+                  opacityKey: const ValueKey('exit-op-a'),
+                  exiting: isExiting,
+                  exitRank: 0,
+                  child: const SizedBox(height: 56, child: Text('Item A')),
+                ),
+                MoyueAnimatedListItem(
+                  key: const ValueKey('exit-b'),
+                  itemId: 'b',
+                  tracker: tracker,
+                  opacityKey: const ValueKey('exit-op-b'),
+                  exiting: isExiting,
+                  exitRank: 2,
+                  child: const SizedBox(height: 56, child: Text('Item B')),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 触发退场：首项先开始向左轻拂淡出，次项错峰跟进。
+    exiting.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    final opA = tester
+        .widget<Opacity>(find.byKey(const ValueKey('exit-op-a')))
+        .opacity;
+    final opB = tester
+        .widget<Opacity>(find.byKey(const ValueKey('exit-op-b')))
+        .opacity;
+    expect(opA, lessThan(opB));
+    final txA = tester.widget<Transform>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('exit-a')),
+            matching: find.byType(Transform),
+          )
+          .first,
+    );
+    expect(txA.transform.getTranslation().x, lessThan(-1.0));
+
+    // 退场结束后保持 opacity == 0，不闪回可见态。
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Opacity>(find.byKey(const ValueKey('exit-op-a'))).opacity,
+      0.0,
+    );
+    expect(
+      tester.widget<Opacity>(find.byKey(const ValueKey('exit-op-b'))).opacity,
+      0.0,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('首页全选删除先播轻缩侧拂退场再柔和淡入空状态，墨模式瞬时无动画', (
+    tester,
+  ) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+
+    final docs = [
+      ReadingDocument(
+        id: 'del-all-1',
+        title: '待删文档一',
+        content: '',
+        kind: DocumentKind.markdown,
+        updatedAt: DateTime(2026, 2, 2),
+      ),
+      ReadingDocument(
+        id: 'del-all-2',
+        title: '待删文档二',
+        content: '',
+        kind: DocumentKind.markdown,
+        updatedAt: DateTime(2026, 2, 1),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: _wrapApp(
+          LibraryPage(documents: docs, loading: false),
+          display: display,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 长按首项进入多选，再点第二项实现全选。
+    await tester.longPress(find.text('待删文档一'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('待删文档二'));
+    await tester.pumpAndSettle();
+
+    // 点击顶部删除按钮并确认删除。
+    await tester.tap(find.byIcon(Icons.delete_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+
+    // Phase 1：退场进行中，被删文档仍在播淡出轻拂，空态尚未硬切出现。
+    expect(find.byKey(const ValueKey('library-empty-opacity')), findsNothing);
+    final row1 = find.byKey(const ValueKey('lib-doc-row-del-all-1'));
+    final exitingOpacity = tester
+        .widget<Opacity>(
+          find.descendant(
+            of: row1,
+            matching: find.byKey(const ValueKey('library-entrance-opacity')),
+          ),
+        )
+        .opacity;
+    expect(exitingOpacity, lessThan(1.0));
+
+    // 等待退场完成进入 Phase 2：空态柔和淡入（不是 1.0 硬闪）。
+    await tester.pump(const Duration(milliseconds: 140));
+    expect(find.byKey(const ValueKey('library-empty-opacity')), findsOneWidget);
+    final emptyEarlyOpacity = tester
+        .widget<Opacity>(find.byKey(const ValueKey('library-empty-opacity')))
+        .opacity;
+    expect(emptyEarlyOpacity, lessThan(1.0));
+
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Opacity>(find.byKey(const ValueKey('library-empty-opacity')))
+          .opacity,
+      1.0,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
