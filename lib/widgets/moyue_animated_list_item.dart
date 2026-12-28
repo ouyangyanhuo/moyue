@@ -36,10 +36,30 @@ class MoyueListReorderTracker {
   bool _hasDisplacedInBatch = false;
   MoyueListChangeKind _lastKind = MoyueListChangeKind.mutation;
   int _generation = 0;
+  int _activeAnimations = 0;
+
+  /// True while any tracked [MoyueAnimatedListItem] is actively running a
+  /// compositor transition, allowing callers to defer non-urgent text/cover
+  /// backfills until the entrance wave settles.
+  final ValueNotifier<bool> animating = ValueNotifier<bool>(false);
 
   int get generation => _generation;
   MoyueListChangeKind get lastKind => _lastKind;
   bool get hasDisplacedInBatch => _hasDisplacedInBatch;
+
+  void _markAnimationStarted() {
+    _activeAnimations++;
+    if (_activeAnimations == 1 && !animating.value) {
+      animating.value = true;
+    }
+  }
+
+  void _markAnimationStopped() {
+    if (_activeAnimations > 0) _activeAnimations--;
+    if (_activeAnimations == 0 && animating.value) {
+      animating.value = false;
+    }
+  }
 
   /// Call during build with the ordered list of visible item IDs.
   /// Increments [generation] only when the item set or ordering changes.
@@ -136,6 +156,10 @@ class MoyueListReorderTracker {
   void recordPosition(Object id, Offset contentOffset) {
     _positions[id] = contentOffset;
   }
+
+  void dispose() {
+    animating.dispose();
+  }
 }
 
 enum _ItemMotionMode { idle, flip, enter, exit }
@@ -158,8 +182,10 @@ Duration moyueListExitDuration(BuildContext context, int exitingCount) {
 /// Choreographed 2D FLIP, side-entry, and shrink-sweep exit animator for
 /// `SliverList` and `SliverGrid` rows.
 ///
-/// Uses only compositor transforms (`Transform.translate`, `Transform.scale`)
-/// and `Opacity` inside a fixed widget tree shape so stateful children such as
+/// Runs 100% on GPU compositor layers (`TransformLayer` + `OpacityLayer`) over
+/// a cached [RepaintBoundary] child — zero per-frame widget rebuilds and zero
+/// per-frame child repaints during enter, FLIP, or exit transitions — while
+/// keeping a strictly fixed widget tree shape so stateful descendants such as
 /// `LongPressDraggable` are never unmounted.
 class MoyueAnimatedListItem extends StatefulWidget {
   const MoyueAnimatedListItem({
@@ -190,6 +216,25 @@ class MoyueAnimatedListItem extends StatefulWidget {
   /// Order index among simultaneously exiting items for the 24ms micro-cascade.
   final int exitRank;
 
+  /// Exposes the current compositor translation offset for tests.
+  @visibleForTesting
+  static Offset debugCurrentOffsetOf(BuildContext itemContext) {
+    final render = _findCompositorTransform(itemContext.findRenderObject());
+    return render?.currentTransform.offset ?? Offset.zero;
+  }
+
+  static _RenderMoyueCompositorTransform? _findCompositorTransform(
+    RenderObject? root,
+  ) {
+    if (root == null) return null;
+    if (root is _RenderMoyueCompositorTransform) return root;
+    _RenderMoyueCompositorTransform? found;
+    root.visitChildren((child) {
+      found ??= _findCompositorTransform(child);
+    });
+    return found;
+  }
+
   @override
   State<MoyueAnimatedListItem> createState() => _MoyueAnimatedListItemState();
 }
@@ -197,8 +242,8 @@ class MoyueAnimatedListItem extends StatefulWidget {
 class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     with SingleTickerProviderStateMixin {
   static const int _maxInitialStaggerItems = 8;
-  static const int _initialStaggerStepMs = 34;
-  static const int _initialDurationMs = 300;
+  static const int _initialStaggerStepMs = 24;
+  static const int _initialDurationMs = 260;
   static const int _flipDurationMs = 280;
   static const int _insertClearanceDelayMs = 90;
   static const int _insertCascadeStepMs = 32;
@@ -215,6 +260,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
   static const Curve _exitCurve = Cubic(0.32, 0.0, 0.67, 0.0);
 
   AnimationController? _controller;
+  Animation<double> _opacityAnimation = kAlwaysCompleteAnimation;
   _ItemMotionMode _mode = _ItemMotionMode.idle;
   Offset _startOffset = Offset.zero;
   double _startScale = 1.0;
@@ -229,6 +275,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
   bool _waitForDisplacement = false;
   bool _initializedDependencies = false;
   bool _measurementScheduled = false;
+  bool _countedAsAnimating = false;
 
   AnimationController _ensureController({double initialValue = 1}) {
     final existing = _controller;
@@ -236,20 +283,30 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     final created = AnimationController(vsync: this, value: initialValue)
       ..addStatusListener(_onAnimationStatus);
     _controller = created;
+    _opacityAnimation = _DerivedOpacityAnimation(created, _evaluateOpacity);
     return created;
+  }
+
+  void _setAnimatingFlag(bool active) {
+    if (_countedAsAnimating == active) return;
+    _countedAsAnimating = active;
+    if (active) {
+      widget.tracker._markAnimationStarted();
+    } else {
+      widget.tracker._markAnimationStopped();
+    }
   }
 
   void _onAnimationStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed && mounted) {
+      _setAnimatingFlag(false);
       // Keep exited items hidden until the parent atomically unmounts them.
       if (_mode == _ItemMotionMode.exit) return;
-      setState(() {
-        _mode = _ItemMotionMode.idle;
-        _startOffset = Offset.zero;
-        _startScale = 1.0;
-        _animateOpacity = false;
-        _delayFraction = 0.0;
-      });
+      _mode = _ItemMotionMode.idle;
+      _startOffset = Offset.zero;
+      _startScale = 1.0;
+      _animateOpacity = false;
+      _delayFraction = 0.0;
     }
   }
 
@@ -293,6 +350,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
   void _startExitAnimation() {
     final inkMode = MoyueMotion.isInkModeOf(context);
     if (inkMode) {
+      _setAnimatingFlag(false);
       _mode = _ItemMotionMode.idle;
       _endOffset = Offset.zero;
       _endScale = 1.0;
@@ -303,9 +361,11 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     }
 
     final reduced = moyueReduceMotionOf(context);
+    final hadController = _controller != null;
     final controller = _ensureController(initialValue: 0);
     _mode = _ItemMotionMode.exit;
     _animateOpacity = true;
+    _setAnimatingFlag(true);
 
     if (reduced) {
       _endOffset = Offset.zero;
@@ -313,6 +373,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
       _delayFraction = 0.0;
       _curve = Curves.easeOut;
       controller.duration = MoyueMotion.reducedFade;
+      if (!hadController) setState(() {});
       controller.forward(from: 0);
       return;
     }
@@ -335,12 +396,14 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
       context,
       Duration(milliseconds: totalMs),
     );
+    if (!hadController) setState(() {});
     controller.forward(from: 0);
   }
 
   void _startEnterAnimation() {
     final inkMode = MoyueMotion.isInkModeOf(context);
     if (inkMode) {
+      _setAnimatingFlag(false);
       _mode = _ItemMotionMode.idle;
       _startOffset = Offset.zero;
       _startScale = 1.0;
@@ -352,6 +415,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
 
     final reduced = moyueReduceMotionOf(context);
     final controller = _ensureController(initialValue: 0);
+    _setAnimatingFlag(true);
 
     if (reduced) {
       _startOffset = Offset.zero;
@@ -414,6 +478,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     super.didUpdateWidget(oldWidget);
     final nextGen = widget.tracker.generation;
     if (oldWidget.itemId != widget.itemId) {
+      _setAnimatingFlag(false);
       _seenGeneration = nextGen;
       _mode = _ItemMotionMode.idle;
       _startOffset = Offset.zero;
@@ -435,6 +500,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
       return;
     }
     if (oldWidget.exiting && !widget.exiting) {
+      _setAnimatingFlag(false);
       _mode = _ItemMotionMode.idle;
       _startOffset = Offset.zero;
       _startScale = 1.0;
@@ -463,6 +529,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
       final inkMode = MoyueMotion.isInkModeOf(context);
       if (inkMode) {
         if (_controller != null) {
+          _setAnimatingFlag(false);
           _mode = _ItemMotionMode.idle;
           _startOffset = Offset.zero;
           _startScale = 1.0;
@@ -486,10 +553,12 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
         final dist = delta.distance;
         if (dist > 1.5 && dist < 1200) {
           final reduced = moyueReduceMotionOf(context);
+          final hadController = _controller != null;
           final controller = _ensureController();
           _mode = _ItemMotionMode.flip;
           _delayFraction = 0.0;
           _startScale = 1.0;
+          _setAnimatingFlag(true);
           if (reduced) {
             _startOffset = Offset.zero;
             _animateOpacity = true;
@@ -509,7 +578,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
               const Duration(milliseconds: _flipDurationMs),
             );
           }
-          setState(() {});
+          if (!hadController) setState(() {});
           controller.forward(from: 0);
         }
       }
@@ -543,6 +612,43 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     return _curve.transform(local);
   }
 
+  double _evaluateOpacity(double parentValue) {
+    final controller = _controller;
+    if (controller == null) return 1.0;
+    if (_mode == _ItemMotionMode.exit) {
+      return (1.0 - _curvedProgress(parentValue)).clamp(0.0, 1.0);
+    }
+    final active =
+        _mode != _ItemMotionMode.idle ||
+        controller.isAnimating ||
+        parentValue < 1.0;
+    if (!active || !_animateOpacity) return 1.0;
+    return _curvedProgress(parentValue).clamp(0.0, 1.0);
+  }
+
+  ({Offset offset, double scale}) _evaluateTransform() {
+    final controller = _controller;
+    if (controller == null) {
+      return const (offset: Offset.zero, scale: 1.0);
+    }
+    if (_mode == _ItemMotionMode.exit) {
+      final t = _curvedProgress(controller.value);
+      return (offset: _endOffset * t, scale: 1.0 + (_endScale - 1.0) * t);
+    }
+    final active =
+        _mode != _ItemMotionMode.idle ||
+        controller.isAnimating ||
+        controller.value < 1.0;
+    if (!active) {
+      return const (offset: Offset.zero, scale: 1.0);
+    }
+    final t = _curvedProgress(controller.value);
+    return (
+      offset: _startOffset * (1.0 - t),
+      scale: _startScale + (1.0 - _startScale) * t,
+    );
+  }
+
   Offset _currentTranslateOffset() {
     final controller = _controller;
     if (controller == null || !controller.isAnimating) return Offset.zero;
@@ -552,56 +658,160 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
 
   @override
   void dispose() {
+    _setAnimatingFlag(false);
     _controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final controller = _controller;
-    // Outer SizedBox anchors context.findRenderObject() outside internal
-    // transforms so 2D FLIP always measures true layout coordinates, while the
-    // fixed inner tree never unmounts stateful children like LongPressDraggable.
+    // Outer SizedBox anchors context.findRenderObject() outside compositor
+    // transforms so 2D FLIP always measures true layout coordinates.
+    // Inner _MoyueCompositorTransform + FadeTransition + RepaintBoundary run
+    // 100% on GPU compositor layers with zero per-frame widget rebuilds and
+    // zero per-frame child repaints.
     return SizedBox(
-      child: AnimatedBuilder(
-        animation: controller ?? kAlwaysCompleteAnimation,
-        child: widget.child,
-        builder: (context, child) {
-          final isExit = _mode == _ItemMotionMode.exit && controller != null;
-          final active =
-              controller != null &&
-              (_mode != _ItemMotionMode.idle ||
-                  controller.isAnimating ||
-                  controller.value < 1);
-          final Offset offset;
-          final double scale;
-          final double opacity;
-          if (isExit) {
-            final t = _curvedProgress(controller.value);
-            offset = _endOffset * t;
-            scale = 1.0 + (_endScale - 1.0) * t;
-            opacity = (1.0 - t).clamp(0.0, 1.0);
-          } else {
-            final t = active ? _curvedProgress(controller.value) : 1.0;
-            offset = active ? _startOffset * (1.0 - t) : Offset.zero;
-            scale = active ? _startScale + (1.0 - _startScale) * t : 1.0;
-            opacity = active && _animateOpacity ? t.clamp(0.0, 1.0) : 1.0;
-          }
-          return Transform.translate(
-            offset: offset,
-            child: Transform.scale(
-              scale: scale,
-              alignment: Alignment.center,
-              child: Opacity(
-                key: widget.opacityKey,
-                opacity: opacity,
-                alwaysIncludeSemantics: true,
-                child: child,
-              ),
-            ),
-          );
-        },
+      child: _MoyueCompositorTransform(
+        listenable: _controller ?? kAlwaysCompleteAnimation,
+        resolve: _evaluateTransform,
+        child: FadeTransition(
+          key: widget.opacityKey,
+          opacity: _opacityAnimation,
+          alwaysIncludeSemantics: true,
+          child: RepaintBoundary(child: widget.child),
+        ),
       ),
+    );
+  }
+}
+
+class _DerivedOpacityAnimation extends Animation<double>
+    with AnimationWithParentMixin<double> {
+  _DerivedOpacityAnimation(this.parent, this._evaluate);
+
+  @override
+  final Animation<double> parent;
+  final double Function(double value) _evaluate;
+
+  @override
+  double get value => _evaluate(parent.value);
+}
+
+class _MoyueCompositorTransform extends SingleChildRenderObjectWidget {
+  const _MoyueCompositorTransform({
+    required this.listenable,
+    required this.resolve,
+    required super.child,
+  });
+
+  final Listenable listenable;
+  final ({Offset offset, double scale}) Function() resolve;
+
+  @override
+  _RenderMoyueCompositorTransform createRenderObject(BuildContext context) =>
+      _RenderMoyueCompositorTransform(listenable, resolve);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMoyueCompositorTransform renderObject,
+  ) {
+    renderObject
+      ..listenable = listenable
+      ..resolve = resolve;
+  }
+}
+
+class _RenderMoyueCompositorTransform extends RenderProxyBox {
+  _RenderMoyueCompositorTransform(this._listenable, this._resolve);
+
+  final LayerHandle<TransformLayer> _transformLayer =
+      LayerHandle<TransformLayer>();
+
+  Listenable _listenable;
+  set listenable(Listenable value) {
+    if (identical(_listenable, value)) return;
+    if (attached) {
+      _listenable.removeListener(markNeedsPaint);
+      value.addListener(markNeedsPaint);
+    }
+    _listenable = value;
+    markNeedsPaint();
+  }
+
+  ({Offset offset, double scale}) Function() _resolve;
+  set resolve(({Offset offset, double scale}) Function() value) {
+    _resolve = value;
+    markNeedsPaint();
+  }
+
+  ({Offset offset, double scale}) get currentTransform => _resolve();
+
+  @override
+  bool get alwaysNeedsCompositing => child != null;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _listenable.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _listenable.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _transformLayer.layer = null;
+    super.dispose();
+  }
+
+  Matrix4? _buildMatrix(({Offset offset, double scale}) state) {
+    final dx = state.offset.dx;
+    final dy = state.offset.dy;
+    final scale = state.scale;
+    if (dx == 0.0 && dy == 0.0 && scale == 1.0) return null;
+    final matrix = Matrix4.identity();
+    if (dx != 0.0 || dy != 0.0) {
+      matrix.translateByDouble(dx, dy, 0.0, 1.0);
+    }
+    if (scale != 1.0) {
+      final cx = size.width * 0.5;
+      final cy = size.height * 0.5;
+      matrix
+        ..translateByDouble(cx, cy, 0.0, 1.0)
+        ..scaleByDouble(scale, scale, 1.0, 1.0)
+        ..translateByDouble(-cx, -cy, 0.0, 1.0);
+    }
+    return matrix;
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final matrix = _buildMatrix(_resolve());
+    if (matrix != null) {
+      transform.multiply(matrix);
+    }
+    super.applyPaintTransform(child, transform);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    final matrix = _buildMatrix(_resolve());
+    if (matrix == null) {
+      _transformLayer.layer = null;
+      context.paintChild(child!, offset);
+      return;
+    }
+    _transformLayer.layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      matrix,
+      (context, offset) => context.paintChild(child!, offset),
+      oldLayer: _transformLayer.layer,
     );
   }
 }

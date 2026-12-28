@@ -38,7 +38,7 @@ void main() {
 
     double rowOpacity(int index) {
       final row = find.byKey(ValueKey('lib-doc-row-startup-ready-$index'));
-      return tester.widget<Opacity>(_entranceOpacity(row)).opacity;
+      return tester.widget<FadeTransition>(_entranceOpacity(row)).opacity.value;
     }
 
     expect(rowOpacity(0), 0);
@@ -72,7 +72,7 @@ void main() {
     await tester.pumpWidget(library(loading: false));
     final row = find.byKey(const ValueKey('lib-doc-row-slow-start'));
     double currentOpacity() =>
-        tester.widget<Opacity>(_entranceOpacity(row)).opacity;
+        tester.widget<FadeTransition>(_entranceOpacity(row)).opacity.value;
     expect(currentOpacity(), 0);
     await tester.pump(const Duration(milliseconds: 80));
     expect(currentOpacity(), allOf(greaterThan(0), lessThan(1)));

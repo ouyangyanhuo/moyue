@@ -514,45 +514,47 @@ void main() {
     await tester.pump(const Duration(milliseconds: 40));
 
     final doc1Row = find.byKey(const ValueKey('lib-doc-row-doc-1'));
-    final doc1Transform = tester.widget<Transform>(
-      find.descendant(of: doc1Row, matching: find.byType(Transform)).first,
-    );
     // Phase 1：首条旧文件平滑从上方原位向下滑落（dy < 0）。
-    expect(doc1Transform.transform.getTranslation().y, lessThan(-1.0));
+    expect(
+      MoyueAnimatedListItem.debugCurrentOffsetOf(tester.element(doc1Row)).dy,
+      lessThan(-1.0),
+    );
 
     // Phase 1 期间（40ms < 90ms 让位延迟）：新文件夹等待空位拉开，保持透明。
     final folderRow = find.byKey(const ValueKey('lib-folder-row-folder-1'));
     final folderOpacityEarly = tester
-        .widget<Opacity>(
+        .widget<FadeTransition>(
           find.descendant(
             of: folderRow,
             matching: find.byKey(const ValueKey('library-entrance-opacity')),
           ),
         )
-        .opacity;
+        .opacity
+        .value;
     expect(folderOpacityEarly, 0.0);
 
     // Phase 2（160ms）：新文件夹从右侧水平滑入（dx > 0）且逐渐显影。
     await tester.pump(const Duration(milliseconds: 120));
-    final folderTransformMid = tester.widget<Transform>(
-      find.descendant(of: folderRow, matching: find.byType(Transform)).first,
+    final folderOffsetMid = MoyueAnimatedListItem.debugCurrentOffsetOf(
+      tester.element(folderRow),
     );
     final folderOpacityMid = tester
-        .widget<Opacity>(
+        .widget<FadeTransition>(
           find.descendant(
             of: folderRow,
             matching: find.byKey(const ValueKey('library-entrance-opacity')),
           ),
         )
-        .opacity;
-    expect(folderTransformMid.transform.getTranslation().x, greaterThan(0.5));
+        .opacity
+        .value;
+    expect(folderOffsetMid.dx, greaterThan(0.5));
     expect(folderOpacityMid, allOf(greaterThan(0.0), lessThan(1.0)));
 
     await tester.pumpAndSettle();
-    final folderTransformSettled = tester.widget<Transform>(
-      find.descendant(of: folderRow, matching: find.byType(Transform)).first,
+    expect(
+      MoyueAnimatedListItem.debugCurrentOffsetOf(tester.element(folderRow)).dx,
+      0.0,
     );
-    expect(folderTransformSettled.transform.getTranslation().x, 0.0);
     expect(tester.takeException(), isNull);
   });
 
@@ -600,8 +602,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     final firstOpacity = tester
-        .widget<Opacity>(find.byKey(const ValueKey('op-a')))
-        .opacity;
+        .widget<FadeTransition>(find.byKey(const ValueKey('op-a')))
+        .opacity
+        .value;
     expect(firstOpacity, allOf(greaterThan(0.0), lessThan(1.0)));
     await tester.pumpAndSettle();
 
@@ -610,10 +613,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 40));
     final aRow = find.byKey(const ValueKey('grid-a'));
-    final aTransform = tester.widget<Transform>(
-      find.descendant(of: aRow, matching: find.byType(Transform)).first,
+    expect(
+      MoyueAnimatedListItem.debugCurrentOffsetOf(tester.element(aRow)).dx,
+      lessThan(-1.0),
     );
-    expect(aTransform.transform.getTranslation().x, lessThan(-1.0));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -664,30 +667,35 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
     final opA = tester
-        .widget<Opacity>(find.byKey(const ValueKey('exit-op-a')))
-        .opacity;
+        .widget<FadeTransition>(find.byKey(const ValueKey('exit-op-a')))
+        .opacity
+        .value;
     final opB = tester
-        .widget<Opacity>(find.byKey(const ValueKey('exit-op-b')))
-        .opacity;
+        .widget<FadeTransition>(find.byKey(const ValueKey('exit-op-b')))
+        .opacity
+        .value;
     expect(opA, lessThan(opB));
-    final txA = tester.widget<Transform>(
-      find
-          .descendant(
-            of: find.byKey(const ValueKey('exit-a')),
-            matching: find.byType(Transform),
-          )
-          .first,
+    expect(
+      MoyueAnimatedListItem.debugCurrentOffsetOf(
+        tester.element(find.byKey(const ValueKey('exit-a'))),
+      ).dx,
+      lessThan(-1.0),
     );
-    expect(txA.transform.getTranslation().x, lessThan(-1.0));
 
     // 退场结束后保持 opacity == 0，不闪回可见态。
     await tester.pumpAndSettle();
     expect(
-      tester.widget<Opacity>(find.byKey(const ValueKey('exit-op-a'))).opacity,
+      tester
+          .widget<FadeTransition>(find.byKey(const ValueKey('exit-op-a')))
+          .opacity
+          .value,
       0.0,
     );
     expect(
-      tester.widget<Opacity>(find.byKey(const ValueKey('exit-op-b'))).opacity,
+      tester
+          .widget<FadeTransition>(find.byKey(const ValueKey('exit-op-b')))
+          .opacity
+          .value,
       0.0,
     );
     expect(tester.takeException(), isNull);
@@ -746,13 +754,14 @@ void main() {
     expect(find.byKey(const ValueKey('library-empty-opacity')), findsNothing);
     final row1 = find.byKey(const ValueKey('lib-doc-row-del-all-1'));
     final exitingOpacity = tester
-        .widget<Opacity>(
+        .widget<FadeTransition>(
           find.descendant(
             of: row1,
             matching: find.byKey(const ValueKey('library-entrance-opacity')),
           ),
         )
-        .opacity;
+        .opacity
+        .value;
     expect(exitingOpacity, lessThan(1.0));
 
     // 等待退场完成进入 Phase 2：空态柔和淡入（不是 1.0 硬闪）。
