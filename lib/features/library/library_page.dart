@@ -582,7 +582,6 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     required bool isFolder,
     required bool dimmed,
     required String compactTitle,
-    required IconData compactIcon,
     required VoidCallback onOpen,
     required Widget Function(
       bool feedback,
@@ -644,7 +643,6 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
               fullWidth: fullWidth,
               anchorOffset: Offset(_dragStartOffsetX, _dragStartOffsetY),
               compactTitle: compactTitle,
-              compactIcon: compactIcon,
               buildFullCard: (dangerBar) =>
                   buildRow(true, false, false, dangerBar, () {}),
             );
@@ -673,7 +671,6 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     isFolder: true,
     dimmed: dimmed,
     compactTitle: name,
-    compactIcon: Icons.folder_rounded,
     onOpen: onOpen,
     buildRow: (feedback, slotPlaceholder, charging, dangerBar, onTap) =>
         _LibraryFolderRow(
@@ -716,9 +713,6 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
       isFolder: false,
       dimmed: dimmed,
       compactTitle: document.title,
-      compactIcon: document.kind == DocumentKind.epub
-          ? Icons.menu_book_rounded
-          : Icons.description_outlined,
       onOpen: () => Navigator.of(context).push(
         _libraryReaderRoute(context, document, titleHeroTag: docHeroTag),
       ),
@@ -4781,11 +4775,13 @@ class _DragFeedbackStack extends StatelessWidget {
     required this.count,
     required this.child,
     this.danger = false,
+    this.showBottomBar = true,
     this.borderRadius,
   });
 
   final int count;
   final bool danger;
+  final bool showBottomBar;
   final BorderRadius? borderRadius;
   final Widget child;
 
@@ -4825,19 +4821,21 @@ class _DragFeedbackStack extends StatelessWidget {
                     width: 0.8,
                   ),
                 ),
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 2),
-                    child: Container(
-                      height: 2,
-                      decoration: BoxDecoration(
-                        color: barColor.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
+                child: showBottomBar
+                    ? Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 2),
+                          child: Container(
+                            height: 2,
+                            decoration: BoxDecoration(
+                              color: barColor.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      )
+                    : null,
               ),
             ),
           ),
@@ -4941,7 +4939,6 @@ class _DragFeedbackAvatar extends StatelessWidget {
     required this.fullWidth,
     required this.anchorOffset,
     required this.compactTitle,
-    required this.compactIcon,
     required this.buildFullCard,
   });
 
@@ -4950,7 +4947,6 @@ class _DragFeedbackAvatar extends StatelessWidget {
   final double fullWidth;
   final Offset anchorOffset;
   final String compactTitle;
-  final IconData compactIcon;
   final Widget Function(bool dangerBar) buildFullCard;
 
   static const double _compactWidth = 204.0;
@@ -4984,7 +4980,6 @@ class _DragFeedbackAvatar extends StatelessWidget {
         final cardBody = compact
             ? _CompactDragSlip(
                 title: compactTitle,
-                icon: compactIcon,
                 count: count,
                 danger: state.armedDelete,
               )
@@ -4998,6 +4993,7 @@ class _DragFeedbackAvatar extends StatelessWidget {
           child: _DragFeedbackStack(
             count: count,
             danger: state.armedDelete,
+            showBottomBar: !compact,
             borderRadius: compact ? BorderRadius.circular(24) : null,
             child: cardBody,
           ),
@@ -5037,13 +5033,11 @@ class _DragFeedbackAvatar extends StatelessWidget {
 class _CompactDragSlip extends StatelessWidget {
   const _CompactDragSlip({
     required this.title,
-    required this.icon,
     required this.count,
     required this.danger,
   });
 
   final String title;
-  final IconData icon;
   final int count;
   final bool danger;
 
@@ -5053,7 +5047,6 @@ class _CompactDragSlip extends StatelessWidget {
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
     final zh = context.l10n.localeName.startsWith('zh');
-    final accent = danger ? colors.error : colors.primary;
 
     return Material(
       key: const ValueKey('drag-compact-slip'),
@@ -5074,65 +5067,36 @@ class _CompactDragSlip extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: _DragFeedbackAvatar._compactWidth,
-        child: Stack(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(11, 9, 14, 11),
-              child: Row(
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(icon, size: 16, color: accent),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (count > 1)
-                          Text(
-                            zh ? '共 $count 项已打包' : '$count items bundled',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 11,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 2,
-              child: Container(
-                height: 2.5,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(2),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
-          ],
+              if (count > 1)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(
+                    zh ? '共 $count 项已打包' : '$count items bundled',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
