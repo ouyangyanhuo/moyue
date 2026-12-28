@@ -38,6 +38,7 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
+import 'package:moyue_application/widgets/moyue_glass_surface.dart';
 import 'package:moyue_application/widgets/moyue_prism_popup_menu.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
@@ -2470,100 +2471,56 @@ class _ListIndentFloatingPill extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    Widget pill;
-    if (inkMode) {
-      pill = Material(
-        key: const ValueKey('ink-editor-list-indent-pill'),
-        color: colors.surface,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(4),
-          side: BorderSide(color: colors.onSurface, width: 1),
+    final pillRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ListIndentPillButton(
+          icon: Icons.format_indent_decrease_rounded,
+          label: outdentLabel,
+          semanticLabel: l10n.editorOutdent,
+          color: colors.onSurface,
+          enabled: canOutdent,
+          inkMode: inkMode,
+          onTap: onOutdent,
         ),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          height: 40,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _ListIndentPillButton(
-                icon: Icons.format_indent_decrease_rounded,
-                label: outdentLabel,
-                semanticLabel: l10n.editorOutdent,
-                color: colors.onSurface,
-                enabled: canOutdent,
-                inkMode: true,
-                onTap: onOutdent,
-              ),
-              Container(
-                width: 0.8,
-                height: 16,
-                color: colors.onSurface.withValues(alpha: 0.28),
-              ),
-              _ListIndentPillButton(
-                icon: Icons.format_indent_increase_rounded,
-                label: indentLabel,
-                semanticLabel: l10n.editorIndent,
-                color: colors.onSurface,
-                enabled: true,
-                inkMode: true,
-                onTap: onIndent,
-              ),
-            ],
-          ),
+        Container(
+          width: inkMode ? 0.8 : 0.7,
+          height: 16,
+          margin: inkMode
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 2),
+          color: colors.onSurface.withValues(alpha: inkMode ? 0.28 : 0.14),
         ),
-      );
-    } else {
-      final ancestorHold = MoyueGlassMotionHold.of(context);
-      pill = SizedBox(
-        key: const ValueKey('editor-glass-list-indent-pill'),
-        height: 40,
-        child: prism.LiquidGlass(
-          style: moyuePrismRegularStyle(context),
-          borderRadius: BorderRadius.circular(20),
-          hold: MoyueGlassMotionHold.resolveRect(
-            size: const Size(156, 40),
-            ancestorMargin: ancestorHold,
-          ),
-          steadyFrost: true,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: Padding(
+        _ListIndentPillButton(
+          icon: Icons.format_indent_increase_rounded,
+          label: indentLabel,
+          semanticLabel: l10n.editorIndent,
+          color: colors.onSurface,
+          enabled: true,
+          inkMode: inkMode,
+          onTap: onIndent,
+        ),
+      ],
+    );
+
+    final pill = MoyueGlassSurface(
+      key: ValueKey(
+        inkMode
+            ? 'ink-editor-list-indent-pill'
+            : 'editor-glass-list-indent-pill',
+      ),
+      height: 40,
+      inkMode: inkMode,
+      inkBorderRadius: 4,
+      inkBorderWidth: 1,
+      fallbackWidth: 156,
+      child: inkMode
+          ? pillRow
+          : Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _ListIndentPillButton(
-                    icon: Icons.format_indent_decrease_rounded,
-                    label: outdentLabel,
-                    semanticLabel: l10n.editorOutdent,
-                    color: colors.onSurface,
-                    enabled: canOutdent,
-                    inkMode: false,
-                    onTap: onOutdent,
-                  ),
-                  Container(
-                    width: 0.7,
-                    height: 16,
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    color: colors.onSurface.withValues(alpha: 0.14),
-                  ),
-                  _ListIndentPillButton(
-                    icon: Icons.format_indent_increase_rounded,
-                    label: indentLabel,
-                    semanticLabel: l10n.editorIndent,
-                    color: colors.onSurface,
-                    enabled: true,
-                    inkMode: false,
-                    onTap: onIndent,
-                  ),
-                ],
-              ),
+              child: pillRow,
             ),
-          ),
-        ),
-      );
-    }
+    );
 
     final content = visible
         ? Padding(
@@ -2960,7 +2917,6 @@ class _FormatBarState extends State<_FormatBar> {
       );
     }
 
-    final ancestorHold = MoyueGlassMotionHold.of(context);
     final glassItems = <Widget>[
       for (var g = 0; g < groups.length; g++) ...[
         if (g > 0)
@@ -2998,41 +2954,27 @@ class _FormatBarState extends State<_FormatBar> {
 
     // 将液态玻璃容器放在 SingleChildScrollView 外部固定渲染，
     // 仅让内部图标行横向滚动，避免滚动视口裁剪破坏背景折射与模糊。
-    final barStyle = moyuePrismRegularStyle(context);
-    return SizedBox(
+    return MoyueGlassSurface(
       key: const ValueKey('editor-glass-format-bar'),
       height: 46,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final barWidth = constraints.hasBoundedWidth
-              ? constraints.maxWidth
-              : 560.0;
-          return prism.LiquidGlass(
-            style: barStyle,
-            borderRadius: BorderRadius.circular(23),
-            hold: MoyueGlassMotionHold.resolveRect(
-              size: Size(barWidth, 46),
-              ancestorMargin: ancestorHold,
-            ),
-            steadyFrost: true,
-            child: RepaintBoundary(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(23),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: NotificationListener<ScrollMetricsNotification>(
-                        onNotification: (_) {
-                          _syncFadeEdges();
-                          return false;
-                        },
-                        child: NotificationListener<UserScrollNotification>(
-                          onNotification: (_) {
-                            _userScrolled = true;
-                            return false;
-                          },
-                          child: _wrapEdgeFade(
-                            SingleChildScrollView(
+      inkMode: false,
+      fallbackWidth: 560,
+      repaintBoundary: true,
+      child: Row(
+        children: [
+          Expanded(
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                _syncFadeEdges();
+                return false;
+              },
+              child: NotificationListener<UserScrollNotification>(
+                onNotification: (_) {
+                  _userScrolled = true;
+                  return false;
+                },
+                child: _wrapEdgeFade(
+                  SingleChildScrollView(
                               key: const ValueKey('editor-format-bar-scroll'),
                               controller: _scrollController,
                               scrollDirection: Axis.horizontal,
@@ -3065,12 +3007,7 @@ class _FormatBarState extends State<_FormatBar> {
                     ],
                   ],
                 ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
+              );
   }
 
   Widget _inkButton(

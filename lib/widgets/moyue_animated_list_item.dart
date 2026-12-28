@@ -223,12 +223,12 @@ class MoyueAnimatedListItem extends StatefulWidget {
     return render?.currentTransform.offset ?? Offset.zero;
   }
 
-  static _RenderMoyueCompositorTransform? _findCompositorTransform(
+  static RenderMoyueCompositorTransform? _findCompositorTransform(
     RenderObject? root,
   ) {
     if (root == null) return null;
-    if (root is _RenderMoyueCompositorTransform) return root;
-    _RenderMoyueCompositorTransform? found;
+    if (root is RenderMoyueCompositorTransform) return root;
+    RenderMoyueCompositorTransform? found;
     root.visitChildren((child) {
       found ??= _findCompositorTransform(child);
     });
@@ -671,7 +671,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     // 100% on GPU compositor layers with zero per-frame widget rebuilds and
     // zero per-frame child repaints.
     return SizedBox(
-      child: _MoyueCompositorTransform(
+      child: MoyueCompositorTransform(
         listenable: _controller ?? kAlwaysCompleteAnimation,
         resolve: _evaluateTransform,
         child: FadeTransition(
@@ -697,33 +697,44 @@ class _DerivedOpacityAnimation extends Animation<double>
   double get value => _evaluate(parent.value);
 }
 
-class _MoyueCompositorTransform extends SingleChildRenderObjectWidget {
-  const _MoyueCompositorTransform({
+/// Pure GPU compositor transform (`LayerHandle<TransformLayer>`) driven by a
+/// [Listenable], performing translate + centered scale with zero per-frame
+/// widget rebuilds.
+class MoyueCompositorTransform extends SingleChildRenderObjectWidget {
+  const MoyueCompositorTransform({
     required this.listenable,
     required this.resolve,
+    this.alwaysComposite = true,
     required super.child,
+    super.key,
   });
 
   final Listenable listenable;
   final ({Offset offset, double scale}) Function() resolve;
+  final bool alwaysComposite;
 
   @override
-  _RenderMoyueCompositorTransform createRenderObject(BuildContext context) =>
-      _RenderMoyueCompositorTransform(listenable, resolve);
+  RenderMoyueCompositorTransform createRenderObject(BuildContext context) =>
+      RenderMoyueCompositorTransform(listenable, resolve, alwaysComposite);
 
   @override
   void updateRenderObject(
     BuildContext context,
-    _RenderMoyueCompositorTransform renderObject,
+    RenderMoyueCompositorTransform renderObject,
   ) {
     renderObject
       ..listenable = listenable
-      ..resolve = resolve;
+      ..resolve = resolve
+      ..alwaysComposite = alwaysComposite;
   }
 }
 
-class _RenderMoyueCompositorTransform extends RenderProxyBox {
-  _RenderMoyueCompositorTransform(this._listenable, this._resolve);
+class RenderMoyueCompositorTransform extends RenderProxyBox {
+  RenderMoyueCompositorTransform(
+    this._listenable,
+    this._resolve, [
+    this._alwaysComposite = true,
+  ]);
 
   final LayerHandle<TransformLayer> _transformLayer =
       LayerHandle<TransformLayer>();
@@ -745,10 +756,17 @@ class _RenderMoyueCompositorTransform extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  bool _alwaysComposite;
+  set alwaysComposite(bool value) {
+    if (_alwaysComposite == value) return;
+    _alwaysComposite = value;
+    markNeedsCompositingBitsUpdate();
+  }
+
   ({Offset offset, double scale}) get currentTransform => _resolve();
 
   @override
-  bool get alwaysNeedsCompositing => child != null;
+  bool get alwaysNeedsCompositing => _alwaysComposite && child != null;
 
   @override
   void attach(PipelineOwner owner) {
@@ -786,6 +804,18 @@ class _RenderMoyueCompositorTransform extends RenderProxyBox {
         ..translateByDouble(-cx, -cy, 0.0, 1.0);
     }
     return matrix;
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final matrix = _buildMatrix(_resolve());
+    if (matrix == null) return super.hitTest(result, position: position);
+    return result.addWithPaintTransform(
+      transform: matrix,
+      position: position,
+      hitTest: (BoxHitTestResult result, Offset position) =>
+          super.hitTest(result, position: position),
+    );
   }
 
   @override

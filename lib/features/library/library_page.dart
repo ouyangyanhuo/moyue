@@ -4,13 +4,10 @@ import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, ValueListenable;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/display/moyue_glass_style.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/files/document_import_policy.dart';
@@ -22,6 +19,7 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_glass_surface.dart';
 import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
 import 'package:moyue_application/features/reader/epub/epub_reader_page.dart';
 import 'package:moyue_application/features/editor/document_editor_page.dart';
@@ -1189,137 +1187,12 @@ class _ReorderRowMotionState extends State<_ReorderRowMotion>
       showLeading: widget.showLeadingLine,
       showTrailing: widget.showTrailingLine,
       horizontal: widget.horizontal,
-      child: _ReorderCompositorTransform(
+      child: MoyueCompositorTransform(
         listenable: _controller ?? kAlwaysCompleteAnimation,
         resolve: _resolveTransform,
+        alwaysComposite: false,
         child: widget.child,
       ),
-    );
-  }
-}
-
-class _ReorderCompositorTransform extends SingleChildRenderObjectWidget {
-  const _ReorderCompositorTransform({
-    required this.listenable,
-    required this.resolve,
-    required super.child,
-  });
-
-  final Listenable listenable;
-  final ({Offset offset, double scale}) Function() resolve;
-
-  @override
-  _RenderReorderCompositorTransform createRenderObject(BuildContext context) =>
-      _RenderReorderCompositorTransform(listenable, resolve);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderReorderCompositorTransform renderObject,
-  ) {
-    renderObject
-      ..listenable = listenable
-      ..resolve = resolve;
-  }
-}
-
-class _RenderReorderCompositorTransform extends RenderProxyBox {
-  _RenderReorderCompositorTransform(this._listenable, this._resolve);
-
-  final LayerHandle<TransformLayer> _transformLayer =
-      LayerHandle<TransformLayer>();
-
-  Listenable _listenable;
-  set listenable(Listenable value) {
-    if (identical(_listenable, value)) return;
-    if (attached) {
-      _listenable.removeListener(markNeedsPaint);
-      value.addListener(markNeedsPaint);
-    }
-    _listenable = value;
-    markNeedsPaint();
-  }
-
-  ({Offset offset, double scale}) Function() _resolve;
-  set resolve(({Offset offset, double scale}) Function() value) {
-    _resolve = value;
-    markNeedsPaint();
-  }
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _listenable.addListener(markNeedsPaint);
-  }
-
-  @override
-  void detach() {
-    _listenable.removeListener(markNeedsPaint);
-    super.detach();
-  }
-
-  @override
-  void dispose() {
-    _transformLayer.layer = null;
-    super.dispose();
-  }
-
-  Matrix4? _buildMatrix(({Offset offset, double scale}) state) {
-    final dx = state.offset.dx;
-    final dy = state.offset.dy;
-    final scale = state.scale;
-    if (dx == 0.0 && dy == 0.0 && scale == 1.0) return null;
-    final matrix = Matrix4.identity();
-    if (dx != 0.0 || dy != 0.0) {
-      matrix.translateByDouble(dx, dy, 0.0, 1.0);
-    }
-    if (scale != 1.0) {
-      final cx = size.width * 0.5;
-      final cy = size.height * 0.5;
-      matrix
-        ..translateByDouble(cx, cy, 0.0, 1.0)
-        ..scaleByDouble(scale, scale, 1.0, 1.0)
-        ..translateByDouble(-cx, -cy, 0.0, 1.0);
-    }
-    return matrix;
-  }
-
-  @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    final matrix = _buildMatrix(_resolve());
-    if (matrix == null) return super.hitTest(result, position: position);
-    return result.addWithPaintTransform(
-      transform: matrix,
-      position: position,
-      hitTest: (BoxHitTestResult result, Offset position) =>
-          super.hitTest(result, position: position),
-    );
-  }
-
-  @override
-  void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    final matrix = _buildMatrix(_resolve());
-    if (matrix != null) {
-      transform.multiply(matrix);
-    }
-    super.applyPaintTransform(child, transform);
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (child == null) return;
-    final matrix = _buildMatrix(_resolve());
-    if (matrix == null) {
-      _transformLayer.layer = null;
-      context.paintChild(child!, offset);
-      return;
-    }
-    _transformLayer.layer = context.pushTransform(
-      needsCompositing,
-      offset,
-      matrix,
-      (context, offset) => context.paintChild(child!, offset),
-      oldLayer: _transformLayer.layer,
     );
   }
 }
@@ -5174,31 +5047,12 @@ class _HeaderGlassTextPill extends StatelessWidget {
       ),
     );
 
-    if (inkMode) {
-      return Material(
-        color: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: colors.onSurface, width: 1.1),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(height: 40, child: content),
-      );
-    }
-
-    return SizedBox(
+    return MoyueGlassSurface(
       height: 42,
-      child: prism.LiquidGlass(
-        style: moyuePrismRegularStyle(context),
-        borderRadius: radius,
-        steadyFrost: true,
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: radius,
-          clipBehavior: Clip.antiAlias,
-          child: content,
-        ),
-      ),
+      inkHeight: 40,
+      inkMode: inkMode,
+      wrapGlassMaterial: true,
+      child: content,
     );
   }
 }
@@ -5237,8 +5091,6 @@ class _SelectionGlassBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final height = inkMode ? 54.0 : 58.0;
-    final radius = BorderRadius.circular(inkMode ? 6 : height * 0.5);
 
     final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -5299,37 +5151,14 @@ class _SelectionGlassBar extends StatelessWidget {
       ),
     );
 
-    if (inkMode) {
-      return Material(
-        color: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: colors.onSurface, width: 1.2),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(height: height, child: row),
-      );
-    }
-
-    final ancestorHold = MoyueGlassMotionHold.of(context);
-    return SizedBox(
-      height: height,
-      child: LayoutBuilder(
-        builder: (context, constraints) => prism.LiquidGlass(
-          style: moyuePrismRegularStyle(context),
-          borderRadius: radius,
-          hold: MoyueGlassMotionHold.resolveRect(
-            size: Size(
-              constraints.hasBoundedWidth ? constraints.maxWidth : 280,
-              height,
-            ),
-            localMargin: const EdgeInsets.symmetric(vertical: 16),
-            ancestorMargin: ancestorHold,
-          ),
-          steadyFrost: true,
-          child: ClipRRect(borderRadius: radius, child: row),
-        ),
-      ),
+    return MoyueGlassSurface(
+      height: 58,
+      inkHeight: 54,
+      inkMode: inkMode,
+      inkBorderWidth: 1.2,
+      holdMargin: const EdgeInsets.symmetric(vertical: 16),
+      fallbackWidth: 280,
+      child: row,
     );
   }
 }
@@ -5426,31 +5255,15 @@ class _MagneticDropZone extends StatelessWidget {
       ),
     );
 
-    final Widget capsule;
-    if (inkMode) {
-      capsule = inner;
-    } else {
-      final ancestorHold = MoyueGlassMotionHold.of(context);
-      capsule = SizedBox(
-        height: height,
-        child: LayoutBuilder(
-          builder: (context, constraints) => prism.LiquidGlass(
-            style: moyuePrismRegularStyle(context),
-            borderRadius: radius,
-            hold: MoyueGlassMotionHold.resolveRect(
-              size: Size(
-                constraints.hasBoundedWidth ? constraints.maxWidth : 180,
-                height,
-              ),
-              localMargin: const EdgeInsets.symmetric(vertical: 16),
-              ancestorMargin: ancestorHold,
-            ),
-            steadyFrost: true,
-            child: ClipRRect(borderRadius: radius, child: inner),
-          ),
-        ),
-      );
-    }
+    final capsule = inkMode
+        ? inner
+        : MoyueGlassSurface(
+            height: height,
+            inkMode: false,
+            holdMargin: const EdgeInsets.symmetric(vertical: 16),
+            fallbackWidth: 180,
+            child: inner,
+          );
 
     final targetScale = inkMode || reduced
         ? 1.0
@@ -5502,39 +5315,15 @@ class _DragGlassPill extends StatelessWidget {
       children: rowChildren,
     );
 
-    if (inkMode) {
-      return Container(
-        height: height,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: colors.onSurface, width: 1.0),
-        ),
-        child: content,
-      );
-    }
-
-    final radius = BorderRadius.circular(height * 0.5);
-    final ancestorHold = MoyueGlassMotionHold.of(context);
-    return SizedBox(
+    return MoyueGlassSurface(
       height: height,
-      child: LayoutBuilder(
-        builder: (context, constraints) => prism.LiquidGlass(
-          style: moyuePrismRegularStyle(context),
-          borderRadius: radius,
-          hold: MoyueGlassMotionHold.resolveRect(
-            size: Size(
-              constraints.hasBoundedWidth ? constraints.maxWidth : 240,
-              height,
-            ),
-            localMargin: const EdgeInsets.symmetric(vertical: 16),
-            ancestorMargin: ancestorHold,
-          ),
-          steadyFrost: true,
-          child: ClipRRect(borderRadius: radius, child: content),
-        ),
-      ),
+      inkMode: inkMode,
+      inkBorderRadius: 4,
+      inkBorderWidth: 1.0,
+      wrapInkMaterial: false,
+      holdMargin: const EdgeInsets.symmetric(vertical: 16),
+      fallbackWidth: 240,
+      child: content,
     );
   }
 }
