@@ -949,13 +949,14 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.longPress(find.text('待删除'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('已选择 1 项'), findsOneWidget);
+    expect(find.byKey(const ValueKey('folder-selection-bottom-bar')), findsOneWidget);
     expect(find.bySemanticsLabel('所选项目操作'), findsOneWidget);
 
     await tester.tap(find.bySemanticsLabel('所选项目操作'));
     await tester.pumpAndSettle();
-    expect(find.text('删除'), findsOneWidget);
+    expect(find.text('删除'), findsAtLeastNWidgets(1));
     expect(find.text('移动到…'), findsOneWidget);
     expect(find.text('分享所选项目'), findsOneWidget);
   });
@@ -2657,9 +2658,8 @@ void main() {
     expect(find.text('删除 1 个项目？'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    // 取消删除后退出多选态，再进入文件夹页测试文件夹内拖动删除
-    await tester.tap(find.text('首页待删文档'));
-    await tester.pump();
+    // 单项拖动取消后不残留多选态，直接可点开文件夹测试文件夹内拖动删除
+    expect(find.text('已选择 1 项'), findsNothing);
 
     // 2. 文件夹内拖动文档至底部删除目标
     await tester.tap(find.text('待删目录'));
@@ -2802,7 +2802,7 @@ void main() {
       find.byKey(const PageStorageKey('library-scroll')),
     );
 
-    // 另一项选中文档「文3」同步压暗到 0.35
+    // 另一项选中文档「文3」同步变为虚线纸槽（内容淡化到 0.20 并保留底部亮条）
     final doc3Opacity = tester.widget<Opacity>(
       find
           .ancestor(
@@ -2811,7 +2811,14 @@ void main() {
           )
           .first,
     );
-    expect(doc3Opacity.opacity, closeTo(0.35, 0.01));
+    expect(doc3Opacity.opacity, closeTo(0.20, 0.01));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('lib-doc-row-d3')),
+        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
+      ),
+      findsOneWidget,
+    );
 
     // 拖到文件夹「夹2」上方：不允许文件排入文件夹区（不出现排序插入线）
     final folder2Rect = tester.getRect(find.byKey(const ValueKey('lib-folder-row-f2')));
@@ -3017,9 +3024,7 @@ void main() {
       find.byKey(const ValueKey('library-drag-choose-target')),
       findsNothing,
     );
-    // 取消选择后，选中状态与压暗灰态全部清除
-    await tester.tap(find.text('文稿 1'));
-    await tester.pumpAndSettle();
+    // 单项拖走后取消松手不残留多选态，选中状态与压暗灰态全部清除
     expect(find.text('已选择 1 项'), findsNothing);
     expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
     final opacities = tester.widgetList<Opacity>(
@@ -3029,11 +3034,11 @@ void main() {
       expect(widget.opacity, 1.0);
     }
 
-    // 2. 拖起 doc-1 并持续拉至底部边缘自动滚动，直到 doc-1 离屏卸载后再取消松手
+    // 2. 拖起 doc-1 并持续拉至底部边缘自动滚动区（投递舱上方），直到 doc-1 离屏卸载后再取消松手
     final gesture2 = await tester.startGesture(tester.getCenter(doc1Finder));
     await tester.pump(const Duration(milliseconds: 650));
     expect(find.byKey(const ValueKey('library-drag-delete')), findsOneWidget);
-    await gesture2.moveTo(const Offset(400, 560));
+    await gesture2.moveTo(const Offset(400, 464));
     for (var i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -3050,13 +3055,11 @@ void main() {
       findsNothing,
     );
 
-    // 滚回顶部后，doc-1 不可滞留灰态，轻点可干净取消选择
+    // 滚回顶部后，doc-1 不可滞留灰态或多选残留
     final scrollView = tester.widget<CustomScrollView>(
       find.byKey(const PageStorageKey('library-scroll')),
     );
     scrollView.controller!.jumpTo(0);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('文稿 1'));
     await tester.pumpAndSettle();
     expect(find.text('已选择 1 项'), findsNothing);
     final restoredOpacities = tester.widgetList<Opacity>(
@@ -3065,6 +3068,139 @@ void main() {
     for (final widget in restoredOpacities) {
       expect(widget.opacity, 1.0);
     }
+  });
+
+  testWidgets('280ms 蓄力起提、多选同步底部蓄力条、两段式复选框展开与底部智能收束磁吸删除', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final docs = [
+      ReadingDocument(
+        id: 'g1',
+        title: '纸笺手势一',
+        content: '# 1',
+        kind: DocumentKind.markdown,
+        updatedAt: DateTime(2026, 2, 3),
+        sortOrder: 0,
+      ),
+      ReadingDocument(
+        id: 'g2',
+        title: '纸笺手势二',
+        content: '# 2',
+        kind: DocumentKind.markdown,
+        updatedAt: DateTime(2026, 2, 2),
+        sortOrder: 1,
+      ),
+      ReadingDocument(
+        id: 'g3',
+        title: '纸笺手势三',
+        content: '# 3',
+        kind: DocumentKind.markdown,
+        updatedAt: DateTime(2026, 2, 1),
+        sortOrder: 2,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      DisplayPreferencesScope(
+        controller: display,
+        child: MaterialApp(
+          home: Scaffold(body: LibraryPage(documents: docs, loading: false)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row1 = find.byKey(const ValueKey('lib-doc-row-g1'));
+    final row2 = find.byKey(const ValueKey('lib-doc-row-g2'));
+    final row3 = find.byKey(const ValueKey('lib-doc-row-g3'));
+
+    // 1. 按住首项 170ms（蓄力期）：首行亮起蓄力底条但尚未进入拖拽
+    final press1 = await tester.startGesture(tester.getCenter(row1));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(
+      find.descendant(
+        of: row1,
+        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
+
+    // 2. 按满 280ms 提笺，再原地松手：进入多选态，底部显示单手操作栏，复选框两段式展开
+    await tester.pump(const Duration(milliseconds: 140));
+    expect(find.byKey(const ValueKey('library-drag-delete')), findsOneWidget);
+    await press1.up();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(find.text('已选择 1 项'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('library-selection-bottom-bar')),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+
+    // 3. 再轻点选中第二项（共 2 项），然后长按首项蓄力 160ms：
+    // 所有已选中的行（row1 + row2）均同步点亮底部蓄力条，未选中的 row3 不亮
+    await tester.tap(find.text('纸笺手势二'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 2 项'), findsOneWidget);
+
+    final batchPress = await tester.startGesture(tester.getCenter(row1));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(
+      find.descendant(
+        of: row1,
+        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: row2,
+        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: row3,
+        matching: find.byKey(const ValueKey('paper-row-charge-bar')),
+      ),
+      findsNothing,
+    );
+
+    // 4. 满 280ms 提笺后拖向底部删除舱：浮卡收束为紧凑纸笺，删除舱切换为「松手删除 2 项」
+    await tester.pump(const Duration(milliseconds: 140));
+    final deleteZone = find.byKey(const ValueKey('library-drag-delete'));
+    expect(deleteZone, findsOneWidget);
+    await batchPress.moveTo(tester.getCenter(deleteZone));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byKey(const ValueKey('drag-compact-slip')), findsOneWidget);
+    expect(find.text('松手删除 2 项'), findsOneWidget);
+
+    // 移离删除舱到空白处松手取消，保留多选态且清理拖动浮层
+    await batchPress.moveTo(const Offset(20, 20));
+    await tester.pump();
+    await batchPress.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('library-drag-delete')), findsNothing);
+    expect(find.text('已选择 2 项'), findsOneWidget);
+
+    // 点击顶部「取消」按钮干净退出多选
+    await tester.tap(find.byKey(const ValueKey('library-cancel-selection')));
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 2 项'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('library-selection-bottom-bar')),
+      findsNothing,
+    );
   });
 }
 
