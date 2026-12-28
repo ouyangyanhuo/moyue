@@ -363,8 +363,8 @@ class _DragHoverState {
 
   double gapShiftFor({required String rowPartition, required int index}) {
     if (partition != rowPartition || insertGapIndex == null) return 0;
-    if (index == insertGapIndex! - 1) return -3.0;
-    if (index == insertGapIndex) return 3.0;
+    if (index == insertGapIndex! - 1) return -8.0;
+    if (index == insertGapIndex) return 8.0;
     return 0;
   }
 
@@ -967,6 +967,27 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     _hoverState.value = _DragHoverState.empty;
   }
 
+  int get _activeDragCount =>
+      math.max(1, _activeDragDocumentIds.length + _activeDragFolderKeys.length);
+
+  void _setDropZoneArmed({bool? delete, bool? move}) {
+    final current = _avatarState.value;
+    final nextDelete = delete ?? current.armedDelete;
+    final nextMove = move ?? current.armedMove;
+    if (nextDelete == current.armedDelete && nextMove == current.armedMove) {
+      return;
+    }
+    if (nextDelete && !current.armedDelete) {
+      unawaited(HapticFeedback.heavyImpact());
+    } else if (nextMove && !current.armedMove) {
+      _selectionClick();
+    }
+    _avatarState.value = current.copyWith(
+      armedDelete: nextDelete,
+      armedMove: nextMove,
+    );
+  }
+
   void _endDrag() {
     _edgeAutoScroller.stop();
     _dragStartOffsetX = 0;
@@ -1114,7 +1135,7 @@ class _ReorderRowMotionState extends State<_ReorderRowMotion>
     final motionDisabled =
         MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
     final targetShift = motionDisabled ? 0.0 : widget.shift;
-    final targetScale = (!motionDisabled && widget.swell) ? 1.015 : 1.0;
+    final targetScale = (!motionDisabled && widget.swell) ? 1.02 : 1.0;
     if (targetShift == _toShift && targetScale == _toScale) return;
 
     if (!animate || motionDisabled) {
@@ -1333,30 +1354,41 @@ class _ReorderInsertionOverlay extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
-    final lineColor = inkMode
-        ? colors.onSurface
-        : colors.onSurface.withValues(alpha: dark ? 0.80 : 0.72);
+    final lineColor = inkMode ? colors.onSurface : colors.primary;
+
+    Widget dot() => Container(
+      width: 6.5,
+      height: 6.5,
+      decoration: BoxDecoration(color: lineColor, shape: BoxShape.circle),
+    );
 
     Widget indicator({required bool leading}) {
       if (horizontal) {
-        final bar = Container(
+        final bar = Column(
           key: ValueKey(
             leading ? 'reorder-insert-line-left' : 'reorder-insert-line-right',
           ),
-          width: 2.5,
-          decoration: BoxDecoration(
-            color: lineColor,
-            borderRadius: BorderRadius.circular(1.5),
-          ),
+          children: [
+            if (!inkMode) dot(),
+            Expanded(
+              child: Container(
+                width: 2.5,
+                decoration: BoxDecoration(
+                  color: lineColor,
+                  borderRadius: BorderRadius.circular(1.5),
+                ),
+              ),
+            ),
+            if (!inkMode) dot(),
+          ],
         );
         return Positioned(
-          top: 10,
-          bottom: 10,
-          left: leading ? -7.25 : null,
-          right: leading ? null : -7.25,
+          top: 8,
+          bottom: 8,
+          left: leading ? -8.5 : null,
+          right: leading ? null : -8.5,
           child: IgnorePointer(
             child: inkMode || reduced
                 ? bar
@@ -1365,7 +1397,7 @@ class _ReorderInsertionOverlay extends StatelessWidget {
                       leading ? 'anim-line-left' : 'anim-line-right',
                     ),
                     tween: Tween<double>(begin: 0.0, end: 1.0),
-                    duration: const Duration(milliseconds: 110),
+                    duration: const Duration(milliseconds: 120),
                     curve: Curves.easeOutCubic,
                     builder: (context, t, built) => Opacity(
                       opacity: t,
@@ -1380,28 +1412,36 @@ class _ReorderInsertionOverlay extends StatelessWidget {
           ),
         );
       }
-      final bar = Container(
+      final bar = Row(
         key: ValueKey(
           leading ? 'reorder-insert-line-top' : 'reorder-insert-line-bottom',
         ),
-        height: 2,
-        decoration: BoxDecoration(
-          color: lineColor,
-          borderRadius: BorderRadius.circular(1),
-        ),
+        children: [
+          if (!inkMode) dot(),
+          Expanded(
+            child: Container(
+              height: 2.5,
+              decoration: BoxDecoration(
+                color: lineColor,
+                borderRadius: BorderRadius.circular(1.5),
+              ),
+            ),
+          ),
+          if (!inkMode) dot(),
+        ],
       );
       return Positioned(
         left: 10,
         right: 10,
-        top: leading ? 0 : null,
-        bottom: leading ? null : -2,
+        top: leading ? -2 : null,
+        bottom: leading ? null : -3,
         child: IgnorePointer(
           child: inkMode || reduced
               ? bar
               : TweenAnimationBuilder<double>(
                   key: ValueKey(leading ? 'anim-line-top' : 'anim-line-bottom'),
                   tween: Tween<double>(begin: 0.0, end: 1.0),
-                  duration: const Duration(milliseconds: 110),
+                  duration: const Duration(milliseconds: 120),
                   curve: Curves.easeOutCubic,
                   builder: (context, t, built) => Opacity(
                     opacity: t,
@@ -2202,47 +2242,93 @@ class LibraryPageState extends State<LibraryPage>
           Positioned(
             left: 16,
             right: 16,
-            bottom:
-                MediaQuery.paddingOf(context).bottom +
-                (shellMetrics?.dockLayout ==
-                        MoyueDockLayout.landscapeVerticalLeft
-                    ? 18
-                    : 88),
+            bottom: MediaQuery.paddingOf(context).bottom + 18,
             child: Center(
-              child: _DragBarReveal(
-                inkMode: inkMode,
-                reduced: reduced,
-                child: _DragGlassPill(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: _DragBarReveal(
                   inkMode: inkMode,
-                  children: [
-                    DragTarget<_LibraryMovePayload>(
-                      key: const ValueKey('library-drag-choose-target'),
-                      onWillAcceptWithDetails: (details) =>
-                          details.data.documents.isNotEmpty ||
-                          details.data.folders.isNotEmpty,
-                      onAcceptWithDetails: (details) =>
-                          unawaited(_chooseLibraryDestination(details.data)),
-                      builder: (context, candidates, _) => _DragPillSegment(
-                        icon: Icons.folder_open_outlined,
-                        label: l10n.moveTo,
-                        active: candidates.isNotEmpty,
-                      ),
-                    ),
-                    DragTarget<_LibraryMovePayload>(
-                      key: const ValueKey('library-drag-delete'),
-                      onWillAcceptWithDetails: (details) =>
-                          details.data.documents.isNotEmpty ||
-                          details.data.folders.isNotEmpty,
-                      onAcceptWithDetails: (details) =>
-                          unawaited(_deleteDragPayload(details.data)),
-                      builder: (context, candidates, _) => _DragPillSegment(
-                        icon: Icons.delete_outline_rounded,
-                        label: l10n.delete,
-                        active: candidates.isNotEmpty,
-                        destructive: true,
-                      ),
-                    ),
-                  ],
+                  reduced: reduced,
+                  child: ValueListenableBuilder<_DragAvatarState>(
+                    valueListenable: _avatarState,
+                    builder: (context, avatar, _) {
+                      final zh =
+                          Localizations.localeOf(context).languageCode == 'zh';
+                      final dragCount = _activeDragCount;
+                      final armedDeleteLabel = zh
+                          ? (dragCount > 1 ? '松手删除 $dragCount 项' : '松手删除')
+                          : (dragCount > 1
+                                ? 'Drop to delete $dragCount'
+                                : 'Drop to delete');
+                      final armedMoveLabel = zh ? '松手选择目录' : 'Drop to move';
+                      return Row(
+                        children: [
+                          Expanded(
+                            flex: avatar.armedMove ? 13 : 10,
+                            child: DragTarget<_LibraryMovePayload>(
+                              key: const ValueKey('library-drag-choose-target'),
+                              onWillAcceptWithDetails: (details) =>
+                                  details.data.documents.isNotEmpty ||
+                                  details.data.folders.isNotEmpty,
+                              onMove: (_) => _setDropZoneArmed(
+                                move: true,
+                                delete: false,
+                              ),
+                              onLeave: (_) => _setDropZoneArmed(move: false),
+                              onAcceptWithDetails: (details) {
+                                _setDropZoneArmed(move: false, delete: false);
+                                unawaited(
+                                  _chooseLibraryDestination(details.data),
+                                );
+                              },
+                              builder: (context, candidates, _) =>
+                                  _MagneticDropZone(
+                                    inkMode: inkMode,
+                                    icon: Icons.folder_open_outlined,
+                                    label: candidates.isNotEmpty
+                                        ? armedMoveLabel
+                                        : l10n.moveTo,
+                                    active: candidates.isNotEmpty,
+                                    proximity:
+                                        avatar.compact && candidates.isEmpty,
+                                  ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: avatar.armedDelete ? 13 : 10,
+                            child: DragTarget<_LibraryMovePayload>(
+                              key: const ValueKey('library-drag-delete'),
+                              onWillAcceptWithDetails: (details) =>
+                                  details.data.documents.isNotEmpty ||
+                                  details.data.folders.isNotEmpty,
+                              onMove: (_) => _setDropZoneArmed(
+                                delete: true,
+                                move: false,
+                              ),
+                              onLeave: (_) => _setDropZoneArmed(delete: false),
+                              onAcceptWithDetails: (details) {
+                                _setDropZoneArmed(move: false, delete: false);
+                                unawaited(_deleteDragPayload(details.data));
+                              },
+                              builder: (context, candidates, _) =>
+                                  _MagneticDropZone(
+                                    inkMode: inkMode,
+                                    icon: Icons.delete_outline_rounded,
+                                    label: candidates.isNotEmpty
+                                        ? armedDeleteLabel
+                                        : l10n.delete,
+                                    active: candidates.isNotEmpty,
+                                    proximity:
+                                        avatar.compact && candidates.isEmpty,
+                                    destructive: true,
+                                  ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
@@ -3407,73 +3493,171 @@ class _FolderPageState extends State<_FolderPage>
             Positioned(
               left: 16,
               right: 16,
-              bottom: MediaQuery.paddingOf(context).bottom + 14,
+              bottom: MediaQuery.paddingOf(context).bottom + 16,
               child: Center(
-                child: _DragBarReveal(
-                  inkMode: inkMode,
-                  reduced: reduced,
-                  child: _DragGlassPill(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: _DragBarReveal(
                     inkMode: inkMode,
-                    children: [
-                      DragTarget<_FolderMovePayload>(
-                        key: const ValueKey('folder-drag-to-home'),
-                        onWillAcceptWithDetails: (details) =>
-                            details.data.canMoveTo(
-                              const MoveDestination.library(),
+                    reduced: reduced,
+                    child: ValueListenableBuilder<_DragAvatarState>(
+                      valueListenable: _avatarState,
+                      builder: (context, avatar, _) {
+                        final zh =
+                            Localizations.localeOf(context).languageCode ==
+                            'zh';
+                        final dragCount = _activeDragCount;
+                        final armedDeleteLabel = zh
+                            ? (dragCount > 1 ? '松手删 $dragCount 项' : '松手删除')
+                            : (dragCount > 1
+                                  ? 'Delete $dragCount'
+                                  : 'Drop to delete');
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              flex: 15,
+                              child: _DragGlassPill(
+                                inkMode: inkMode,
+                                height: 56,
+                                children: [
+                                  DragTarget<_FolderMovePayload>(
+                                    key: const ValueKey('folder-drag-to-home'),
+                                    onWillAcceptWithDetails: (details) =>
+                                        details.data.canMoveTo(
+                                          const MoveDestination.library(),
+                                        ),
+                                    onMove: (_) => _setDropZoneArmed(
+                                      move: true,
+                                      delete: false,
+                                    ),
+                                    onLeave: (_) =>
+                                        _setDropZoneArmed(move: false),
+                                    onAcceptWithDetails: (details) {
+                                      _setDropZoneArmed(
+                                        move: false,
+                                        delete: false,
+                                      );
+                                      unawaited(
+                                        _moveItems(
+                                          details.data,
+                                          const MoveDestination.library(),
+                                        ),
+                                      );
+                                    },
+                                    builder: (context, candidates, _) =>
+                                        _DragPillSegment(
+                                          icon: Icons.home_outlined,
+                                          label: parentDestination == null
+                                              ? l10n.readingHome
+                                              : l10n.dragHomeShort,
+                                          active: candidates.isNotEmpty,
+                                        ),
+                                  ),
+                                  if (parentDestination != null)
+                                    DragTarget<_FolderMovePayload>(
+                                      key: const ValueKey(
+                                        'folder-drag-to-parent',
+                                      ),
+                                      onWillAcceptWithDetails: (details) =>
+                                          details.data.canMoveTo(
+                                            parentDestination,
+                                          ),
+                                      onMove: (_) => _setDropZoneArmed(
+                                        move: true,
+                                        delete: false,
+                                      ),
+                                      onLeave: (_) =>
+                                          _setDropZoneArmed(move: false),
+                                      onAcceptWithDetails: (details) {
+                                        _setDropZoneArmed(
+                                          move: false,
+                                          delete: false,
+                                        );
+                                        unawaited(
+                                          _moveItems(
+                                            details.data,
+                                            parentDestination,
+                                          ),
+                                        );
+                                      },
+                                      builder: (context, candidates, _) =>
+                                          _DragPillSegment(
+                                            icon: Icons
+                                                .drive_folder_upload_outlined,
+                                            label: l10n.dragParentShort,
+                                            active: candidates.isNotEmpty,
+                                          ),
+                                    ),
+                                  DragTarget<_FolderMovePayload>(
+                                    key: const ValueKey(
+                                      'folder-drag-choose-other',
+                                    ),
+                                    onWillAcceptWithDetails: (details) =>
+                                        details.data.documents.isNotEmpty ||
+                                        details.data.directories.isNotEmpty,
+                                    onMove: (_) => _setDropZoneArmed(
+                                      move: true,
+                                      delete: false,
+                                    ),
+                                    onLeave: (_) =>
+                                        _setDropZoneArmed(move: false),
+                                    onAcceptWithDetails: (details) {
+                                      _setDropZoneArmed(
+                                        move: false,
+                                        delete: false,
+                                      );
+                                      unawaited(
+                                        _chooseMoveDestination(details.data),
+                                      );
+                                    },
+                                    builder: (context, candidates, _) =>
+                                        _DragPillSegment(
+                                          icon: Icons.folder_open_outlined,
+                                          label: l10n.moreLocations,
+                                          active: candidates.isNotEmpty,
+                                        ),
+                                  ),
+                                ],
+                              ),
                             ),
-                        onAcceptWithDetails: (details) => _moveItems(
-                          details.data,
-                          const MoveDestination.library(),
-                        ),
-                        builder: (context, candidates, _) => _DragPillSegment(
-                          icon: Icons.home_outlined,
-                          label: parentDestination == null
-                              ? l10n.readingHome
-                              : l10n.dragHomeShort,
-                          active: candidates.isNotEmpty,
-                        ),
-                      ),
-                      if (parentDestination != null)
-                        DragTarget<_FolderMovePayload>(
-                          key: const ValueKey('folder-drag-to-parent'),
-                          onWillAcceptWithDetails: (details) =>
-                              details.data.canMoveTo(parentDestination),
-                          onAcceptWithDetails: (details) =>
-                              _moveItems(details.data, parentDestination),
-                          builder: (context, candidates, _) => _DragPillSegment(
-                            icon: Icons.drive_folder_upload_outlined,
-                            label: l10n.dragParentShort,
-                            active: candidates.isNotEmpty,
-                          ),
-                        ),
-                      DragTarget<_FolderMovePayload>(
-                        key: const ValueKey('folder-drag-choose-other'),
-                        onWillAcceptWithDetails: (details) =>
-                            details.data.documents.isNotEmpty ||
-                            details.data.directories.isNotEmpty,
-                        onAcceptWithDetails: (details) =>
-                            unawaited(_chooseMoveDestination(details.data)),
-                        builder: (context, candidates, _) => _DragPillSegment(
-                          icon: Icons.folder_open_outlined,
-                          label: l10n.moreLocations,
-                          active: candidates.isNotEmpty,
-                        ),
-                      ),
-                      DragTarget<_FolderMovePayload>(
-                        key: const ValueKey('folder-drag-delete'),
-                        onWillAcceptWithDetails: (details) =>
-                            details.data.documents.isNotEmpty ||
-                            details.data.directories.isNotEmpty,
-                        onAcceptWithDetails: (details) =>
-                            unawaited(_deleteDragPayload(details.data)),
-                        builder: (context, candidates, _) => _DragPillSegment(
-                          icon: Icons.delete_outline_rounded,
-                          label: l10n.delete,
-                          active: candidates.isNotEmpty,
-                          destructive: true,
-                        ),
-                      ),
-                    ],
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: avatar.armedDelete ? 132 : 104,
+                              child: DragTarget<_FolderMovePayload>(
+                                key: const ValueKey('folder-drag-delete'),
+                                onWillAcceptWithDetails: (details) =>
+                                    details.data.documents.isNotEmpty ||
+                                    details.data.directories.isNotEmpty,
+                                onMove: (_) => _setDropZoneArmed(
+                                  delete: true,
+                                  move: false,
+                                ),
+                                onLeave: (_) =>
+                                    _setDropZoneArmed(delete: false),
+                                onAcceptWithDetails: (details) {
+                                  _setDropZoneArmed(move: false, delete: false);
+                                  unawaited(_deleteDragPayload(details.data));
+                                },
+                                builder: (context, candidates, _) =>
+                                    _MagneticDropZone(
+                                      inkMode: inkMode,
+                                      height: 56,
+                                      icon: Icons.delete_outline_rounded,
+                                      label: candidates.isNotEmpty
+                                          ? armedDeleteLabel
+                                          : l10n.delete,
+                                      active: candidates.isNotEmpty,
+                                      proximity:
+                                          avatar.compact && candidates.isEmpty,
+                                      destructive: true,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -4824,11 +5008,151 @@ class _DragBarReveal extends StatelessWidget {
   }
 }
 
+class _MagneticDropZone extends StatelessWidget {
+  const _MagneticDropZone({
+    required this.inkMode,
+    required this.icon,
+    required this.label,
+    required this.active,
+    this.proximity = false,
+    this.destructive = false,
+    this.height = 58,
+  });
+
+  final bool inkMode;
+  final IconData icon;
+  final String label;
+  final bool active;
+  final bool proximity;
+  final bool destructive;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final reduced = moyueReduceMotionOf(context);
+    final radiusValue = inkMode ? 6.0 : height * 0.5;
+    final radius = BorderRadius.circular(radiusValue);
+    final duration = inkMode || reduced
+        ? Duration.zero
+        : moyueMotionDuration(context, const Duration(milliseconds: 170));
+
+    final Color foreground;
+    final Color fillOverlay;
+    final Color borderColor;
+    if (inkMode) {
+      foreground = active ? colors.surface : colors.onSurface;
+      fillOverlay = active ? colors.onSurface : colors.surface;
+      borderColor = colors.onSurface;
+    } else if (destructive) {
+      foreground = active ? colors.onError : colors.error;
+      fillOverlay = active ? colors.error : Colors.transparent;
+      borderColor = active
+          ? colors.error
+          : colors.error.withValues(alpha: proximity ? 0.42 : 0.24);
+    } else {
+      foreground = active ? colors.primary : colors.onSurface;
+      fillOverlay = active
+          ? colors.primary.withValues(alpha: 0.16)
+          : Colors.transparent;
+      borderColor = active ? colors.primary : Colors.transparent;
+    }
+
+    final inner = AnimatedContainer(
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: fillOverlay,
+        borderRadius: radius,
+        border: Border.all(
+          color: borderColor,
+          width: inkMode ? 1.2 : (active || destructive ? 1.1 : 0.0),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          AnimatedRotation(
+            turns: destructive && !inkMode && !reduced
+                ? (active ? -0.045 : (proximity ? -0.02 : 0.0))
+                : 0.0,
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            child: Icon(icon, size: 19, color: foreground),
+          ),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontSize: 13.5,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                color: foreground,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final Widget capsule;
+    if (inkMode) {
+      capsule = inner;
+    } else {
+      final ancestorHold = MoyueGlassMotionHold.of(context);
+      capsule = SizedBox(
+        height: height,
+        child: LayoutBuilder(
+          builder: (context, constraints) => prism.LiquidGlass(
+            style: moyuePrismRegularStyle(context),
+            borderRadius: radius,
+            hold: MoyueGlassMotionHold.resolveRect(
+              size: Size(
+                constraints.hasBoundedWidth ? constraints.maxWidth : 180,
+                height,
+              ),
+              localMargin: const EdgeInsets.symmetric(vertical: 16),
+              ancestorMargin: ancestorHold,
+            ),
+            steadyFrost: true,
+            child: ClipRRect(borderRadius: radius, child: inner),
+          ),
+        ),
+      );
+    }
+
+    final targetScale = inkMode || reduced
+        ? 1.0
+        : active
+        ? 1.045
+        : proximity
+        ? 1.02
+        : 1.0;
+
+    return AnimatedScale(
+      scale: targetScale,
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      child: capsule,
+    );
+  }
+}
+
 class _DragGlassPill extends StatelessWidget {
-  const _DragGlassPill({required this.inkMode, required this.children});
+  const _DragGlassPill({
+    required this.inkMode,
+    required this.children,
+    this.height = 46,
+  });
 
   final bool inkMode;
   final List<Widget> children;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -4854,7 +5178,7 @@ class _DragGlassPill extends StatelessWidget {
 
     if (inkMode) {
       return Container(
-        height: 44,
+        height: height,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: colors.surface,
@@ -4865,26 +5189,24 @@ class _DragGlassPill extends StatelessWidget {
       );
     }
 
+    final radius = BorderRadius.circular(height * 0.5);
     final ancestorHold = MoyueGlassMotionHold.of(context);
     return SizedBox(
-      height: 46,
+      height: height,
       child: LayoutBuilder(
         builder: (context, constraints) => prism.LiquidGlass(
           style: moyuePrismRegularStyle(context),
-          borderRadius: BorderRadius.circular(23),
+          borderRadius: radius,
           hold: MoyueGlassMotionHold.resolveRect(
             size: Size(
               constraints.hasBoundedWidth ? constraints.maxWidth : 240,
-              46,
+              height,
             ),
             localMargin: const EdgeInsets.symmetric(vertical: 16),
             ancestorMargin: ancestorHold,
           ),
           steadyFrost: true,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(23),
-            child: content,
-          ),
+          child: ClipRRect(borderRadius: radius, child: content),
         ),
       ),
     );
@@ -4896,30 +5218,24 @@ class _DragPillSegment extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.active,
-    this.destructive = false,
   });
 
   final IconData icon;
   final String label;
   final bool active;
-  final bool destructive;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
-    final foreground = destructive && !inkMode
-        ? colors.error
-        : colors.onSurface;
-    final iconColor = destructive && !inkMode
-        ? colors.error
-        : active
-        ? colors.onSurface
+    final foreground = active && !inkMode ? colors.primary : colors.onSurface;
+    final iconColor = active
+        ? (inkMode ? colors.onSurface : colors.primary)
         : colors.onSurfaceVariant;
-    final activeBg = destructive && !inkMode
-        ? colors.error.withValues(alpha: 0.14)
-        : colors.onSurface.withValues(alpha: inkMode ? 0.14 : 0.09);
+    final activeBg = inkMode
+        ? colors.onSurface.withValues(alpha: 0.14)
+        : colors.primary.withValues(alpha: 0.14);
     return AnimatedContainer(
       duration: inkMode
           ? Duration.zero
