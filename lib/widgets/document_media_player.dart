@@ -901,6 +901,87 @@ class _VideoPosterFrame extends StatelessWidget {
   }
 }
 
+/// Shared circular button shell for video orb controls (play/pause, seek, mute,
+/// fullscreen, pip), unifying Ink Mode, live-video BackdropFilter, and
+/// [MoyueGlassIconButton] rendering.
+class _VideoGlassOrbShell extends StatelessWidget {
+  const _VideoGlassOrbShell({
+    required this.child,
+    required this.semanticLabel,
+    required this.onPressed,
+    required this.size,
+    required this.inkMode,
+    required this.overLiveVideo,
+    this.maxGrowth = 6,
+  });
+
+  final Widget child;
+  final String semanticLabel;
+  final VoidCallback? onPressed;
+  final double size;
+  final bool inkMode;
+  final bool overLiveVideo;
+  final double maxGrowth;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    if (inkMode) {
+      return Semantics(
+        button: true,
+        label: semanticLabel,
+        child: Material(
+          color: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(4),
+            side: BorderSide(color: colors.onSurface),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: SizedBox(width: size, height: size, child: Center(child: child)),
+          ),
+        ),
+      );
+    }
+    if (overLiveVideo) {
+      final reduced = moyueReduceMotionOf(context);
+      final enabled = onPressed != null;
+      return Semantics(
+        button: true,
+        enabled: enabled,
+        label: semanticLabel,
+        onTap: onPressed,
+        child: prism.ElasticPress(
+          enabled: enabled && !reduced,
+          maxGrowth: maxGrowth,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onPressed,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: _VideoLiveGlassSurface(
+                borderRadius: size / 2,
+                child: Center(child: child),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return MoyueGlassIconButton(
+      icon: child,
+      onPressed: onPressed,
+      size: size,
+      semanticLabel: semanticLabel,
+      style: _videoGlassStyle(context),
+      foregroundColor: _videoGlassForeground(context, inkMode: false),
+    );
+  }
+}
+
 class _VideoGlassTitleBadge extends StatelessWidget {
   const _VideoGlassTitleBadge({
     required this.title,
@@ -946,33 +1027,31 @@ class _VideoGlassTitleBadge extends StatelessWidget {
       shadows: _videoGlassShadows(context, inkMode: inkMode),
     );
     final pillWidth = _measureWidth(context, style, horizontalPadding);
-    final titleContent = ScrollingTitle(
-      title,
-      autoScroll: true,
-      textAlign: TextAlign.center,
-      edgeFadeWidth: 16,
-      style: style,
+    final paddedTitle = Padding(
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      child: Center(
+        child: ScrollingTitle(
+          title,
+          autoScroll: true,
+          textAlign: TextAlign.center,
+          edgeFadeWidth: 16,
+          style: style,
+        ),
+      ),
     );
 
     if (inkMode) {
       return Container(
         width: pillWidth,
         height: height,
-        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         decoration: BoxDecoration(
           color: colors.surface,
           borderRadius: BorderRadius.circular(4),
           border: Border.all(color: colors.onSurface),
         ),
-        alignment: Alignment.center,
-        child: titleContent,
+        child: paddedTitle,
       );
     }
-
-    final paddedTitle = Padding(
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      child: Center(child: titleContent),
-    );
 
     return SizedBox(
       width: pillWidth,
@@ -1017,73 +1096,19 @@ class _VideoGlassOrbIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final resolvedIconSize = iconSize ?? size * 0.5;
-    if (inkMode) {
-      return Semantics(
-        button: true,
-        label: semanticLabel,
-        child: Material(
-          color: colors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(4),
-            side: BorderSide(color: colors.onSurface),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onPressed,
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: Icon(icon, size: resolvedIconSize, color: colors.onSurface),
-            ),
-          ),
-        ),
-      );
-    }
-    final fg = _videoGlassForeground(context, inkMode: false);
-    final shadows = _videoGlassShadows(context, inkMode: false);
-    if (overLiveVideo) {
-      final reduced = moyueReduceMotionOf(context);
-      final enabled = onPressed != null;
-      return Semantics(
-        button: true,
-        enabled: enabled,
-        label: semanticLabel,
-        onTap: onPressed,
-        child: prism.ElasticPress(
-          enabled: enabled && !reduced,
-          maxGrowth: 6,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: onPressed,
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: _VideoLiveGlassSurface(
-                borderRadius: size / 2,
-                child: Center(
-                  child: Icon(
-                    icon,
-                    size: resolvedIconSize,
-                    color: fg,
-                    shadows: shadows,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-    return MoyueGlassIconButton(
-      icon: Icon(icon, size: resolvedIconSize, shadows: shadows),
+    final fg = _videoGlassForeground(context, inkMode: inkMode);
+    return _VideoGlassOrbShell(
+      semanticLabel: semanticLabel,
       onPressed: onPressed,
       size: size,
-      semanticLabel: semanticLabel,
-      style: _videoGlassStyle(context),
-      foregroundColor: fg,
+      inkMode: inkMode,
+      overLiveVideo: overLiveVideo,
+      child: Icon(
+        icon,
+        size: iconSize ?? size * 0.5,
+        color: fg,
+        shadows: _videoGlassShadows(context, inkMode: inkMode),
+      ),
     );
   }
 }
@@ -1210,7 +1235,6 @@ class _VideoPlayPauseOrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final fg = _videoGlassForeground(context, inkMode: inkMode);
     final shadows = _videoGlassShadows(context, inkMode: inkMode);
     final iconDuration = MoyueMotion.duration(
@@ -1262,64 +1286,14 @@ class _VideoPlayPauseOrb extends StatelessWidget {
             ),
     );
 
-    if (inkMode) {
-      return Semantics(
-        button: true,
-        label: semanticLabel,
-        child: Material(
-          color: colors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(4),
-            side: BorderSide(color: colors.onSurface),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: Center(child: glyph),
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (overLiveVideo) {
-      final reduced = moyueReduceMotionOf(context);
-      final enabled = onTap != null;
-      return Semantics(
-        button: true,
-        enabled: enabled,
-        label: semanticLabel,
-        onTap: onTap,
-        child: prism.ElasticPress(
-          enabled: enabled && !reduced,
-          maxGrowth: 8,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: onTap,
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: _VideoLiveGlassSurface(
-                borderRadius: size / 2,
-                child: Center(child: glyph),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return MoyueGlassIconButton(
-      icon: glyph,
+    return _VideoGlassOrbShell(
+      semanticLabel: semanticLabel,
       onPressed: onTap,
       size: size,
-      semanticLabel: semanticLabel,
-      style: _videoGlassStyle(context),
-      foregroundColor: fg,
+      inkMode: inkMode,
+      overLiveVideo: overLiveVideo,
+      maxGrowth: 8,
+      child: glyph,
     );
   }
 }
