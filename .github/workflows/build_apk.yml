@@ -223,14 +223,39 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
           INTERNAL_VERSION: ${{ steps.version.outputs.internal_version }}
-        run: flutter build apk --release --split-per-abi --build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define=MOYUE_BUILD_NUMBER="$BUILD_NUMBER" --dart-define=MOYUE_INTERNAL_VERSION="$INTERNAL_VERSION"
+        run: >-
+          flutter build apk --release --split-per-abi --obfuscate
+          --split-debug-info=build/symbols/split
+          --build-name="$VERSION" --build-number="$BUILD_NUMBER"
+          --dart-define=MOYUE_BUILD_NUMBER="$BUILD_NUMBER"
+          --dart-define=MOYUE_INTERNAL_VERSION="$INTERNAL_VERSION"
 
       - name: Build universal (fat) APK
         env:
           VERSION: ${{ steps.version.outputs.version }}
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
           INTERNAL_VERSION: ${{ steps.version.outputs.internal_version }}
-        run: flutter build apk --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define=MOYUE_BUILD_NUMBER="$BUILD_NUMBER" --dart-define=MOYUE_INTERNAL_VERSION="$INTERNAL_VERSION"
+        run: >-
+          flutter build apk --release --obfuscate
+          --split-debug-info=build/symbols/universal
+          --build-name="$VERSION" --build-number="$BUILD_NUMBER"
+          --dart-define=MOYUE_BUILD_NUMBER="$BUILD_NUMBER"
+          --dart-define=MOYUE_INTERNAL_VERSION="$INTERNAL_VERSION"
+
+      - name: Verify Dart symbols for each APK and ABI
+        run: |
+          for variant in split universal; do
+            for arch in arm arm64 x64; do
+              test -s "build/symbols/$variant/app.android-$arch.symbols"
+            done
+          done
+
+      - name: Archive Dart symbols for crash reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: dart-symbols-${{ steps.version.outputs.version }}-${{ steps.version.outputs.build_number }}-${{ github.run_attempt }}
+          path: build/symbols/
+          if-no-files-found: error
 
       - name: Collect & rename APKs
         shell: bash

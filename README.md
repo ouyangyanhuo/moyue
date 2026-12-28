@@ -191,10 +191,14 @@ flutter run -d <device-id>
 ```bash
 flutter analyze
 flutter test
-flutter build apk --release --split-per-abi
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols/split
 ```
 
 APK 输出到 `build/app/outputs/flutter-apk/`。本地可通过 `KEYSTORE_PATH`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 配置发布签名。缺少完整配置时，Gradle 使用调试签名。
+
+Android 发布版保留常用代码高亮语言，未收录的语言按纯文本显示，仍可复制。语言清单位于 [应用构建配置](android/app/build.gradle.kts)。
+
+上面的命令和 `python build_flutter.py apk --split-per-abi` 都会混淆 Dart 代码并分离符号。请按版本和构建号备份 `build/symbols/`，重新构建或清理会覆盖或删除这些文件。CI 将分架构包和通用包的符号分别放在 `dart-symbols-*` 构建产物的 `split/` 和 `universal/` 中。排查崩溃时，使用同一次构建、同一种包和架构对应的符号，例如 `flutter symbolize -i stack.txt -d build/symbols/split/app.android-arm64.symbols`。
 
 推送 `v*` 标签或手动运行 GitHub Actions 会触发发布工作流。工作流校验「关于」页版本号，构建分架构和通用 APK，并生成 SHA-256 校验文件。[查看发布工作流](.github/workflows/build_apk.yml)
 

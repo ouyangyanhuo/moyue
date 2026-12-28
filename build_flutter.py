@@ -295,6 +295,9 @@ def build_command(
     java_bin_dir = java_binary(java_home, system_name).parent
     environment["PATH"] = str(java_bin_dir) + os.pathsep + environment.get("PATH", "")
     apk_arguments: list[str] = []
+    if mode == "release":
+        variant = "split" if split_per_abi else android_abi or "universal"
+        apk_arguments.extend(["--obfuscate", f"--split-debug-info=build/symbols/{variant}"])
     if split_per_abi:
         apk_arguments.append("--split-per-abi")
     elif android_abi:

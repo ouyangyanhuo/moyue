@@ -1,3 +1,7 @@
+import com.flutter.gradle.tasks.FlutterTask
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
     // Flutter Gradle 插件必须在 Android 和 Kotlin Gradle 插件之后应用。
@@ -78,6 +82,55 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// highlighting 内部也会读取全量语言表。只在发布构建的副本中过滤，保留 Pub 缓存和开发环境。
+val dartTool = file("../../.dart_tool")
+val releasePackages = dartTool.resolve("moyue_android_release.json")
+val prepareHighlighting = tasks.register<Sync>("prepareReleaseHighlighting") {
+    val languages = """
+        plaintext bash shell powershell c cpp csharp cmake makefile go rust java kotlin
+        scala groovy gradle dart swift objectivec python python-repl ruby php lua r matlab
+        javascript typescript css scss xml handlebars graphql markdown latex json yaml
+        ini properties sql diff dockerfile nginx http protobuf glsl wasm x86asm
+    """.trim().split(Regex("\\s+")).toSet()
+    val packages = dartTool.resolve("package_config.json")
+    val config = JsonSlurper().parse(packages) as Map<*, *>
+    @Suppress("UNCHECKED_CAST")
+    val entries = config["packages"] as List<MutableMap<String, String>>
+    val highlighting = entries.single { it["name"] == "highlighting" }
+    val source = File(packages.toURI().resolve(highlighting.getValue("rootUri")))
+    val output = layout.buildDirectory.dir("highlighting").get().asFile
+
+    inputs.file(packages)
+    inputs.property("languages", languages)
+    outputs.file(releasePackages)
+    from(source.resolve("lib"))
+    into(output.resolve("lib"))
+    filesMatching("languages/all.dart") {
+        filter { line: String ->
+            val id = when {
+                line.startsWith("import '") -> line.substringAfter("'").substringBefore(".dart")
+                line.trimStart().startsWith("'") -> line.substringAfter("'").substringBefore("'")
+                else -> null
+            }
+            line.takeIf { id == null || id.startsWith("../") || id in languages }
+        }
+    }
+    doLast {
+        highlighting["rootUri"] = output.toURI().toString()
+        releasePackages.writeText(JsonOutput.toJson(config))
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) {
+    tasks.named<FlutterTask>("compileFlutterBuildRelease") {
+        dependsOn(prepareHighlighting)
+        inputs.file(releasePackages)
+        extraFrontEndOptions = listOfNotNull(
+            extraFrontEndOptions, "--packages=${releasePackages.absolutePath}"
+        ).joinToString(",")
+    }
 }
 
 dependencies {

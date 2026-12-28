@@ -191,10 +191,14 @@ Replace `<device-id>` with the Android device ID listed by `flutter devices`.
 ```bash
 flutter analyze
 flutter test
-flutter build apk --release --split-per-abi
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols/split
 ```
 
 APKs are output to `build/app/outputs/flutter-apk/`. Release signing can be configured locally via `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. Without a complete configuration, Gradle uses debug signing.
+
+Android release builds highlight the common languages listed in the [app build configuration](android/app/build.gradle.kts). Other code blocks remain readable and copyable as plain text.
+
+The command above and `python build_flutter.py apk --split-per-abi` both obfuscate Dart code and save symbols separately. Back up `build/symbols/` by version and build number before rebuilding or cleaning. CI stores symbols for split and universal APKs under `split/` and `universal/` in the `dart-symbols-*` workflow artifact. To decode a crash, use symbols from the same build, APK type and ABI, for example `flutter symbolize -i stack.txt -d build/symbols/split/app.android-arm64.symbols`.
 
 Pushing a `v*` tag or manually triggering GitHub Actions runs the release workflow, which verifies the version in the About page, builds split-ABI and universal APKs, and generates SHA-256 checksums. [View Release Workflow](.github/workflows/build_apk.yml)
 
