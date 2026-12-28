@@ -2471,6 +2471,50 @@ class _FolderPageState extends State<_FolderPage>
     final currentName = _subPath.isEmpty
         ? _folder.name
         : _subPath.split('/').last;
+    Widget wrapFolderRow(int index, Widget tile) {
+      if (isGrid || index >= itemCount - 1) return tile;
+      bool isSelectedAt(int i) {
+        if (i < children.dirs.length) {
+          final name = children.dirs[i];
+          final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
+          return _selectedFolderKeys.contains(childPath);
+        }
+        return _selectedIds.contains(
+          children.docs[i - children.dirs.length].id,
+        );
+      }
+
+      final Widget separator;
+      if (isSelectedAt(index) || isSelectedAt(index + 1)) {
+        separator = const SizedBox(height: 2);
+      } else {
+        final divider = Divider(
+          height: 2,
+          thickness: 0.6,
+          indent: 8,
+          endIndent: 8,
+          color: Theme.of(context).colorScheme.outlineVariant
+              .withValues(alpha: 0.55),
+        );
+        separator = _dragging
+            ? ValueListenableBuilder<_DragHoverState>(
+                valueListenable: _hoverState,
+                child: divider,
+                builder: (context, hover, child) => hover.hidesSeparatorAt(
+                  listIndex: index,
+                  folderCount: children.dirs.length,
+                )
+                    ? const SizedBox(height: 2)
+                    : child!,
+              )
+            : divider;
+      }
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [tile, separator],
+      );
+    }
+
     Widget buildFolderEntry(BuildContext context, int index) {
       if (index < children.dirs.length) {
         final name = children.dirs[index];
@@ -2495,8 +2539,10 @@ class _FolderPageState extends State<_FolderPage>
           key: ValueKey('sub-dir-row-$childPath'),
           itemId: 'dir:$name',
           tracker: _reorderTracker,
-          child: Builder(
-            builder: (rowContext) => DragTarget<_FolderMovePayload>(
+          child: wrapFolderRow(
+            index,
+            Builder(
+              builder: (rowContext) => DragTarget<_FolderMovePayload>(
               onWillAcceptWithDetails: (details) =>
                   canAcceptSubDir(details.data),
               onMove: (details) {
@@ -2642,6 +2688,7 @@ class _FolderPageState extends State<_FolderPage>
                       );
                     },
                   ),
+              ),
             ),
           ),
         );
@@ -2652,29 +2699,32 @@ class _FolderPageState extends State<_FolderPage>
         key: ValueKey('folder-doc-row-${document.id}'),
         itemId: 'doc:${document.id}',
         tracker: _reorderTracker,
-        child: _documentTile<_FolderMovePayload>(
-          context,
-          document: document,
-          docIndex: docIndex,
-          docHeroTag: 'doc-title:${_folder.id}:$_subPath:${document.id}',
-          horizontal: isGrid,
-          dragData: () => _dragSelection(document: document),
-          canAcceptDoc: (data) =>
-              data.directories.isEmpty &&
-              data.documents.isNotEmpty &&
-              !data.documents.any((item) => item.id == document.id),
-          isValidReorderGap: (data, gapIndex) =>
-              _wouldReorderGapChange<ReadingDocument, String>(
-                current: children.docs,
-                movingKeys: {for (final item in data.documents) item.id},
-                keyOf: (item) => item.id,
-                gapIndex: gapIndex,
-              ),
-          reorder: (data, after) => _reorderFolderDocuments(
-            children.docs,
-            data.documents,
-            document,
-            insertAfter: after,
+        child: wrapFolderRow(
+          index,
+          _documentTile<_FolderMovePayload>(
+            context,
+            document: document,
+            docIndex: docIndex,
+            docHeroTag: 'doc-title:${_folder.id}:$_subPath:${document.id}',
+            horizontal: isGrid,
+            dragData: () => _dragSelection(document: document),
+            canAcceptDoc: (data) =>
+                data.directories.isEmpty &&
+                data.documents.isNotEmpty &&
+                !data.documents.any((item) => item.id == document.id),
+            isValidReorderGap: (data, gapIndex) =>
+                _wouldReorderGapChange<ReadingDocument, String>(
+                  current: children.docs,
+                  movingKeys: {for (final item in data.documents) item.id},
+                  keyOf: (item) => item.id,
+                  gapIndex: gapIndex,
+                ),
+            reorder: (data, after) => _reorderFolderDocuments(
+              children.docs,
+              data.documents,
+              document,
+              insertAfter: after,
+            ),
           ),
         ),
       );
@@ -2703,7 +2753,7 @@ class _FolderPageState extends State<_FolderPage>
             itemCount: itemCount,
             itemBuilder: buildFolderEntry,
           )
-        : ListView.separated(
+        : ListView.builder(
             controller: _scrollController,
             padding: EdgeInsets.fromLTRB(
               horizontalInset,
@@ -2712,43 +2762,6 @@ class _FolderPageState extends State<_FolderPage>
               MediaQuery.paddingOf(context).bottom + 24,
             ),
             itemCount: itemCount,
-            separatorBuilder: (context, index) {
-              bool isSelectedAt(int i) {
-                if (i < children.dirs.length) {
-                  final name = children.dirs[i];
-                  final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
-                  return _selectedFolderKeys.contains(childPath);
-                }
-                return _selectedIds.contains(
-                  children.docs[i - children.dirs.length].id,
-                );
-              }
-
-              if (isSelectedAt(index) || isSelectedAt(index + 1)) {
-                return const SizedBox(height: 2);
-              }
-              final divider = Divider(
-                height: 2,
-                thickness: 0.6,
-                indent: 8,
-                endIndent: 8,
-                color: Theme.of(context).colorScheme.outlineVariant
-                    .withValues(alpha: 0.55),
-              );
-              if (_dragging) {
-                return ValueListenableBuilder<_DragHoverState>(
-                  valueListenable: _hoverState,
-                  child: divider,
-                  builder: (context, hover, child) => hover.hidesSeparatorAt(
-                    listIndex: index,
-                    folderCount: children.dirs.length,
-                  )
-                      ? const SizedBox(height: 2)
-                      : child!,
-                );
-              }
-              return divider;
-            },
             itemBuilder: buildFolderEntry,
           );
     final parentDestination = _subPath.isNotEmpty
