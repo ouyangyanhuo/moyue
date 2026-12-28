@@ -32,6 +32,7 @@ import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/moyue_ink_reader_footer.dart';
 import 'package:moyue_application/widgets/moyue_prism_popup_menu.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
@@ -1419,14 +1420,17 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _scrollProgress,
-                  builder: (context, progress, _) => _RssInkFooter(
-                    title: headerTitle,
-                    progress: progress,
-                    textOnly: _textOnly,
-                    palette: palette,
-                  ),
+                child: MoyueInkReaderFooter(
+                  title: headerTitle,
+                  progress: _scrollProgress,
+                  badge: _textOnly ? l10n.rssTextOnlyMode : null,
+                  formatProgress: (percent) => percent >= 99
+                      ? l10n.readingCompleted
+                      : l10n.readingProgressPercent(percent),
+                  surfaceColor: palette.surface,
+                  borderColor: palette.outline.withValues(alpha: 0.75),
+                  foregroundColor: palette.foreground,
+                  mutedColor: palette.mutedForeground,
                 ),
               ),
             if (!inkMode)
@@ -2114,75 +2118,6 @@ class _QuietFooterAction extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _RssInkFooter extends StatelessWidget {
-  const _RssInkFooter({
-    required this.title,
-    required this.progress,
-    required this.textOnly,
-    required this.palette,
-  });
-
-  final String title;
-  final double progress;
-  final bool textOnly;
-  final MoyueMarkdownPalette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final percent = (progress * 100).round().clamp(0, 100);
-    final statusText = percent >= 99
-        ? l10n.readingCompleted
-        : l10n.readingProgressPercent(percent);
-    final bottomPadding = MediaQuery.paddingOf(context).bottom;
-    return Container(
-      color: palette.surface,
-      padding: EdgeInsets.fromLTRB(24, 6, 24, bottomPadding + 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            height: 0.8,
-            color: palette.outline.withValues(alpha: 0.75),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: palette.mutedForeground,
-                  ),
-                ),
-              ),
-              if (textOnly) ...[
-                const SizedBox(width: 8),
-                Text(
-                  l10n.rssTextOnlyMode,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: palette.foreground,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-              const SizedBox(width: 10),
-              Text(
-                statusText,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: palette.mutedForeground,
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }

@@ -43,6 +43,7 @@ import 'package:moyue_application/widgets/floating_media_overlay.dart';
 import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
+import 'package:moyue_application/widgets/moyue_ink_reader_footer.dart';
 import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
@@ -1142,7 +1143,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
                       if (_chromeVisible.value || _readerMenuVisible.value) {
                         return const SizedBox.shrink();
                       }
-                      return _DocumentInkFooter(
+                      return MoyueInkReaderFooter(
                         key: const ValueKey('ink-book-footer'),
                         title: _document.title,
                         progress: _scrollProgress,
@@ -2383,73 +2384,6 @@ class _DocumentHeading {
 }
 
 enum _MarkdownShareOption { file, text, image }
-
-class _DocumentInkFooter extends StatelessWidget {
-  const _DocumentInkFooter({
-    required this.title,
-    required this.progress,
-    super.key,
-  });
-
-  final String title;
-  final ValueNotifier<double> progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Material(
-      color: colors.surface,
-      elevation: 0,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: colors.outlineVariant, width: 0.7),
-          ),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 30,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 26),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 11.5,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  ValueListenableBuilder<double>(
-                    valueListenable: progress,
-                    builder: (context, value, _) {
-                      final percent = (value * 100).round().clamp(0, 100);
-                      return Text(
-                        '$percent%',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 11.5,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          color: colors.onSurfaceVariant,
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _DocumentInkToolbar extends StatelessWidget {
   const _DocumentInkToolbar({
