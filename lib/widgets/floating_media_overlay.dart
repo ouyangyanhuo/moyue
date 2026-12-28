@@ -819,9 +819,19 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
       );
     }
 
+    return _glassPill(context, width, height, innerContent);
+  }
+
+  Widget _glassPill(
+    BuildContext context,
+    double width,
+    double height,
+    Widget child,
+  ) {
+    final style = moyuePrismRegularStyle(context);
+    final radius = BorderRadius.circular(height / 2);
     if (_dragging) {
-      final isDark = theme.brightness == Brightness.dark;
-      final style = moyuePrismRegularStyle(context);
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       return Container(
         width: width,
         height: height,
@@ -829,7 +839,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
           color: style.tint.withValues(
             alpha: (style.tint.a + 0.18).clamp(0.45, 0.88),
           ),
-          borderRadius: BorderRadius.circular(height / 2),
+          borderRadius: radius,
           border: Border.all(
             color: (isDark ? Colors.white : Colors.black).withValues(
               alpha: isDark ? 0.18 : 0.08,
@@ -838,7 +848,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: innerContent,
+        child: child,
       );
     }
 
@@ -849,11 +859,11 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
       width: width,
       height: height,
       child: prism.LiquidGlass(
-        style: moyuePrismRegularStyle(context),
-        borderRadius: BorderRadius.circular(height / 2),
+        style: style,
+        borderRadius: radius,
         hold: slideHold,
         steadyFrost: true,
-        child: innerContent,
+        child: child,
       ),
     );
   }
@@ -1091,43 +1101,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
         );
       }
 
-      if (_dragging) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        final style = moyuePrismRegularStyle(context);
-        return Container(
-          width: width,
-          height: height,
-          decoration: BoxDecoration(
-            color: style.tint.withValues(
-              alpha: (style.tint.a + 0.18).clamp(0.45, 0.88),
-            ),
-            borderRadius: BorderRadius.circular(height / 2),
-            border: Border.all(
-              color: (isDark ? Colors.white : Colors.black).withValues(
-                alpha: isDark ? 0.18 : 0.08,
-              ),
-              width: 0.8,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: earContent,
-        );
-      }
-
-      final slideHold = _presence.isAnimating
-          ? Rect.fromLTRB(-width - 40, -12, width * 2 + 40, height + 12)
-          : null;
-      return SizedBox(
-        width: width,
-        height: height,
-        child: prism.LiquidGlass(
-          style: moyuePrismRegularStyle(context),
-          borderRadius: BorderRadius.circular(height / 2),
-          hold: slideHold,
-          steadyFrost: true,
-          child: earContent,
-        ),
-      );
+      return _glassPill(context, width, height, earContent);
     }
 
     final radius = inkMode ? 4.0 : 14.0;

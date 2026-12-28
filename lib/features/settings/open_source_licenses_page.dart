@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
@@ -10,7 +8,6 @@ import 'package:moyue_application/features/settings/open_source_projects.dart';
 import 'package:moyue_application/services/app_version_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/moyue_author_avatar.dart';
-import 'package:moyue_application/widgets/section_label.dart';
 
 /// Editorial paper-and-glass Open Source Licenses page matching Moyue's
 /// Library, RSS, and Reader aesthetic without decorative badges or stat boxes.
@@ -30,218 +27,181 @@ class OpenSourceLicensesPage extends StatelessWidget {
     final scrollBody = CustomScrollView(
       physics: layout.physics,
       slivers: [
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            layout.horizontalPadding,
-            layout.topInset,
-            layout.horizontalPadding,
-            0,
-          ),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+        layout.header([
+          // Quiet editorial author & app header directly on the paper.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 4, 6, 18),
+            child: Row(
               children: [
-                // Quiet editorial author & app header directly on the paper.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 18),
-                  child: Row(
+                const MoyueAuthorAvatar(
+                  key: ValueKey('licenses-author-avatar'),
+                  size: 52,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const MoyueAuthorAvatar(
-                        key: ValueKey('licenses-author-avatar'),
-                        size: 52,
+                      Text(
+                        l10n.appName,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                        ),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.appName,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.2,
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Text(
+                            l10n.author,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              moyueAuthor,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w500,
+                                color: colors.onSurface,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                Text(
-                                  l10n.author,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    moyueAuthor,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w500,
-                                      color: colors.onSurface,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
-                Divider(height: 1, thickness: 0.6, color: layout.dividerColor),
-                FutureBuilder<AppBuildVersion>(
-                  future: version,
-                  builder: (context, snapshot) {
-                    final build = snapshot.data;
-                    if (build == null) {
-                      return _MetadataRow(
-                        label: l10n.version,
-                        value: snapshot.hasError
-                            ? l10n.versionUnavailable
-                            : l10n.versionLoading,
-                      );
-                    }
-                    return Column(
-                      children: [
-                        _MetadataRow(
-                          label: l10n.version,
-                          value: build.version.isEmpty
-                              ? l10n.versionUnavailable
-                              : build.version,
-                        ),
-                        Divider(
-                          height: 1,
-                          thickness: 0.6,
-                          indent: 6,
-                          endIndent: 6,
-                          color: layout.dividerColor,
-                        ),
-                        _MetadataRow(
-                          label: l10n.internalBuildVersion,
-                          value: build.internalVersion.isEmpty
-                              ? l10n.versionUnavailable
-                              : build.internalVersion,
-                        ),
-                      ],
-                    );
-                  },
+              ],
+            ),
+          ),
+          Divider(height: 1, thickness: 0.6, color: layout.dividerColor),
+          FutureBuilder<AppBuildVersion>(
+            future: version,
+            builder: (context, snapshot) {
+              final build = snapshot.data;
+              if (build == null) {
+                return _MetadataRow(
+                  label: l10n.version,
+                  value: snapshot.hasError
+                      ? l10n.versionUnavailable
+                      : l10n.versionLoading,
+                );
+              }
+              return Column(
+                children: [
+                  _MetadataRow(
+                    label: l10n.version,
+                    value: build.version.isEmpty
+                        ? l10n.versionUnavailable
+                        : build.version,
+                  ),
+                  Divider(
+                    height: 1,
+                    thickness: 0.6,
+                    indent: 6,
+                    endIndent: 6,
+                    color: layout.dividerColor,
+                  ),
+                  _MetadataRow(
+                    label: l10n.internalBuildVersion,
+                    value: build.internalVersion.isEmpty
+                        ? l10n.versionUnavailable
+                        : build.internalVersion,
+                  ),
+                ],
+              );
+            },
+          ),
+          Divider(
+            height: 1,
+            thickness: 0.6,
+            indent: 6,
+            endIndent: 6,
+            color: layout.dividerColor,
+          ),
+          _OpenSourceLinkRow(
+            name: l10n.projectSource,
+            source: moyueProject.source,
+            license: moyueProject.license,
+            inkMode: inkMode,
+          ),
+          Divider(
+            height: 1,
+            thickness: 0.6,
+            indent: 6,
+            endIndent: 6,
+            color: layout.dividerColor,
+          ),
+          Material(
+            type: MaterialType.transparency,
+            borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => Navigator.of(context).push(
+                moyuePageRoute<void>(
+                  context: context,
+                  allowSnapshotting: false,
+                  builder: (_) => const BundledLicensesPage(),
                 ),
-                Divider(
-                  height: 1,
-                  thickness: 0.6,
-                  indent: 6,
-                  endIndent: 6,
-                  color: layout.dividerColor,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 14,
                 ),
-                _OpenSourceLinkRow(
-                  name: l10n.projectSource,
-                  source: moyueProject.source,
-                  license: moyueProject.license,
-                  inkMode: inkMode,
-                ),
-                Divider(
-                  height: 1,
-                  thickness: 0.6,
-                  indent: 6,
-                  endIndent: 6,
-                  color: layout.dividerColor,
-                ),
-                Material(
-                  type: MaterialType.transparency,
-                  borderRadius: BorderRadius.circular(inkMode ? 4 : 10),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => Navigator.of(context).push(
-                      moyuePageRoute<void>(
-                        context: context,
-                        allowSnapshotting: false,
-                        builder: (_) => const BundledLicensesPage(),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 14,
-                      ),
-                      child: Row(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  l10n.bundledLicenseNotices,
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    fontWeight: FontWeight.w500,
-                                    color: colors.onSurface,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  l10n.bundledLicenseNoticesDescription,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                          Text(
+                            l10n.bundledLicenseNotices,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w500,
+                              color: colors.onSurface,
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 19,
-                            color: colors.onSurfaceVariant,
+                          const SizedBox(height: 3),
+                          Text(
+                            l10n.bundledLicenseNoticesDescription,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-              ],
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: EdgeInsets.symmetric(
-            horizontal: math.max(0.0, layout.horizontalPadding - 16.0),
-          ),
-          sliver: SliverToBoxAdapter(
-            child: SectionLabel(
-              l10n.thirdPartyOpenSource,
-              action: Text(
-                '${openSourceProjects.length}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 19,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-        ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            layout.horizontalPadding,
-            0,
-            layout.horizontalPadding,
-            layout.bottomInset,
-          ),
-          sliver: SliverList.separated(
-            itemCount: openSourceProjects.length,
-            separatorBuilder: (context, _) => layout.divider(),
-            itemBuilder: (context, index) {
-              final project = openSourceProjects[index];
-              return _OpenSourceLinkRow(
-                name: project.name,
-                source: project.source,
-                license: project.license,
-                inkMode: inkMode,
-              );
-            },
-          ),
+          const SizedBox(height: 6),
+        ]),
+        ...layout.section(
+          context,
+          l10n.thirdPartyOpenSource,
+          openSourceProjects.length,
+          (context, index) {
+            final project = openSourceProjects[index];
+            return _OpenSourceLinkRow(
+              name: project.name,
+              source: project.source,
+              license: project.license,
+              inkMode: inkMode,
+            );
+          },
         ),
       ],
     );

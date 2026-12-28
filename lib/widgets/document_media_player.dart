@@ -17,6 +17,8 @@ import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_slider.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
+import 'package:moyue_application/widgets/moyue_prism_popup_menu.dart'
+    show MoyueAnchoredPopupMenuRoute;
 import 'package:moyue_application/widgets/floating_media_overlay.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
@@ -99,62 +101,6 @@ class _AudioPlaybackSpeedAnchor extends StatelessWidget {
       return prism.LiquidGlassScope(enabled: false, child: anchor);
     }
     return anchor;
-  }
-}
-
-/// Video-specific [prism.AnchoredPopupRoute] that disables [prism.LiquidGlassScope]
-/// inside BOTH its page and transition layers so the shared [prism.PopupMenu]
-/// keeps Prism's exact geometry and droplet morph/return motion over live
-/// `TextureLayer` video with zero `LiquidGlassHost` atlas recaptures.
-class _VideoPlaybackSpeedPopupRoute extends prism.AnchoredPopupRoute<void> {
-  _VideoPlaybackSpeedPopupRoute({
-    required super.builder,
-    required super.anchorOf,
-    required super.barrierLabel,
-    required this.reduced,
-    super.sourceColor = Colors.transparent,
-    super.sourceImage,
-  }) : super(placement: prism.PopupPlacement.overAnchorEnd);
-
-  final bool reduced;
-
-  @override
-  Duration get transitionDuration =>
-      reduced ? Duration.zero : super.transitionDuration;
-
-  @override
-  Duration get reverseTransitionDuration =>
-      reduced ? Duration.zero : super.reverseTransitionDuration;
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) {
-    return prism.LiquidGlassScope(
-      enabled: false,
-      child: Builder(
-        builder: (inner) =>
-            super.buildPage(inner, animation, secondaryAnimation),
-      ),
-    );
-  }
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    return prism.LiquidGlassScope(
-      enabled: false,
-      child: Builder(
-        builder: (inner) =>
-            super.buildTransitions(inner, animation, secondaryAnimation, child),
-      ),
-    );
   }
 }
 
@@ -1396,13 +1342,12 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
 
   Timer? _hideTimer;
   bool _visible = true;
-  bool _sheetOpen = false;
   bool _hideSpeedButton = false;
   double? _dragFraction;
   double _volumeBeforeMute = 100.0;
   final GlobalKey _speedAnchorKey = GlobalKey();
   final GlobalKey _speedForegroundKey = GlobalKey();
-  _VideoPlaybackSpeedPopupRoute? _speedMenuRoute;
+  MoyueAnchoredPopupMenuRoute? _speedMenuRoute;
 
   bool _playing = false;
   bool _buffering = false;
@@ -1471,9 +1416,12 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
 
   void _scheduleAutoHide() {
     _hideTimer?.cancel();
-    if (!_playing || _dragFraction != null || _sheetOpen) return;
+    if (!_playing || _dragFraction != null || _speedMenuRoute != null) return;
     _hideTimer = Timer(_autoHideDelay, () {
-      if (mounted && _playing && _dragFraction == null && !_sheetOpen) {
+      if (mounted &&
+          _playing &&
+          _dragFraction == null &&
+          _speedMenuRoute == null) {
         setState(() => _visible = false);
       }
     });
@@ -1514,9 +1462,9 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
   }
 
   void _openSpeedMenu({required bool inkMode}) {
-    if (_speedMenuRoute != null || _sheetOpen) return;
+    if (_speedMenuRoute != null) return;
     _hideTimer?.cancel();
-    final navigator = Navigator.of(context, rootNavigator: false);
+    final navigator = Navigator.of(context);
     final reduced = moyueReduceMotionOf(context) || inkMode;
     final openingPlayer = _player;
     final opacity = DisplayPreferencesScope.glassOpacityOf(context);
@@ -1550,24 +1498,10 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
         ? null
         : ValueNotifier<ui.Image?>(captured);
 
-    Rect? resolveAnchor() {
-      if (!mounted) return null;
-      final renderBox =
-          _speedAnchorKey.currentContext?.findRenderObject() as RenderBox?;
-      if (renderBox == null || !renderBox.attached || !renderBox.hasSize) {
-        return null;
-      }
-      final navigatorBox = navigator.context.findRenderObject() as RenderBox?;
-      final origin = renderBox.localToGlobal(
-        Offset.zero,
-        ancestor: navigatorBox,
-      );
-      return origin & renderBox.size;
-    }
-
-    final route = _speedMenuRoute = _VideoPlaybackSpeedPopupRoute(
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      anchorOf: resolveAnchor,
+    final route = _speedMenuRoute = MoyueAnchoredPopupMenuRoute(
+      navigator: navigator,
+      anchorKey: _speedAnchorKey,
+      disableGlass: true,
       reduced: reduced,
       sourceColor: sourceColor,
       sourceImage: snapshot,
@@ -1581,7 +1515,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
       ),
     );
 
-    _sheetOpen = true;
     if (snapshot != null && mounted) {
       setState(() => _hideSpeedButton = true);
     }
@@ -1600,10 +1533,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
 
     unawaited(
       route.completed.whenComplete(() {
-        if (identical(_speedMenuRoute, route)) {
-          _speedMenuRoute = null;
-        }
-        _sheetOpen = false;
+        _speedMenuRoute = null;
         reveal();
         snapshot?.value?.dispose();
         snapshot?.dispose();

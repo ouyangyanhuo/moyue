@@ -828,14 +828,10 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   Future<void> _showReaderMenu() async {
     final l10n = context.l10n;
     final hasLink = (_readerArticle.link ?? widget.article.link) != null;
-    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     await showMoyuePrismPopupMenu(
       context,
       anchorKey: _moreButtonKey,
       menuKey: const ValueKey('rss-more-menu'),
-      placement: leftHanded
-          ? prism.PopupPlacement.overAnchorStart
-          : prism.PopupPlacement.overAnchorEnd,
       items: [
         prism.PopupMenuItem(
           label: l10n.rssFontSize,

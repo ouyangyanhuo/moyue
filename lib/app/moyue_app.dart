@@ -771,6 +771,35 @@ class _InkScrollBehavior extends MaterialScrollBehavior {
       const ClampingScrollPhysics();
 }
 
+typedef _DockTabItem = ({IconData icon, IconData activeIcon, String label});
+
+List<_DockTabItem> _dockItems(AppLocalizations l10n) => [
+  (
+    icon: Icons.menu_book_outlined,
+    activeIcon: Icons.menu_book_rounded,
+    label: l10n.readingTab,
+  ),
+  (
+    icon: Icons.rss_feed_outlined,
+    activeIcon: Icons.rss_feed_rounded,
+    label: l10n.subscriptionsTab,
+  ),
+  (
+    icon: Icons.tune_outlined,
+    activeIcon: Icons.tune_rounded,
+    label: l10n.settingsTab,
+  ),
+];
+
+String _dockActionLabel(AppLocalizations l10n, int index) => switch (index) {
+  0 => l10n.createOrImport,
+  1 => l10n.addSubscription,
+  _ => l10n.aboutMoyue,
+};
+
+IconData _dockActionIcon(int index) =>
+    index == 2 ? Icons.info_outline_rounded : Icons.add_rounded;
+
 /// Flat, opaque e-ink bottom bar with 1px ink border — zero glass, blur,
 /// gradient, or drop shadow.
 class _InkBottomNavigationBar extends StatelessWidget {
@@ -798,28 +827,8 @@ class _InkBottomNavigationBar extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
-    final items = [
-      (
-        icon: Icons.menu_book_outlined,
-        activeIcon: Icons.menu_book_rounded,
-        label: l10n.readingTab,
-      ),
-      (
-        icon: Icons.rss_feed_outlined,
-        activeIcon: Icons.rss_feed_rounded,
-        label: l10n.subscriptionsTab,
-      ),
-      (
-        icon: Icons.tune_outlined,
-        activeIcon: Icons.tune_rounded,
-        label: l10n.settingsTab,
-      ),
-    ];
-    final actionLabel = switch (selectedIndex) {
-      0 => l10n.createOrImport,
-      1 => l10n.addSubscription,
-      _ => l10n.aboutMoyue,
-    };
+    final items = _dockItems(l10n);
+    final actionLabel = _dockActionLabel(l10n, selectedIndex);
 
     final primaryAction = Padding(
       padding: leftHanded
@@ -843,9 +852,7 @@ class _InkBottomNavigationBar extends StatelessWidget {
               width: 42,
               height: 42,
               child: Icon(
-                selectedIndex == 2
-                    ? Icons.info_outline_rounded
-                    : Icons.add_rounded,
+                _dockActionIcon(selectedIndex),
                 size: 22,
                 color: colors.onSurface,
               ),
@@ -985,31 +992,9 @@ class _MoyueVerticalDock extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
-    final items = [
-      (
-        icon: Icons.menu_book_outlined,
-        activeIcon: Icons.menu_book_rounded,
-        label: l10n.readingTab,
-      ),
-      (
-        icon: Icons.rss_feed_outlined,
-        activeIcon: Icons.rss_feed_rounded,
-        label: l10n.subscriptionsTab,
-      ),
-      (
-        icon: Icons.tune_outlined,
-        activeIcon: Icons.tune_rounded,
-        label: l10n.settingsTab,
-      ),
-    ];
-    final actionLabel = switch (selectedIndex) {
-      0 => l10n.createOrImport,
-      1 => l10n.addSubscription,
-      _ => l10n.aboutMoyue,
-    };
-    final actionIcon = selectedIndex == 2
-        ? Icons.info_outline_rounded
-        : Icons.add_rounded;
+    final items = _dockItems(l10n);
+    final actionLabel = _dockActionLabel(l10n, selectedIndex);
+    final actionIcon = _dockActionIcon(selectedIndex);
 
     Widget buildTabButton(int index) {
       final selected = selectedIndex == index;
@@ -1513,35 +1498,13 @@ class _MoyueGlassBottomDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final horizontalPad = splitWide ? 22.0 : 16.0;
-    final actionLabel = switch (selectedIndex) {
-      0 => l10n.createOrImport,
-      1 => l10n.addSubscription,
-      _ => l10n.aboutMoyue,
-    };
-    final actionIcon = selectedIndex == 2
-        ? Icons.info_outline_rounded
-        : Icons.add_rounded;
+    final actionLabel = _dockActionLabel(l10n, selectedIndex);
+    final actionIcon = _dockActionIcon(selectedIndex);
 
     final tabPill = _MoyueGlassTabPill(
       selectedIndex: selectedIndex,
       onTabSelected: onTabSelected,
-      items: [
-        (
-          icon: Icons.menu_book_outlined,
-          activeIcon: Icons.menu_book_rounded,
-          label: l10n.readingTab,
-        ),
-        (
-          icon: Icons.rss_feed_outlined,
-          activeIcon: Icons.rss_feed_rounded,
-          label: l10n.subscriptionsTab,
-        ),
-        (
-          icon: Icons.tune_outlined,
-          activeIcon: Icons.tune_rounded,
-          label: l10n.settingsTab,
-        ),
-      ],
+      items: _dockItems(l10n),
     );
 
     final actionButton = RepaintBoundary(
@@ -1640,8 +1603,6 @@ class _MoyueGlassBottomDock extends StatelessWidget {
     );
   }
 }
-
-typedef _DockTabItem = ({IconData icon, IconData activeIcon, String label});
 
 class _MoyueGlassTabPill extends StatefulWidget {
   const _MoyueGlassTabPill({

@@ -2673,7 +2673,38 @@ void main() {
         await tester.pumpAndSettle();
         expect(pageNum(), before);
         expect(find.byKey(const ValueKey('book-cover-turn-snapshot')), findsNothing);
+
+        if (style == EpubPageTurnStyle.curl) {
+          final gesture = await tester.startGesture(const Offset(670, 300));
+          await gesture.moveBy(const Offset(-35, 0));
+          await tester.pump();
+          await gesture.moveBy(const Offset(-290, 30));
+          await tester.pump();
+          final preview = tester.widget<EpubPageTurnLayer>(
+            find.byType(EpubPageTurnLayer),
+          );
+          expect(preview.curlDrag!.touch.dx, lessThan(preview.size.width));
+          await gesture.cancel();
+          await tester.pumpAndSettle();
+          expect(pageNum(), before);
+        }
       }
+
+      // 同一帧连续点击，水墨动画应分别从各次点击的位置开始。
+      final layer = find.byType(EpubPageTurnLayer);
+      const taps = [Offset(710, 220), Offset(720, 300), Offset(730, 380)];
+      for (final tap in taps) {
+        await tester.tapAt(tap);
+      }
+      final starts = <Offset>{};
+      for (var i = 0; i < 12 && starts.length < taps.length; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final turn = tester.widget<EpubPageTurnLayer>(layer);
+        if (turn.touchStart case final start?) starts.add(start);
+      }
+      expect(starts.map((p) => p.dx), orderedEquals(taps.map((p) => p.dx)));
+      await tester.pumpAndSettle();
+      expect(pageNum(), 4);
 
       // 开启减少动态效果后，即便选了仿真风格也无翻页动画、瞬时切页。
       await EpubReaderPreferences.instance.update(
@@ -2682,11 +2713,26 @@ void main() {
       display.setReduceMotion(true);
       await tester.pumpAndSettle();
       final beforeReduced = pageNum();
+      expect(beforeReduced, 4);
       await tester.tapAt(const Offset(720, 300));
       await tester.pump();
       expect(pageNum(), beforeReduced + 1);
       expect(find.byKey(const ValueKey('book-curl-turn-layer')), findsNothing);
       expect(find.byKey(const ValueKey('book-cover-turn-snapshot')), findsNothing);
+      await tester.pumpAndSettle();
+
+      // 仅开启系统减动效时，应用内开关不能覆盖系统设置。
+      display.setReduceMotion(false);
+      final dispatcher = tester.platformDispatcher;
+      addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await tester.pumpAndSettle();
+      final beforeSystem = pageNum();
+      await tester.tapAt(const Offset(80, 300));
+      await tester.pump();
+      expect(pageNum(), beforeSystem - 1);
+      expect(tester.widget<EpubPageTurnLayer>(layer).departingSnapshot, isNull);
       await tester.pumpAndSettle();
     });
   });

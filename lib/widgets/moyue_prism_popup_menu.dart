@@ -64,14 +64,7 @@ abstract final class MoyueMenuGlyphs {
 
   /// Clockwise reload arc for article extraction & library sync.
   static const extract = Glyph([
-    GlyphArc(
-      12,
-      12,
-      7.2,
-      math.pi * 0.2,
-      math.pi * 1.55,
-      role: GlyphRole.line,
-    ),
+    GlyphArc(12, 12, 7.2, math.pi * 0.2, math.pi * 1.55, role: GlyphRole.line),
     GlyphPolyline([
       GlyphVertex(17.1, 3.6),
       GlyphVertex(17.1, 6.9, 0.4),
@@ -81,13 +74,17 @@ abstract final class MoyueMenuGlyphs {
 
   /// Bookmark ribbon for saving to or opening from library.
   static const bookmark = Glyph([
-    GlyphPolyline([
-      GlyphVertex(6, 4, 2),
-      GlyphVertex(18, 4, 2),
-      GlyphVertex(18, 20, 0.8),
-      GlyphVertex(12, 15.8, 1),
-      GlyphVertex(6, 20, 0.8),
-    ], closed: true, role: GlyphRole.line),
+    GlyphPolyline(
+      [
+        GlyphVertex(6, 4, 2),
+        GlyphVertex(18, 4, 2),
+        GlyphVertex(18, 20, 0.8),
+        GlyphVertex(12, 15.8, 1),
+        GlyphVertex(6, 20, 0.8),
+      ],
+      closed: true,
+      role: GlyphRole.line,
+    ),
   ]);
 
   /// Outward arrow from box for opening in external browser.
@@ -189,42 +186,17 @@ class MoyuePrismPopupSourceState extends State<MoyuePrismPopupSource> {
   }
 }
 
-/// Opens a `prism_ui` anchored [prism.PopupMenu] aligned to [anchorKey].
-///
-/// When [anchorKey] is a `GlobalKey<MoyuePrismPopupSourceState>`, captures the
-/// trigger foreground into `sourceImage` and hides the resting trigger so
-/// [prism.AnchoredPopupRoute] runs its full iOS 27 elastic droplet morph (open
-/// dip + spring overshoot + goo bridge + 500ms elastic droplet return), matching
-/// the audio playback speed menu. In Ink Mode or Reduce Motion, disables glass
-/// blur and transitions instantaneously with zero duration.
+/// 仅截取按钮前景，供菜单开合动画使用。减动效时跳过截图。
 Future<void> showMoyuePrismPopupMenu(
   BuildContext context, {
-  required GlobalKey anchorKey,
+  required GlobalKey<MoyuePrismPopupSourceState> anchorKey,
   required List<prism.PopupMenuItem> items,
   Key? menuKey,
-  prism.PopupPlacement placement = prism.PopupPlacement.overAnchorEnd,
-  int? maxVisibleItems,
 }) {
-  final navigator = Navigator.of(context, rootNavigator: false);
+  final navigator = Navigator.of(context);
   final inkMode = MoyueMotion.isInkModeOf(context);
-  final reduced = inkMode || moyueReduceMotionOf(context);
-  final source = anchorKey.currentState is MoyuePrismPopupSourceState
-      ? anchorKey.currentState! as MoyuePrismPopupSourceState
-      : null;
-
-  Rect? resolveAnchor() {
-    final renderBox =
-        anchorKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null || !renderBox.attached || !renderBox.hasSize) {
-      return null;
-    }
-    final navigatorBox = navigator.context.findRenderObject() as RenderBox?;
-    final origin = renderBox.localToGlobal(
-      Offset.zero,
-      ancestor: navigatorBox,
-    );
-    return origin & renderBox.size;
-  }
+  final reduced = moyueReduceMotionOf(context);
+  final source = anchorKey.currentState;
 
   final ValueNotifier<ui.Image?>? snapshot = (!reduced && source != null)
       ? ValueNotifier<ui.Image?>(null)
@@ -235,20 +207,17 @@ Future<void> showMoyuePrismPopupMenu(
     capturedNow = source.captureInto(snapshot);
   }
 
-  final route = _MoyueAnchoredPopupMenuRoute(
-    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    anchorOf: resolveAnchor,
-    placement: placement,
-    inkMode: inkMode,
+  final route = MoyueAnchoredPopupMenuRoute(
+    navigator: navigator,
+    anchorKey: anchorKey,
+    placement: DisplayPreferencesScope.isLeftHandedOf(context)
+        ? prism.PopupPlacement.overAnchorStart
+        : prism.PopupPlacement.overAnchorEnd,
+    disableGlass: inkMode,
     reduced: reduced,
-    sourceColor: Colors.transparent,
     sourceImage: snapshot,
     bareSource: source?.widget.bare ?? false,
-    builder: (_) => prism.PopupMenu(
-      key: menuKey,
-      maxVisibleItems: maxVisibleItems,
-      items: items,
-    ),
+    builder: (_) => prism.PopupMenu(key: menuKey, items: items),
   );
 
   final future = navigator.push<void>(route);
@@ -278,20 +247,31 @@ Future<void> showMoyuePrismPopupMenu(
   return future;
 }
 
-class _MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
-  _MoyueAnchoredPopupMenuRoute({
+/// 视频始终关闭菜单局部玻璃，普通菜单只在墨模式下关闭。
+class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
+  MoyueAnchoredPopupMenuRoute({
+    required NavigatorState navigator,
+    required GlobalKey anchorKey,
     required super.builder,
-    required super.anchorOf,
-    required super.barrierLabel,
-    required super.placement,
-    required this.inkMode,
+    required this.disableGlass,
     required this.reduced,
+    super.placement = prism.PopupPlacement.overAnchorEnd,
     super.sourceColor = Colors.transparent,
     super.sourceImage,
     super.bareSource = false,
-  });
+  }) : super(
+         barrierLabel: MaterialLocalizations.of(navigator.context)
+             .modalBarrierDismissLabel,
+         anchorOf: () {
+           final box =
+               anchorKey.currentContext?.findRenderObject() as RenderBox?;
+           if (box == null || !box.attached || !box.hasSize) return null;
+           final ancestor = navigator.context.findRenderObject() as RenderBox?;
+           return box.localToGlobal(Offset.zero, ancestor: ancestor) & box.size;
+         },
+       );
 
-  final bool inkMode;
+  final bool disableGlass;
   final bool reduced;
 
   @override
@@ -308,7 +288,7 @@ class _MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    if (!inkMode) {
+    if (!disableGlass) {
       return super.buildPage(context, animation, secondaryAnimation);
     }
     return prism.LiquidGlassScope(
@@ -327,8 +307,13 @@ class _MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (!inkMode) {
-      return super.buildTransitions(context, animation, secondaryAnimation, child);
+    if (!disableGlass) {
+      return super.buildTransitions(
+        context,
+        animation,
+        secondaryAnimation,
+        child,
+      );
     }
     return prism.LiquidGlassScope(
       enabled: false,

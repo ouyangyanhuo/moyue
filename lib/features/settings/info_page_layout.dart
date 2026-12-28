@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/widgets/section_label.dart';
 
 /// 协议和许可页面共用排版，带搜索框的页面保留较紧凑的顶距。
 class InfoPageLayout {
@@ -43,4 +44,61 @@ class InfoPageLayout {
     endIndent: indent,
     color: dividerColor,
   );
+
+  Widget header(List<Widget> children) => SliverPadding(
+    padding: EdgeInsets.fromLTRB(
+      horizontalPadding,
+      topInset,
+      horizontalPadding,
+      0,
+    ),
+    sliver: SliverToBoxAdapter(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    ),
+  );
+
+  List<Widget> section(
+    BuildContext context,
+    String title,
+    int count,
+    IndexedWidgetBuilder itemBuilder, {
+    double top = 0,
+    bool last = true,
+  }) {
+    final theme = Theme.of(context);
+    final inset = horizontalPadding - 16;
+    return [
+      SliverPadding(
+        padding: EdgeInsets.fromLTRB(inset, top, inset, 0),
+        sliver: SliverToBoxAdapter(
+          child: SectionLabel(
+            title,
+            action: Text(
+              '$count',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+      ),
+      SliverPadding(
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          0,
+          horizontalPadding,
+          last ? bottomInset : 0,
+        ),
+        sliver: SliverList.separated(
+          itemCount: count,
+          separatorBuilder: (_, _) => divider(),
+          itemBuilder: itemBuilder,
+        ),
+      ),
+    ];
+  }
 }

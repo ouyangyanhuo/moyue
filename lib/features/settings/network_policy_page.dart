@@ -1,10 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/features/settings/info_page_layout.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
-import 'package:moyue_application/widgets/section_label.dart';
 
 typedef _NetworkEndpointEntry = ({
   String title,
@@ -83,105 +80,47 @@ class NetworkPolicyPage extends StatelessWidget {
     final scrollBody = CustomScrollView(
       physics: layout.physics,
       slivers: [
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            layout.horizontalPadding,
-            layout.topInset,
-            layout.horizontalPadding,
-            0,
-          ),
-          sliver: SliverToBoxAdapter(
+        layout.header([
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 4, 6, 18),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.networkPolicyHeadline,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        l10n.networkPolicySummary,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          height: 1.55,
-                        ),
-                      ),
-                    ],
+                Text(
+                  l10n.networkPolicyHeadline,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
                   ),
                 ),
-                Divider(height: 1, thickness: 0.6, color: layout.dividerColor),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.networkPolicySummary,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.55,
+                  ),
+                ),
               ],
             ),
           ),
+          Divider(height: 1, thickness: 0.6, color: layout.dividerColor),
+          const SizedBox(height: 6),
+        ]),
+        ...layout.section(
+          context,
+          l10n.networkBuiltInSection,
+          builtInEndpoints.length,
+          (_, index) => _NetworkEndpointRow(entry: builtInEndpoints[index]),
+          last: false,
         ),
-        SliverPadding(
-          padding: EdgeInsets.symmetric(
-            horizontal: math.max(0.0, layout.horizontalPadding - 16.0),
-          ),
-          sliver: SliverToBoxAdapter(
-            child: SectionLabel(
-              l10n.networkBuiltInSection,
-              action: Text(
-                '${builtInEndpoints.length}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: EdgeInsets.symmetric(horizontal: layout.horizontalPadding),
-          sliver: SliverList.separated(
-            itemCount: builtInEndpoints.length,
-            separatorBuilder: (context, _) => layout.divider(),
-            itemBuilder: (context, index) =>
-                _NetworkEndpointRow(entry: builtInEndpoints[index]),
-          ),
-        ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            math.max(0.0, layout.horizontalPadding - 16.0),
-            6,
-            math.max(0.0, layout.horizontalPadding - 16.0),
-            0,
-          ),
-          sliver: SliverToBoxAdapter(
-            child: SectionLabel(
-              l10n.networkUserTriggeredSection,
-              action: Text(
-                '${userTriggeredEndpoints.length}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            layout.horizontalPadding,
-            0,
-            layout.horizontalPadding,
-            layout.bottomInset,
-          ),
-          sliver: SliverList.separated(
-            itemCount: userTriggeredEndpoints.length,
-            separatorBuilder: (context, _) => layout.divider(),
-            itemBuilder: (context, index) =>
-                _NetworkEndpointRow(entry: userTriggeredEndpoints[index]),
-          ),
+        ...layout.section(
+          context,
+          l10n.networkUserTriggeredSection,
+          userTriggeredEndpoints.length,
+          (_, index) =>
+              _NetworkEndpointRow(entry: userTriggeredEndpoints[index]),
+          top: 6,
         ),
       ],
     );

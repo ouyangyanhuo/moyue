@@ -607,7 +607,10 @@ void main() {
 
   testWidgets('更多菜单只保留查找、统计、生成标题和复制全文', (tester) async {
     for (final mode in MarkdownEditorMode.values) {
-      final display = MoyueDisplayPreferences()..setMarkdownEditorMode(mode);
+      final leftHanded = mode == MarkdownEditorMode.source;
+      final display = MoyueDisplayPreferences()
+        ..setMarkdownEditorMode(mode)
+        ..setLeftHandedMode(leftHanded);
       addTearDown(display.dispose);
       await tester.pumpWidget(
         DisplayPreferencesScope(
@@ -622,6 +625,12 @@ void main() {
       expect(find.byType(prism.PopupMenu), findsOneWidget);
       final popupRoute =
           ModalRoute.of(tester.element(menu))! as prism.AnchoredPopupRoute<void>;
+      expect(
+        popupRoute.placement,
+        leftHanded
+            ? prism.PopupPlacement.overAnchorStart
+            : prism.PopupPlacement.overAnchorEnd,
+      );
       expect(popupRoute.sourceImage, isNotNull);
       expect(popupRoute.sourceImage!.value, isNotNull);
       expect(

@@ -8,6 +8,7 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/widgets/moyue_switch.dart';
+import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
 import 'package:moyue_application/models/book_models.dart';
@@ -666,19 +667,6 @@ class _EpubTypographySheet extends StatelessWidget {
   static const _lineHeightOptions = <double>[1.58, 1.82, 2.08];
   static const _paddingOptions = <double>[14.0, 22.0, 32.0];
 
-  int _closestIndex(double value, List<double> candidates) {
-    var best = 0;
-    var minDiff = (value - candidates[0]).abs();
-    for (var i = 1; i < candidates.length; i++) {
-      final diff = (value - candidates[i]).abs();
-      if (diff < minDiff) {
-        minDiff = diff;
-        best = i;
-      }
-    }
-    return best;
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -819,9 +807,9 @@ class _EpubTypographySheet extends StatelessWidget {
                       zh ? '适中' : 'Normal',
                       zh ? '宽松' : 'Loose',
                     ],
-                    selectedIndex: _closestIndex(
-                      settings.lineHeight,
+                    selectedIndex: nearestOptionIndex(
                       _lineHeightOptions,
+                      settings.lineHeight,
                     ),
                     onSelected: (index) => onSettingsChanged(
                       settings.copyWith(lineHeight: _lineHeightOptions[index]),
@@ -838,9 +826,9 @@ class _EpubTypographySheet extends StatelessWidget {
                       zh ? '适中' : 'Medium',
                       zh ? '宽' : 'Wide',
                     ],
-                    selectedIndex: _closestIndex(
-                      settings.horizontalPadding,
+                    selectedIndex: nearestOptionIndex(
                       _paddingOptions,
+                      settings.horizontalPadding,
                     ),
                     onSelected: (index) => onSettingsChanged(
                       settings.copyWith(

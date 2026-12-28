@@ -28,12 +28,6 @@ class MoyueFloatingGlassMotion extends StatefulWidget {
   final ValueChanged<bool>? onBackdropNeededChanged;
   final Widget child;
 
-  static bool canShareBackdropOf(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<_GlassMotionScope>()
-          ?.canShareBackdrop ??
-      true;
-
   @override
   State<MoyueFloatingGlassMotion> createState() =>
       _MoyueFloatingGlassMotionState();
@@ -155,14 +149,11 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
             child: MoyueGlassMotionHold(
               margin: _motionHoldMargin,
               release: _releaseHold,
-              child: _GlassMotionScope(
-                canShareBackdrop: _canShareBackdrop,
-                // Pause internal tickers (e.g. title marquee) once chrome is
-                // completely hidden off-screen so immersive reading stays idle.
-                child: TickerMode(
-                  enabled: _canShareBackdrop,
-                  child: widget.child,
-                ),
+              // Pause internal tickers (e.g. title marquee) once chrome is
+              // completely hidden off-screen so immersive reading stays idle.
+              child: TickerMode(
+                enabled: _canShareBackdrop,
+                child: widget.child,
               ),
             ),
           ),
@@ -170,17 +161,4 @@ class _MoyueFloatingGlassMotionState extends State<MoyueFloatingGlassMotion>
       ),
     );
   }
-}
-
-class _GlassMotionScope extends InheritedWidget {
-  const _GlassMotionScope({
-    required this.canShareBackdrop,
-    required super.child,
-  });
-
-  final bool canShareBackdrop;
-
-  @override
-  bool updateShouldNotify(_GlassMotionScope oldWidget) =>
-      canShareBackdrop != oldWidget.canShareBackdrop;
 }

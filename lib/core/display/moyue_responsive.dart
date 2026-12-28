@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
+import 'dart:ui' show DisplayFeature, DisplayFeatureType;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -94,9 +94,6 @@ class MoyueLayoutMetrics {
   bool get isExpanded => isWide && width >= expandedBreakpoint;
 
   bool get hasVerticalHinge => verticalHinge != null;
-
-  bool get isHalfOpenedBook =>
-      verticalHinge?.state == DisplayFeatureState.postureHalfOpened;
 
   /// Gap reserved across the center seam when rendering two-pane layouts
   /// (EPUB spread, Markdown split editor, RSS master-detail).

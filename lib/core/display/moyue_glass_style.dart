@@ -6,10 +6,6 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
-Color moyueGlassTint(Brightness brightness, double opacity) =>
-    (brightness == Brightness.dark ? const Color(0xFF202020) : Colors.white)
-        .withValues(alpha: opacity);
-
 Color moyueGlassForeground(BuildContext context, Brightness backdrop) {
   final theme = Theme.of(context);
   final ink = theme.extension<MoyueInkTheme>();
@@ -30,28 +26,6 @@ List<Shadow>? moyueGlassContrastShadows(Color? foreground) {
           ? const Color(0x55000000)
           : const Color(0x45FFFFFF),
       blurRadius: 4,
-    ),
-  ];
-}
-
-/// Shared surface recipe for standalone Moyue glass controls.
-///
-/// A broad, low-opacity shadow keeps the glass lifted without creating a
-/// contact-grey outline around the edge. The shadow becomes slightly softer
-/// as the user raises the glass opacity.
-List<BoxShadow> moyueGlassShadow(double opacity) {
-  final shadowOpacity = 0.065 - (opacity.clamp(0.0, 1.0) * 0.025);
-  return [
-    BoxShadow(
-      color: const Color.fromARGB(
-        255,
-        0,
-        0,
-        0,
-      ).withValues(alpha: shadowOpacity),
-      blurRadius: 20,
-      spreadRadius: -3,
-      offset: const Offset(0, 6),
     ),
   ];
 }

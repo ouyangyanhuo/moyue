@@ -567,14 +567,10 @@ extension _EditorTools on _DocumentEditorPageState {
     final lines = raw.split('\n').length;
     final minutes = (words / 300).ceil();
     final zh = Localizations.localeOf(context).languageCode == 'zh';
-    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     await showMoyuePrismPopupMenu(
       context,
       anchorKey: _moreButtonKey,
       menuKey: const ValueKey('editor-more-menu'),
-      placement: leftHanded
-          ? prism.PopupPlacement.overAnchorStart
-          : prism.PopupPlacement.overAnchorEnd,
       items: [
         prism.PopupMenuItem(
           label: l.editorFind,

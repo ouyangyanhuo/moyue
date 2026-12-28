@@ -120,9 +120,6 @@ class AppUpdateRelease {
   final List<String> releaseNotes;
   final Map<String, List<String>> localizedReleaseNotes;
 
-  bool get hasReleaseNotes =>
-      releaseNotes.isNotEmpty || localizedReleaseNotes.isNotEmpty;
-
   /// Returns release notes matching [languageCode] (for example `zh` or `en`),
   /// falling back to the default notes when a localized variant is absent.
   List<String> notesForLanguage(String languageCode) {

@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/models/book_models.dart';
 
+typedef EpubCurlDrag = ({Offset corner, Offset touch});
+
 /// Pure geometric solver for cylindrical EPUB page curl.
 ///
 /// The fold crease is the perpendicular bisector of the line segment from the
@@ -99,8 +101,7 @@ class EpubCurlGeometry {
       final tilt = (size.width - x) * 0.20;
       final reach = math.max(0.0, size.width * size.width - x * x);
       final low =
-          size.height -
-          math.sqrt(reach + math.pow(size.height - corner.dy, 2));
+          size.height - math.sqrt(reach + math.pow(size.height - corner.dy, 2));
       final high = math.sqrt(reach + corner.dy * corner.dy);
       final y = (corner.dy + (finger.dy - corner.dy).clamp(-tilt, tilt))
           .clamp(math.max(0.0, low), math.min(size.height, high))
@@ -108,6 +109,36 @@ class EpubCurlGeometry {
       return Offset(x, y);
     }
     return constrainTouch(size, corner, finger);
+  }
+
+  /// 拖动中的卷页位置也是松手动画的起点。
+  static EpubCurlDrag dragPoints(
+    Size size,
+    Offset start,
+    Offset current, {
+    required bool isForward,
+  }) {
+    final edgeCurl =
+        start.dy >= size.height * 0.30 && start.dy <= size.height * 0.70;
+    final cornerY = start.dy < size.height * 0.45 ? 0.0 : size.height;
+    final corner = Offset(size.width, edgeCurl ? start.dy : cornerY);
+    final delta = current - start;
+    final x = isForward
+        ? size.width + math.min(0.0, delta.dx) * 1.65
+        : -size.width + math.max(0.0, delta.dx) * 2;
+    final virtualX = x.clamp(-size.width, size.width);
+    final blend = ((size.width - virtualX) / math.max(1.0, size.width * 0.25))
+        .clamp(0.0, 1.0);
+    final y = edgeCurl
+        ? current.dy
+        : ui.lerpDouble(corner.dy, current.dy, blend)!;
+    final touch = dragTouch(
+      size,
+      corner,
+      Offset(virtualX, y),
+      edgeCurl: edgeCurl,
+    );
+    return (corner: corner, touch: touch);
   }
 
   double _signedDistance(Offset point) =>
@@ -180,8 +211,7 @@ class EpubPageTurnLayer extends StatelessWidget {
     super.key,
     required this.style,
     required this.livePage,
-    required this.width,
-    required this.height,
+    required this.size,
     required this.progress,
     required this.isForward,
     required this.activeTurn,
@@ -194,18 +224,14 @@ class EpubPageTurnLayer extends StatelessWidget {
     required this.departingSnapshot,
     required this.arrivingSnapshot,
     this.touchStart,
-    this.touchCurrent,
-    this.fromTop = false,
-    this.edgeCurl = false,
-    this.settleFrom,
+    this.curlDrag,
     this.settlingCommit = true,
     this.settleStartProgress = 0.0,
   });
 
   final EpubPageTurnStyle style;
   final Widget livePage;
-  final double width;
-  final double height;
+  final Size size;
   final double progress;
   final bool isForward;
   final bool activeTurn;
@@ -218,20 +244,15 @@ class EpubPageTurnLayer extends StatelessWidget {
   final ui.Image? departingSnapshot;
   final ui.Image? arrivingSnapshot;
   final Offset? touchStart;
-  final Offset? touchCurrent;
-  final bool fromTop;
-  final bool edgeCurl;
-  final Offset? settleFrom;
+  final EpubCurlDrag? curlDrag;
   final bool settlingCommit;
   final double settleStartProgress;
 
-  Widget _buildRawSnapshot(ui.Image image, {Key? key}) => IgnorePointer(
+  Widget _snapshot(ui.Image image) => IgnorePointer(
     child: RawImage(
-      key: key,
+      key: const ValueKey('book-cover-turn-snapshot'),
       image: image,
       fit: BoxFit.fill,
-      width: width,
-      height: height,
     ),
   );
 
@@ -259,340 +280,198 @@ class EpubPageTurnLayer extends StatelessWidget {
     );
   }
 
-  ({Offset corner, Offset touch}) _resolveCurlPoints(Size size, double t) {
-    final start = touchStart ?? Offset(size.width * 0.85, size.height * 0.75);
-    final corner = edgeCurl
-        ? Offset(
-            size.width,
-            start.dy.clamp(size.height * 0.12, size.height * 0.88),
-          )
-        : Offset(size.width, fromTop ? 0.0 : size.height);
-
-    if (isDragging && touchCurrent != null) {
-      final delta = touchCurrent! - start;
-      final double virtualX;
-      if (isForward) {
-        virtualX = (size.width + math.min(0.0, delta.dx) * 1.65).clamp(
-          -size.width,
-          size.width,
-        );
-      } else {
-        virtualX = (-size.width + math.max(0.0, delta.dx) * 2.0).clamp(
-          -size.width,
-          size.width,
-        );
-      }
-      final blendY = ((size.width - virtualX) / math.max(1.0, size.width * 0.25))
-          .clamp(0.0, 1.0);
-      final targetY = edgeCurl
-          ? corner.dy + delta.dy
-          : ui.lerpDouble(corner.dy, touchCurrent!.dy, blendY)!;
-      final dragged = EpubCurlGeometry.dragTouch(
+  EpubCurlGeometry _curlGeometry(double t) {
+    final drag = curlDrag;
+    final Offset corner;
+    Offset touch;
+    if (drag == null) {
+      final fromTop = (touchStart?.dy ?? size.height) < size.height * 0.45;
+      corner = Offset(size.width, fromTop ? 0 : size.height);
+      touch = EpubCurlGeometry.tapTouch(
         size,
-        corner,
-        Offset(virtualX, targetY),
-        edgeCurl: edgeCurl,
+        t,
+        backward: !isForward,
+        fromTop: fromTop,
       );
-      if ((dragged - corner).distance < 1.0) {
-        return (corner: corner, touch: corner - const Offset(1.0, 0.0));
+    } else {
+      corner = drag.corner;
+      touch = drag.touch;
+      if (!isDragging) {
+        final unfolded = isForward != settlingCommit;
+        final target = unfolded ? corner : Offset(-size.width, corner.dy);
+        final span = settlingCommit
+            ? 1 - settleStartProgress
+            : settleStartProgress;
+        final localT = span <= 0.001
+            ? 1.0
+            : ((t - settleStartProgress).abs() / span).clamp(0.0, 1.0);
+        touch = EpubCurlGeometry.settleTouch(
+          touch,
+          target,
+          localT,
+          unfolded: unfolded,
+        );
       }
-      return (corner: corner, touch: dragged);
     }
+    // 起止点重合时无法计算折痕法向量。
+    if ((touch - corner).distance < 1) touch = corner - const Offset(1, 0);
+    return EpubCurlGeometry(size: size, corner: corner, touch: touch);
+  }
 
-    if (settleFrom != null) {
-      final target = isForward
-          ? (settlingCommit ? Offset(-size.width, corner.dy) : corner)
-          : (settlingCommit ? corner : Offset(-size.width, corner.dy));
-      final span = settlingCommit
-          ? (1.0 - settleStartProgress)
-          : settleStartProgress;
-      final localT = span <= 0.001
-          ? 1.0
-          : ((settlingCommit
-                        ? (t - settleStartProgress)
-                        : (settleStartProgress - t)) /
-                    span)
-                .clamp(0.0, 1.0);
-      final settled = EpubCurlGeometry.settleTouch(
-        settleFrom!,
-        target,
-        localT,
-        unfolded: isForward ? !settlingCommit : settlingCommit,
+  Widget _curl(BuildContext context, ui.Image from, ui.Image to, double t) {
+    final geometry = _curlGeometry(t);
+    final turning = isForward ? from : to;
+    final under = isForward ? to : from;
+    const key = ValueKey('book-curl-turn-layer');
+    final program = EpubPageTurnShaders.curlProgram;
+    if (program == null) {
+      return CustomPaint(
+        key: key,
+        willChange: true,
+        painter: _EpubCurlFallbackPainter(
+          turning: turning,
+          under: under,
+          geometry: geometry,
+          paperColor: paperColor,
+          isDark: isDark,
+        ),
       );
-      if ((settled - corner).distance < 1.0) {
-        return (corner: corner, touch: corner - const Offset(1.0, 0.0));
-      }
-      return (corner: corner, touch: settled);
     }
-
-    final tap = EpubCurlGeometry.tapTouch(
-      size,
-      t,
-      backward: !isForward,
-      fromTop: fromTop,
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    return _PageTurnShader(
+      key: key,
+      program: program,
+      painter: (shader) => _EpubCurlShaderPainter(
+        shader: shader,
+        turning: turning,
+        under: under,
+        geometry: geometry,
+        pixelRatio: pixelRatio,
+        paperColor: paperColor,
+        isDark: isDark,
+      ),
     );
-    if ((tap - corner).distance < 1.0) {
-      return (corner: corner, touch: corner - const Offset(1.0, 0.0));
+  }
+
+  Widget _inkWash(ui.Image from, ui.Image to, double t) {
+    final center =
+        touchStart ??
+        Offset(size.width * (isForward ? 0.84 : 0.16), size.height * 0.56);
+    const edge = 48.0;
+    final radius = epubInkWashFullRadius(size, center, edge: edge) * t;
+    const key = ValueKey('book-ink-wash-turn-layer');
+    final program = EpubPageTurnShaders.inkWashProgram;
+    if (program == null) {
+      return CustomPaint(
+        key: key,
+        willChange: true,
+        painter: _EpubInkWashFallbackPainter(
+          fromImage: from,
+          toImage: to,
+          center: center,
+          radius: radius,
+          inkColor: inkColor,
+        ),
+      );
     }
-    return (corner: corner, touch: tap);
+    return _PageTurnShader(
+      key: key,
+      program: program,
+      painter: (shader) => _EpubInkWashShaderPainter(
+        shader: shader,
+        fromImage: from,
+        toImage: to,
+        center: center,
+        radius: radius,
+        edge: edge,
+        isDark: isDark,
+        inkColor: inkColor,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = progress.clamp(0.0, 1.0);
-    final snapshot = departingSnapshot;
-    final size = Size(width, height);
-
+    final t = progress;
+    final width = size.width;
+    final from = departingSnapshot;
+    final to = arrivingSnapshot;
+    double liveX = 0;
+    Widget? behind;
+    Widget? overlay;
+    Widget? shadow;
     if (dragEdgeBounce) {
-      final bounceOffset = (dragDx * 0.16).clamp(-48.0, 48.0);
-      return Stack(
-        fit: StackFit.expand,
-        clipBehavior: Clip.hardEdge,
-        children: [
-          Positioned.fill(
-            child: Transform.translate(
-              key: const ValueKey('book-cover-live-transform'),
-              offset: Offset(bounceOffset, 0),
-              child: livePage,
-            ),
-          ),
-        ],
-      );
+      liveX = (dragDx * 0.16).clamp(-48.0, 48.0);
+    } else if (activeTurn && from != null) {
+      switch (style) {
+        case EpubPageTurnStyle.cover:
+          if (isForward) {
+            overlay = Transform.translate(
+              key: const ValueKey('book-cover-snapshot-transform'),
+              offset: Offset(-width * t, 0),
+              child: _snapshot(from),
+            );
+          } else {
+            behind = _snapshot(from);
+            liveX = -width * (1 - t);
+          }
+          shadow = _buildEdgeShadow(width * (isForward ? 1 - t : t), t);
+        case EpubPageTurnStyle.slide:
+          final distance = isForward ? width : -width;
+          liveX = distance * (1 - t);
+          overlay = Transform.translate(
+            key: const ValueKey('book-slide-snapshot-transform'),
+            offset: Offset(-distance * t, 0),
+            child: _snapshot(from),
+          );
+        case EpubPageTurnStyle.curl:
+        case EpubPageTurnStyle.inkWash:
+          if (to == null) {
+            overlay = _snapshot(from);
+          } else {
+            overlay = IgnorePointer(
+              child: style == EpubPageTurnStyle.curl
+                  ? _curl(context, from, to, t)
+                  : _inkWash(from, to, t),
+            );
+          }
+      }
     }
 
-    if (!activeTurn || snapshot == null) {
-      return Stack(
-        fit: StackFit.expand,
-        clipBehavior: Clip.hardEdge,
-        children: [
-          Positioned.fill(
-            child: Transform.translate(
-              key: const ValueKey('book-cover-live-transform'),
-              offset: Offset.zero,
-              child: livePage,
-            ),
-          ),
-        ],
-      );
-    }
-
-    switch (style) {
-      case EpubPageTurnStyle.cover:
-        final liveOffsetX = !isForward ? -width * (1.0 - t) : 0.0;
-        return Stack(
-          fit: StackFit.expand,
-          clipBehavior: Clip.hardEdge,
-          children: [
-            if (!isForward)
-              Positioned.fill(
-                child: _buildRawSnapshot(
-                  snapshot,
-                  key: const ValueKey('book-cover-turn-snapshot'),
-                ),
-              ),
-            Positioned.fill(
-              child: Transform.translate(
-                key: const ValueKey('book-cover-live-transform'),
-                offset: Offset(liveOffsetX, 0),
-                child: livePage,
-              ),
-            ),
-            if (!isForward) _buildEdgeShadow(width * t, t),
-            if (isForward)
-              Positioned.fill(
-                child: Transform.translate(
-                  key: const ValueKey('book-cover-snapshot-transform'),
-                  offset: Offset(-width * t, 0),
-                  child: _buildRawSnapshot(
-                    snapshot,
-                    key: const ValueKey('book-cover-turn-snapshot'),
-                  ),
-                ),
-              ),
-            if (isForward) _buildEdgeShadow(width * (1.0 - t), t),
-          ],
-        );
-
-      case EpubPageTurnStyle.slide:
-        final liveOffsetX = isForward ? width * (1.0 - t) : -width * (1.0 - t);
-        final snapOffsetX = isForward ? -width * t : width * t;
-        return Stack(
-          fit: StackFit.expand,
-          clipBehavior: Clip.hardEdge,
-          children: [
-            Positioned.fill(
-              child: Transform.translate(
-                key: const ValueKey('book-cover-live-transform'),
-                offset: Offset(liveOffsetX, 0),
-                child: livePage,
-              ),
-            ),
-            Positioned.fill(
-              child: Transform.translate(
-                key: const ValueKey('book-slide-snapshot-transform'),
-                offset: Offset(snapOffsetX, 0),
-                child: _buildRawSnapshot(
-                  snapshot,
-                  key: const ValueKey('book-cover-turn-snapshot'),
-                ),
-              ),
-            ),
-          ],
-        );
-
-      case EpubPageTurnStyle.curl:
-        final target = arrivingSnapshot;
-        final curlPoints = _resolveCurlPoints(size, t);
-        final geometry = EpubCurlGeometry(
-          size: size,
-          corner: curlPoints.corner,
-          touch: curlPoints.touch,
-        );
-        final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-        final curlProgram = EpubPageTurnShaders.curlProgram;
-        return Stack(
-          fit: StackFit.expand,
-          clipBehavior: Clip.hardEdge,
-          children: [
-            Positioned.fill(
-              child: Transform.translate(
-                key: const ValueKey('book-cover-live-transform'),
-                offset: Offset.zero,
-                child: livePage,
-              ),
-            ),
-            if (target == null)
-              Positioned.fill(
-                child: _buildRawSnapshot(
-                  snapshot,
-                  key: const ValueKey('book-cover-turn-snapshot'),
-                ),
-              )
-            else if (curlProgram != null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: _EpubCurlShaderView(
-                    key: const ValueKey('book-curl-turn-layer'),
-                    program: curlProgram,
-                    turning: isForward ? snapshot : target,
-                    under: isForward ? target : snapshot,
-                    geometry: geometry,
-                    pixelRatio: pixelRatio,
-                    paperColor: paperColor,
-                    isDark: isDark,
-                  ),
-                ),
-              )
-            else
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    key: const ValueKey('book-curl-turn-layer'),
-                    willChange: true,
-                    painter: _EpubCurlFallbackPainter(
-                      turning: isForward ? snapshot : target,
-                      under: isForward ? target : snapshot,
-                      geometry: geometry,
-                      paperColor: paperColor,
-                      isDark: isDark,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        );
-
-      case EpubPageTurnStyle.inkWash:
-        final target = arrivingSnapshot;
-        final defaultCenter = isForward
-            ? Offset(width * 0.84, height * 0.56)
-            : Offset(width * 0.16, height * 0.56);
-        final center = touchStart ?? defaultCenter;
-        final fullRadius = epubInkWashFullRadius(size, center);
-        final radius = fullRadius * t;
-        final inkProgram = EpubPageTurnShaders.inkWashProgram;
-        return Stack(
-          fit: StackFit.expand,
-          clipBehavior: Clip.hardEdge,
-          children: [
-            Positioned.fill(
-              child: Transform.translate(
-                key: const ValueKey('book-cover-live-transform'),
-                offset: Offset.zero,
-                child: livePage,
-              ),
-            ),
-            if (target == null)
-              Positioned.fill(
-                child: _buildRawSnapshot(
-                  snapshot,
-                  key: const ValueKey('book-cover-turn-snapshot'),
-                ),
-              )
-            else if (inkProgram != null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: _EpubInkWashShaderView(
-                    key: const ValueKey('book-ink-wash-turn-layer'),
-                    program: inkProgram,
-                    fromImage: snapshot,
-                    toImage: target,
-                    center: center,
-                    radius: radius,
-                    edge: 48.0,
-                    isDark: isDark,
-                    inkColor: inkColor,
-                  ),
-                ),
-              )
-            else
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    key: const ValueKey('book-ink-wash-turn-layer'),
-                    willChange: true,
-                    painter: _EpubInkWashFallbackPainter(
-                      fromImage: snapshot,
-                      toImage: target,
-                      center: center,
-                      radius: radius,
-                      inkColor: inkColor,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        );
-    }
+    // 正文始终挂在同一个带键的节点下，翻页只改变位移和快照层。
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ?behind,
+        Transform.translate(
+          key: const ValueKey('book-cover-live-transform'),
+          offset: Offset(liveX, 0),
+          child: livePage,
+        ),
+        ?overlay,
+        ?shadow,
+      ],
+    );
   }
 }
 
-class _EpubCurlShaderView extends StatefulWidget {
-  const _EpubCurlShaderView({
-    super.key,
+/// 两种特效各用独立的键，同一次动画只创建一个着色器。
+class _PageTurnShader extends StatefulWidget {
+  const _PageTurnShader({
+    required super.key,
     required this.program,
-    required this.turning,
-    required this.under,
-    required this.geometry,
-    required this.pixelRatio,
-    required this.paperColor,
-    required this.isDark,
+    required this.painter,
   });
 
   final ui.FragmentProgram program;
-  final ui.Image turning;
-  final ui.Image under;
-  final EpubCurlGeometry geometry;
-  final double pixelRatio;
-  final Color paperColor;
-  final bool isDark;
+  final CustomPainter Function(ui.FragmentShader) painter;
 
   @override
-  State<_EpubCurlShaderView> createState() => _EpubCurlShaderViewState();
+  State<_PageTurnShader> createState() => _PageTurnShaderState();
 }
 
-class _EpubCurlShaderViewState extends State<_EpubCurlShaderView> {
-  late final ui.FragmentShader _shader = widget.program.fragmentShader();
+class _PageTurnShaderState extends State<_PageTurnShader> {
+  late final _shader = widget.program.fragmentShader();
 
   @override
   void dispose() {
@@ -601,20 +480,8 @@ class _EpubCurlShaderViewState extends State<_EpubCurlShaderView> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      willChange: true,
-      painter: _EpubCurlShaderPainter(
-        shader: _shader,
-        turning: widget.turning,
-        under: widget.under,
-        geometry: widget.geometry,
-        pixelRatio: widget.pixelRatio,
-        paperColor: widget.paperColor,
-        isDark: widget.isDark,
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      CustomPaint(willChange: true, painter: widget.painter(_shader));
 }
 
 class _EpubCurlShaderPainter extends CustomPainter {
@@ -739,59 +606,6 @@ class _EpubCurlFallbackPainter extends CustomPainter {
       oldDelegate.geometry.curlRadius != geometry.curlRadius;
 }
 
-class _EpubInkWashShaderView extends StatefulWidget {
-  const _EpubInkWashShaderView({
-    super.key,
-    required this.program,
-    required this.fromImage,
-    required this.toImage,
-    required this.center,
-    required this.radius,
-    required this.edge,
-    required this.isDark,
-    required this.inkColor,
-  });
-
-  final ui.FragmentProgram program;
-  final ui.Image fromImage;
-  final ui.Image toImage;
-  final Offset center;
-  final double radius;
-  final double edge;
-  final bool isDark;
-  final Color inkColor;
-
-  @override
-  State<_EpubInkWashShaderView> createState() => _EpubInkWashShaderViewState();
-}
-
-class _EpubInkWashShaderViewState extends State<_EpubInkWashShaderView> {
-  late final ui.FragmentShader _shader = widget.program.fragmentShader();
-
-  @override
-  void dispose() {
-    _shader.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      willChange: true,
-      painter: _EpubInkWashShaderPainter(
-        shader: _shader,
-        fromImage: widget.fromImage,
-        toImage: widget.toImage,
-        center: widget.center,
-        radius: widget.radius,
-        edge: widget.edge,
-        isDark: widget.isDark,
-        inkColor: widget.inkColor,
-      ),
-    );
-  }
-}
-
 class _EpubInkWashShaderPainter extends CustomPainter {
   const _EpubInkWashShaderPainter({
     required this.shader,
@@ -861,7 +675,12 @@ class _EpubInkWashFallbackPainter extends CustomPainter {
     final dst = Offset.zero & size;
     canvas.drawImageRect(
       fromImage,
-      Rect.fromLTWH(0, 0, fromImage.width.toDouble(), fromImage.height.toDouble()),
+      Rect.fromLTWH(
+        0,
+        0,
+        fromImage.width.toDouble(),
+        fromImage.height.toDouble(),
+      ),
       dst,
       Paint(),
     );

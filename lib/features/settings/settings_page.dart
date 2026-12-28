@@ -211,7 +211,7 @@ class SettingsPageState extends State<SettingsPage> {
 
   Future<void> _chooseFontSize(DisplayModeController display) async {
     final l10n = context.l10n;
-    final initialIndex = nearestWheelIndex(_fontScales, display.appFontScale);
+    final initialIndex = nearestOptionIndex(_fontScales, display.appFontScale);
     final selected = await _showPicker<double>(
       builder: (sheetContext) => MoyueWheelSheet<double>(
         title: l10n.softwareFontSize,

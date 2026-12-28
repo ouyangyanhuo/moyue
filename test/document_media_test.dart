@@ -11,7 +11,6 @@ import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/package_archive_codec.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
 import 'package:moyue_application/widgets/moyue_glass_slider.dart';
-import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:moyue_application/widgets/document_media_player.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 
@@ -22,30 +21,6 @@ Widget _page(Widget child) => MaterialApp(
 );
 
 void main() {
-  testWidgets('倍速滚轮点击切换，按应用后返回所选倍率', (tester) async {
-    await tester.pumpWidget(_page(const SizedBox()));
-    final result = showModalBottomSheet<double>(
-      context: tester.element(find.byType(Scaffold)),
-      builder: (_) => const MoyueWheelSheet<double>(
-        title: '播放速度',
-        wheelKey: ValueKey('playback-speed-wheel'),
-        initialIndex: 0,
-        tapToSelect: true,
-        tabularFigures: true,
-        options: [
-          (value: 1.0, title: '1.0×', description: null),
-          (value: 1.5, title: '1.5×', description: null),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('1.5×'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(FilledButton));
-    await tester.pumpAndSettle();
-    expect(await result, 1.5);
-  });
-
   test('Media URL detection uses the decoded path, not query or fragment', () {
     for (final entry in documentMediaTypes.entries) {
       final path = '媒体/Track.${entry.key.toUpperCase()}';
