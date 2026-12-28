@@ -138,10 +138,25 @@ class MoyueListReorderTracker {
   }
 }
 
-enum _ItemMotionMode { idle, flip, enter }
+enum _ItemMotionMode { idle, flip, enter, exit }
 
-/// Choreographed 2D FLIP & side-entry animator for `SliverList` and
-/// `SliverGrid` rows.
+/// Computes how long a caller should hold exiting rows mounted so the
+/// staggered shrink-and-sweep exit wave nearly finishes before atomically
+/// removing them and triggering surviving 2D FLIP compaction or empty reveal.
+Duration moyueListExitDuration(BuildContext context, int exitingCount) {
+  if (exitingCount <= 0 || MoyueMotion.isInkModeOf(context)) {
+    return Duration.zero;
+  }
+  if (moyueReduceMotionOf(context)) {
+    return MoyueMotion.reducedFade;
+  }
+  final cascadeMs = math.min(exitingCount - 1, 4) * 24;
+  final totalMs = (200 * 0.85 + cascadeMs).round();
+  return MoyueMotion.duration(context, Duration(milliseconds: totalMs));
+}
+
+/// Choreographed 2D FLIP, side-entry, and shrink-sweep exit animator for
+/// `SliverList` and `SliverGrid` rows.
 ///
 /// Uses only compositor transforms (`Transform.translate`, `Transform.scale`)
 /// and `Opacity` inside a fixed widget tree shape so stateful children such as
@@ -153,6 +168,8 @@ class MoyueAnimatedListItem extends StatefulWidget {
     required this.child,
     this.opacityKey,
     this.slideFromLeft,
+    this.exiting = false,
+    this.exitRank = 0,
     super.key,
   });
 
@@ -165,6 +182,13 @@ class MoyueAnimatedListItem extends StatefulWidget {
   /// left-handed mode and enters from right in right-handed mode (matching the
   /// `+` import button side).
   final bool? slideFromLeft;
+
+  /// Triggers the choreographed shrink-and-sweep exit transition while this
+  /// row remains temporarily mounted before atomic removal.
+  final bool exiting;
+
+  /// Order index among simultaneously exiting items for the 24ms micro-cascade.
+  final int exitRank;
 
   @override
   State<MoyueAnimatedListItem> createState() => _MoyueAnimatedListItemState();
@@ -180,14 +204,22 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
   static const int _insertCascadeStepMs = 32;
   static const int _maxInsertCascadeItems = 5;
   static const int _insertDurationMs = 260;
+  static const int _exitDurationMs = 200;
+  static const int _exitCascadeStepMs = 24;
+  static const int _maxExitCascadeItems = 5;
+  static const double _exitSweepDistance = 24.0;
+  static const double _exitEndScale = 0.93;
   static const int _filterEnterDurationMs = 180;
   static const double _sideSlideDistance = 30.0;
   static const Curve _enterCurve = Cubic(0.2, 0.9, 0.25, 1.0);
+  static const Curve _exitCurve = Cubic(0.32, 0.0, 0.67, 0.0);
 
   AnimationController? _controller;
   _ItemMotionMode _mode = _ItemMotionMode.idle;
   Offset _startOffset = Offset.zero;
   double _startScale = 1.0;
+  Offset _endOffset = Offset.zero;
+  double _endScale = 1.0;
   bool _animateOpacity = false;
   double _delayFraction = 0.0;
   Curve _curve = MoyueMotion.inPlaceCurve;
@@ -209,6 +241,8 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
 
   void _onAnimationStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed && mounted) {
+      // Keep exited items hidden until the parent atomically unmounts them.
+      if (_mode == _ItemMotionMode.exit) return;
       setState(() {
         _mode = _ItemMotionMode.idle;
         _startOffset = Offset.zero;
@@ -238,6 +272,10 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     super.didChangeDependencies();
     if (_initializedDependencies) return;
     _initializedDependencies = true;
+    if (widget.exiting) {
+      _startExitAnimation();
+      return;
+    }
     if (_mode == _ItemMotionMode.enter) {
       _startEnterAnimation();
       _scheduleMeasure(allowAnimate: false);
@@ -250,6 +288,54 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
           widget.tracker.previousPosition(widget.itemId) != null;
       _scheduleMeasure(allowAnimate: shouldFlipOnRemount);
     }
+  }
+
+  void _startExitAnimation() {
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    if (inkMode) {
+      _mode = _ItemMotionMode.idle;
+      _endOffset = Offset.zero;
+      _endScale = 1.0;
+      _animateOpacity = false;
+      _delayFraction = 0.0;
+      _controller?.value = 1;
+      return;
+    }
+
+    final reduced = moyueReduceMotionOf(context);
+    final controller = _ensureController(initialValue: 0);
+    _mode = _ItemMotionMode.exit;
+    _animateOpacity = true;
+
+    if (reduced) {
+      _endOffset = Offset.zero;
+      _endScale = 1.0;
+      _delayFraction = 0.0;
+      _curve = Curves.easeOut;
+      controller.duration = MoyueMotion.reducedFade;
+      controller.forward(from: 0);
+      return;
+    }
+
+    final delayMs =
+        math.min(widget.exitRank, _maxExitCascadeItems - 1) *
+        _exitCascadeStepMs;
+    final totalMs = delayMs + _exitDurationMs;
+    final sweepRight =
+        widget.slideFromLeft ??
+        DisplayPreferencesScope.isLeftHandedOf(context);
+    _endOffset = Offset(
+      sweepRight ? _exitSweepDistance : -_exitSweepDistance,
+      0,
+    );
+    _endScale = _exitEndScale;
+    _delayFraction = totalMs <= 0 ? 0.0 : (delayMs / totalMs).clamp(0.0, 0.92);
+    _curve = _exitCurve;
+    controller.duration = MoyueMotion.duration(
+      context,
+      Duration(milliseconds: totalMs),
+    );
+    controller.forward(from: 0);
   }
 
   void _startEnterAnimation() {
@@ -332,12 +418,36 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
       _mode = _ItemMotionMode.idle;
       _startOffset = Offset.zero;
       _startScale = 1.0;
+      _endOffset = Offset.zero;
+      _endScale = 1.0;
       _animateOpacity = false;
       _delayFraction = 0.0;
       _controller?.value = 1;
+      if (widget.exiting) {
+        _startExitAnimation();
+      } else {
+        _scheduleMeasure(allowAnimate: false);
+      }
+      return;
+    }
+    if (!oldWidget.exiting && widget.exiting) {
+      _startExitAnimation();
+      return;
+    }
+    if (oldWidget.exiting && !widget.exiting) {
+      _mode = _ItemMotionMode.idle;
+      _startOffset = Offset.zero;
+      _startScale = 1.0;
+      _endOffset = Offset.zero;
+      _endScale = 1.0;
+      _animateOpacity = false;
+      _delayFraction = 0.0;
+      _controller?.value = 1;
+      _seenGeneration = nextGen;
       _scheduleMeasure(allowAnimate: false);
       return;
     }
+    if (widget.exiting) return;
     if (nextGen != _seenGeneration) {
       _seenGeneration = nextGen;
       _scheduleMeasure(allowAnimate: true);
@@ -457,17 +567,26 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
         animation: controller ?? kAlwaysCompleteAnimation,
         child: widget.child,
         builder: (context, child) {
+          final isExit = _mode == _ItemMotionMode.exit && controller != null;
           final active =
               controller != null &&
               (_mode != _ItemMotionMode.idle ||
                   controller.isAnimating ||
                   controller.value < 1);
-          final t = active ? _curvedProgress(controller.value) : 1.0;
-          final offset = active ? _startOffset * (1.0 - t) : Offset.zero;
-          final scale = active
-              ? _startScale + (1.0 - _startScale) * t
-              : 1.0;
-          final opacity = active && _animateOpacity ? t.clamp(0.0, 1.0) : 1.0;
+          final Offset offset;
+          final double scale;
+          final double opacity;
+          if (isExit) {
+            final t = _curvedProgress(controller.value);
+            offset = _endOffset * t;
+            scale = 1.0 + (_endScale - 1.0) * t;
+            opacity = (1.0 - t).clamp(0.0, 1.0);
+          } else {
+            final t = active ? _curvedProgress(controller.value) : 1.0;
+            offset = active ? _startOffset * (1.0 - t) : Offset.zero;
+            scale = active ? _startScale + (1.0 - _startScale) * t : 1.0;
+            opacity = active && _animateOpacity ? t.clamp(0.0, 1.0) : 1.0;
+          }
           return Transform.translate(
             offset: offset,
             child: Transform.scale(
