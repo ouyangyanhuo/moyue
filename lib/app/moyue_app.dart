@@ -666,7 +666,16 @@ class _MoyueShellState extends State<MoyueShell> {
               right: 0,
               bottom: 0,
               height: 132 + safePadding.bottom,
-              child: const RepaintBoundary(child: _MoyueDockEdgeFade()),
+              child: AnimatedOpacity(
+                opacity: hideBottomDock ? 0.0 : 1.0,
+                duration: moyueReduceMotionOf(context)
+                    ? MoyueMotion.reducedFade
+                    : MoyueMotion.duration(
+                        context,
+                        const Duration(milliseconds: 180),
+                      ),
+                child: const RepaintBoundary(child: _MoyueDockEdgeFade()),
+              ),
             ),
             Positioned(
               left: 0,
