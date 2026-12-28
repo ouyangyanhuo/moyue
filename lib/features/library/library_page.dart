@@ -1106,9 +1106,10 @@ class LibraryPageState extends State<LibraryPage>
   String? _visibleQuery;
   String _lastSyncedQuery = '';
   bool _listInitialRevealDone = false;
+  Map<Object, int> _exitingItemRanks = const <Object, int>{};
   late List<ReadingDocument> _visibleDocuments;
   late List<LibraryFolder> _visibleFolders;
-  static const Duration _emptyRevealDuration = Duration(milliseconds: 300);
+  static const Duration _emptyRevealDuration = Duration(milliseconds: 280);
   late final _initialReveal = AnimationController(
     vsync: this,
     duration: _emptyRevealDuration,
@@ -1169,6 +1170,19 @@ class LibraryPageState extends State<LibraryPage>
     _initialReveal.duration = moyueReduceMotionOf(context)
         ? MoyueMotion.reducedFade
         : _emptyRevealDuration;
+    _initialReveal.forward(from: 0);
+  }
+
+  void _replayEmptyStateReveal() {
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    if (inkMode) {
+      _initialReveal.value = 1;
+      return;
+    }
+    final reduced = moyueReduceMotionOf(context);
+    _initialReveal.duration = reduced
+        ? MoyueMotion.reducedFade
+        : MoyueMotion.duration(context, _emptyRevealDuration);
     _initialReveal.forward(from: 0);
   }
 
@@ -1511,11 +1525,15 @@ class LibraryPageState extends State<LibraryPage>
                 ),
           ),
         );
+        final folderItemId = 'folder:${folder.id}';
+        final exitRank = _exitingItemRanks[folderItemId];
         return MoyueAnimatedListItem(
           key: ValueKey('lib-folder-row-${folder.id}'),
-          itemId: 'folder:${folder.id}',
+          itemId: folderItemId,
           tracker: _reorderTracker,
           opacityKey: const ValueKey('library-entrance-opacity'),
+          exiting: exitRank != null,
+          exitRank: exitRank ?? 0,
           child: wrapRowBody(index, folderTile),
         );
       }
@@ -1546,11 +1564,15 @@ class LibraryPageState extends State<LibraryPage>
           insertAfter: after,
         ),
       );
+      final docItemId = 'doc:${document.id}';
+      final docExitRank = _exitingItemRanks[docItemId];
       return MoyueAnimatedListItem(
         key: ValueKey('lib-doc-row-${document.id}'),
-        itemId: 'doc:${document.id}',
+        itemId: docItemId,
         tracker: _reorderTracker,
         opacityKey: const ValueKey('library-entrance-opacity'),
+        exiting: docExitRank != null,
+        exitRank: docExitRank ?? 0,
         child: wrapRowBody(index, docTile),
       );
     }
@@ -1654,15 +1676,31 @@ class LibraryPageState extends State<LibraryPage>
               filteredFolders.isEmpty)
             const SliverToBoxAdapter(child: SizedBox.shrink())
           else if (filtered.isEmpty && filteredFolders.isEmpty)
-            SliverFadeTransition(
-              opacity: _initialReveal,
-              sliver: SliverFillRemaining(
-                hasScrollBody: false,
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: AnimatedBuilder(
+                animation: _initialReveal,
                 child: _emptyLibrary(
                   query.isNotEmpty,
                   horizontalInset: titleHorizontalInset,
                   bottomInset: bottomClearance,
                 ),
+                builder: (context, child) {
+                  final raw = _initialReveal.value.clamp(0.0, 1.0);
+                  final t = inkMode || reduced
+                      ? raw
+                      : MoyueMotion.inPlaceCurve.transform(raw);
+                  final dy = inkMode || reduced ? 0.0 : 14.0 * (1.0 - t);
+                  return Transform.translate(
+                    offset: Offset(0, dy),
+                    child: Opacity(
+                      key: const ValueKey('library-empty-opacity'),
+                      opacity: inkMode ? 1.0 : t.clamp(0.0, 1.0),
+                      alwaysIncludeSemantics: true,
+                      child: child,
+                    ),
+                  );
+                },
               ),
             )
           else
@@ -2018,26 +2056,15 @@ class LibraryPageState extends State<LibraryPage>
   Future<void> _deleteDragPayload(_LibraryMovePayload payload) async {
     if (_deleting) return;
     _finishDrag();
+    final total = payload.documents.length + payload.folders.length;
+    if (total == 0) return;
     final storage = MoyueStorageService.instance;
-    final actions = <({Future<void> Function() delete, VoidCallback deselect})>[
-      for (final document in payload.documents)
-        (
-          delete: () => storage.deleteDocument(document),
-          deselect: () => _selectedIds.remove(document.id),
-        ),
-      for (final folder in payload.folders)
-        (
-          delete: () => storage.deleteFolder(folder),
-          deselect: () => _selectedFolderKeys.remove(folder.id),
-        ),
-    ];
-    if (actions.isEmpty) return;
     _deleting = true;
     try {
       final confirmed = await showMoyueDialog<bool>(
         context: context,
         builder: (context) => moyueAlertDialog(
-          title: Text(context.l10n.deleteItemsQuestion(actions.length)),
+          title: Text(context.l10n.deleteItemsQuestion(total)),
           content: Text(context.l10n.deleteItemsWarning),
           actions: [
             TextButton(
@@ -2053,10 +2080,73 @@ class LibraryPageState extends State<LibraryPage>
         ),
       );
       if (confirmed != true || !mounted) return;
-      await _deleteLibraryItems(context, actions);
+
+      final deleteDocIds = {for (final d in payload.documents) d.id};
+      final deleteFolderIds = {for (final f in payload.folders) f.id};
+      final ranks = <Object, int>{};
+      var nextRank = 0;
+      for (final folder in _currentFolders) {
+        if (deleteFolderIds.contains(folder.id)) {
+          ranks['folder:${folder.id}'] = nextRank++;
+        }
+      }
+      for (final doc in _currentDocuments) {
+        if (deleteDocIds.contains(doc.id)) {
+          ranks['doc:${doc.id}'] = nextRank++;
+        }
+      }
+
+      final exitDuration = moyueListExitDuration(context, ranks.length);
+      if (exitDuration > Duration.zero && ranks.isNotEmpty) {
+        setState(() {
+          _selectedIds.removeAll(deleteDocIds);
+          _selectedFolderKeys.removeAll(deleteFolderIds);
+          _exitingItemRanks = ranks;
+        });
+        await Future<void>.delayed(exitDuration);
+        if (!mounted) return;
+      }
+
+      final remainingFolders = _currentFolders
+          .where((folder) => !deleteFolderIds.contains(folder.id))
+          .toList(growable: false);
+      final remainingDocs = _currentDocuments
+          .where((doc) => !deleteDocIds.contains(doc.id))
+          .toList(growable: false);
+      final becameEmpty = remainingFolders.isEmpty && remainingDocs.isEmpty;
+
+      setState(() {
+        _selectedIds.removeAll(deleteDocIds);
+        _selectedFolderKeys.removeAll(deleteFolderIds);
+        _exitingItemRanks = const <Object, int>{};
+        _optimisticFolders = remainingFolders;
+        _optimisticDocuments = remainingDocs;
+        _visibleQuery = null;
+      });
+      if (becameEmpty) {
+        _replayEmptyStateReveal();
+      }
+
+      final failed = await storage.deleteLibraryItems(
+        documents: payload.documents,
+        folders: payload.folders,
+      );
+      if (!mounted) return;
+      if (failed > 0) {
+        setState(() {
+          _optimisticFolders = null;
+          _optimisticDocuments = null;
+          _visibleQuery = null;
+        });
+        _showDeleteFailureNotice(context, total: total, failed: failed);
+      }
     } finally {
       _deleting = false;
-      if (mounted) setState(() {});
+      if (mounted && _exitingItemRanks.isNotEmpty) {
+        setState(() => _exitingItemRanks = const <Object, int>{});
+      } else if (mounted) {
+        setState(() {});
+      }
     }
   }
 
@@ -2376,6 +2466,12 @@ class _FolderPageState extends State<_FolderPage>
   bool _indexReloading = false;
   bool _deleting = false;
   final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
+  Map<Object, int> _exitingItemRanks = const <Object, int>{};
+  late final AnimationController _emptyReveal = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+    value: 1,
+  );
 
   _FolderMovePayload _dragSelection({
     ReadingDocument? document,
@@ -2452,6 +2548,7 @@ class _FolderPageState extends State<_FolderPage>
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
     _progress.dispose();
+    _emptyReveal.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
     super.dispose();
   }
@@ -2556,10 +2653,14 @@ class _FolderPageState extends State<_FolderPage>
               data.documents.isEmpty && data.directories.isNotEmpty;
           return canReorder || data.canMoveTo(subDirDestination);
         }
+        final dirItemId = 'dir:$name';
+        final dirExitRank = _exitingItemRanks[dirItemId];
         return MoyueAnimatedListItem(
           key: ValueKey('sub-dir-row-$childPath'),
-          itemId: 'dir:$name',
+          itemId: dirItemId,
           tracker: _reorderTracker,
+          exiting: dirExitRank != null,
+          exitRank: dirExitRank ?? 0,
           child: wrapFolderRow(
             index,
             Builder(
@@ -2716,10 +2817,14 @@ class _FolderPageState extends State<_FolderPage>
       }
       final docIndex = index - children.dirs.length;
       final document = children.docs[docIndex];
+      final docItemId = 'doc:${document.id}';
+      final docExitRank = _exitingItemRanks[docItemId];
       return MoyueAnimatedListItem(
         key: ValueKey('folder-doc-row-${document.id}'),
-        itemId: 'doc:${document.id}',
+        itemId: docItemId,
         tracker: _reorderTracker,
+        exiting: docExitRank != null,
+        exitRank: docExitRank ?? 0,
         child: wrapFolderRow(
           index,
           _documentTile<_FolderMovePayload>(
@@ -2754,7 +2859,24 @@ class _FolderPageState extends State<_FolderPage>
     final listContent = itemCount == 0
         ? Padding(
             padding: EdgeInsets.only(top: topInset),
-            child: Center(child: Text(l10n.emptyDirectory)),
+            child: AnimatedBuilder(
+              animation: _emptyReveal,
+              child: Center(child: Text(l10n.emptyDirectory)),
+              builder: (context, child) {
+                final raw = _emptyReveal.value.clamp(0.0, 1.0);
+                final t = inkMode || reduced
+                    ? raw
+                    : MoyueMotion.inPlaceCurve.transform(raw);
+                final dy = inkMode || reduced ? 0.0 : 12.0 * (1.0 - t);
+                return Transform.translate(
+                  offset: Offset(0, dy),
+                  child: Opacity(
+                    opacity: inkMode ? 1.0 : t.clamp(0.0, 1.0),
+                    child: child,
+                  ),
+                );
+              },
+            ),
           )
         : isGrid
         ? GridView.builder(
@@ -3376,29 +3498,17 @@ class _FolderPageState extends State<_FolderPage>
   Future<void> _deleteDragPayload(_FolderMovePayload payload) async {
     if (_deleting) return;
     _finishDrag();
+    final total = payload.documents.length + payload.directories.length;
+    if (total == 0) return;
     final storage = MoyueStorageService.instance;
     final folder = payload.sourceRoot;
     final includesFolders = payload.directories.isNotEmpty;
-    final actions = <({Future<void> Function() delete, VoidCallback deselect})>[
-      for (final document in payload.documents)
-        (
-          delete: () => storage.deleteDocument(document),
-          deselect: () => _selectedIds.remove(document.id),
-        ),
-      for (final path in payload.directories)
-        (
-          delete: () =>
-              storage.deleteSubfolder(rootFolder: folder, logicalPath: path),
-          deselect: () => _selectedFolderKeys.remove(path),
-        ),
-    ];
-    if (actions.isEmpty) return;
     _deleting = true;
     try {
       final confirmed = await showMoyueDialog<bool>(
         context: context,
         builder: (context) => moyueAlertDialog(
-          title: Text(context.l10n.deleteProjectsQuestion(actions.length)),
+          title: Text(context.l10n.deleteProjectsQuestion(total)),
           content: Text(
             includesFolders
                 ? context.l10n.deleteFoldersWarning
@@ -3418,24 +3528,84 @@ class _FolderPageState extends State<_FolderPage>
         ),
       );
       if (confirmed != true || !mounted) return;
-      await _deleteLibraryItems(context, actions);
+
+      final deleteDocIds = {for (final d in payload.documents) d.id};
+      final deleteDirPaths = payload.directories.toSet();
+      final visible = _children;
+      final ranks = <Object, int>{};
+      var nextRank = 0;
+      for (final name in visible.dirs) {
+        final full = _subPath.isEmpty ? name : '$_subPath/$name';
+        if (deleteDirPaths.contains(full)) {
+          ranks['dir:$name'] = nextRank++;
+        }
+      }
+      for (final doc in visible.docs) {
+        if (deleteDocIds.contains(doc.id)) {
+          ranks['doc:${doc.id}'] = nextRank++;
+        }
+      }
+
+      final exitDuration = moyueListExitDuration(context, ranks.length);
+      if (exitDuration > Duration.zero && ranks.isNotEmpty) {
+        setState(() {
+          _selectedIds.removeAll(deleteDocIds);
+          _selectedFolderKeys.removeAll(deleteDirPaths);
+          _exitingItemRanks = ranks;
+        });
+        await Future<void>.delayed(exitDuration);
+        if (!mounted) return;
+      } else {
+        setState(() {
+          _selectedIds.removeAll(deleteDocIds);
+          _selectedFolderKeys.removeAll(deleteDirPaths);
+        });
+      }
+
+      final failed = await storage.deleteFolderItems(
+        rootFolder: folder,
+        documents: payload.documents,
+        directoryPaths: payload.directories,
+      );
       if (!mounted) return;
+      if (failed > 0) {
+        _showDeleteFailureNotice(context, total: total, failed: failed);
+      }
       final folders = await MoyueStorageService.instance.loadFolders();
       if (!mounted) return;
-      final matches = folders.where((folder) => folder.id == _folder.id);
+      final matches = folders.where((item) => item.id == _folder.id);
       if (matches.isEmpty) {
         moyuePopCurrentRoute(context);
         return;
       }
+      final nextFolder = matches.first;
       setState(() {
-        _folder = matches.first;
+        _exitingItemRanks = const <Object, int>{};
+        _folder = nextFolder;
       });
+      final nextVisible = _children;
+      if (nextVisible.dirs.isEmpty && nextVisible.docs.isEmpty) {
+        final inkMode = MoyueMotion.isInkModeOf(context);
+        if (inkMode) {
+          _emptyReveal.value = 1;
+        } else {
+          final reduced = moyueReduceMotionOf(context);
+          _emptyReveal.duration = reduced
+              ? MoyueMotion.reducedFade
+              : MoyueMotion.duration(context, const Duration(milliseconds: 280));
+          _emptyReveal.forward(from: 0);
+        }
+      }
     } on Object catch (error, stack) {
       logMoyueFailure('Reload folder after deletion', error, stack);
       if (mounted) showMoyueSnackBar(context, context.l10n.libraryLoadFailed);
     } finally {
       _deleting = false;
-      if (mounted) setState(() {});
+      if (mounted && _exitingItemRanks.isNotEmpty) {
+        setState(() => _exitingItemRanks = const <Object, int>{});
+      } else if (mounted) {
+        setState(() {});
+      }
     }
   }
 
@@ -4148,25 +4318,16 @@ class _LibraryMovePayload {
   }
 }
 
-Future<void> _deleteLibraryItems(
-  BuildContext context,
-  List<({Future<void> Function() delete, VoidCallback deselect})> actions,
-) async {
-  var failed = 0;
-  for (final action in actions) {
-    try {
-      await action.delete();
-      action.deselect();
-    } on Object catch (error, stack) {
-      failed++;
-      logMoyueFailure('Delete library item', error, stack);
-    }
-  }
-  if (!context.mounted || failed == 0) return;
-  final completed = actions.length - failed;
+void _showDeleteFailureNotice(
+  BuildContext context, {
+  required int total,
+  required int failed,
+}) {
+  if (!context.mounted || failed <= 0) return;
+  final completed = total - failed;
   showMoyueSnackBar(
     context,
-    completed == 0
+    completed <= 0
         ? context.l10n.deleteOperationFailed
         : context.l10n.deletePartiallyFailed(completed, failed),
   );
