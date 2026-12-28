@@ -382,6 +382,46 @@ class _DragHoverState {
       Object.hash(folderKey, folderZone, partition, insertGapIndex, anchorIndex);
 }
 
+class _DragAvatarState {
+  const _DragAvatarState({
+    this.compact = false,
+    this.armedDelete = false,
+    this.armedMove = false,
+    this.tiltRad = 0.0,
+  });
+
+  static const initial = _DragAvatarState();
+
+  final bool compact;
+  final bool armedDelete;
+  final bool armedMove;
+  final double tiltRad;
+
+  _DragAvatarState copyWith({
+    bool? compact,
+    bool? armedDelete,
+    bool? armedMove,
+    double? tiltRad,
+  }) => _DragAvatarState(
+    compact: compact ?? this.compact,
+    armedDelete: armedDelete ?? this.armedDelete,
+    armedMove: armedMove ?? this.armedMove,
+    tiltRad: tiltRad ?? this.tiltRad,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is _DragAvatarState &&
+      other.compact == compact &&
+      other.armedDelete == armedDelete &&
+      other.armedMove == armedMove &&
+      (other.tiltRad - tiltRad).abs() < 0.002;
+
+  @override
+  int get hashCode =>
+      Object.hash(compact, armedDelete, armedMove, (tiltRad * 500).round());
+}
+
 // Both lists use the same drag coordinates, hover state and edge scrolling.
 mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
   // 首页用文件夹 ID，文件夹内用子目录路径，选中态和拖动快照各自独立。
@@ -389,35 +429,149 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
   final Set<String> _selectedFolderKeys = {};
   final Set<String> _activeDragDocumentIds = {};
   final Set<String> _activeDragFolderKeys = {};
+  final ValueNotifier<Set<String>> _chargingKeys = ValueNotifier<Set<String>>(
+    const <String>{},
+  );
+  final ValueNotifier<_DragAvatarState> _avatarState =
+      ValueNotifier<_DragAvatarState>(_DragAvatarState.initial);
   MoyueListReorderTracker get _reorderTracker;
   late final _progress = _DocumentListProgress(
     deferPublish: _reorderTracker.animating,
   );
   bool _dragging = false;
+  bool _wasSelectingBeforeDrag = false;
+  bool _dragMovedSignificantly = false;
+  bool _dragAccepted = false;
+  Set<String>? _pendingSelectTarget;
+  String? _pendingSelectKey;
+  Offset? _dragStartGlobalPosition;
+  Timer? _pressChargeTimer;
+  int? _pressPointerId;
+  Offset? _pressStartPosition;
+
   bool get _selecting =>
       _selectedIds.isNotEmpty || _selectedFolderKeys.isNotEmpty;
   int get _selectionCount => _selectedIds.length + _selectedFolderKeys.length;
+  bool get _showSelectionVisuals =>
+      _selecting && (!_dragging || _wasSelectingBeforeDrag);
 
-  void _finishDrag();
+  void _onSelectionOrDragChanged() {}
+
+  void _finishDrag() {
+    _cancelPressCharge();
+    _endDrag();
+    if (!mounted) return;
+    final enterSelectionInPlace =
+        !_wasSelectingBeforeDrag &&
+        !_dragMovedSignificantly &&
+        !_dragAccepted &&
+        _pendingSelectTarget != null &&
+        _pendingSelectKey != null;
+    if (!_dragging &&
+        _activeDragDocumentIds.isEmpty &&
+        _activeDragFolderKeys.isEmpty &&
+        !enterSelectionInPlace) {
+      return;
+    }
+    setState(() {
+      if (enterSelectionInPlace) {
+        _pendingSelectTarget!.add(_pendingSelectKey!);
+      }
+      _dragging = false;
+      _activeDragDocumentIds.clear();
+      _activeDragFolderKeys.clear();
+      _wasSelectingBeforeDrag = false;
+      _dragMovedSignificantly = false;
+      _dragAccepted = false;
+      _pendingSelectTarget = null;
+      _pendingSelectKey = null;
+      _dragStartGlobalPosition = null;
+    });
+    if (enterSelectionInPlace) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+    _onSelectionOrDragChanged();
+  }
 
   void _toggleSelection(Set<String> selection, String key) {
     if (_dragging) _finishDrag();
     setState(() {
       if (!selection.add(key)) selection.remove(key);
     });
+    _onSelectionOrDragChanged();
   }
 
-  void _selectForDrag(Set<String> selection, String key) {
+  void _beginRowPointerDown(
+    PointerDownEvent event, {
+    required bool isFolder,
+    required String id,
+  }) {
+    if (_dragging) return;
+    _pressChargeTimer?.cancel();
+    _pressPointerId = event.pointer;
+    _pressStartPosition = event.position;
+    final chargeKey = isFolder ? 'folder:$id' : 'doc:$id';
+    _pressChargeTimer = Timer(const Duration(milliseconds: 70), () {
+      if (!mounted || _dragging || _pressPointerId != event.pointer) return;
+      final next = <String>{chargeKey};
+      if (_selecting) {
+        for (final docId in _selectedIds) {
+          next.add('doc:$docId');
+        }
+        for (final folderKey in _selectedFolderKeys) {
+          next.add('folder:$folderKey');
+        }
+      }
+      _chargingKeys.value = next;
+    });
+  }
+
+  void _handleRowPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _pressPointerId || _pressStartPosition == null) return;
+    if ((event.position - _pressStartPosition!).distance > 10.0) {
+      _cancelPressCharge();
+    }
+  }
+
+  void _cancelPressCharge() {
+    _pressChargeTimer?.cancel();
+    _pressChargeTimer = null;
+    _pressPointerId = null;
+    _pressStartPosition = null;
+    if (_chargingKeys.value.isNotEmpty) {
+      _chargingKeys.value = const <String>{};
+    }
+  }
+
+  void _startDrag(
+    Set<String> selection,
+    String key, {
+    required bool isFolder,
+  }) {
+    _cancelPressCharge();
+    unawaited(HapticFeedback.mediumImpact());
+    final wasSelecting = _selecting;
     setState(() {
-      selection.add(key);
-      _activeDragDocumentIds
-        ..clear()
-        ..addAll(_selectedIds);
-      _activeDragFolderKeys
-        ..clear()
-        ..addAll(_selectedFolderKeys);
+      _wasSelectingBeforeDrag = wasSelecting;
+      _dragMovedSignificantly = false;
+      _dragAccepted = false;
+      _dragStartGlobalPosition = null;
+      _pendingSelectTarget = selection;
+      _pendingSelectKey = key;
+      _activeDragDocumentIds.clear();
+      _activeDragFolderKeys.clear();
+      if (wasSelecting) {
+        selection.add(key);
+        _activeDragDocumentIds.addAll(_selectedIds);
+        _activeDragFolderKeys.addAll(_selectedFolderKeys);
+      } else if (isFolder) {
+        _activeDragFolderKeys.add(key);
+      } else {
+        _activeDragDocumentIds.add(key);
+      }
       _dragging = true;
     });
+    _onSelectionOrDragChanged();
   }
 
   // 只有外层处理长按，避免列表项与拖拽手势竞争。拖动开始时再读取选区。
@@ -425,47 +579,82 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     required P Function() dragData,
     required Set<String> selection,
     required String id,
+    required bool isFolder,
     required bool dimmed,
+    required String compactTitle,
+    required IconData compactIcon,
     required VoidCallback onOpen,
-    required Widget Function(bool feedback, bool ghost, VoidCallback onTap)
+    required Widget Function(
+      bool feedback,
+      bool slotPlaceholder,
+      bool charging,
+      bool dangerBar,
+      VoidCallback onTap,
+    )
     buildRow,
   }) {
-    final count = _selectionCount + (selection.contains(id) ? 0 : 1);
-    final row = buildRow(false, dimmed, () {
-      if (_selecting) {
-        _toggleSelection(selection, id);
-      } else {
-        onOpen();
-      }
-    });
-    final ghostRow = buildRow(false, true, () {});
-    return _DeferredLongPressDraggable<P>(
-      buildData: dragData,
-      onDragStartMetrics: (offset, width) {
-        _dragStartOffsetX = offset.dx;
-        _dragStartOffsetY = offset.dy;
-        _dragFeedbackWidth = width;
+    final count = _selecting
+        ? _selectionCount + (selection.contains(id) ? 0 : 1)
+        : 1;
+    final chargeKey = isFolder ? 'folder:$id' : 'doc:$id';
+    final row = ValueListenableBuilder<Set<String>>(
+      valueListenable: _chargingKeys,
+      builder: (context, chargingSet, _) {
+        final isCharging = !dimmed && chargingSet.contains(chargeKey);
+        return buildRow(false, dimmed, isCharging, false, () {
+          if (_selecting) {
+            _toggleSelection(selection, id);
+          } else {
+            onOpen();
+          }
+        });
       },
-      onDragStarted: () => _selectForDrag(selection, id),
-      onDragUpdate: _handleDragUpdate,
-      onDragEnd: (_) => _finishDrag(),
-      onDragCompleted: _finishDrag,
-      onDraggableCanceled: (_, _) => _finishDrag(),
-      feedback: Builder(
-        builder: (feedbackContext) => _DragFeedbackScale(
-          child: _DragFeedbackStack(
-            count: count,
-            child: SizedBox(
-              width:
-                  _dragFeedbackWidth ??
-                  (MediaQuery.sizeOf(feedbackContext).width - 32),
-              child: buildRow(true, false, () {}),
-            ),
-          ),
+    );
+    final slotRow = buildRow(false, true, false, false, () {});
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) =>
+          _beginRowPointerDown(event, isFolder: isFolder, id: id),
+      onPointerMove: _handleRowPointerMove,
+      onPointerUp: (_) => _cancelPressCharge(),
+      onPointerCancel: (_) => _cancelPressCharge(),
+      child: _DeferredLongPressDraggable<P>(
+        buildData: dragData,
+        delay: const Duration(milliseconds: 280),
+        hapticFeedbackOnStart: false,
+        onDragStartMetrics: (offset, width) {
+          _dragStartOffsetX = offset.dx;
+          _dragStartOffsetY = offset.dy;
+          _dragFeedbackWidth = width;
+        },
+        onDragStarted: () => _startDrag(selection, id, isFolder: isFolder),
+        onDragUpdate: _handleDragUpdate,
+        onDragEnd: (_) => _finishDrag(),
+        onDragCompleted: () {
+          _dragAccepted = true;
+          _finishDrag();
+        },
+        onDraggableCanceled: (_, _) => _finishDrag(),
+        feedback: Builder(
+          builder: (feedbackContext) {
+            final fullWidth =
+                _dragFeedbackWidth ??
+                (MediaQuery.sizeOf(feedbackContext).width - 32);
+            return _DragFeedbackAvatar(
+              avatarState: _avatarState,
+              count: count,
+              fullWidth: fullWidth,
+              anchorOffset: Offset(_dragStartOffsetX, _dragStartOffsetY),
+              compactTitle: compactTitle,
+              compactIcon: compactIcon,
+              buildFullCard: (dangerBar) =>
+                  buildRow(true, false, false, dangerBar, () {}),
+            );
+          },
         ),
+        childWhenDragging: slotRow,
+        child: row,
       ),
-      childWhenDragging: Opacity(opacity: 0.35, child: ghostRow),
-      child: Opacity(opacity: dimmed ? 0.35 : 1, child: row),
     );
   }
 
@@ -483,20 +672,28 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     dragData: dragData,
     selection: _selectedFolderKeys,
     id: id,
+    isFolder: true,
     dimmed: dimmed,
+    compactTitle: name,
+    compactIcon: Icons.folder_rounded,
     onOpen: onOpen,
-    buildRow: (feedback, ghost, onTap) => _LibraryFolderRow(
-      title: name,
-      docCount: docCount,
-      latestUpdatedAt: latestUpdatedAt,
-      titleHeroTag: feedback ? null : titleHeroTag,
-      selected: feedback || _selectedFolderKeys.contains(id),
-      selecting: feedback || _selecting,
-      elevated: feedback,
-      ghost: ghost,
-      dropTarget: !feedback && dropTarget,
-      onTap: onTap,
-    ),
+    buildRow: (feedback, slotPlaceholder, charging, dangerBar, onTap) =>
+        _LibraryFolderRow(
+          title: name,
+          docCount: docCount,
+          latestUpdatedAt: latestUpdatedAt,
+          titleHeroTag: feedback ? null : titleHeroTag,
+          selected: !slotPlaceholder && _selectedFolderKeys.contains(id),
+          selecting: !feedback && _showSelectionVisuals,
+          elevated: feedback,
+          slotPlaceholder: slotPlaceholder,
+          pressing: charging,
+          charging: charging,
+          chargeBarLit: feedback || slotPlaceholder,
+          chargeBarDanger: dangerBar,
+          dropTarget: !feedback && dropTarget,
+          onTap: onTap,
+        ),
   );
 
   Widget _documentTile<P extends Object>(
@@ -518,21 +715,31 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
       dragData: dragData,
       selection: _selectedIds,
       id: document.id,
+      isFolder: false,
       dimmed: dimmed,
+      compactTitle: document.title,
+      compactIcon: document.kind == DocumentKind.epub
+          ? Icons.menu_book_rounded
+          : Icons.description_outlined,
       onOpen: () => Navigator.of(context).push(
         _libraryReaderRoute(context, document, titleHeroTag: docHeroTag),
       ),
-      buildRow: (feedback, ghost, onTap) => _DocumentTile(
-        document: document,
-        progress: progress,
-        deferCoverReveal: feedback ? null : _reorderTracker.animating,
-        titleHeroTag: feedback ? null : docHeroTag,
-        onTap: onTap,
-        selected: feedback || _selectedIds.contains(document.id),
-        selecting: feedback || _selecting,
-        elevated: feedback,
-        ghost: ghost,
-      ),
+      buildRow: (feedback, slotPlaceholder, charging, dangerBar, onTap) =>
+          _DocumentTile(
+            document: document,
+            progress: progress,
+            deferCoverReveal: feedback ? null : _reorderTracker.animating,
+            titleHeroTag: feedback ? null : docHeroTag,
+            onTap: onTap,
+            selected: !slotPlaceholder && _selectedIds.contains(document.id),
+            selecting: !feedback && _showSelectionVisuals,
+            elevated: feedback,
+            slotPlaceholder: slotPlaceholder,
+            pressing: charging,
+            charging: charging,
+            chargeBarLit: feedback || slotPlaceholder,
+            chargeBarDanger: dangerBar,
+          ),
     );
     final cellChild = horizontal
         ? _WideLibraryGridCell(inkMode: inkMode, child: draggableDoc)
@@ -626,8 +833,32 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
   void _handleDragUpdate(DragUpdateDetails details) {
     final padding = MediaQuery.paddingOf(context);
     final height = MediaQuery.sizeOf(context).height;
+    final pos = details.globalPosition;
+    _dragStartGlobalPosition ??= pos;
+    if ((pos - _dragStartGlobalPosition!).distance >= 10.0) {
+      _dragMovedSignificantly = true;
+    }
+
+    final bottomDist = height - pos.dy - padding.bottom;
+    final nextCompact = bottomDist <= 170.0;
+    final nextTilt = (details.delta.dx * 0.008).clamp(-0.04, 0.04);
+    final currentAvatar = _avatarState.value;
+    final nextAvatar = currentAvatar.copyWith(
+      compact: nextCompact,
+      tiltRad: nextTilt,
+    );
+    if (nextAvatar != currentAvatar) {
+      _avatarState.value = nextAvatar;
+    }
+
+    // Pause edge auto-scrolling when the finger enters the bottom drop dock
+    // corridor so aiming at Delete / Move never causes runaway scrolling.
+    if (bottomDist <= 126.0) {
+      _edgeAutoScroller.stop();
+      return;
+    }
     _edgeAutoScroller.update(
-      globalY: details.globalPosition.dy,
+      globalY: pos.dy,
       topThreshold: padding.top + 88,
       bottomThreshold: height - padding.bottom - _dragBottomInset,
     );
@@ -743,10 +974,14 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     _dragFeedbackWidth = null;
     _hoverSourceKey = null;
     _hoverState.value = _DragHoverState.empty;
+    _avatarState.value = _DragAvatarState.initial;
   }
 
   @override
   void dispose() {
+    _pressChargeTimer?.cancel();
+    _chargingKeys.dispose();
+    _avatarState.dispose();
     _edgeAutoScroller.dispose();
     _hoverState.dispose();
     _scrollController.dispose();
@@ -2034,22 +2269,6 @@ class LibraryPageState extends State<LibraryPage>
     return second == null ? first : first.expandToInclude(second);
   }
 
-  @override
-  void _finishDrag() {
-    _endDrag();
-    if (!mounted) return;
-    if (!_dragging &&
-        _activeDragDocumentIds.isEmpty &&
-        _activeDragFolderKeys.isEmpty) {
-      return;
-    }
-    setState(() {
-      _dragging = false;
-      _activeDragDocumentIds.clear();
-      _activeDragFolderKeys.clear();
-    });
-  }
-
   Future<void> _reorderFolders(
     List<LibraryFolder> movingFolders,
     LibraryFolder target, {
@@ -2561,7 +2780,11 @@ class _LibraryFolderRow extends StatelessWidget {
     this.selecting = false,
     this.dropTarget = false,
     this.elevated = false,
-    this.ghost = false,
+    this.slotPlaceholder = false,
+    this.pressing = false,
+    this.charging = false,
+    this.chargeBarLit = false,
+    this.chargeBarDanger = false,
     this.titleHeroTag,
   });
 
@@ -2572,7 +2795,11 @@ class _LibraryFolderRow extends StatelessWidget {
   final bool selecting;
   final bool dropTarget;
   final bool elevated;
-  final bool ghost;
+  final bool slotPlaceholder;
+  final bool pressing;
+  final bool charging;
+  final bool chargeBarLit;
+  final bool chargeBarDanger;
   final Object? titleHeroTag;
   final VoidCallback onTap;
 
@@ -2582,6 +2809,7 @@ class _LibraryFolderRow extends StatelessWidget {
     final colors = theme.colorScheme;
     final showMark = selecting || selected;
     final emphasized = dropTarget || selected;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
     final subtitle = [
       context.l10n.documentCount(docCount),
       if (latestUpdatedAt != null) _formatDocumentTime(context, latestUpdatedAt!),
@@ -2590,7 +2818,11 @@ class _LibraryFolderRow extends StatelessWidget {
       selected: selected,
       dropTarget: dropTarget,
       elevated: elevated,
-      ghost: ghost,
+      slotPlaceholder: slotPlaceholder,
+      pressing: pressing,
+      charging: charging,
+      chargeBarLit: chargeBarLit,
+      chargeBarDanger: chargeBarDanger,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       onTap: onTap,
       child: ConstrainedBox(
@@ -2600,7 +2832,11 @@ class _LibraryFolderRow extends StatelessWidget {
             Icon(
               emphasized ? Icons.folder_rounded : Icons.folder_outlined,
               size: 22,
-              color: emphasized ? colors.onSurface : colors.onSurfaceVariant,
+              color: dropTarget
+                  ? colors.primary
+                  : emphasized
+                  ? colors.onSurface
+                  : colors.onSurfaceVariant,
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -2636,16 +2872,32 @@ class _LibraryFolderRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (showMark) ...[
-              const SizedBox(width: 12),
-              PaperSelectionMark(selected: selected),
-            ] else ...[
+            if (dropTarget) ...[
               const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: colors.onSurfaceVariant.withValues(alpha: 0.65),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                decoration: BoxDecoration(
+                  color: colors.primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  zh ? '移入' : 'Move in',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
+            ] else ...[
+              if (!showMark) ...[
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: colors.onSurfaceVariant.withValues(alpha: 0.65),
+                ),
+              ],
+              PaperSelectionMarkSlot(visible: showMark, selected: selected),
             ],
           ],
         ),
@@ -3369,22 +3621,6 @@ class _FolderPageState extends State<_FolderPage>
     return true;
   }
 
-  @override
-  void _finishDrag() {
-    _endDrag();
-    if (!mounted) return;
-    if (!_dragging &&
-        _activeDragDocumentIds.isEmpty &&
-        _activeDragFolderKeys.isEmpty) {
-      return;
-    }
-    setState(() {
-      _dragging = false;
-      _activeDragDocumentIds.clear();
-      _activeDragFolderKeys.clear();
-    });
-  }
-
   Future<void> _reorderSubfolders(
     List<String> currentDirNames,
     List<String> movingPaths,
@@ -4038,7 +4274,11 @@ class _DocumentTile extends StatelessWidget {
     required this.progress,
     this.deferCoverReveal,
     this.elevated = false,
-    this.ghost = false,
+    this.slotPlaceholder = false,
+    this.pressing = false,
+    this.charging = false,
+    this.chargeBarLit = false,
+    this.chargeBarDanger = false,
     this.titleHeroTag,
   });
   final ReadingDocument document;
@@ -4048,7 +4288,11 @@ class _DocumentTile extends StatelessWidget {
   final ValueNotifier<ReadingProgress?> progress;
   final ValueListenable<bool>? deferCoverReveal;
   final bool elevated;
-  final bool ghost;
+  final bool slotPlaceholder;
+  final bool pressing;
+  final bool charging;
+  final bool chargeBarLit;
+  final bool chargeBarDanger;
   final Object? titleHeroTag;
 
   @override
@@ -4071,7 +4315,11 @@ class _DocumentTile extends StatelessWidget {
     return PaperSelectableRow(
       selected: selected,
       elevated: elevated,
-      ghost: ghost,
+      slotPlaceholder: slotPlaceholder,
+      pressing: pressing,
+      charging: charging,
+      chargeBarLit: chargeBarLit,
+      chargeBarDanger: chargeBarDanger,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       onTap: onTap,
       child: ConstrainedBox(
@@ -4169,10 +4417,7 @@ class _DocumentTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (showMark) ...[
-              const SizedBox(width: 12),
-              PaperSelectionMark(selected: selected),
-            ],
+            PaperSelectionMarkSlot(visible: showMark, selected: selected),
           ],
         ),
       ),
@@ -4183,9 +4428,16 @@ class _DocumentTile extends StatelessWidget {
 /// Renders subtle stacked paper layers and a crisp count badge when dragging
 /// multiple selected items together.
 class _DragFeedbackStack extends StatelessWidget {
-  const _DragFeedbackStack({required this.count, required this.child});
+  const _DragFeedbackStack({
+    required this.count,
+    required this.child,
+    this.danger = false,
+    this.borderRadius,
+  });
 
   final int count;
+  final bool danger;
+  final BorderRadius? borderRadius;
   final Widget child;
 
   @override
@@ -4195,7 +4447,12 @@ class _DragFeedbackStack extends StatelessWidget {
     final colors = theme.colorScheme;
     final inkMode = MoyueMotion.isInkModeOf(context);
     final layers = math.min(count - 1, 2);
-    final layerRadius = BorderRadius.circular(inkMode ? 4 : 12);
+    final layerRadius = borderRadius ?? BorderRadius.circular(inkMode ? 4 : 12);
+    final barColor = danger && !inkMode
+        ? colors.error
+        : inkMode
+        ? colors.onSurface
+        : colors.primary;
 
     return Stack(
       clipBehavior: Clip.none,
@@ -4203,7 +4460,7 @@ class _DragFeedbackStack extends StatelessWidget {
         for (var i = layers; i >= 1; i--)
           Positioned.fill(
             child: Transform.translate(
-              offset: Offset(i * 4.0, i * 5.0),
+              offset: Offset(i * 4.5, i * 5.5),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: inkMode
@@ -4219,6 +4476,19 @@ class _DragFeedbackStack extends StatelessWidget {
                     width: 0.8,
                   ),
                 ),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 2),
+                    child: Container(
+                      height: 2,
+                      decoration: BoxDecoration(
+                        color: barColor.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -4226,12 +4496,19 @@ class _DragFeedbackStack extends StatelessWidget {
         Positioned(
           top: -8,
           right: -6,
-          child: Container(
+          child: AnimatedContainer(
             key: const ValueKey('drag-selection-count-badge'),
+            duration: inkMode
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
             constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
-              color: inkMode ? colors.onSurface : colors.primary,
+              color: danger && !inkMode
+                  ? colors.error
+                  : inkMode
+                  ? colors.onSurface
+                  : colors.primary,
               borderRadius: BorderRadius.circular(13),
               boxShadow: inkMode
                   ? null
@@ -4247,7 +4524,11 @@ class _DragFeedbackStack extends StatelessWidget {
             child: Text(
               '$count',
               style: theme.textTheme.labelMedium?.copyWith(
-                color: inkMode ? colors.surface : colors.onPrimary,
+                color: danger && !inkMode
+                    ? colors.onError
+                    : inkMode
+                    ? colors.surface
+                    : colors.onPrimary,
                 fontWeight: FontWeight.w700,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -4268,6 +4549,7 @@ class _DeferredLongPressDraggable<T extends Object>
     required super.child,
     required super.feedback,
     this.onDragStartMetrics,
+    super.delay = const Duration(milliseconds: 280),
     super.childWhenDragging,
     super.hapticFeedbackOnStart,
     super.onDragStarted,
@@ -4298,31 +4580,211 @@ class _DeferredLongPressDraggable<T extends Object>
   T get data => buildData();
 }
 
-/// Gently lifts a dragged card to 0.96x (tight fingertip tracking) and caches
-/// its rasterized texture inside a [RepaintBoundary] so per-frame pointer moves
-/// are pure GPU transforms with zero shadow/text re-rasterization.
-class _DragFeedbackScale extends StatelessWidget {
-  const _DragFeedbackScale({required this.child});
+/// Lifts a dragged card smoothly to `1.02x` with gentle horizontal velocity
+/// micro-tilt, morphs into a compact paper slip pill when approaching the
+/// bottom Drop Dock so drop targets stay unobstructed, and caches the card in
+/// a [RepaintBoundary] for fluid fingertip tracking.
+class _DragFeedbackAvatar extends StatelessWidget {
+  const _DragFeedbackAvatar({
+    required this.avatarState,
+    required this.count,
+    required this.fullWidth,
+    required this.anchorOffset,
+    required this.compactTitle,
+    required this.compactIcon,
+    required this.buildFullCard,
+  });
 
-  final Widget child;
+  final ValueListenable<_DragAvatarState> avatarState;
+  final int count;
+  final double fullWidth;
+  final Offset anchorOffset;
+  final String compactTitle;
+  final IconData compactIcon;
+  final Widget Function(bool dangerBar) buildFullCard;
+
+  static const double _compactWidth = 204.0;
 
   @override
   Widget build(BuildContext context) {
-    final cached = RepaintBoundary(
-      key: const ValueKey('drag-feedback-repaint-boundary'),
-      child: child,
+    final inkMode = MoyueMotion.isInkModeOf(context);
+    final reduced = moyueReduceMotionOf(context);
+    return ValueListenableBuilder<_DragAvatarState>(
+      valueListenable: avatarState,
+      builder: (context, state, _) {
+        final compact = !inkMode && state.compact;
+        final targetScale = inkMode || reduced
+            ? 1.0
+            : state.armedDelete
+            ? 0.88
+            : state.armedMove
+            ? 0.92
+            : compact
+            ? 0.96
+            : 1.02;
+        final compactDx = compact
+            ? (anchorOffset.dx - _compactWidth * 0.5)
+                  .clamp(0.0, math.max(0.0, fullWidth - _compactWidth))
+                  .toDouble()
+            : 0.0;
+        final compactDy = compact
+            ? (anchorOffset.dy - 36.0).clamp(-20.0, 48.0).toDouble()
+            : 0.0;
+
+        final cardBody = compact
+            ? _CompactDragSlip(
+                title: compactTitle,
+                icon: compactIcon,
+                count: count,
+                danger: state.armedDelete,
+              )
+            : SizedBox(
+                width: fullWidth,
+                child: buildFullCard(state.armedDelete),
+              );
+
+        final stacked = RepaintBoundary(
+          key: const ValueKey('drag-feedback-repaint-boundary'),
+          child: _DragFeedbackStack(
+            count: count,
+            danger: state.armedDelete,
+            borderRadius: compact ? BorderRadius.circular(24) : null,
+            child: cardBody,
+          ),
+        );
+
+        if (inkMode || reduced) {
+          return stacked;
+        }
+
+        return TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 1.0, end: targetScale),
+          duration: MoyueMotion.duration(
+            context,
+            const Duration(milliseconds: 170),
+          ),
+          curve: Curves.easeOutCubic,
+          builder: (context, scale, child) => AnimatedContainer(
+            duration: MoyueMotion.duration(
+              context,
+              const Duration(milliseconds: 180),
+            ),
+            curve: Curves.easeOutCubic,
+            transform: Matrix4.identity()
+              ..translateByDouble(compactDx, compactDy, 0.0, 1.0),
+            child: Transform.rotate(
+              angle: state.tiltRad,
+              child: Transform.scale(scale: scale, child: child),
+            ),
+          ),
+          child: stacked,
+        );
+      },
     );
-    if (moyueReduceMotionOf(context)) return cached;
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 1.0, end: 0.96),
-      duration: MoyueMotion.duration(
-        context,
-        const Duration(milliseconds: 160),
+  }
+}
+
+class _CompactDragSlip extends StatelessWidget {
+  const _CompactDragSlip({
+    required this.title,
+    required this.icon,
+    required this.count,
+    required this.danger,
+  });
+
+  final String title;
+  final IconData icon;
+  final int count;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final accent = danger ? colors.error : colors.primary;
+
+    return Material(
+      key: const ValueKey('drag-compact-slip'),
+      color: dark ? colors.surfaceContainerHigh : colors.surfaceContainerLowest,
+      elevation: 8,
+      shadowColor: danger
+          ? colors.error.withValues(alpha: 0.26)
+          : Colors.black.withValues(alpha: 0.18),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(
+          color: danger
+              ? colors.error
+              : colors.onSurface.withValues(alpha: dark ? 0.20 : 0.15),
+          width: danger ? 1.25 : 0.9,
+        ),
       ),
-      curve: Curves.easeOutCubic,
-      builder: (context, scale, builtChild) =>
-          Transform.scale(scale: scale, child: builtChild),
-      child: cached,
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: _DragFeedbackAvatar._compactWidth,
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(11, 9, 14, 11),
+              child: Row(
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(icon, size: 16, color: accent),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (count > 1)
+                          Text(
+                            zh ? '共 $count 项已打包' : '$count items bundled',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 11,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 2,
+              child: Container(
+                height: 2.5,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
