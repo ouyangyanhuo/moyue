@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -116,16 +118,141 @@ class MoyueMaterialSheet extends StatelessWidget {
     );
     if (!isWide) return surface;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 14),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        (keyboardInset > 0 ? keyboardInset : bottomInset) + 14,
+      ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(
           maxWidth: MoyueLayoutMetrics.modalSheetMaxWidth,
         ),
-        child: surface,
+        child: MediaQuery.removeViewInsets(
+          context: context,
+          removeBottom: true,
+          child: surface,
+        ),
       ),
     );
   }
+}
+
+/// 统一的 Material 底部/宽屏悬浮弹层入口：
+/// 窄屏保持底部圆角抽屉，宽屏自动收拢为 480dp 居中悬浮圆角卡片。
+Future<T?> showMoyueModalSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isScrollControlled = true,
+  bool enableDrag = true,
+  bool isDismissible = true,
+  bool expand = false,
+  Color? barrierColor,
+  AnimationStyle? sheetAnimationStyle,
+}) => showModalBottomSheet<T>(
+  context: context,
+  backgroundColor: Colors.transparent,
+  useSafeArea: false,
+  isScrollControlled: isScrollControlled,
+  enableDrag: enableDrag,
+  isDismissible: isDismissible,
+  barrierColor: barrierColor,
+  sheetAnimationStyle: sheetAnimationStyle ?? moyueSheetAnimationStyle(context),
+  builder: (sheetContext) => MoyueMaterialSheet(
+    expand: expand,
+    child: builder(sheetContext),
+  ),
+);
+
+/// 宽屏阅读器与目录共用的侧边悬浮抽屉，默认避开正文阅读区并适配左手模式。
+Future<T?> showMoyueWideSideDrawer<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  double maxWidth = MoyueLayoutMetrics.epubSideDrawerWidth,
+  bool fullHeight = true,
+  bool alignTrailing = false,
+  Color? barrierColor,
+}) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  final inkMode = MoyueMotion.isInkModeOf(context);
+  final reduced = moyueReduceMotionOf(context);
+  final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+  final layout = MoyueLayoutMetrics.of(context);
+  final placeRight = alignTrailing ? !leftHanded : leftHanded;
+  final alignment = placeRight ? Alignment.centerRight : Alignment.centerLeft;
+  final drawerWidth = math.min(maxWidth, layout.width * 0.48);
+
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor:
+        barrierColor ?? Colors.black.withValues(alpha: inkMode ? 0.16 : 0.24),
+    transitionDuration: inkMode
+        ? Duration.zero
+        : reduced
+        ? MoyueMotion.reducedFade
+        : MoyueMotion.duration(context, const Duration(milliseconds: 260)),
+    pageBuilder: (dialogContext, _, _) {
+      final screenHeight = MediaQuery.sizeOf(dialogContext).height;
+      return SafeArea(
+        child: Align(
+          alignment: alignment,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: math.min(drawerWidth, 300),
+                maxWidth: drawerWidth,
+                minHeight: fullHeight ? double.infinity : 0,
+                maxHeight: fullHeight ? double.infinity : screenHeight * 0.86,
+              ),
+              child: Material(
+                color: inkMode ? colors.surface : colors.surfaceContainerLow,
+                elevation: inkMode ? 0 : 10,
+                shadowColor: Colors.black.withValues(alpha: 0.20),
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(inkMode ? 6 : 24),
+                  side: BorderSide(
+                    color: inkMode
+                        ? colors.onSurface
+                        : colors.outlineVariant.withValues(alpha: 0.55),
+                    width: inkMode ? 1.1 : 0.8,
+                  ),
+                ),
+                child: builder(dialogContext),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (dialogContext, animation, _, child) {
+      if (inkMode || reduced) {
+        return FadeTransition(opacity: animation, child: child);
+      }
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: MoyueMotion.continuityCurve,
+        reverseCurve: MoyueMotion.continuityCurve.flipped,
+      );
+      final beginX = placeRight ? 0.14 : -0.14;
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: Offset(beginX, 0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
 }
 
 /// 首页与文件夹页共用的 Material 新增面板。
