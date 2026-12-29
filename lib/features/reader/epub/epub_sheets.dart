@@ -3,10 +3,10 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
-import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
+import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_switch.dart';
 import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
@@ -71,77 +71,16 @@ Future<EpubNavigationSelection?> showEpubTocAndBookmarksSheet({
   final inkMode = MoyueMotion.isInkModeOf(context);
   final layout = MoyueLayoutMetrics.of(context);
   if (layout.isWide) {
-    final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
-    final reduced = moyueReduceMotionOf(context);
-    final alignment = leftHanded ? Alignment.centerRight : Alignment.centerLeft;
-    return showGeneralDialog<EpubNavigationSelection>(
+    return showMoyueWideSideDrawer<EpubNavigationSelection>(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: Colors.black.withValues(alpha: inkMode ? 0.16 : 0.24),
-      transitionDuration: inkMode
-          ? Duration.zero
-          : reduced
-          ? MoyueMotion.reducedFade
-          : MoyueMotion.duration(context, const Duration(milliseconds: 260)),
-      pageBuilder: (dialogContext, _, _) => SafeArea(
-        child: Align(
-          alignment: alignment,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: SizedBox(
-              width: math.min(
-                MoyueLayoutMetrics.epubSideDrawerWidth,
-                layout.width * 0.48,
-              ),
-              height: double.infinity,
-              child: Material(
-                color: inkMode ? colors.surface : colors.surfaceContainerLow,
-                elevation: inkMode ? 0 : 10,
-                shadowColor: Colors.black.withValues(alpha: 0.20),
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(inkMode ? 6 : 24),
-                  side: BorderSide(
-                    color: inkMode
-                        ? colors.onSurface
-                        : colors.outlineVariant.withValues(alpha: 0.55),
-                    width: inkMode ? 1.1 : 0.8,
-                  ),
-                ),
-                child: _EpubTocBookmarksSheet(
-                  index: index,
-                  currentChapterIndex: currentChapterIndex,
-                  initialBookmarks: bookmarks,
-                  onDeleteBookmark: onDeleteBookmark,
-                  sideDrawer: true,
-                ),
-              ),
-            ),
-          ),
-        ),
+      fullHeight: true,
+      builder: (_) => _EpubTocBookmarksSheet(
+        index: index,
+        currentChapterIndex: currentChapterIndex,
+        initialBookmarks: bookmarks,
+        onDeleteBookmark: onDeleteBookmark,
+        sideDrawer: true,
       ),
-      transitionBuilder: (dialogContext, animation, _, child) {
-        if (inkMode || reduced) {
-          return FadeTransition(opacity: animation, child: child);
-        }
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: MoyueMotion.continuityCurve,
-          reverseCurve: MoyueMotion.continuityCurve.flipped,
-        );
-        final beginX = leftHanded ? 0.14 : -0.14;
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: Offset(beginX, 0),
-              end: Offset.zero,
-            ).animate(curved),
-            child: child,
-          ),
-        );
-      },
     );
   }
   return showModalBottomSheet<EpubNavigationSelection>(
@@ -643,6 +582,20 @@ Future<void> showEpubTypographySheet({
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   final inkMode = MoyueMotion.isInkModeOf(context);
+  final layout = MoyueLayoutMetrics.of(context);
+  if (layout.isWide) {
+    return showMoyueWideSideDrawer<void>(
+      context: context,
+      fullHeight: false,
+      alignTrailing: true,
+      barrierColor: Colors.black.withValues(alpha: inkMode ? 0.06 : 0.10),
+      builder: (_) => _EpubTypographySheet(
+        settingsListenable: settingsListenable,
+        onSettingsChanged: onSettingsChanged,
+        sideDrawer: true,
+      ),
+    );
+  }
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -660,10 +613,12 @@ class _EpubTypographySheet extends StatelessWidget {
   const _EpubTypographySheet({
     required this.settingsListenable,
     required this.onSettingsChanged,
+    this.sideDrawer = false,
   });
 
   final ValueNotifier<EpubReaderSettings> settingsListenable;
   final ValueChanged<EpubReaderSettings> onSettingsChanged;
+  final bool sideDrawer;
   static const _lineHeightOptions = <double>[1.58, 1.82, 2.08];
   static const _paddingOptions = <double>[14.0, 22.0, 32.0];
 
@@ -675,18 +630,41 @@ class _EpubTypographySheet extends StatelessWidget {
     final reduced = moyueReduceMotionOf(context);
     final zh = _isChinese(context);
 
-    return SafeArea(
-      top: false,
-      child: ValueListenableBuilder<EpubReaderSettings>(
-        valueListenable: settingsListenable,
-        builder: (context, settings, _) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+    final body = ValueListenableBuilder<EpubReaderSettings>(
+      valueListenable: settingsListenable,
+      builder: (context, settings, _) {
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            sideDrawer ? 14 : 0,
+            18,
+            18,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (sideDrawer) ...[
+                Row(
+                  children: [
+                    Text(
+                      zh ? '排版设置' : 'Typography',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ] else ...[
                 _sheetHandle(colors, inkMode),
                 const SizedBox(height: 6),
+              ],
                 _SettingRow(
                   label: zh ? '阅读方式' : 'Reading mode',
                   child: _SegmentedPill(
@@ -860,12 +838,12 @@ class _EpubTypographySheet extends StatelessWidget {
                       settings.copyWith(tapToTurnPage: v),
                     ),
                   ),
-              ],
-            ),
-          );
-        },
-      ),
+            ],
+          ),
+        );
+      },
     );
+    return sideDrawer ? body : SafeArea(top: false, child: body);
   }
 }
 
@@ -886,7 +864,13 @@ Future<void> showEpubFootnoteCard({
     builder: (context) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
-        child: Material(
+        child: Center(
+          heightFactor: 1.0,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: MoyueLayoutMetrics.modalSheetMaxWidth,
+            ),
+            child: Material(
           color: inkMode ? colors.surface : colors.surfaceContainerLow,
           elevation: inkMode ? 0 : 8,
           shape: RoundedRectangleBorder(
@@ -936,6 +920,8 @@ Future<void> showEpubFootnoteCard({
               ],
             ),
           ),
+            ),
+          ),
         ),
       ),
     ),
@@ -966,21 +952,18 @@ Future<EpubDetailsAction?> showEpubDetailsSheet({
   final totalChars = index?.totalChars ?? document.bookTotalChars ?? 0;
   final fileSize = index?.fileSizeBytes ?? document.bookFileSizeBytes ?? 0;
 
-  return showModalBottomSheet<EpubDetailsAction>(
+  return showMoyueModalSheet<EpubDetailsAction>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: inkMode ? colors.surface : colors.surfaceContainerLow,
-    shape: _sheetShape(inkMode, colors),
-    builder: (context) => SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
+    builder: (context) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _sheetHandle(colors, inkMode),
-            const SizedBox(height: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

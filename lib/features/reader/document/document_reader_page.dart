@@ -1897,6 +1897,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     final selected = await _showReaderActionMenu<_DocumentHeading>(
       title: context.l10n.tableOfContents,
       message: context.l10n.chooseHeadingToJump,
+      preferSideDrawerOnWide: true,
       actions: [
         for (final heading in headings)
           MoyueMenuAction(
@@ -2086,6 +2087,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     required List<MoyueMenuAction<T>> actions,
     String? title,
     String? message,
+    bool preferSideDrawerOnWide = false,
   }) async {
     if (_readerMenuVisible.value) return null;
     _readerMenuVisible.value = true;
@@ -2095,6 +2097,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
         title: title,
         message: message,
         actions: actions,
+        preferSideDrawerOnWide: preferSideDrawerOnWide,
       );
     } finally {
       if (mounted) _readerMenuVisible.value = false;
