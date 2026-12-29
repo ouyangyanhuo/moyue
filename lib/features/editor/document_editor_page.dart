@@ -621,6 +621,17 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                 ) -
                 20.0,
           );
+    final splitOuterHorizontalInset =
+        isSplitPreview && !layout.hasVerticalHinge
+            ? MoyueLayoutMetrics.centeredHorizontalInset(
+                viewportWidth: layout.width,
+                maxWidth: 1360.0,
+                minInset: 0.0,
+              )
+            : 0.0;
+    final chromeHorizontalInset = isSplitPreview
+        ? splitOuterHorizontalInset
+        : singleColumnHorizontalInset;
     return _KeyboardStableViewport(
       child: PopScope<ReadingDocument?>(
         // 拦截系统返回：与「保存」一致，先落盘、再清理、最后退出，
@@ -656,9 +667,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                       children: [
                         Padding(
                           padding: EdgeInsets.fromLTRB(
-                            22 + singleColumnHorizontalInset,
+                            22 + chromeHorizontalInset,
                             8,
-                            22 + singleColumnHorizontalInset,
+                            22 + chromeHorizontalInset,
                             10,
                           ),
                           child: ListenableBuilder(
@@ -781,60 +792,65 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                               );
                               if (isSplitPreview) {
                                 final colors = theme.colorScheme;
-                                return Row(
-                                  key: const ValueKey('editor-split-view'),
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Expanded(
-                                      child: NotificationListener<
-                                        ScrollNotification
-                                      >(
-                                        onNotification: (n) =>
-                                            _handleSplitScroll(
-                                              n,
-                                              fromEditor: true,
-                                            ),
-                                        child: editorCanvas,
-                                      ),
-                                    ),
-                                    if (layout.hasVerticalHinge)
-                                      SizedBox(width: layout.centerSeamGap)
-                                    else
-                                      VerticalDivider(
-                                        width: 1,
-                                        thickness: 0.8,
-                                        color: colors.outlineVariant.withValues(
-                                          alpha: 0.7,
-                                        ),
-                                      ),
-                                    Expanded(
-                                      child: NotificationListener<
-                                        ScrollNotification
-                                      >(
-                                        onNotification: (n) =>
-                                            _handleSplitScroll(
-                                              n,
-                                              fromEditor: false,
-                                            ),
-                                        child: AnimatedBuilder(
-                                          animation: _body.value,
-                                          builder: (context, _) =>
-                                              _PreviewCanvas(
-                                                key: const ValueKey(
-                                                  'split-preview',
-                                                ),
-                                                body: _body.value.text,
-                                                document: _currentDocument,
-                                                imageCache: _previewImageCache,
-                                                controller:
-                                                    _previewScrollController,
-                                                bottomPadding: 88,
+                                return Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: splitOuterHorizontalInset,
+                                  ),
+                                  child: Row(
+                                    key: const ValueKey('editor-split-view'),
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(
+                                        child: NotificationListener<
+                                          ScrollNotification
+                                        >(
+                                          onNotification: (n) =>
+                                              _handleSplitScroll(
+                                                n,
+                                                fromEditor: true,
                                               ),
+                                          child: editorCanvas,
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                      if (layout.hasVerticalHinge)
+                                        SizedBox(width: layout.centerSeamGap)
+                                      else
+                                        VerticalDivider(
+                                          width: 1,
+                                          thickness: 0.8,
+                                          color: colors.outlineVariant
+                                              .withValues(alpha: 0.7),
+                                        ),
+                                      Expanded(
+                                        child: NotificationListener<
+                                          ScrollNotification
+                                        >(
+                                          onNotification: (n) =>
+                                              _handleSplitScroll(
+                                                n,
+                                                fromEditor: false,
+                                              ),
+                                          child: AnimatedBuilder(
+                                            animation: _body.value,
+                                            builder: (context, _) =>
+                                                _PreviewCanvas(
+                                                  key: const ValueKey(
+                                                    'split-preview',
+                                                  ),
+                                                  body: _body.value.text,
+                                                  document: _currentDocument,
+                                                  imageCache:
+                                                      _previewImageCache,
+                                                  controller:
+                                                      _previewScrollController,
+                                                  bottomPadding: 88,
+                                                ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 );
                               }
                               return Padding(
@@ -912,9 +928,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                       bottom: false,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
-                          12 + singleColumnHorizontalInset,
+                          12 + chromeHorizontalInset,
                           8,
-                          12 + singleColumnHorizontalInset,
+                          12 + chromeHorizontalInset,
                           0,
                         ),
                         child: SizedBox(
@@ -1151,6 +1167,11 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                     showToolbar: !_isTxt,
                     forceShowForGuide: _showGuideFormatDock,
                     formatBarKey: _formatBarGuideKey,
+                    splitLeftPane: isSplitPreview,
+                    splitOuterHorizontalInset: splitOuterHorizontalInset,
+                    centerSeamGap: layout.hasVerticalHinge
+                        ? layout.centerSeamGap
+                        : 0.0,
                     titleFocus: _titleFocus,
                     bodyFocus: _bodyFocus,
                     bodyScrollClearance: _bodyScrollClearance,
@@ -1997,12 +2018,18 @@ class _EditorKeyboardDock extends StatefulWidget {
     this.showToolbar = true,
     this.forceShowForGuide = false,
     this.formatBarKey,
+    this.splitLeftPane = false,
+    this.splitOuterHorizontalInset = 0.0,
+    this.centerSeamGap = 0.0,
   });
 
   final bool enabled;
   final bool showToolbar;
   final bool forceShowForGuide;
   final Key? formatBarKey;
+  final bool splitLeftPane;
+  final double splitOuterHorizontalInset;
+  final double centerSeamGap;
   final FocusNode titleFocus;
   final FocusNode bodyFocus;
   final ValueNotifier<double> bodyScrollClearance;
@@ -2294,6 +2321,29 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
       dockVisual = heldDock;
     }
 
+    final double dockLeftPadding;
+    final double dockRightPadding;
+    if (widget.splitLeftPane) {
+      final viewportWidth = MediaQuery.sizeOf(context).width;
+      final seam = widget.centerSeamGap > 0 ? widget.centerSeamGap : 1.0;
+      final usableWidth = math.max(
+        1.0,
+        viewportWidth - widget.splitOuterHorizontalInset * 2 - seam,
+      );
+      final leftPaneWidth = usableWidth / 2;
+      dockLeftPadding = widget.splitOuterHorizontalInset + 12.0;
+      dockRightPadding = math.max(
+        12.0,
+        viewportWidth -
+            widget.splitOuterHorizontalInset -
+            leftPaneWidth +
+            12.0,
+      );
+    } else {
+      dockLeftPadding = 12.0;
+      dockRightPadding = 12.0;
+    }
+
     // 直接在 RenderObject 绘制层监听 rawKeyboardInset 推送 TransformLayer，
     // 不触发 setState，彻底避免 Scaffold 的 LayoutBuilder 在键盘动画期间逐帧重排并重绘背景；
     // 外层使用 Positioned.fill 确保工具栏上移后仍完整落在命中测试区域内。
@@ -2305,7 +2355,12 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
           child: Align(
             alignment: Alignment.bottomCenter,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(12, 0, 12, baseBottom),
+              padding: EdgeInsets.fromLTRB(
+                dockLeftPadding,
+                0,
+                dockRightPadding,
+                baseBottom,
+              ),
               child: dockVisual,
             ),
           ),
