@@ -565,22 +565,33 @@ class _MoyueShellState extends State<MoyueShell> {
     final isPortraitSplitDock =
         dockLayout == MoyueDockLayout.portraitSplitBottom;
     final safePadding = MediaQuery.paddingOf(context);
+    final verticalDockOnRight = useVerticalDock && leftHanded;
+    final verticalDockSafeEdge = verticalDockOnRight
+        ? safePadding.right
+        : safePadding.left;
     final verticalDockInset = useVerticalDock
-        ? safePadding.left + MoyueLayoutMetrics.verticalDockReserve
+        ? layout.verticalDockBodyInset(safeEdge: verticalDockSafeEdge)
         : 0.0;
+    final bodyLeftInset = verticalDockOnRight ? 0.0 : verticalDockInset;
+    final bodyRightInset = verticalDockOnRight ? verticalDockInset : 0.0;
 
     final pageBody = MoyueShellDockMetrics(
       dockLayout: dockLayout,
-      leftInset: verticalDockInset,
+      leftInset: bodyLeftInset,
+      rightInset: bodyRightInset,
       bottomScrollClearance: useVerticalDock
           ? 28.0 + safePadding.bottom
           : (inkMode ? 24.0 : 118.0),
-      child: useVerticalDock
+      child: useVerticalDock && verticalDockInset > 0
           ? Padding(
-              padding: EdgeInsets.only(left: verticalDockInset),
+              padding: EdgeInsets.only(
+                left: bodyLeftInset,
+                right: bodyRightInset,
+              ),
               child: MediaQuery.removePadding(
                 context: context,
-                removeLeft: true,
+                removeLeft: bodyLeftInset > 0,
+                removeRight: bodyRightInset > 0,
                 child: SafeArea(
                   top: false,
                   bottom: false,
@@ -604,19 +615,52 @@ class _MoyueShellState extends State<MoyueShell> {
     final hideBottomDock = _selectedIndex == 0 && _libraryBottomOverlayActive;
     final Widget shellBody;
     if (useVerticalDock) {
+      final dockOffset = layout.verticalDockEdgeOffset(
+        safeEdge: verticalDockSafeEdge,
+      );
+      final reduced = moyueReduceMotionOf(context);
       final verticalDock = Positioned(
-        left: layout.verticalDockLeft(safeLeft: safePadding.left),
+        left: verticalDockOnRight ? null : dockOffset,
+        right: verticalDockOnRight ? dockOffset : null,
         top: safePadding.top + 16,
         bottom: safePadding.bottom + 18,
-        child: _MoyueVerticalDock(
-          key: const ValueKey('moyue-vertical-dock'),
-          selectedIndex: _selectedIndex,
-          onTabSelected: _selectTab,
-          onPrimaryAction: _invokePrimaryAction,
-          onPrimaryLongPress:
-              _selectedIndex == 0 ? _invokePrimaryLongPress : null,
-          primaryActionKey: _addButtonKey,
-          inkMode: inkMode,
+        child: IgnorePointer(
+          ignoring: hideBottomDock,
+          child: AnimatedSlide(
+            offset: (!inkMode && !reduced && hideBottomDock)
+                ? Offset(verticalDockOnRight ? 0.18 : -0.18, 0)
+                : Offset.zero,
+            duration: inkMode
+                ? Duration.zero
+                : reduced
+                ? MoyueMotion.reducedFade
+                : MoyueMotion.duration(
+                    context,
+                    const Duration(milliseconds: 200),
+                  ),
+            curve: MoyueMotion.continuityCurve,
+            child: AnimatedOpacity(
+              opacity: hideBottomDock ? 0.34 : 1.0,
+              duration: inkMode
+                  ? Duration.zero
+                  : reduced
+                  ? MoyueMotion.reducedFade
+                  : MoyueMotion.duration(
+                      context,
+                      const Duration(milliseconds: 180),
+                    ),
+              child: _MoyueVerticalDock(
+                key: const ValueKey('moyue-vertical-dock'),
+                selectedIndex: _selectedIndex,
+                onTabSelected: _selectTab,
+                onPrimaryAction: _invokePrimaryAction,
+                onPrimaryLongPress:
+                    _selectedIndex == 0 ? _invokePrimaryLongPress : null,
+                primaryActionKey: _addButtonKey,
+                inkMode: inkMode,
+              ),
+            ),
+          ),
         ),
       );
       shellBody = Scaffold(

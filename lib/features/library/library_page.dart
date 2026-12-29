@@ -1397,7 +1397,7 @@ class LibraryPageState extends State<LibraryPage>
     final isGrid = columns > 1;
     final availableWidth = math.max(
       1.0,
-      layout.width - (shellMetrics?.leftInset ?? 0.0),
+      layout.width - (shellMetrics?.horizontalInset ?? 0.0),
     );
     final contentHorizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
       viewportWidth: availableWidth,

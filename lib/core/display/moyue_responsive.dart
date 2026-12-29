@@ -143,13 +143,37 @@ class MoyueLayoutMetrics {
 
   double get singlePaneListMaxWidth => isWide ? 680.0 : double.infinity;
 
-  /// Left offset for the slim vertical dock in landscape wide mode.
-  double verticalDockLeft({required double safeLeft}) {
-    final minLeft = safeLeft + verticalDockOuterInset;
-    final bodyLeftInset = safeLeft + verticalDockReserve;
-    final bodyCenterX = bodyLeftInset + math.max(0.0, width - bodyLeftInset) / 2;
-    return math.max(minLeft, bodyCenterX - verticalDockMaxDistanceFromCenter);
+  /// Body inset required on the vertical dock side so root tab content stays
+  /// clear of the 60dp dock without pushing centered content off-center on
+  /// wide (> 13") tablets and desktop monitors.
+  double verticalDockBodyInset({
+    required double safeEdge,
+    double minContentInset = 16.0,
+  }) {
+    final maxReserve = safeEdge + verticalDockReserve;
+    final maxWidth = rootTabMaxWidth;
+    if (hasVerticalHinge || !maxWidth.isFinite) return maxReserve;
+    final minContentEdge = maxReserve + minContentInset;
+    final needed = 2.0 * minContentEdge - (width - maxWidth);
+    return needed.clamp(0.0, maxReserve);
   }
+
+  /// Outer-edge offset (left in standard mode, right in Left-Handed Mode) for
+  /// the slim vertical dock in landscape wide mode.
+  double verticalDockEdgeOffset({required double safeEdge}) {
+    final minOffset = safeEdge + verticalDockOuterInset;
+    final bodyInset = verticalDockBodyInset(safeEdge: safeEdge);
+    final bodyCenterFromEdge =
+        bodyInset + math.max(0.0, width - bodyInset) / 2;
+    return math.max(
+      minOffset,
+      bodyCenterFromEdge - verticalDockMaxDistanceFromCenter,
+    );
+  }
+
+  /// Left offset for the slim vertical dock in landscape wide mode.
+  double verticalDockLeft({required double safeLeft}) =>
+      verticalDockEdgeOffset(safeEdge: safeLeft);
 
   /// Horizontal inset that centers content of [maxWidth] inside [viewportWidth]
   /// while guaranteeing at least [minInset] on both sides.
@@ -165,12 +189,13 @@ class MoyueLayoutMetrics {
   }
 }
 
-/// Propagates root shell dock clearance (left vertical dock or bottom dock) to
-/// root tab pages without duplicating layout math.
+/// Propagates root shell dock clearance (left/right vertical dock or bottom
+/// dock) to root tab pages without duplicating layout math.
 class MoyueShellDockMetrics extends InheritedWidget {
   const MoyueShellDockMetrics({
     required this.dockLayout,
     required this.leftInset,
+    this.rightInset = 0.0,
     required this.bottomScrollClearance,
     required super.child,
     super.key,
@@ -178,7 +203,10 @@ class MoyueShellDockMetrics extends InheritedWidget {
 
   final MoyueDockLayout dockLayout;
   final double leftInset;
+  final double rightInset;
   final double bottomScrollClearance;
+
+  double get horizontalInset => leftInset + rightInset;
 
   static MoyueShellDockMetrics? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MoyueShellDockMetrics>();
@@ -192,5 +220,6 @@ class MoyueShellDockMetrics extends InheritedWidget {
   bool updateShouldNotify(covariant MoyueShellDockMetrics oldWidget) =>
       oldWidget.dockLayout != dockLayout ||
       oldWidget.leftInset != leftInset ||
+      oldWidget.rightInset != rightInset ||
       oldWidget.bottomScrollClearance != bottomScrollClearance;
 }

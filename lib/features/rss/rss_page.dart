@@ -421,7 +421,7 @@ class RssPageState extends State<RssPage>
     final bottomClearance = MoyueShellDockMetrics.bottomClearanceOf(context);
     final availableWidth = math.max(
       1.0,
-      layout.width - (shellMetrics?.leftInset ?? 0.0),
+      layout.width - (shellMetrics?.horizontalInset ?? 0.0),
     );
     final dualPane = layout.supportsDualPane && _sources.isNotEmpty;
     final rootInset = MoyueLayoutMetrics.centeredHorizontalInset(

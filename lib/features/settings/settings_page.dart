@@ -697,7 +697,7 @@ class SettingsPageState extends State<SettingsPage> {
     );
     final availableWidth = math.max(
       1.0,
-      layout.width - (shellMetrics?.leftInset ?? 0.0),
+      layout.width - (shellMetrics?.horizontalInset ?? 0.0),
     );
 
     return ListenableBuilder(
