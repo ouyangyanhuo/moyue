@@ -13,6 +13,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
@@ -1062,11 +1063,29 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
       palette.surface,
     );
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
+    final layout = MoyueLayoutMetrics.of(context);
     final viewportWidth = math.max(1.0, mediaQuery.size.width);
-    final topLeadingXRatio = ((16.0 + 22.0) / viewportWidth).clamp(0.03, 0.35);
+    final contentHorizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
+      viewportWidth: viewportWidth,
+      maxWidth: layout.readingMaxWidth,
+      minInset: inkMode ? 26.0 : 24.0,
+    );
+    final chromeHorizontalInset = layout.isWide
+        ? MoyueLayoutMetrics.centeredHorizontalInset(
+            viewportWidth: viewportWidth,
+            maxWidth: layout.readingMaxWidth + 120.0,
+            minInset: 16.0,
+          )
+        : 16.0;
+    final topLeadingXRatio =
+        ((chromeHorizontalInset + 22.0) / viewportWidth).clamp(0.03, 0.45);
     final topActionXRatio = leftHanded
-        ? ((16.0 + 52.0 + 22.0) / viewportWidth).clamp(0.08, 0.50)
-        : ((viewportWidth - 16.0 - 22.0) / viewportWidth).clamp(0.65, 0.97);
+        ? ((chromeHorizontalInset + 52.0 + 22.0) / viewportWidth).clamp(
+            0.08,
+            0.55,
+          )
+        : ((viewportWidth - chromeHorizontalInset - 22.0) / viewportWidth)
+            .clamp(0.55, 0.97);
     final topInset = mediaQuery.padding.top + (inkMode ? 22 : 76);
     final bottomInset = mediaQuery.padding.bottom + (inkMode ? 54 : 72);
     final visibleBlocks = <({int sourceIndex, RssContentBlock block})>[
@@ -1143,15 +1162,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                     slivers: [
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(
-                          math.max(
-                            inkMode ? 26.0 : 24.0,
-                            (viewportWidth - 680.0) / 2,
-                          ),
+                          contentHorizontalInset,
                           topInset,
-                          math.max(
-                            inkMode ? 26.0 : 24.0,
-                            (viewportWidth - 680.0) / 2,
-                          ),
+                          contentHorizontalInset,
                           0,
                         ),
                         sliver: SliverToBoxAdapter(
@@ -1192,10 +1205,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                       if (visibleBlocks.isEmpty)
                         SliverPadding(
                           padding: EdgeInsets.symmetric(
-                            horizontal: math.max(
-                              inkMode ? 26.0 : 24.0,
-                              (viewportWidth - 680.0) / 2,
-                            ),
+                            horizontal: contentHorizontalInset,
                           ),
                           sliver: SliverToBoxAdapter(
                             child: Padding(
@@ -1213,10 +1223,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                       else
                         SliverPadding(
                           padding: EdgeInsets.symmetric(
-                            horizontal: math.max(
-                              inkMode ? 26.0 : 24.0,
-                              (viewportWidth - 680.0) / 2,
-                            ),
+                            horizontal: contentHorizontalInset,
                           ),
                           sliver: SliverList.builder(
                             itemCount: visibleBlocks.length,
@@ -1256,15 +1263,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                         ),
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(
-                          math.max(
-                            inkMode ? 26.0 : 24.0,
-                            (viewportWidth - 680.0) / 2,
-                          ),
+                          contentHorizontalInset,
                           0,
-                          math.max(
-                            inkMode ? 26.0 : 24.0,
-                            (viewportWidth - 680.0) / 2,
-                          ),
+                          contentHorizontalInset,
                           bottomInset,
                         ),
                         sliver: SliverToBoxAdapter(
@@ -1394,7 +1395,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
             Positioned.fill(
               child: InkPageTurnGuideOverlay(
                 controller: _inkPageGuide,
-                horizontalInset: 26,
+                horizontalInset: contentHorizontalInset,
               ),
             ),
           ] else
@@ -1487,7 +1488,12 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                   child: SafeArea(
                     bottom: false,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      padding: EdgeInsets.fromLTRB(
+                        chromeHorizontalInset,
+                        8,
+                        chromeHorizontalInset,
+                        0,
+                      ),
                       child: ValueListenableBuilder<ReaderOverlayTone?>(
                         valueListenable: overlayTone,
                         builder: (context, tone, _) {
