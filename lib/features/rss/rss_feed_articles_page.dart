@@ -12,6 +12,7 @@ import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
+import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/section_label.dart';
 
@@ -102,15 +103,11 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
   Future<void> _showSourceActions(FeedSource source) async {
     final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
-    final action = await showModalBottomSheet<_FeedAction>(
+    final action = await showMoyueModalSheet<_FeedAction>(
       context: context,
-      sheetAnimationStyle: moyueSheetAnimationStyle(context),
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-          child: Column(
+      builder: (sheetContext) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+        child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -169,8 +166,7 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
                 ),
                 onTap: () => Navigator.pop(sheetContext, _FeedAction.delete),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );

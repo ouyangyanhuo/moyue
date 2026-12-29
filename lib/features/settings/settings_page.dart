@@ -56,14 +56,13 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> showAbout() async {
     final version = AppVersionService.readBuildVersion();
     final updatePrompt = widget.updatePrompt;
-    final checkForUpdates = await showModalBottomSheet<bool>(
+    final checkForUpdates = await showMoyueModalSheet<bool>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
       sheetAnimationStyle: _sheetAnimationStyle,
-      builder: (sheetContext) => SafeArea(
-        top: false,
+      builder: (sheetContext) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
+        ),
         child: SingleChildScrollView(
           child: _AboutSheet(
             version: version,
@@ -80,25 +79,20 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _showSettingDetail({
     required WidgetBuilder contentBuilder,
     Listenable? listenable,
-  }) => showModalBottomSheet<void>(
+  }) => showMoyueModalSheet<void>(
     context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
-    useSafeArea: false,
     sheetAnimationStyle: _sheetAnimationStyle,
-    builder: (sheetContext) => MoyueMaterialSheet(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
-        ),
-        child: SingleChildScrollView(
-          child: listenable == null
-              ? Builder(builder: contentBuilder)
-              : ListenableBuilder(
-                  listenable: listenable,
-                  builder: (context, _) => contentBuilder(context),
-                ),
-        ),
+    builder: (sheetContext) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
+      ),
+      child: SingleChildScrollView(
+        child: listenable == null
+            ? Builder(builder: contentBuilder)
+            : ListenableBuilder(
+                listenable: listenable,
+                builder: (context, _) => contentBuilder(context),
+              ),
       ),
     ),
   );
@@ -199,11 +193,9 @@ class SettingsPageState extends State<SettingsPage> {
 
   Future<T?> _showPicker<T>({
     required WidgetBuilder builder,
-    bool isScrollControlled = false,
-  }) => showModalBottomSheet<T>(
+    bool isScrollControlled = true,
+  }) => showMoyueModalSheet<T>(
     context: context,
-    showDragHandle: true,
-    useSafeArea: true,
     isScrollControlled: isScrollControlled,
     sheetAnimationStyle: _sheetAnimationStyle,
     builder: builder,
@@ -1140,12 +1132,21 @@ class SettingsPageState extends State<SettingsPage> {
                             bottomClearance,
                           ),
                           sliver: SliverToBoxAdapter(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SectionLabel(active.title),
-                                active.card,
-                              ],
+                            child: Align(
+                              alignment: Alignment.topLeft,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 640,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    SectionLabel(active.title),
+                                    active.card,
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),

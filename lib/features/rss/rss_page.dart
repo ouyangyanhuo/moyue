@@ -10,6 +10,7 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/empty_collection.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
+import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
@@ -1042,11 +1043,8 @@ class RssPageState extends State<RssPage>
     _modalOpen = true;
     final _FeedFormResult? result;
     try {
-      result = await showModalBottomSheet<_FeedFormResult>(
+      result = await showMoyueModalSheet<_FeedFormResult>(
         context: context,
-        sheetAnimationStyle: moyueSheetAnimationStyle(context),
-        isScrollControlled: true,
-        showDragHandle: true,
         builder: (_) => const _FeedSourceFormSheet(),
       );
     } finally {
@@ -1090,11 +1088,8 @@ class RssPageState extends State<RssPage>
     _modalOpen = true;
     final _FeedFormResult? result;
     try {
-      result = await showModalBottomSheet<_FeedFormResult>(
+      result = await showMoyueModalSheet<_FeedFormResult>(
         context: hostContext,
-        sheetAnimationStyle: moyueSheetAnimationStyle(hostContext),
-        isScrollControlled: true,
-        showDragHandle: true,
         builder: (_) => _FeedSourceFormSheet(initialSource: source),
       );
     } finally {
@@ -1466,18 +1461,17 @@ class _FeedSourceFormSheetState extends State<_FeedSourceFormSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          4,
-          20,
-          20 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        4,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
             Text(
               _isEditing ? l10n.editRssSubscription : l10n.addRssSubscription,
               style: Theme.of(context).textTheme.titleLarge,
@@ -1512,7 +1506,6 @@ class _FeedSourceFormSheetState extends State<_FeedSourceFormSheet> {
             ),
           ],
         ),
-      ),
     );
   }
 
