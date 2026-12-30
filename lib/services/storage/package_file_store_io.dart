@@ -7,11 +7,18 @@ import 'package:path/path.dart' as p;
 
 PackageFileStore createPackageFileStore() => _IoPackageFileStore();
 
+/// Do not create a library just to clear its cache.
+Future<bool> hasLibraryDatabase(PackageFileStore store) async {
+  if (store is! _IoPackageFileStore) return true;
+  final root = await store._location();
+  return File(p.join(root.path, 'moyue_index.db')).existsSync();
+}
+
 class _IoPackageFileStore implements LocalPackageFileStore {
   static const _channel = MethodChannel('com.moyue.application/storage');
   Directory? _cachedRoot;
 
-  Future<Directory> _root() async {
+  Future<Directory> _location() async {
     if (_cachedRoot case final root?) return root;
     String path;
     if (Platform.isAndroid) {
@@ -33,7 +40,12 @@ class _IoPackageFileStore implements LocalPackageFileStore {
         '.moyue',
       );
     }
-    final root = Directory(path);
+    return Directory(path);
+  }
+
+  Future<Directory> _root() async {
+    if (_cachedRoot case final root?) return root;
+    final root = await _location();
     await root.create(recursive: true);
     return _cachedRoot = root;
   }

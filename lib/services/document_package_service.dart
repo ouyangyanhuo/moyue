@@ -679,6 +679,7 @@ class DocumentPackageService {
   Future<void> clearBookCaches() async {
     readerCache.clearMemory();
     await readerCache.flush();
+    if (!await hasLibraryDatabase(_files)) return;
     await (await index).clearBookCaches();
   }
 

@@ -5,6 +5,8 @@ import 'package:moyue_application/services/storage/package_file_store_base.dart'
 
 PackageFileStore createPackageFileStore() => _WebPackageFileStore();
 
+Future<bool> hasLibraryDatabase(PackageFileStore store) async => true;
+
 class _WebPackageFileStore implements PackageFileStore {
   static final Map<String, Uint8List> _files = {};
 
