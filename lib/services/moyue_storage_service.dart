@@ -16,6 +16,16 @@ import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/storage/storage_backend.dart';
 import 'package:moyue_application/services/storage/storage_backend_base.dart';
 
+class PartialMoveFailure implements Exception {
+  const PartialMoveFailure(this.completed, this.remaining, this.cause);
+  final int completed;
+  final int remaining;
+  final Object cause;
+
+  @override
+  String toString() => 'PartialMoveFailure($completed completed): $cause';
+}
+
 class MoyueStorageService extends ChangeNotifier {
   MoyueStorageService._()
     : _backend = createStorageBackend(),
@@ -423,33 +433,51 @@ class MoyueStorageService extends ChangeNotifier {
     required LibraryFolder target,
     String targetParentPath = '',
   }) async {
-    var changed = false;
-    for (final document in documents) {
-      if (document.folderId == target.id && targetParentPath.isEmpty) continue;
-      final visibleName =
-          document.logicalPath == null || document.logicalPath!.isEmpty
-          ? '${document.title}.${document.kind.extension}'
-          : document.logicalPath!.split('/').last;
-      final targetLogicalPath = targetParentPath.isEmpty
-          ? visibleName
-          : '$targetParentPath/$visibleName';
-      await _packages.moveDocument(
-        document: document,
-        target: target,
-        targetLogicalPath: targetLogicalPath,
-      );
-      changed = true;
+    await _moveBatch([
+      for (final document in documents)
+        if (document.folderId != target.id || targetParentPath.isNotEmpty)
+          () => _moveInto(document, target, targetParentPath),
+      for (final folder in folders)
+        if (folder.id != target.id)
+          () => _packages.moveRootFolder(
+            sourceRoot: folder,
+            targetRoot: target,
+            targetParentPath: targetParentPath,
+          ),
+    ]);
+  }
+
+  Future<void> _moveInto(
+    ReadingDocument document,
+    LibraryFolder target,
+    String parent,
+  ) async {
+    final path = document.logicalPath;
+    final name = path == null || path.isEmpty
+        ? '${document.title}.${document.kind.extension}'
+        : path.split('/').last;
+    await _packages.moveDocument(
+      document: document,
+      target: target,
+      targetLogicalPath: parent.isEmpty ? name : '$parent/$name',
+    );
+  }
+
+  Future<void> _moveBatch(List<Future<void> Function()> moves) async {
+    if (moves.isEmpty) return;
+    var completed = 0;
+    try {
+      for (final move in moves) {
+        await move();
+        completed++;
+      }
+    } catch (error) {
+      if (completed == 0) rethrow;
+      throw PartialMoveFailure(completed, moves.length - completed, error);
+    } finally {
+      // A move can commit before source cleanup fails. Reload even on error.
+      notifyListeners();
     }
-    for (final folder in folders) {
-      if (folder.id == target.id) continue;
-      await _packages.moveRootFolder(
-        sourceRoot: folder,
-        targetRoot: target,
-        targetParentPath: targetParentPath,
-      );
-      changed = true;
-    }
-    if (changed) notifyListeners();
   }
 
   Future<String> moveSubfolder({
@@ -497,23 +525,6 @@ class MoyueStorageService extends ChangeNotifier {
           );
         })
         .toList(growable: false);
-    if (targetRoot == null) {
-      for (final path in topLevelPaths) {
-        await _packages.moveSubfolderToLibrary(
-          sourceRoot: sourceRoot,
-          logicalPath: path,
-        );
-      }
-    } else {
-      for (final path in topLevelPaths) {
-        await _packages.moveSubfolder(
-          sourceRoot: sourceRoot,
-          logicalPath: path,
-          targetRoot: targetRoot,
-          targetParentPath: targetParentPath,
-        );
-      }
-    }
     final movedDirectorySet = topLevelPaths.toSet();
     final standaloneDocuments = documents.where((document) {
       final logicalPath = document.logicalPath;
@@ -522,28 +533,26 @@ class MoyueStorageService extends ChangeNotifier {
         (directory) => logicalPath.startsWith('$directory/'),
       );
     }).toList(growable: false);
-    if (targetRoot == null) {
-      for (final document in standaloneDocuments) {
-        await _packages.moveDocumentToLibrary(document);
-      }
-    } else {
-      for (final document in standaloneDocuments) {
-        final visibleName = document.logicalPath == null
-            ? '${document.title}.${document.kind.extension}'
-            : document.logicalPath!.split('/').last;
-        final targetLogicalPath = targetParentPath.isEmpty
-            ? visibleName
-            : '$targetParentPath/$visibleName';
-        await _packages.moveDocument(
-          document: document,
-          target: targetRoot,
-          targetLogicalPath: targetLogicalPath,
-        );
-      }
-    }
-    if (topLevelPaths.isNotEmpty || standaloneDocuments.isNotEmpty) {
-      notifyListeners();
-    }
+    await _moveBatch([
+      for (final path in topLevelPaths)
+        if (targetRoot == null)
+          () => _packages.moveSubfolderToLibrary(
+            sourceRoot: sourceRoot,
+            logicalPath: path,
+          )
+        else
+          () => _packages.moveSubfolder(
+            sourceRoot: sourceRoot,
+            logicalPath: path,
+            targetRoot: targetRoot,
+            targetParentPath: targetParentPath,
+          ),
+      for (final document in standaloneDocuments)
+        if (targetRoot == null)
+          () => _packages.moveDocumentToLibrary(document)
+        else
+          () => _moveInto(document, targetRoot, targetParentPath),
+    ]);
   }
 
   Future<Uint8List?> readLinkedResource(

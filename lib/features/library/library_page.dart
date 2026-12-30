@@ -2149,10 +2149,18 @@ class LibraryPageState extends State<LibraryPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
+        if (error is PartialMoveFailure) {
+          setState(() {
+            _selectedIds.clear();
+            _selectedFolderKeys.clear();
+          });
+        }
         await _showNotice(
           context,
           context.l10n.moveFailed,
-          documentFailureMessage(context, error),
+          error is PartialMoveFailure
+              ? context.l10n.movePartial(error.completed, error.remaining)
+              : documentFailureMessage(context, error),
         );
       }
     }

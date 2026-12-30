@@ -639,6 +639,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moveFailed => '移动失败';
 
   @override
+  String movePartial(int completed, int remaining) {
+    return '已移动 $completed 项，剩余 $remaining 项未完成。';
+  }
+
+  @override
   String movedToDestination(String destination) {
     return '已移至「$destination」';
   }

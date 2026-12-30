@@ -30,6 +30,18 @@ ReadingDocument _document() => ReadingDocument(
 
 class _Packages extends DocumentPackageService {
   int listReads = 0;
+  int moveCount = 0;
+
+  @override
+  Future<ReadingDocument> moveDocument({
+    required ReadingDocument document,
+    required LibraryFolder target,
+    String? targetLogicalPath,
+    bool preserveSourceFolder = false,
+  }) async {
+    if (++moveCount == 2) throw StateError('disk full');
+    return document;
+  }
   int folderReads = 0;
   int cleanups = 0;
   final saved = <String>[];
@@ -117,6 +129,34 @@ class _DelayedPackages extends _Packages {
 }
 
 void main() {
+  test('批量移动中途失败仅刷新一次并报告已移动与剩余数量', () async {
+    final packages = _Packages();
+    final storage = MoyueStorageService.forTesting(
+      backend: _Backend(),
+      packages: packages,
+    );
+    addTearDown(storage.dispose);
+    var changes = 0;
+    storage.addListener(() => changes++);
+    await storage.loadDocuments();
+    await expectLater(
+      storage.moveLibraryItems(
+        documents: List.generate(3, (_) => _document()),
+        folders: const [],
+        target: LibraryFolder(
+          id: 'dest', name: '目标', documents: const [], updatedAt: DateTime(2026),
+        ),
+      ),
+      throwsA(isA<PartialMoveFailure>()
+          .having((e) => e.completed, 'completed', 1)
+          .having((e) => e.remaining, 'remaining', 2)),
+    );
+    expect(changes, 1);
+    expect(packages.moveCount, 2);
+    await storage.loadDocuments();
+    expect(packages.listReads, 2);
+  });
+
   test('RSS 增删保留其它来源的 XML 和书库索引快照', () async {
     final packages = _Packages()..feeds['old'] = '<rss>旧缓存</rss>';
     final storage = MoyueStorageService.forTesting(

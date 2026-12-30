@@ -1184,10 +1184,18 @@ class _FolderPageState extends State<_FolderPage>
       logMoyueFailure('Library operation', error, stack);
       if (!mounted) return;
       _finishDrag();
+      if (error is PartialMoveFailure) {
+        setState(() {
+          _selectedIds.clear();
+          _selectedFolderKeys.clear();
+        });
+      }
       await _showNotice(
         context,
         context.l10n.moveFailed,
-        documentFailureMessage(context, error),
+        error is PartialMoveFailure
+            ? context.l10n.movePartial(error.completed, error.remaining)
+            : documentFailureMessage(context, error),
       );
     }
   }

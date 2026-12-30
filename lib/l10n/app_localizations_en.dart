@@ -688,6 +688,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moveFailed => 'Move failed';
 
   @override
+  String movePartial(int completed, int remaining) {
+    return 'Moved $completed items. $remaining items remain unconfirmed.';
+  }
+
+  @override
   String movedToDestination(String destination) {
     return 'Moved to \"$destination\"';
   }

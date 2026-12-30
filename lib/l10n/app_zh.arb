@@ -214,6 +214,8 @@
   "deleteSelectedItems": "删除所选项目",
   "libraryTitle": "阅读",
   "moveFailed": "移动失败",
+  "movePartial": "已移动 {completed} 项，剩余 {remaining} 项未完成。",
+  "@movePartial": {"placeholders": {"completed": {"type": "int"}, "remaining": {"type": "int"}}},
   "movedToDestination": "已移至「{destination}」",
   "@movedToDestination": {"placeholders": {"destination": {"type": "String"}}},
   "movedItemsToDestination": "已将 {count} 项移至「{destination}」",

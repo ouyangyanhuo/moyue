@@ -215,6 +215,8 @@
   "deleteSelectedItems": "Delete selected items",
   "libraryTitle": "Reading",
   "moveFailed": "Move failed",
+  "movePartial": "Moved {completed} items. {remaining} items remain unconfirmed.",
+  "@movePartial": {"placeholders": {"completed": {"type": "int"}, "remaining": {"type": "int"}}},
   "movedToDestination": "Moved to \"{destination}\"",
   "@movedToDestination": {"placeholders": {"destination": {"type": "String"}}},
   "movedItemsToDestination": "Moved {count} items to \"{destination}\"",

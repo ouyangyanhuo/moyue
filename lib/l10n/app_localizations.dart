@@ -1307,6 +1307,12 @@ abstract class AppLocalizations {
   /// **'Move failed'**
   String get moveFailed;
 
+  /// No description provided for @movePartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved {completed} items. {remaining} items remain unconfirmed.'**
+  String movePartial(int completed, int remaining);
+
   /// No description provided for @movedToDestination.
   ///
   /// In en, this message translates to:
