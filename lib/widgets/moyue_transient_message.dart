@@ -21,6 +21,7 @@ void showMoyueSnackBar(
   Duration? duration,
   Object? owner,
   bool autoDismiss = true,
+  bool loading = false,
   ValueListenable<String>? messageListenable,
 }) {
   if (!context.mounted) return;
@@ -35,6 +36,7 @@ void showMoyueSnackBar(
       duration: effectiveDuration,
       owner: owner,
       autoDismiss: autoDismiss,
+      loading: loading,
       messageListenable: messageListenable,
     );
     return;
@@ -59,6 +61,7 @@ void showMoyueOverlayMessage(
   Duration duration = const Duration(seconds: 3),
   Object? owner,
   bool autoDismiss = true,
+  bool loading = false,
   ValueListenable<String>? messageListenable,
 }) {
   if (!overlay.mounted) return;
@@ -71,6 +74,7 @@ void showMoyueOverlayMessage(
       messageListenable: messageListenable,
       duration: duration,
       autoDismiss: autoDismiss,
+      loading: loading,
       onFinished: () {
         if (identical(_activeFloatingToastEntry, entry)) {
           dismissMoyueOverlayMessage();
@@ -168,12 +172,14 @@ class MoyueFloatingPill extends StatelessWidget {
     required this.message,
     this.title,
     this.action,
+    this.loading = false,
     super.key,
   });
 
   final Widget? action;
   final String? title;
   final String message;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -217,6 +223,7 @@ class MoyueFloatingPill extends StatelessWidget {
               ),
             ],
           );
+    final showSpinner = loading && !inkMode;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 360),
       child: Material(
@@ -229,13 +236,24 @@ class MoyueFloatingPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(inkMode ? 4 : 22),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-          child: action == null
+          child: action == null && !showSpinner
               ? label
               : Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (showSpinner) ...[
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: theme.colorScheme.onInverseSurface,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
                     Flexible(child: label),
-                    action!,
+                    ?action,
                   ],
                 ),
         ),
@@ -251,6 +269,7 @@ class _FloatingToastPill extends StatefulWidget {
     required this.onFinished,
     this.title,
     this.autoDismiss = true,
+    this.loading = false,
     this.messageListenable,
     this.content,
   });
@@ -261,6 +280,7 @@ class _FloatingToastPill extends StatefulWidget {
   final ValueListenable<String>? messageListenable;
   final Duration duration;
   final bool autoDismiss;
+  final bool loading;
   final VoidCallback onFinished;
 
   @override
@@ -352,6 +372,7 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
                       ? MoyueFloatingPill(
                           title: widget.title,
                           message: widget.message,
+                          loading: widget.loading,
                         )
                       : ValueListenableBuilder<String>(
                           valueListenable: widget.messageListenable!,
@@ -359,6 +380,7 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
                               MoyueFloatingPill(
                                 title: widget.title,
                                 message: liveMessage,
+                                loading: widget.loading,
                               ),
                         )),
             ),

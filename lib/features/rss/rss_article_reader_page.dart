@@ -523,6 +523,19 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     final l10n = context.l10n;
     final saveImagesLocally =
         DisplayPreferencesScope.maybeOf(context)?.saveRssImagesLocally ?? true;
+    final savingStatusLabel = updateExisting
+        ? l10n.rssUpdatingLibraryCopy
+        : l10n.rssSavingToLibrary;
+    final progressMessage = ValueNotifier<String>(savingStatusLabel);
+    var completedWithToast = false;
+    showMoyueSnackBar(
+      context,
+      progressMessage.value,
+      autoDismiss: false,
+      loading: true,
+      owner: this,
+      messageListenable: progressMessage,
+    );
     try {
       ReadingDocument? existing;
       if (updateExisting) {
@@ -543,11 +556,22 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
       var attachedImageQualities = const <String, int?>{};
       var failedImageCount = 0;
       if (saveImagesLocally && !_textOnly) {
-        final collected = await _collectOfflineImagesForSave();
+        final collected = await _collectOfflineImagesForSave(
+          onProgress: (completed, total) {
+            if (!mounted) return;
+            progressMessage.value = l10n.rssSavingImagesProgress(
+              completed,
+              total,
+            );
+          },
+        );
         imageUrlOverrides = collected.overrides;
         attachedImages = collected.files;
         attachedImageQualities = collected.compressionQualities;
         failedImageCount = collected.failedCount;
+        if (mounted) {
+          progressMessage.value = savingStatusLabel;
+        }
       }
 
       final markdown = _readerArticle.toMarkdown(
@@ -577,6 +601,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
           : (failedImageCount > 0
                 ? l10n.rssSavedToLibraryPartialImages(failedImageCount)
                 : l10n.rssSavedToLibrary);
+      completedWithToast = true;
       showMoyueSnackBar(
         context,
         feedback,
@@ -586,6 +611,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Save RSS article to library', error, stack);
       if (!mounted) return;
+      completedWithToast = true;
       showMoyueSnackBar(
         context,
         l10n.rssSaveToLibraryFailed,
@@ -593,6 +619,10 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
         owner: this,
       );
     } finally {
+      if (!completedWithToast) {
+        dismissMoyueOverlayMessage(owner: this);
+      }
+      progressMessage.dispose();
       if (mounted) setState(() => _savingToLibrary = false);
     }
   }
@@ -608,7 +638,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
       int failedCount,
     })
   >
-  _collectOfflineImagesForSave() async {
+  _collectOfflineImagesForSave({
+    void Function(int completed, int total)? onProgress,
+  }) async {
     final urls = <String>[];
     final seen = <String>{};
     for (final block in _readerArticle.blocks) {
@@ -634,30 +666,37 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     final files = <String, Uint8List>{};
     final compressionQualities = <String, int?>{};
     var failedCount = 0;
+    var completedCount = 0;
     var nextIndex = 0;
+    onProgress?.call(0, urls.length);
 
     Future<void> worker() async {
       while (true) {
         final index = nextIndex++;
         if (index >= urls.length) return;
         final url = urls[index];
-        final result = await _resolveImageForOfflineSave(url);
-        if (result == null) {
-          failedCount++;
-          continue;
+        try {
+          final result = await _resolveImageForOfflineSave(url);
+          if (result == null) {
+            failedCount++;
+            continue;
+          }
+          final compressed = await ImageCompressionService.instance.compress(
+            bytes: result.bytes,
+            extension: result.extension,
+          );
+          final digest = sha256
+              .convert(utf8.encode(url))
+              .toString()
+              .substring(0, 10);
+          final localPath = 'images/rss_$digest.${compressed.extension}';
+          overrides[url] = localPath;
+          files[localPath] = compressed.bytes;
+          compressionQualities[localPath] = compressed.compressionQuality;
+        } finally {
+          completedCount++;
+          onProgress?.call(completedCount, urls.length);
         }
-        final compressed = await ImageCompressionService.instance.compress(
-          bytes: result.bytes,
-          extension: result.extension,
-        );
-        final digest = sha256
-            .convert(utf8.encode(url))
-            .toString()
-            .substring(0, 10);
-        final localPath = 'images/rss_$digest.${compressed.extension}';
-        overrides[url] = localPath;
-        files[localPath] = compressed.bytes;
-        compressionQualities[localPath] = compressed.compressionQuality;
       }
     }
 
@@ -903,19 +942,29 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
             },
           ),
           prism.PopupMenuItem(
-            label: l10n.rssUpdateLibraryCopy,
+            label: _savingToLibrary
+                ? l10n.rssUpdatingLibraryCopy
+                : l10n.rssUpdateLibraryCopy,
             glyph: MoyueMenuGlyphs.extract,
-            onPressed: () {
-              if (mounted) unawaited(_saveToLibrary(updateExisting: true));
-            },
+            onPressed: _savingToLibrary
+                ? null
+                : () {
+                    if (mounted) {
+                      unawaited(_saveToLibrary(updateExisting: true));
+                    }
+                  },
           ),
         ] else
           prism.PopupMenuItem(
-            label: l10n.rssSaveToLibrary,
+            label: _savingToLibrary
+                ? l10n.rssSavingToLibrary
+                : l10n.rssSaveToLibrary,
             glyph: MoyueMenuGlyphs.bookmark,
-            onPressed: () {
-              if (mounted) unawaited(_saveToLibrary());
-            },
+            onPressed: _savingToLibrary
+                ? null
+                : () {
+                    if (mounted) unawaited(_saveToLibrary());
+                  },
           ),
         if (hasLink)
           prism.PopupMenuItem(
@@ -1325,7 +1374,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                                       ),
                                       _QuietFooterAction(
                                         icon: Icons.sync_rounded,
-                                        label: l10n.rssUpdateLibraryCopy,
+                                        label: _savingToLibrary
+                                            ? l10n.rssUpdatingLibraryCopy
+                                            : l10n.rssUpdateLibraryCopy,
                                         palette: palette,
                                         inkMode: inkMode,
                                         busy: _savingToLibrary,
@@ -1338,7 +1389,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                                     ] else
                                       _QuietFooterAction(
                                         icon: Icons.bookmark_add_outlined,
-                                        label: l10n.rssSaveToLibrary,
+                                        label: _savingToLibrary
+                                            ? l10n.rssSavingToLibrary
+                                            : l10n.rssSaveToLibrary,
                                         palette: palette,
                                         inkMode: inkMode,
                                         busy: _savingToLibrary,

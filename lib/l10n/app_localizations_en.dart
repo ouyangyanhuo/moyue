@@ -1346,6 +1346,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rssSaveToLibrary => 'Save to library';
 
   @override
+  String get rssSavingToLibrary => 'Saving to library...';
+
+  @override
+  String get rssUpdatingLibraryCopy => 'Updating library copy...';
+
+  @override
+  String rssSavingImagesProgress(int completed, int total) {
+    return 'Downloading images ($completed/$total)...';
+  }
+
+  @override
   String get rssExtractMenu => 'Extract';
 
   @override

@@ -1274,6 +1274,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rssSaveToLibrary => '存入书库';
 
   @override
+  String get rssSavingToLibrary => '正在存入书库…';
+
+  @override
+  String get rssUpdatingLibraryCopy => '正在更新书库副本…';
+
+  @override
+  String rssSavingImagesProgress(int completed, int total) {
+    return '正在下载图片 ($completed/$total)…';
+  }
+
+  @override
   String get rssExtractMenu => '正文提取';
 
   @override

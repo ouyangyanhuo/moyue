@@ -2465,6 +2465,24 @@ abstract class AppLocalizations {
   /// **'Save to library'**
   String get rssSaveToLibrary;
 
+  /// No description provided for @rssSavingToLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving to library...'**
+  String get rssSavingToLibrary;
+
+  /// No description provided for @rssUpdatingLibraryCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating library copy...'**
+  String get rssUpdatingLibraryCopy;
+
+  /// No description provided for @rssSavingImagesProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading images ({completed}/{total})...'**
+  String rssSavingImagesProgress(int completed, int total);
+
   /// No description provided for @rssExtractMenu.
   ///
   /// In en, this message translates to:

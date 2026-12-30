@@ -1452,5 +1452,104 @@ void main() {
       await tester.pumpAndSettle();
     });
     }
+
+    testWidgets('RSS 存入书库下载图片期间即时展示实时进度浮层并在完成后替换为结果提示', (
+      tester,
+    ) async {
+      const img1 = 'https://img.example.com/slow-1.png';
+      const img2 = 'https://img.example.com/slow-2.png';
+      final article = FeedArticle(
+        id: 'rss-save-progress-1',
+        sourceId: 's1',
+        sourceTitle: '慢网周刊',
+        title: '入库等待进度验证',
+        summary: '包含两张远程图片。',
+        contentHtml:
+            '''
+            <p>第一段：这是一篇用于验证 RSS 存入书库期间实时进度反馈的完整文章正文，正文长度足够长以跳过外部抓包。</p>
+            <p><img src="$img1" alt="图一" /></p>
+            <p>第二段：下面包含第二张远程图片，模拟真实网络下载耗时 1 到 2 秒的场景，确认点击后立即给出状态提示。</p>
+            <p><img src="$img2" alt="图二" /></p>
+            <p>第三段：补充更多正文文字，确保订阅源内嵌正文直接通过提取器校验。</p>
+          ''',
+        link: Uri.parse('https://example.com/save-progress-1'),
+        publishedAt: DateTime(2026, 12, 30),
+      );
+      final storage = _FakeStorage();
+      var savePhase = false;
+      final firstImageGate = Completer<http.Response>();
+      final secondImageGate = Completer<http.Response>();
+      final mockClient = MockClient((request) {
+        if (!savePhase) {
+          return Future.value(http.Response('not cached', 404));
+        }
+        if (request.url.toString() == img1) return firstImageGate.future;
+        if (request.url.toString() == img2) return secondImageGate.future;
+        return Future.value(http.Response('not found', 404));
+      });
+      addTearDown(mockClient.close);
+
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            home: RssArticleReaderPage(
+              article: article,
+              storage: storage,
+              imageClient: mockClient,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      savePhase = true;
+      await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('rss-more-menu')),
+          matching: find.text('存入书库'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 560));
+      await tester.pump(const Duration(milliseconds: 80));
+
+      final toast = find.byKey(const ValueKey('moyue-floating-toast'));
+      expect(toast, findsOneWidget);
+      expect(find.text('正在下载图片 (0/2)…'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: toast,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+
+      firstImageGate.complete(http.Response.bytes(_samplePng, 200));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.text('正在下载图片 (1/2)…'), findsOneWidget);
+
+      secondImageGate.complete(http.Response.bytes(_samplePng, 200));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+
+      expect(storage.savedDocs, hasLength(1));
+      expect(find.text('已保存到书库'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: toast,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
   });
 }
