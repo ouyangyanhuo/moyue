@@ -60,6 +60,28 @@ void main() {
     expect(movedImported.editedAt, isNull);
   });
 
+  test('v16 升级补齐附件查找和阅读缓存淘汰索引，保留已有文档', () async {
+    final doc = await service.saveMarkdown(title: '旧文档', content: '正文');
+    await service.close();
+    final path = await store.databasePath();
+    final old = await databaseFactoryFfi.openDatabase(path);
+    await old.execute('DROP INDEX idx_resources_document');
+    await old.execute('DROP INDEX idx_reader_cache_touched');
+    await old.setVersion(16);
+    await old.close();
+    expect((await service.loadDocuments()).single.id, doc.id);
+    await service.close();
+    final db = await databaseFactoryFfi.openDatabase(path);
+    try {
+      final rows = await db.rawQuery("SELECT name FROM sqlite_master WHERE type='index'");
+      expect(rows.map((r) => r['name']), containsAll([
+        'idx_resources_document', 'idx_reader_cache_touched',
+      ]));
+    } finally {
+      await db.close();
+    }
+  });
+
   test('v5 文档升级后保留加入时间，首次实际编辑才记录修改时间', () async {
     final original = await service.saveMarkdown(title: '旧文档', content: '正文');
     await service.close();

@@ -15,7 +15,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 16,
+      version: 17,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -29,6 +29,7 @@ class MoyueIndexDatabase {
     await _createReaderTables(db);
     await _createFeedIndex(db);
     await _createCoreIndexes(db);
+    await _createLookupIndexes(db);
   }
 
   // Shared by fresh installs and the v10 rebuild. Keep later migrations separate.
@@ -322,6 +323,16 @@ class MoyueIndexDatabase {
         WHERE document_id IN (SELECT id FROM documents WHERE kind = 'txt')
       """);
     }
+    if (oldVersion < 17) await _createLookupIndexes(db);
+  }
+
+  static Future<void> _createLookupIndexes(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_resources_document ON resources(document_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_reader_cache_touched ON reader_cache(touched)',
+    );
   }
 
   static Future<void> _createReaderTables(Database db) async {
