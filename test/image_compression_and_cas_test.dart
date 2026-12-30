@@ -397,6 +397,29 @@ void main() {
       expect(await importer.loadFolders(), isEmpty);
     });
 
+    test('指定目录写入失败不会删除既有目录及文稿，不遗留部分索引', () async {
+      final disk = _FailingBlobStore();
+      final importer = DocumentPackageService(store: disk);
+      addTearDown(importer.close);
+      await importer.createFolder('保留');
+      final target = (await importer.loadFolders()).single;
+      final original = await importer.importIntoFolder(
+        folder: target, fileName: '原稿.md', bytes: utf8.encode('保留正文'),
+      );
+      final before = disk.files.keys.toSet();
+      await expectLater(importer.importPackageIntoFolder(
+        folder: target, fileName: '失败.zip',
+        bytes: _zipBytes({
+          '原稿.md': utf8.encode('另一份同名文档'),
+          '章节.md': utf8.encode('第二篇'),
+          '新图.png': _fakeLargePng(1, size: 1024),
+        }),
+      ), throwsA(isA<FileSystemException>()));
+      expect(disk.files.keys.toSet(), before);
+      expect((await importer.loadFolders()).single.documents.single.id, original.id);
+      expect(await disk.readText(original.relativePath!), '保留正文');
+    });
+
     test('导入失败只清理本批新文件，已有 CAS 文件仍可读取', () async {
       final disk = _FailingBlobStore();
       final importer = DocumentPackageService(store: disk);

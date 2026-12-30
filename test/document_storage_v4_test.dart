@@ -843,6 +843,54 @@ void main() {
     );
   });
 
+  test('整包直接导入既有目录只产生元数据，重复导入不覆盖，保留唯一主文档', () async {
+    await service.createFolder('目标');
+    final target = (await service.loadFolders()).single;
+    final archive = Archive();
+    for (var i = 0; i < 100; i++) {
+      archive.addFile(ArchiveFile.string('章节/$i.md', '正文$i'));
+    }
+    final bytes = ZipEncoder().encodeBytes(archive);
+    store.reads.clear();
+    for (var i = 0; i < 2; i++) {
+      final docs = await service.importPackageIntoFolder(
+        folder: target, fileName: '书.zip', bytes: bytes,
+      );
+      expect(docs.length, 100);
+      expect(docs.every((item) => !item.contentLoaded), isTrue);
+    }
+    expect(store.reads, isEmpty);
+    final rows = await (await service.index).packageDocuments(target.id);
+    expect(rows.where((row) => row['is_primary'] == 1), hasLength(1));
+    expect(rows.map((row) => row['relative_path']).toSet(), hasLength(200));
+    expect((await service.loadFolders()).single.documents, hasLength(200));
+    expect(await service.loadDocuments(), isEmpty);
+  });
+
+  test('流式导入 moyue 保留空目录并复用既有父目录', () async {
+    await service.createFolder('原书');
+    final source = (await service.loadFolders()).single;
+    await service.importIntoFolder(
+      folder: source, fileName: '序.md', bytes: utf8.encode('正文'),
+    );
+    await service.createSubfolder(rootFolder: source, parentPath: '', name: '空目录');
+    final archive = await service.exportMoyueFolder(source.id);
+    await service.createFolder('目标');
+    final target = (await service.loadFolders()).firstWhere((f) => f.name == '目标');
+    await service.createSubfolder(rootFolder: target, parentPath: '', name: '资料');
+    final doc = await service.importArchive(
+      archive.fileName, Stream.value(archive.bytes!),
+      folder: target, logicalDirectory: '资料',
+    );
+    expect(doc.folderId, target.id);
+    expect(doc.logicalPath, '资料/序.md');
+    expect((await service.readDocument(doc)).content, '正文');
+    final folders = await service.loadFolders();
+    expect(folders, hasLength(2));
+    expect(folders.firstWhere((f) => f.id == target.id).subfolderPaths,
+        unorderedEquals(['资料', '资料/空目录']));
+  });
+
   test('ZIP 文档包可导入现有文件夹并保留包内目录与资源', () async {
     await service.createFolder('目标');
     final target = (await service.loadFolders()).single;

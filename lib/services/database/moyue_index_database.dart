@@ -429,17 +429,73 @@ class MoyueIndexDatabase {
     required List<DocumentRecord> documents,
     required List<ResourceRecord> resources,
     List<BookRecord> books = const [],
+    bool append = false,
+    Iterable<String> nestedPaths = const [],
     required Future<void> Function() writeFiles,
   }) async {
     final db = await _db;
     await db.transaction((transaction) async {
-      await transaction.insert('folders', folder.toMap());
+      var hasPrimary = false;
+      var category = folder.category;
+      if (append) {
+        final roots = await transaction.query(
+          'folders', columns: ['category'],
+          where: 'id = ? AND relative_path = ? AND parent_id IS NULL',
+          whereArgs: [folder.id, folder.relativePath],
+        );
+        if (roots.isEmpty) throw StateError('Import destination changed');
+        category = roots.single['category']! as String;
+        hasPrimary = (await transaction.query(
+          'documents', columns: ['id'], where: 'folder_id = ? AND is_primary = 1',
+          whereArgs: [folder.id], limit: 1,
+        )).isNotEmpty;
+        await transaction.rawUpdate(
+          'UPDATE folders SET entry_count = entry_count + ?, updated_at = ?, '
+          'single = 0 WHERE id = ?',
+          [folder.entryCount, folder.updatedAt.millisecondsSinceEpoch, folder.id],
+        );
+      } else {
+        await transaction.insert('folders', folder.toMap());
+      }
+
+      final batch = transaction.batch();
+      if (nestedPaths.isNotEmpty) {
+        final ids = <String, String>{'': folder.id};
+        if (append) {
+          for (final row in await _nestedFolders(transaction, folder.id)) {
+            ids[row['logical_path']! as String] = row['id']! as String;
+          }
+        }
+        for (final path in nestedPaths) {
+          var parent = '';
+          for (final name in path.split('/')) {
+            final current = parent.isEmpty ? name : '$parent/$name';
+            if (!ids.containsKey(current)) {
+              final id = '${documents.first.id}-dir-${ids.length}';
+              final child = FolderRecord(
+                id: id, category: category, name: name, single: false,
+                marker: 'nested-folder',
+                relativePath: '${folder.relativePath}/.folders/$id',
+                entryCount: 0, createdAt: folder.createdAt,
+                updatedAt: folder.updatedAt, parentId: ids[parent]!,
+                logicalPath: current,
+              );
+              batch.insert('folders', child.toMap());
+              ids[current] = id;
+            }
+            parent = current;
+          }
+        }
+      }
       for (final document in documents) {
-        await transaction.insert('documents', document.toMap());
+        final data = document.toMap();
+        if (hasPrimary) data['is_primary'] = 0;
+        batch.insert('documents', data);
       }
       for (final resource in resources) {
-        await transaction.insert('resources', resource.toMap());
+        batch.insert('resources', resource.toMap());
       }
+      await batch.commit(noResult: true);
       for (final book in books) {
         await _writeBook(transaction, book);
       }
@@ -597,8 +653,13 @@ class MoyueIndexDatabase {
 
   /// 返回根文件夹下所有显式创建的子目录。文档包原有的隐式目录仍由
   /// documents.logical_path 推导，两者会在界面层合并。
-  Future<List<Map<String, Object?>>> nestedFolders(String rootId) async {
-    final db = await _db;
+  Future<List<Map<String, Object?>>> nestedFolders(String rootId) async =>
+      _nestedFolders(await _db, rootId);
+
+  static Future<List<Map<String, Object?>>> _nestedFolders(
+    DatabaseExecutor db,
+    String rootId,
+  ) {
     return db.rawQuery(
       '''
       WITH RECURSIVE descendants AS (

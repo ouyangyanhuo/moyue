@@ -59,7 +59,16 @@ typedef _ImportEntry = ({
 });
 
 // 导入过程中共享同一批索引记录和待写入的图片路径。
+typedef _ImportTarget = ({
+  String id,
+  String path,
+  String directory,
+  List<ReadingDocument> imported,
+});
+
 typedef _PreparedImport = ({
+  _ImportTarget? target,
+  String batchId,
   PackagePayload entries,
   String folderId,
   String folderPath,
@@ -1194,11 +1203,40 @@ class DocumentPackageService {
     PackageImportTask? task,
   }) => _importFile(fileName, bytes, task: task);
 
+  Future<_ImportTarget> _target(LibraryFolder folder, String directory) async {
+    final row = await (await index).folder(folder.id);
+    if (row == null || row['parent_id'] != null) {
+      throw const DocumentFailure(
+        DocumentFailureReason.destinationMissing, '目标文件夹不存在',
+      );
+    }
+    final logical = _normalizeLogicalDirectory(directory);
+    return (
+      id: folder.id,
+      path: row['relative_path']! as String,
+      directory: logical.isEmpty ? '' : _safeArchivePath(logical),
+      imported: <ReadingDocument>[],
+    );
+  }
+
   Future<ReadingDocument> importArchive(
     String fileName,
     Stream<List<int>> input, {
     String? path,
     PackageImportTask? task,
+    LibraryFolder? folder,
+    String logicalDirectory = '',
+  }) async => _importArchive(
+    fileName, input, path: path, task: task,
+    target: folder == null ? null : await _target(folder, logicalDirectory),
+  );
+
+  Future<ReadingDocument> _importArchive(
+    String fileName,
+    Stream<List<int>> input, {
+    String? path,
+    PackageImportTask? task,
+    _ImportTarget? target,
   }) async {
     if (!DocumentImportPolicy.isPackageFileName(fileName)) {
       throw const DocumentFailure(
@@ -1212,7 +1250,7 @@ class DocumentPackageService {
       isMoyue: _extension(fileName) == 'moyue',
     );
     try {
-      return await _importPayload(fileName, entries, task);
+      return await _importPayload(fileName, entries, task, target);
     } finally {
       await entries.close();
     }
@@ -1223,6 +1261,7 @@ class DocumentPackageService {
     Uint8List bytes, {
     PackageImportTask? task,
     String? contentHash,
+    _ImportTarget? target,
     String? decodedContent,
     DocumentOrigin? origin = DocumentOrigin.imported,
     DateTime? editedAt,
@@ -1259,7 +1298,7 @@ class DocumentPackageService {
       );
     }
     if (bytes.length >= 2 * 1024 * 1024 && _files is LocalPackageFileStore) {
-      return importArchive(fileName, Stream.value(bytes), task: task);
+      return _importArchive(fileName, Stream.value(bytes), task: task, target: target);
     }
     final decoded = await PackageArchiveCodec.decode(
       bytes,
@@ -1270,6 +1309,7 @@ class DocumentPackageService {
       fileName,
       PackagePayload.memory(decoded.files, decoded.hashes),
       task,
+      target,
     );
   }
 
@@ -1277,23 +1317,25 @@ class DocumentPackageService {
     String fileName,
     PackagePayload entries,
     PackageImportTask? task,
+    _ImportTarget? target,
   ) async {
     task?.check();
     final extension = _extension(fileName);
     if (extension == 'moyue') {
-      return _importMoyueV2(sourceName: fileName, task: task, entries: entries);
+      return _importMoyueV2(
+        sourceName: fileName, task: task, entries: entries, target: target,
+      );
     }
     return _importEntries(
       sourceName: fileName,
       entries: entries,
       task: task,
+      target: target,
       single: false,
     );
   }
 
-  /// 将单文件或文档包导入已有文件夹。文档包先按常规导入规则完成校验与
-  /// 索引，再把其中的每份文档移动进目标文件夹，从而复用同一套资源搬运
-  /// 与事务逻辑，并保留压缩包内的相对目录结构。
+  /// 已有文件夹使用独立的物理批次目录，共用目标索引，保留包内相对引用。
   Future<List<ReadingDocument>> importPackageIntoFolder({
     required LibraryFolder folder,
     PackageImportTask? task,
@@ -1312,8 +1354,9 @@ class DocumentPackageService {
         ),
       ];
     }
-    final primary = await importFile(fileName, bytes, task: task);
-    return moveImportedPackage(primary, folder, logicalDirectory, task: task);
+    final target = await _target(folder, logicalDirectory);
+    await _importFile(fileName, bytes, task: task, target: target);
+    return target.imported;
   }
 
   Future<List<ReadingDocument>> moveImportedPackage(
@@ -1394,13 +1437,17 @@ class DocumentPackageService {
     required List<_ImportEntry> documentEntries,
     required _ImportEntry primaryEntry,
     required bool separateDirectories,
+    required _ImportTarget? target,
   }) async {
     final now = DateTime.now();
-    final folderId =
+    final batchId =
         '${now.microsecondsSinceEpoch}-${sha256.convert(bytesForId(sourceName, entries)).toString().substring(0, 10)}';
     final kind = _kindFor(primaryEntry.logicalPath);
     final category = _categoryFor(kind);
-    final folderPath = '$category/$folderId';
+    final folderId = target?.id ?? batchId;
+    final folderPath = target == null
+        ? '$category/$batchId'
+        : p.posix.join(target.path, '.imports', batchId);
     final newlyWrittenBlobs = <String>{};
     final documents = <DocumentRecord>[];
     final books = <BookRecord>[];
@@ -1411,7 +1458,7 @@ class DocumentPackageService {
         documents.length + 1,
         documentEntries.length,
       );
-      final documentId = '$folderId-doc-${documents.length + 1}';
+      final documentId = '$batchId-doc-${documents.length + 1}';
       // In .moyue different documents may share a logical path.
       final relativePath = separateDirectories
           ? p.posix.join(
@@ -1446,7 +1493,7 @@ class DocumentPackageService {
         name: entryName,
         kind: entryKind.name,
         relativePath: relativePath,
-        logicalPath: entry.logicalPath,
+        logicalPath: p.posix.join(target?.directory ?? '', entry.logicalPath),
         isPrimary: entry == primaryEntry,
         contentHash:
             entries.hashes[entry.archivePath] ??
@@ -1466,6 +1513,8 @@ class DocumentPackageService {
     }
     return (
       entries: entries,
+      target: target,
+      batchId: batchId,
       folderId: folderId,
       folderPath: folderPath,
       category: category,
@@ -1496,7 +1545,7 @@ class DocumentPackageService {
           );
     batch.resources.add(
       ResourceRecord(
-        id: '${batch.folderId}-res-${batch.resources.length + 1}',
+        id: '${batch.batchId}-res-${batch.resources.length + 1}',
         folderId: batch.folderId,
         documentId: document?.id,
         name: p.posix.basename(logicalPath),
@@ -1526,81 +1575,86 @@ class DocumentPackageService {
       name: folderName,
       single: single,
       marker: marker,
-      relativePath: batch.folderPath,
+      relativePath: batch.target?.path ?? batch.folderPath,
       entryCount: batch.documents.length + batch.resources.length,
       createdAt: batch.now,
       updatedAt: batch.now,
     );
     final db = await index;
-    // 从这里起由数据库事务完成写入或回滚，不再接受取消。
+    final target = batch.target;
+    final primary = batch.documents.firstWhere((item) => item.isPrimary);
+    final kind = _kindFor(primary.logicalPath);
+    // Only a root import opens the reader immediately. Never decode the whole
+    // archive to populate a folder list, or fail a read after committing it.
+    final content = target != null || kind.isBook
+        ? ''
+        : decodedPrimaryContent ??
+            decodeImportedText(await batch.entries.read(batch.primaryPath));
     task?.progress(ImportStage.saving);
-    await db.insertPackage(
-      folder: folder,
-      documents: batch.documents,
-      resources: batch.resources,
-      books: batch.books,
-      writeFiles: () async {
-        try {
+    var writing = false;
+    try {
+      await db.insertPackage(
+        folder: folder,
+        append: target != null,
+        nestedPaths: declaredFolders.map(
+          (path) => p.posix.join(target?.directory ?? '', path),
+        ),
+        documents: batch.documents,
+        resources: batch.resources,
+        books: batch.books,
+        writeFiles: () async {
+          writing = true;
           await batch.entries.commit(_files);
+        },
+      );
+    } catch (_) {
+      if (writing) {
+        // Never remove the destination folder or a blob used by another import.
+        try {
+          await _files.deleteFolder(batch.folderPath);
+          await _releaseUnusedBlobs(db, batch.newlyWrittenBlobs);
         } on Object {
-          await _files.deleteFolder(folder.relativePath);
-          for (final blobPath in batch.newlyWrittenBlobs) {
-            try {
-              await _files.deleteFile(blobPath);
-            } on Object {
-              // 忽略单个回滚清理失败。
-            }
-          }
-          rethrow;
-        }
-      },
-    );
-
-    if (declaredFolders.isNotEmpty) {
-      final rootRow = await db.folder(folder.id);
-      if (rootRow != null) {
-        for (final subPath in declaredFolders) {
-          await _ensureNestedFolderPath(
-            db: db,
-            rootRow: rootRow,
-            logicalPath: subPath,
-          );
+          // Unreferenced blobs can also be reclaimed by the storage audit.
         }
       }
+      rethrow;
     }
 
-    final primary = batch.documents.firstWhere((item) => item.isPrimary);
-    final primaryBook = batch.books
-        .where((book) => book.documentId == primary.id)
-        .firstOrNull;
-    final kind = _kindFor(primary.logicalPath);
-    return ReadingDocument(
-      id: primary.id,
-      title: primary.name,
-      content: kind.isBook
-          ? ''
-          : (decodedPrimaryContent ??
-                decodeImportedText(
-                  await batch.entries.read(batch.primaryPath),
-                )),
-      contentLoaded: !kind.isBook,
-      kind: kind,
-      updatedAt: primary.updatedAt,
-      createdAt: primary.createdAt,
-      origin: primary.origin,
-      editedAt: primary.editedAt,
-      filePath: primary.relativePath,
-      folderId: folder.id,
-      relativePath: primary.relativePath,
-      logicalPath: primary.logicalPath,
-      bookAuthor: primaryBook?.author,
-      bookDescription: primaryBook?.description,
-      bookCoverBlobPath: primaryBook?.coverBlobPath,
-      bookChapterCount: primaryBook?.chapterCount,
-      bookTotalChars: primaryBook?.totalChars,
-      bookEncoding: primaryBook?.encoding,
-      bookFileSizeBytes: primaryBook?.fileSizeBytes,
-    );
+    final books = {for (final book in batch.books) book.documentId: book};
+    ReadingDocument result(DocumentRecord doc) {
+      final book = books[doc.id];
+      return ReadingDocument(
+        id: doc.id,
+        title: doc.name,
+        content: content,
+        contentLoaded: target == null && !kind.isBook,
+        kind: DocumentKind.fromStorage(doc.kind),
+        updatedAt: doc.updatedAt,
+        createdAt: doc.createdAt,
+        origin: doc.origin,
+        editedAt: doc.editedAt,
+        filePath: doc.relativePath,
+        folderId: folder.id,
+        relativePath: doc.relativePath,
+        logicalPath: doc.logicalPath,
+        bookAuthor: book?.author,
+        bookDescription: book?.description,
+        bookCoverBlobPath: book?.coverBlobPath,
+        bookChapterCount: book?.chapterCount,
+        bookTotalChars: book?.totalChars,
+        bookEncoding: book?.encoding,
+        bookFileSizeBytes: book?.fileSizeBytes,
+      );
+    }
+
+    final first = result(primary);
+    if (target != null) {
+      target.imported.add(first);
+      for (final doc in batch.documents) {
+        if (doc.id != primary.id) target.imported.add(result(doc));
+      }
+    }
+    return first;
   }
 
   /// 导入 `.moyue` 格式 v2 文档包（不再兼容 v1）。
@@ -1610,6 +1664,7 @@ class DocumentPackageService {
   /// - 若标记 `optimized: true`（已由墨阅处理），跳过二次有损压缩；
   /// - 完整恢复显式嵌套/空子目录以及每篇文档的创建/编辑时间与来源。
   Future<ReadingDocument> _importMoyueV2({
+    _ImportTarget? target,
     required String sourceName,
     PackageImportTask? task,
     required PackagePayload entries,
@@ -1834,6 +1889,7 @@ class DocumentPackageService {
       documentEntries: documentEntries,
       primaryEntry: primaryEntry,
       separateDirectories: true,
+      target: target,
     );
     final newlyWrittenBlobs = batch.newlyWrittenBlobs;
 
@@ -1925,6 +1981,7 @@ class DocumentPackageService {
 
   /// 导入普通 `.zip` 或单文件（`.md` / `.html` / `.epub` / `.txt` / RSS 离线保存）。
   Future<ReadingDocument> _importEntries({
+    _ImportTarget? target,
     required String sourceName,
     PackageImportTask? task,
     required PackagePayload entries,
@@ -1964,6 +2021,7 @@ class DocumentPackageService {
       documentEntries: documentEntries,
       primaryEntry: primaryEntry,
       separateDirectories: false,
+      target: target,
     );
     final newlyWrittenBlobs = batch.newlyWrittenBlobs;
 

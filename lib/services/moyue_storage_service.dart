@@ -334,20 +334,14 @@ class MoyueStorageService extends ChangeNotifier {
     LibraryFolder? folder,
     String logicalDirectory = '',
   }) async {
-    final primary = await _packages.importArchive(
+    final document = await _packages.importArchive(
       fileName,
       input,
       path: path,
       task: task,
+      folder: folder,
+      logicalDirectory: logicalDirectory,
     );
-    final document = folder == null
-        ? primary
-        : (await _packages.moveImportedPackage(
-            primary,
-            folder,
-            logicalDirectory,
-            task: task,
-          )).first;
     notifyListeners();
     return document;
   }
