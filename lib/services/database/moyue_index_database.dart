@@ -1097,14 +1097,10 @@ class MoyueIndexDatabase {
         whereArgs: [document.id, document.folderId, document.relativePath, ?expectedHash],
       );
       if (count != 1) throw StateError('Document index changed during save');
-      await transaction.update(
-        'folders',
-        {
-          'name': document.name,
-          'updated_at': document.updatedAt.millisecondsSinceEpoch,
-        },
-        where: 'id = ? AND single = 1',
-        whereArgs: [document.folderId],
+      await transaction.rawUpdate(
+        'UPDATE folders SET name = CASE WHEN single = 1 THEN ? ELSE name END, '
+        'updated_at = ? WHERE id = ?',
+        [document.name, document.updatedAt.millisecondsSinceEpoch, document.folderId],
       );
       if (book != null) await _writeBook(transaction, book);
       for (final resource in resources) {

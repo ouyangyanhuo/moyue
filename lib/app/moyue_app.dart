@@ -479,6 +479,39 @@ class _MoyueShellState extends State<MoyueShell> {
     super.dispose();
   }
 
+  final _documentRows = LibraryRowIndex<ReadingDocument>((doc) => doc.id);
+  final _folderRows = LibraryRowIndex<LibraryFolder>((folder) => folder.id);
+  final _pendingEdits = <String, ReadingDocument>{};
+  bool _routeVisible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeVisible = ModalRoute.isCurrentOf(context) ?? true;
+    if (_routeVisible && _selectedIndex == 0) _publishEdits();
+  }
+
+  void _publishEdits() {
+    if (_pendingEdits.isEmpty) return;
+    for (final changed in _pendingEdits.values) {
+      final previous = _documents;
+      _documents = _documentRows.update(
+        _documents, changed.id,
+        (item) => changed.copyWith(sortOrder: item.sortOrder),
+        compareDocuments,
+      );
+      if (identical(previous, _documents)) {
+        _folders = _folderRows.update(
+          _folders, changed.folderId,
+          (folder) => folder.updateDocument(changed),
+          compareFolders,
+        );
+      }
+    }
+    _pendingEdits.clear();
+    _libraryPage = null;
+  }
+
   Future<void> _reloadDocuments() async {
     final generation = ++_reloadGeneration;
     final changed = _storage.changedDocument;
@@ -486,27 +519,8 @@ class _MoyueShellState extends State<MoyueShell> {
         !_loading &&
         !_indexReloading &&
         !_libraryLoadFailed) {
-      setState(() {
-        final i = _documents.indexWhere((item) => item.id == changed.id);
-        if (i >= 0) {
-          _documents = replaceLibraryRow(
-            _documents,
-            i,
-            changed.metadata.copyWith(sortOrder: _documents[i].sortOrder),
-            compareDocuments,
-          );
-        } else {
-          final j = _folders.indexWhere((item) => item.id == changed.folderId);
-          if (j < 0) return;
-          _folders = replaceLibraryRow(
-            _folders,
-            j,
-            _folders[j].updateDocument(changed),
-            compareFolders,
-          );
-        }
-        _libraryPage = null;
-      });
+      _pendingEdits[changed.id] = changed.metadata;
+      if (_routeVisible && _selectedIndex == 0) setState(_publishEdits);
       return;
     }
     _indexReloading = true;
@@ -514,6 +528,9 @@ class _MoyueShellState extends State<MoyueShell> {
     if (!mounted || generation != _reloadGeneration) return;
     setState(() {
       if (!snapshot.loadFailed) {
+        _pendingEdits.clear();
+        _documentRows.reset();
+        _folderRows.reset();
         _documents = snapshot.documents;
         _folders = snapshot.folders;
       }
@@ -829,6 +846,7 @@ class _MoyueShellState extends State<MoyueShell> {
     if (index == _selectedIndex) return;
     setState(() {
       _selectedIndex = index;
+      if (_routeVisible && index == 0) _publishEdits();
       _mountedTabs.add(index);
     });
   }

@@ -1200,13 +1200,30 @@ class _FolderPageState extends State<_FolderPage>
     }
   }
 
+  final _pendingEdits = <String, ReadingDocument>{};
+  bool _routeVisible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeVisible = ModalRoute.isCurrentOf(context) ?? true;
+    if (_routeVisible) _publishEdits();
+  }
+
+  void _publishEdits() {
+    for (final changed in _pendingEdits.values) {
+      _folder = _folder.updateDocument(changed);
+    }
+    _pendingEdits.clear();
+  }
+
   Future<void> _reloadFolder() async {
     final generation = ++_reloadGeneration;
     final changed = MoyueStorageService.instance.changedDocument;
     if (changed != null && !_indexReloading) {
       if (mounted && changed.folderId == _folder.id) {
-        setState(() => _folder = _folder.updateDocument(changed));
-        unawaited(_progress.load(_children.docs));
+        _pendingEdits[changed.id] = changed.metadata;
+        if (_routeVisible) setState(_publishEdits);
       }
       return;
     }
@@ -1215,6 +1232,7 @@ class _FolderPageState extends State<_FolderPage>
       final folders = await MoyueStorageService.instance.loadFolders();
       final matches = folders.where((folder) => folder.id == _folder.id);
       if (mounted && generation == _reloadGeneration && matches.isNotEmpty) {
+        _pendingEdits.clear();
         setState(() => _folder = matches.first);
         unawaited(_progress.load(_children.docs));
       }

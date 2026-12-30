@@ -129,6 +129,19 @@ class _DelayedPackages extends _Packages {
 }
 
 void main() {
+  test('书库增量索引只更新受影响的位置，切换快照后丢弃旧位置', () {
+    final index = LibraryRowIndex<String>((row) => row[0]);
+    var rows = ['a1', 'b2', 'c3', 'd4'];
+    int compare(String a, String b) => a[1].compareTo(b[1]);
+    rows = index.update(rows, 'c', (_) => 'c0', compare);
+    expect(rows, ['c0', 'a1', 'b2', 'd4']);
+    rows = index.update(rows, 'a', (_) => 'a5', compare);
+    expect(rows, ['c0', 'b2', 'd4', 'a5']);
+    expect(index.update(rows, 'x', (_) => 'x1', compare), same(rows));
+    rows = index.update(['a1', 'c3'], 'c', (_) => 'c0', compare);
+    expect(rows, ['c0', 'a1']);
+  });
+
   test('自动保存更新单行并保留手动排序，未排序项按时间置顶', () {
     final original = [
       for (int i = 0; i < 4; i++)

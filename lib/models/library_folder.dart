@@ -8,24 +8,66 @@ int compareLibraryRows(int? a, DateTime aTime, int? b, DateTime bTime) {
   return bTime.compareTo(aTime);
 }
 
+/// Built only after a save. A new snapshot invalidates the old positions;
+/// incremental edits only reindex the range shifted by the replacement.
+class LibraryRowIndex<T> {
+  LibraryRowIndex(this.idOf);
+  final String Function(T) idOf;
+  final _positions = <String, int>{};
+  List<T>? _source;
+
+  void reset() {
+    _positions.clear();
+    _source = null;
+  }
+
+  List<T> update(
+    List<T> rows,
+    String? id,
+    T Function(T) change,
+    int Function(T, T) compare,
+  ) {
+    if (id == null || rows.isEmpty) return rows;
+    if (!identical(rows, _source)) {
+      reset();
+      for (var i = 0; i < rows.length; i++) {
+        _positions[idOf(rows[i])] = i;
+      }
+      _source = rows;
+    }
+    final index = _positions[id];
+    if (index == null) return rows;
+    final replacement = change(rows[index]);
+    if (identical(rows[index], replacement)) return rows;
+    return _source = replaceLibraryRow(
+      rows, index, replacement, compare,
+      onPosition: (row, i) => _positions[idOf(row)] = i,
+    );
+  }
+}
+
 /// Only the edited row can change position. Keep equal rows stable.
 List<T> replaceLibraryRow<T>(
   List<T> rows,
   int index,
   T replacement,
-  int Function(T, T) compare,
-) {
+  int Function(T, T) compare, {
+  void Function(T, int)? onPosition,
+}) {
   final next = List<T>.of(rows);
   var i = index;
   while (i > 0 && compare(replacement, next[i - 1]) < 0) {
     next[i] = next[i - 1];
+    onPosition?.call(next[i], i);
     i--;
   }
   while (i + 1 < next.length && compare(replacement, next[i + 1]) > 0) {
     next[i] = next[i + 1];
+    onPosition?.call(next[i], i);
     i++;
   }
   next[i] = replacement;
+  onPosition?.call(replacement, i);
   return next;
 }
 
