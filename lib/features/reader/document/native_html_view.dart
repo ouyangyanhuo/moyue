@@ -432,6 +432,9 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
   }
 
   DocumentMediaBindings get _media => DocumentMediaBindings(
+    thumbnailScope: widget.resourceCacheKey == null
+        ? null
+        : (widget.resourceCacheKey, widget.fingerprint),
     loadMedia: widget.mediaLoader,
     loadResource: widget.resourceLoader,
     onInteraction: widget.onMediaInteraction,

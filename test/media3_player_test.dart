@@ -107,6 +107,35 @@ void main() {
     ),
   );
 
+  testWidgets('同名视频封面按文档和版本隔离，同版本复用', (tester) async {
+    final loaded = <Object>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'thumbnail') return Uint8List.fromList([
+        71,73,70,56,57,97,1,0,1,0,128,0,0,0,0,0,255,255,255,
+        44,0,0,0,0,1,0,1,0,0,2,2,68,1,0,59,
+      ]);
+      return null;
+    });
+    Future<void> show(Object scope) async {
+      await tester.pumpWidget(screen(DocumentMediaPlayer(
+        kind: DocumentMediaKind.video,
+        sources: const ['videos/demo.mp4'],
+        thumbnailScope: scope,
+        loadMedia: (_) async {
+          loaded.add(scope);
+          return DocumentMediaSource.file('/demo.mp4');
+        },
+      )));
+      await tester.pumpAndSettle();
+    }
+
+    await show(('a', 1));
+    await show(('b', 1));
+    await show(('a', 1));
+    await show(('a', 2));
+    expect(loaded, [('a', 1), ('b', 1), ('a', 2)]);
+  });
+
   testWidgets(
     'Android audio keeps inline controls, continues in background and can retry',
     (tester) async {

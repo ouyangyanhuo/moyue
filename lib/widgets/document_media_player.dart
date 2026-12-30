@@ -207,6 +207,7 @@ class DocumentMediaPlayer extends StatefulWidget {
     required this.kind,
     required this.sources,
     this.instanceKey,
+    this.thumbnailScope,
     this.title,
     this.artist,
     this.poster,
@@ -219,6 +220,7 @@ class DocumentMediaPlayer extends StatefulWidget {
   final DocumentMediaKind kind;
   final List<String> sources;
   final String? instanceKey;
+  final Object? thumbnailScope;
   final String? title;
   final String? artist;
   final String? poster;
@@ -236,7 +238,9 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   static _DocumentMediaPlayerState? _active;
   static Future<void>? _closing;
-  static final Map<String, Uint8List> _videoThumbnailCache = {};
+  static final _videoThumbnailCache = <(Object, String), Uint8List>{};
+  static const _thumbnailBudget = 8 * 1024 * 1024;
+  static int _cachedThumbnailBytes = 0;
   static const int _maxThumbnailCacheEntries = 24;
 
   final Object _fallbackInstanceId = Object();
@@ -357,6 +361,7 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.kind != widget.kind ||
         !listEquals(oldWidget.sources, widget.sources) ||
+        oldWidget.thumbnailScope != widget.thumbnailScope ||
         oldWidget.poster != widget.poster) {
       if (oldWidget.kind != widget.kind ||
           !listEquals(oldWidget.sources, widget.sources)) {
@@ -369,7 +374,10 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
     }
   }
 
-  String _thumbnailCacheKey() => widget.sources.join('|');
+  (Object, String) _thumbnailCacheKey() => (
+    widget.thumbnailScope ?? _fallbackInstanceId,
+    widget.sources.map((s) => '${s.length}:$s').join(),
+  );
 
   void _scheduleVideoThumbnail() {
     _thumbnailGeneration++;
@@ -381,15 +389,16 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
       return;
     }
     final cacheKey = _thumbnailCacheKey();
-    final cached = _videoThumbnailCache[cacheKey];
+    final cached = _videoThumbnailCache.remove(cacheKey);
     if (cached != null) {
+      _videoThumbnailCache[cacheKey] = cached;
       _thumbnailBytes = cached;
       return;
     }
     unawaited(_loadVideoThumbnail(_thumbnailGeneration, cacheKey));
   }
 
-  Future<void> _loadVideoThumbnail(int token, String cacheKey) async {
+  Future<void> _loadVideoThumbnail(int token, (Object, String) cacheKey) async {
     for (final raw in widget.sources) {
       if (!mounted || token != _thumbnailGeneration) return;
       final link = raw.trim();
@@ -427,10 +436,16 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
       );
       if (!mounted || token != _thumbnailGeneration) return;
       if (thumb != null && thumb.isNotEmpty) {
-        if (_videoThumbnailCache.length >= _maxThumbnailCacheEntries) {
-          _videoThumbnailCache.remove(_videoThumbnailCache.keys.first);
+        if (thumb.length <= _thumbnailBudget) {
+          _cachedThumbnailBytes -= _videoThumbnailCache.remove(cacheKey)?.length ?? 0;
+          while (_videoThumbnailCache.length >= _maxThumbnailCacheEntries ||
+              _cachedThumbnailBytes + thumb.length > _thumbnailBudget) {
+            final oldest = _videoThumbnailCache.keys.first;
+            _cachedThumbnailBytes -= _videoThumbnailCache.remove(oldest)!.length;
+          }
+          _videoThumbnailCache[cacheKey] = thumb;
+          _cachedThumbnailBytes += thumb.length;
         }
-        _videoThumbnailCache[cacheKey] = thumb;
         setState(() => _thumbnailBytes = thumb);
         return;
       }
