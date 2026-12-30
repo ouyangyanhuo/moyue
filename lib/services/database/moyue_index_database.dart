@@ -15,7 +15,7 @@ class MoyueIndexDatabase {
   Future<Database> get _db async => _database ??= await openIndexDatabase(
     databasePath,
     OpenDatabaseOptions(
-      version: 17,
+      version: 18,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _create,
       onUpgrade: _upgrade,
@@ -30,6 +30,7 @@ class MoyueIndexDatabase {
     await _createFeedIndex(db);
     await _createCoreIndexes(db);
     await _createLookupIndexes(db);
+    await _createCacheAccounting(db);
   }
 
   // Shared by fresh installs and the v10 rebuild. Keep later migrations separate.
@@ -324,6 +325,28 @@ class MoyueIndexDatabase {
       """);
     }
     if (oldVersion < 17) await _createLookupIndexes(db);
+    if (oldVersion < 18) await _createCacheAccounting(db);
+  }
+
+  // Track bytes in the same transaction as the payload, including FK cascades.
+  static Future<void> _createCacheAccounting(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS reader_cache_usage (
+        id INTEGER PRIMARY KEY CHECK(id = 1), total INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      INSERT OR REPLACE INTO reader_cache_usage
+      SELECT 1, COALESCE(SUM(bytes), 0) FROM reader_cache
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS reader_cache_insert AFTER INSERT ON reader_cache
+      BEGIN UPDATE reader_cache_usage SET total = total + NEW.bytes; END
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS reader_cache_delete AFTER DELETE ON reader_cache
+      BEGIN UPDATE reader_cache_usage SET total = total - OLD.bytes; END
+    ''');
   }
 
   static Future<void> _createLookupIndexes(Database db) async {
@@ -370,11 +393,17 @@ class MoyueIndexDatabase {
     return rows.singleOrNull?['payload'];
   }
 
-  Future<void> touchReaderCache(String id, String key) async {
-    await (await _db).rawUpdate(
-      'UPDATE reader_cache SET touched = ? WHERE document_id = ? AND signature = ?',
-      [DateTime.now().microsecondsSinceEpoch, id, key],
-    );
+  Future<void> touchReaderCaches(Iterable<(String, String)> keys) async {
+    if (keys.isEmpty) return;
+    final batch = (await _db).batch();
+    var timestamp = DateTime.now().microsecondsSinceEpoch - keys.length;
+    for (final (id, key) in keys) {
+      batch.rawUpdate(
+        'UPDATE reader_cache SET touched = ? WHERE document_id = ? AND signature = ?',
+        [++timestamp, id, key],
+      );
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> writeReaderCache(
@@ -385,39 +414,48 @@ class MoyueIndexDatabase {
   ) async {
     final db = await _db;
     await db.transaction((txn) async {
-      await txn.rawInsert(
-        '''
-        INSERT OR REPLACE INTO reader_cache
-          (document_id, signature, payload, bytes, touched)
-        SELECT id, ?, ?, length(CAST(? AS BLOB)), ? FROM documents WHERE id = ?
-      ''',
-        [key, payload, payload, DateTime.now().microsecondsSinceEpoch, id],
+      // Explicit deletion keeps the accounting trigger independent of SQLite's
+      // recursive_triggers setting for INSERT OR REPLACE.
+      final batch = txn.batch();
+      batch.rawDelete(
+        'DELETE FROM reader_cache WHERE document_id = ? AND signature = ?',
+        [id, key],
       );
-      final total =
-          Sqflite.firstIntValue(
-            await txn.rawQuery('SELECT SUM(bytes) FROM reader_cache'),
-          ) ??
-          0;
+      batch.rawInsert('''
+        INSERT INTO reader_cache (document_id, signature, payload, bytes, touched)
+        SELECT id, ?, data, length(CAST(data AS BLOB)), ?
+        FROM documents CROSS JOIN (SELECT ? AS data) WHERE id = ?
+      ''', [key, DateTime.now().microsecondsSinceEpoch, payload, id]);
+      await batch.commit(noResult: true);
+      var total = Sqflite.firstIntValue(
+        await txn.rawQuery('SELECT total FROM reader_cache_usage WHERE id = 1'),
+      )!;
       if (total <= limit) return;
-      var remaining = total;
-      final oldest = await txn.rawQuery(
-        'SELECT rowid, bytes FROM reader_cache ORDER BY touched, rowid',
-      );
-      for (final row in oldest) {
-        await txn.delete(
-          'reader_cache',
-          where: 'rowid = ?',
-          whereArgs: [row['rowid']],
+      final target = limit * 85 ~/ 100;
+      while (total > target) {
+        final oldest = await txn.rawQuery(
+          'SELECT rowid, bytes FROM reader_cache ORDER BY touched, rowid LIMIT 128',
         );
-        remaining -= row['bytes'] as int;
-        if (remaining <= limit) break;
+        if (oldest.isEmpty) break;
+        final ids = <int>[];
+        for (final row in oldest) {
+          final bytes = row['bytes'] as int;
+          // Avoid evicting an entire extra large chapter just for headroom.
+          if (total <= limit && total - bytes < target) break;
+          ids.add(row['rowid'] as int);
+          total -= bytes;
+          if (total <= target) break;
+        }
+        if (ids.isEmpty) break;
+        final slots = List.filled(ids.length, '?').join(',');
+        await txn.rawDelete('DELETE FROM reader_cache WHERE rowid IN ($slots)', ids);
+        if (ids.length < oldest.length) break;
       }
     });
   }
 
   Future<void> clearBookCaches() async {
-    final database = _database;
-    if (database == null || !database.isOpen) return;
+    final database = await _db;
     await database.transaction((db) async {
       await db.delete('reader_cache');
       await db.delete('book_cover_cache');

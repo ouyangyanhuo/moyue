@@ -678,7 +678,8 @@ class DocumentPackageService {
   // create a new library/database when storage is unavailable.
   Future<void> clearBookCaches() async {
     readerCache.clearMemory();
-    await _index?.clearBookCaches();
+    await readerCache.flush();
+    await (await index).clearBookCaches();
   }
 
   Future<String?> localBookPath(ReadingDocument document) async {

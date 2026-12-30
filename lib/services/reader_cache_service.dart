@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -28,10 +29,36 @@ class ReaderCacheService {
   int _generation = 0;
   Future<void> _writes = Future.value();
 
-  Future<void> flush() => _writes;
+  final _touches = <(String, String)>{};
+  Timer? _timer;
+
+  Future<void> flush() {
+    _queueTouches();
+    return _writes;
+  }
+
+  void _queueTouches() {
+    _timer?.cancel();
+    _timer = null;
+    if (_touches.isEmpty) return;
+    final pending = _touches.toList(growable: false);
+    _touches.clear();
+    final generation = _generation;
+    _writes = _writes.then((_) async {
+      try {
+        final db = await _index();
+        if (generation == _generation) await db.touchReaderCaches(pending);
+      } on Object catch (error, stack) {
+        logMoyueFailure('Touch reader cache', error, stack);
+      }
+    });
+  }
 
   void clearMemory() {
     _generation++;
+    _timer?.cancel();
+    _timer = null;
+    _touches.clear();
     _recent.clear();
     _used = 0;
   }
@@ -85,7 +112,10 @@ class ReaderCacheService {
         if (generation == _generation) {
           _remember(key, value, sizeOf(value) * unitBytes);
           // 更新淘汰顺序会触发 SQLite 写盘，不让正文等待写事务。
-          _writes = _writes.then((_) => _save(key, null, generation));
+          _touches
+            ..remove(key)
+            ..add(key);
+          _timer ??= Timer(const Duration(milliseconds: 500), _queueTouches);
         }
         return value;
       }
@@ -99,6 +129,7 @@ class ReaderCacheService {
       _remember(key, value, size * unitBytes);
       // BLOB 按字节限制，JSON 仍按字符预筛，写入前再检查序列化长度。
       if (size <= 512 * 1024) {
+        _queueTouches();
         _writes = _writes.then(
           (_) => _save(key, () => encode(value), generation),
         );
@@ -111,16 +142,12 @@ class ReaderCacheService {
 
   Future<void> _save(
     (String, String) key,
-    Object Function()? encode,
+    Object Function() encode,
     int generation,
   ) async {
     try {
       if (generation != _generation) return;
       final db = await _index();
-      if (encode == null) {
-        await db.touchReaderCache(key.$1, key.$2);
-        return;
-      }
       final data = encode();
       // 原生字节已是可持久化的完整记录，沿用原有的单行大小限制。
       final Object payload;

@@ -33,6 +33,30 @@ void main() {
     id = (await service.importFile('doc.html', utf8.encode('<p>文档</p>'))).id;
   });
 
+  test('缓存覆盖和删除精确记账，超限后分批淘汰，保留最近访问项', () async {
+    final db = await service.index;
+    for (var i = 0; i < 260; i++) {
+      await db.writeReaderCache(id, '$i', 'a', 300);
+    }
+    await db.touchReaderCaches([(id, '0')]);
+    await db.writeReaderCache(id, '259', '汉字', 100);
+    expect(await db.readReaderCache(id, '1'), isNull);
+    expect(await db.readReaderCache(id, '0'), 'a');
+    expect(await db.readReaderCache(id, '259'), '汉字');
+    final raw = await databaseFactoryFfi.openDatabase(db.databasePath);
+    Future<int> usage() async => (await raw.rawQuery('SELECT total FROM reader_cache_usage')).single['total'] as int;
+    expect(await usage(), 85);
+    await service.deleteDocument((await service.loadDocuments()).single);
+    expect(await usage(), 0);
+  });
+
+  test('冷启动尚未打开书库时清缓存不会保留上一会话内容', () async {
+    await (await service.index).writeReaderCache(id, 'cold', 'old', 100);
+    await service.close();
+    await service.clearBookCaches();
+    expect(await (await service.index).readReaderCache(id, 'cold'), isNull);
+  });
+
   test('两级缓存遵守容量限制，清缓存后重新生成，损坏的记录不影响原文', () async {
     final cache = ReaderCacheService(
       () => service.index,
