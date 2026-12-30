@@ -110,10 +110,12 @@ void main() {
   testWidgets('同名视频封面按文档和版本隔离，同版本复用', (tester) async {
     final loaded = <Object>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'thumbnail') return Uint8List.fromList([
-        71,73,70,56,57,97,1,0,1,0,128,0,0,0,0,0,255,255,255,
-        44,0,0,0,0,1,0,1,0,0,2,2,68,1,0,59,
-      ]);
+      if (call.method == 'thumbnail') {
+        return Uint8List.fromList([
+          71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 128, 0, 0, 0, 0, 0, 255, 255, 255,
+          44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0, 59,
+        ]);
+      }
       return null;
     });
     Future<void> show(Object scope) async {

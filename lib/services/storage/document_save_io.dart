@@ -20,8 +20,9 @@ Future<void> recoverDocumentSaves(
   final root = await _root(store);
   if (!await root.exists()) return;
   await for (final dir in root.list(followLinks: false)) {
-    if (dir is! Directory || !p.basename(dir.path).startsWith('save-'))
+    if (dir is! Directory || !p.basename(dir.path).startsWith('save-')) {
       continue;
+    }
     final marker = File(p.join(dir.path, 'pending'));
     final backup = File(p.join(dir.path, 'old'));
     if (await marker.exists() && await backup.exists()) {
