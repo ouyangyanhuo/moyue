@@ -147,14 +147,7 @@ class MoyueStorageService extends ChangeNotifier {
       _packages.loadDocuments(),
       _backend.loadDocuments(),
     ]);
-    return [...results[0], ...results[1]]..sort((a, b) {
-      final ao = a.sortOrder;
-      final bo = b.sortOrder;
-      if (ao == null && bo != null) return -1;
-      if (ao != null && bo == null) return 1;
-      if (ao != null && bo != null && ao != bo) return ao.compareTo(bo);
-      return b.updatedAt.compareTo(a.updatedAt);
-    });
+    return [...results[0], ...results[1]]..sort(compareDocuments);
   }
 
   Future<List<LibraryFolder>> loadFolders() {

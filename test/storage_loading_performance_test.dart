@@ -129,6 +129,32 @@ class _DelayedPackages extends _Packages {
 }
 
 void main() {
+  test('自动保存更新单行并保留手动排序，未排序项按时间置顶', () {
+    final original = [
+      for (int i = 0; i < 4; i++)
+        ReadingDocument(
+          id: '$i',
+          title: '$i',
+          content: '',
+          kind: DocumentKind.markdown,
+          updatedAt: DateTime(2026, 1, 4 - i),
+          sortOrder: i < 2 ? null : i,
+        ),
+    ];
+    final folder = LibraryFolder(
+      id: 'folder', name: '资料', documents: original, updatedAt: DateTime(2026),
+    );
+    final edited = folder.updateDocument(
+      original.last.copyWith(updatedAt: DateTime(2027)),
+    );
+    expect(edited.documents.last.id, '3');
+    final next = edited.updateDocument(
+      original[1].copyWith(updatedAt: DateTime(2027)),
+    );
+    expect(next.documents.map((item) => item.id), ['1', '0', '2', '3']);
+    expect(original.first.id, '0');
+  });
+
   test('批量移动中途失败仅刷新一次并报告已移动与剩余数量', () async {
     final packages = _Packages();
     final storage = MoyueStorageService.forTesting(

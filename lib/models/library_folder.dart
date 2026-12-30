@@ -1,5 +1,40 @@
 import 'package:moyue_application/models/reading_document.dart';
 
+/// Match the database order: new items first, then manually ordered items.
+int compareLibraryRows(int? a, DateTime aTime, int? b, DateTime bTime) {
+  if (a == null && b != null) return -1;
+  if (a != null && b == null) return 1;
+  if (a != b) return a!.compareTo(b!);
+  return bTime.compareTo(aTime);
+}
+
+/// Only the edited row can change position. Keep equal rows stable.
+List<T> replaceLibraryRow<T>(
+  List<T> rows,
+  int index,
+  T replacement,
+  int Function(T, T) compare,
+) {
+  final next = List<T>.of(rows);
+  var i = index;
+  while (i > 0 && compare(replacement, next[i - 1]) < 0) {
+    next[i] = next[i - 1];
+    i--;
+  }
+  while (i + 1 < next.length && compare(replacement, next[i + 1]) > 0) {
+    next[i] = next[i + 1];
+    i++;
+  }
+  next[i] = replacement;
+  return next;
+}
+
+int compareDocuments(ReadingDocument a, ReadingDocument b) =>
+    compareLibraryRows(a.sortOrder, a.updatedAt, b.sortOrder, b.updatedAt);
+
+int compareFolders(LibraryFolder a, LibraryFolder b) =>
+    compareLibraryRows(a.sortOrder, a.updatedAt, b.sortOrder, b.updatedAt);
+
 class LibraryFolder {
   const LibraryFolder({
     required this.id,
@@ -26,22 +61,14 @@ class LibraryFolder {
   final Map<String, int> subfolderSortOrders;
 
   LibraryFolder updateDocument(ReadingDocument document) {
-    if (!documents.any((item) => item.id == document.id)) return this;
-    final updated = [
-      for (final item in documents)
-        item.id == document.id
-            ? document.metadata.copyWith(sortOrder: item.sortOrder)
-            : item,
-    ]..sort((a, b) {
-        final aOrder = a.sortOrder;
-        final bOrder = b.sortOrder;
-        if (aOrder == null && bOrder != null) return -1;
-        if (aOrder != null && bOrder == null) return 1;
-        if (aOrder != null && bOrder != null && aOrder != bOrder) {
-          return aOrder.compareTo(bOrder);
-        }
-        return b.updatedAt.compareTo(a.updatedAt);
-      });
+    final index = documents.indexWhere((item) => item.id == document.id);
+    if (index < 0) return this;
+    final updated = replaceLibraryRow(
+      documents,
+      index,
+      document.metadata.copyWith(sortOrder: documents[index].sortOrder),
+      compareDocuments,
+    );
     return copyWith(documents: updated, updatedAt: document.updatedAt);
   }
 

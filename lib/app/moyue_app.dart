@@ -487,13 +487,24 @@ class _MoyueShellState extends State<MoyueShell> {
         !_indexReloading &&
         !_libraryLoadFailed) {
       setState(() {
-        _documents = [
-          for (final document in _documents)
-            document.id == changed.id ? changed.metadata : document,
-        ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-        _folders = [
-          for (final folder in _folders) folder.updateDocument(changed),
-        ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        final i = _documents.indexWhere((item) => item.id == changed.id);
+        if (i >= 0) {
+          _documents = replaceLibraryRow(
+            _documents,
+            i,
+            changed.metadata.copyWith(sortOrder: _documents[i].sortOrder),
+            compareDocuments,
+          );
+        } else {
+          final j = _folders.indexWhere((item) => item.id == changed.folderId);
+          if (j < 0) return;
+          _folders = replaceLibraryRow(
+            _folders,
+            j,
+            _folders[j].updateDocument(changed),
+            compareFolders,
+          );
+        }
         _libraryPage = null;
       });
       return;
