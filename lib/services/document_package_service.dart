@@ -25,6 +25,8 @@ import 'package:moyue_application/services/reader_cache_service.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
+import 'package:moyue_application/services/storage/document_save_stub.dart'
+    if (dart.library.io) 'package:moyue_application/services/storage/document_save_io.dart';
 import 'package:moyue_application/services/storage/package_file_store.dart';
 import 'package:moyue_application/services/storage/package_file_store_base.dart';
 import 'package:moyue_application/services/text_decoder.dart';
@@ -171,13 +173,27 @@ class DocumentPackageService {
   /// 当前唯一支持的 `.moyue` 文档包格式主版本号。
   static const int moyueFormatVersion = 2;
 
-  Future<MoyueIndexDatabase> get index async =>
-      _index ??= MoyueIndexDatabase(await _files.databasePath());
+  Future<MoyueIndexDatabase>? _opening;
+
+  Future<MoyueIndexDatabase> get index => _opening ??= _openIndex();
+
+  Future<MoyueIndexDatabase> _openIndex() async {
+    try {
+      final db = _index ??= MoyueIndexDatabase(await _files.databasePath());
+      final store = _files;
+      if (store is LocalPackageFileStore) await recoverDocumentSaves(store, db);
+      return db;
+    } catch (_) {
+      _opening = null;
+      rethrow;
+    }
+  }
 
   Future<void> close() async {
     await readerCache.flush();
     readerCache.clearMemory();
     await _index?.close();
+    _opening = null;
     _index = null;
     _ownedHttpClient?.close();
     _ownedHttpClient = null;
@@ -2152,19 +2168,11 @@ class DocumentPackageService {
         );
       }
     }
-    await db.updateDocument(
-      updated,
-      writeFile: () => _files.writeFiles(filesToWrite),
-    );
     final replacedBlobs = <String>[];
-    for (final resource in resourceRecords) {
-      try {
-        final replaced = await db.upsertResource(resource);
-        if (replaced != null) replacedBlobs.add(replaced);
-      } on Object {
-        // 资源索引异常不阻断正文和已落盘图片。
-      }
-    }
+    await _saveExisting(
+      db, updated, currentRow['content_hash']! as String, filesToWrite,
+      resources: resourceRecords, replacedBlobs: replacedBlobs,
+    );
     if (replacedBlobs.isNotEmpty) {
       await _releaseUnusedBlobs(db, replacedBlobs);
     }
@@ -2186,6 +2194,37 @@ class DocumentPackageService {
       }
     }
     return saved;
+  }
+
+  Future<void> _saveExisting(
+    MoyueIndexDatabase db,
+    DocumentRecord document,
+    String oldHash,
+    Map<String, Uint8List> files, {
+    BookRecord? book,
+    List<ResourceRecord> resources = const [],
+    List<String>? replacedBlobs,
+  }) async {
+    Future<void> commit(Future<void> Function() write) => db.updateDocument(
+      document,
+      expectedHash: oldHash,
+      book: book,
+      resources: resources,
+      replacedBlobs: replacedBlobs,
+      writeFile: write,
+    );
+
+    final store = _files;
+    if (store is! LocalPackageFileStore) {
+      return commit(() => store.writeFiles(files));
+    }
+    final body = files.remove(document.relativePath)!;
+    await saveLocalDocument(store, document, body, (publish) {
+      return commit(() async {
+        if (files.isNotEmpty) await store.writeFiles(files);
+        await publish(oldHash);
+      });
+    });
   }
 
   Future<ReadingDocument> saveTxt({
@@ -2273,13 +2312,11 @@ class DocumentPackageService {
       origin: currentRow.documentOrigin,
       sourceUrl: currentRow['source_url'] as String?,
     );
-    await db.updateDocument(
-      updated,
-      writeFile: () => _files.writeFiles({updated.relativePath: payload.bytes}),
-    );
     final existingBook = await loadBookIndex(existing);
-    await db.upsertBook(
-      BookRecord(
+    await _saveExisting(
+      db, updated, currentRow['content_hash']! as String,
+      {updated.relativePath: payload.bytes},
+      book: BookRecord(
         documentId: existing.id,
         author: existingBook?.author,
         description: existingBook?.description,

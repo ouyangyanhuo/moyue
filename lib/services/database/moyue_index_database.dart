@@ -983,16 +983,21 @@ class MoyueIndexDatabase {
   Future<void> updateDocument(
     DocumentRecord document, {
     Future<void> Function()? writeFile,
+    String? expectedHash,
+    BookRecord? book,
+    List<ResourceRecord> resources = const [],
+    List<String>? replacedBlobs,
   }) async {
     final db = await _db;
     await db.transaction((transaction) async {
       final count = await transaction.update(
         'documents',
         document.toMap(),
-        where: 'id = ? AND folder_id = ?',
-        whereArgs: [document.id, document.folderId],
+        where: 'id = ? AND folder_id = ? AND relative_path = ?'
+            '${expectedHash == null ? "" : " AND content_hash = ?"}',
+        whereArgs: [document.id, document.folderId, document.relativePath, ?expectedHash],
       );
-      if (count != 1) throw StateError('Document index no longer exists');
+      if (count != 1) throw StateError('Document index changed during save');
       await transaction.update(
         'folders',
         {
@@ -1002,6 +1007,11 @@ class MoyueIndexDatabase {
         where: 'id = ? AND single = 1',
         whereArgs: [document.folderId],
       );
+      if (book != null) await _writeBook(transaction, book);
+      for (final resource in resources) {
+        final old = await _upsertResource(transaction, resource);
+        if (old != null) replacedBlobs?.add(old);
+      }
       if (writeFile != null) await writeFile();
     });
   }
@@ -1107,30 +1117,35 @@ class MoyueIndexDatabase {
   /// 返回该旧路径供调用方按引用计数清理。
   Future<String?> upsertResource(ResourceRecord resource) async {
     final db = await _db;
-    return db.transaction((transaction) async {
-      final previous = await transaction.query(
-        'resources',
-        columns: const ['id', 'blob_path'],
-        where: 'relative_path = ?',
-        whereArgs: [resource.relativePath],
-        limit: 1,
+    return db.transaction((txn) => _upsertResource(txn, resource));
+  }
+
+  static Future<String?> _upsertResource(
+    DatabaseExecutor transaction,
+    ResourceRecord resource,
+  ) async {
+    final previous = await transaction.query(
+      'resources',
+      columns: const ['id', 'blob_path'],
+      where: 'relative_path = ?',
+      whereArgs: [resource.relativePath],
+      limit: 1,
+    );
+    final oldBlob = previous.isEmpty
+        ? null
+        : previous.first['blob_path'] as String?;
+    await transaction.insert(
+      'resources',
+      resource.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    if (previous.isEmpty) {
+      await transaction.rawUpdate(
+        'UPDATE folders SET entry_count = entry_count + 1 WHERE id = ?',
+        [resource.folderId],
       );
-      final oldBlob = previous.isEmpty
-          ? null
-          : previous.first['blob_path'] as String?;
-      await transaction.insert(
-        'resources',
-        resource.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-      if (previous.isEmpty) {
-        await transaction.rawUpdate(
-          'UPDATE folders SET entry_count = entry_count + 1 WHERE id = ?',
-          [resource.folderId],
-        );
-      }
-      return oldBlob != null && oldBlob != resource.blobPath ? oldBlob : null;
-    });
+    }
+    return oldBlob != null && oldBlob != resource.blobPath ? oldBlob : null;
   }
 
   Future<String?> deleteResourceByRelativePath(String relativePath) async {

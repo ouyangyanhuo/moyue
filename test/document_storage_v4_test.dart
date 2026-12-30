@@ -8,7 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/database/index_models.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
+import 'package:moyue_application/services/storage/document_save_io.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as sqflite;
@@ -58,6 +60,60 @@ void main() {
     expect(movedEdited.editedAt?.millisecondsSinceEpoch, edited.editedAt?.millisecondsSinceEpoch);
     expect(movedImported.origin, DocumentOrigin.imported);
     expect(movedImported.editedAt, isNull);
+  });
+
+  test('正文替换后数据库提交失败，立即还原原文件', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-rollback-');
+    addTearDown(() => root.delete(recursive: true));
+    final disk = DiskPackageStore(root);
+    final doc = DocumentRecord(
+      id: 'doc', folderId: 'folder', name: '原稿', kind: 'markdown',
+      relativePath: 'folder/doc.md', logicalPath: 'doc.md', isPrimary: true,
+      contentHash: 'new', createdAt: DateTime(2026), updatedAt: DateTime(2026),
+    );
+    await disk.writeFiles({doc.relativePath: utf8.encode('旧正文')});
+    await expectLater(
+      saveLocalDocument(disk, doc, utf8.encode('新正文'), (publish) async {
+        await publish('old');
+        expect(utf8.decode(await disk.readBytes(doc.relativePath)), '新正文');
+        throw StateError('commit failed');
+      }),
+      throwsStateError,
+    );
+    expect(utf8.decode(await disk.readBytes(doc.relativePath)), '旧正文');
+  });
+
+  test('本地 Markdown、TXT 覆盖保存后重启按已提交的索引恢复中断写入', () async {
+    final root = await Directory.systemTemp.createTemp('moyue-journal-');
+    addTearDown(() => root.delete(recursive: true));
+    final disk = DiskPackageStore(root);
+    final local = DocumentPackageService(store: disk);
+    addTearDown(local.close);
+    for (final ext in ['md', 'txt']) {
+      final doc = await local.importFile('原稿.$ext', utf8.encode('旧正文'));
+      final saved = ext == 'md'
+          ? await local.saveMarkdown(title: '原稿', content: '新正文', existing: doc)
+          : await local.saveTxt(title: '原稿', content: '新正文', existing: doc);
+      final file = File(await disk.resolveLocalFile(saved.relativePath!));
+      expect(await file.readAsString(), '新正文');
+      final row = await (await local.index).packageDocument(saved.folderId!, saved.id);
+      final hash = row!['content_hash'];
+      for (final committed in [false, true]) {
+        await local.close();
+        final dir = Directory(p.join(root.path, '.moyue-saves', 'save-test'));
+        await dir.create(recursive: true);
+        await File(p.join(dir.path, 'old')).writeAsString(committed ? '旧正文' : '新正文');
+        await File(p.join(dir.path, 'pending')).writeAsString(jsonEncode({
+          'id': saved.id, 'folder': saved.folderId, 'path': saved.relativePath,
+          'oldHash': committed ? 'older' : hash,
+          'newHash': committed ? hash : 'uncommitted',
+        }));
+        if (!committed) await file.writeAsString('未提交');
+        await local.loadDocuments();
+        expect(await file.readAsString(), '新正文');
+        expect(await dir.exists(), isFalse);
+      }
+    }
   });
 
   test('v16 升级补齐附件查找和阅读缓存淘汰索引，保留已有文档', () async {
