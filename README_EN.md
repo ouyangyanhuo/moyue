@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://mkfc.cc/en/"><strong>Website</strong></a> |
   <a href="https://github.com/ouyangyanhuo/moyue/releases/latest"><strong>Download Android APK</strong></a> |
   <a href="#screenshots">Screenshots</a> |
   <a href="#quick-start">Quick Start</a> |
@@ -24,32 +25,34 @@
   <a href="README.md">简体中文</a>
 </p>
 
-Moyue focuses on paper-like typography, paired with Material 3 and Liquid Glass controls. Markdown, HTML, TXT, and EPUB are rendered with native Flutter widgets by default, with large documents and books loaded in chunks on demand and reading positions preserved. For HTML files relying on complex styles or scripts, you can enable the system WebView in Settings.
+Moyue focuses on paper-like typography with Material 3 and `prism_ui` Liquid Glass controls, adapting cleanly across phones, foldables, and tablets. Markdown, HTML, TXT, and EPUB render natively in chunks on demand while preserving reading positions; script-heavy HTML can optionally switch to the system WebView.
 
 ## Features
 
-| Feature | What You Can Do |
+| Feature | Summary |
 | --- | --- |
-| Document Reader | Jump via table of contents, inspect EPUB footnotes, adjust font size, turn pages with paper/overlay animations or drag the progress bar, resume last reading position, toggle Markdown task checkboxes, zoom images with pinch lightbox gestures, view LaTeX formulas and syntax-highlighted code blocks, and play inline audio/video with background playback and edge-docked floating mini players. |
-| Local Library | Organize documents and e-books in nested folders, batch-import files with cancellable package import progress, long-press `+` to quickly create Markdown, preview long titles by horizontal scrolling, drag-and-drop to reorder or move with toast feedback, search by keyword, multi-select to share, and export folders as `.moyue` packages. |
-| Document Editor | Switch between live Markdown and source modes, or edit TXT files with character encoding switching; includes a floating formatting bar (headings, list indentation, table row/column add and delete) and auto-save. |
-| RSS / Atom | Subscribe to HTTPS feeds and read articles in-app. Attempt full-text web extraction when feeds only provide summaries. Cached feeds and article bodies are available offline. |
-| Appearance & Ergonomics | Switch between Light, Dark, and reading color schemes, choose paper textures (Dowling, Cotton, Xuan) with adjustable intensity, enable Left-Handed Mode for one-handed ergonomics, or turn on Ink Mode with reduced motion and native 16-level grayscale images. UI supports Simplified Chinese and English. |
-| Transparent Networking & Updates | Built-in Network Policy page documents every online endpoint and trigger; Android builds check for updates on launch, display release notes, and support both dismissible and required updates. |
+| Document Reader | TOC navigation, EPUB footnotes, bookmarks, LaTeX math, syntax highlighting, task checkboxes, pinch lightbox zoom, and inline audio/video with background playback and floating mini players; large files load visible chunks on demand. |
+| Local Library | Nested folders with list and grid views, drag-and-drop reordering and filing, one-handed multi-select, keyword search, batch import, and `.moyue` folder export. |
+| Document Editor | Live and source Markdown modes with a floating formatting bar and auto-save, wide-screen split editing with proportional scroll sync, plus TXT editing and encoding switching. |
+| RSS / Atom | HTTPS subscriptions, native Lexbor full-text extraction, offline reading caches, and saving articles with images directly to your Local Library. |
+| Appearance & Layout | Light, Night, and reading palettes, Dowling/Cotton/Xuan paper textures, Liquid Glass translucency and Liquid Fusion, Carta 1300 16-level Ink Mode, Left-Handed Mode, vertical landscape Docks, and dual-pane Settings. Available in Simplified Chinese and English. |
+| Transparency & Updates | Built-in Network Policy listing every online trigger; Android startup update checks with release notes. |
 
 ## Screenshots
 
+Interactive Paper/Ink and Light/Night comparisons are available on the [website](https://mkfc.cc/en/).
+
 ### Paper Mode
 
-| Local Library | Markdown Reader | Markdown Editor | RSS Feeds |
+| Local Library | Reader | Editor | RSS Feeds |
 | :---: | :---: | :---: | :---: |
-| <a href="docs/screenshots/library.png"><img src="docs/screenshots/library.png" alt="Folders and documents in Local Library" width="180"></a> | <a href="docs/screenshots/reader.png"><img src="docs/screenshots/reader.png" alt="Headings, blockquotes, and lists in Markdown Reader" width="180"></a> | <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" alt="Markdown Editor body and formatting toolbar" width="180"></a> | <a href="docs/screenshots/rss.png"><img src="docs/screenshots/rss.png" alt="Latest articles and feeds in RSS" width="180"></a> |
+| <a href="docs/screenshots/library-paper-light.webp"><img src="docs/screenshots/library-paper-light.webp" alt="Local Library in Paper Mode" width="180"></a> | <a href="docs/screenshots/reader-paper-light.webp"><img src="docs/screenshots/reader-paper-light.webp" alt="Reader typography, inline media, and Liquid Glass toolbar in Paper Mode" width="180"></a> | <a href="docs/screenshots/editor-paper-light.webp"><img src="docs/screenshots/editor-paper-light.webp" alt="Markdown Editor in Paper Mode" width="180"></a> | <a href="docs/screenshots/rss-paper-light.webp"><img src="docs/screenshots/rss-paper-light.webp" alt="RSS Feeds in Paper Mode" width="180"></a> |
 
 ### Ink Mode
 
-| Local Library | Markdown Reader | Markdown Editor | RSS Feeds |
+| Local Library | Reader | Editor | RSS Feeds |
 | :---: | :---: | :---: | :---: |
-| <a href="docs/screenshots/ink-library.png"><img src="docs/screenshots/ink-library.png" alt="Local Library in Ink Mode" width="180"></a> | <a href="docs/screenshots/ink-reader.png"><img src="docs/screenshots/ink-reader.png" alt="Markdown Reader typography in Ink Mode" width="180"></a> | <a href="docs/screenshots/ink-editor.png"><img src="docs/screenshots/ink-editor.png" alt="Markdown Editor and formatting toolbar in Ink Mode" width="180"></a> | <a href="docs/screenshots/ink-rss.png"><img src="docs/screenshots/ink-rss.png" alt="RSS articles and feeds in Ink Mode" width="180"></a> |
+| <a href="docs/screenshots/library-ink-light.webp"><img src="docs/screenshots/library-ink-light.webp" alt="Local Library with 16-level dithered cover in Ink Mode" width="180"></a> | <a href="docs/screenshots/reader-ink-light.webp"><img src="docs/screenshots/reader-ink-light.webp" alt="Serif Reader layout in Ink Mode" width="180"></a> | <a href="docs/screenshots/editor-ink-light.webp"><img src="docs/screenshots/editor-ink-light.webp" alt="Markdown Editor in Ink Mode" width="180"></a> | <a href="docs/screenshots/rss-ink-light.webp"><img src="docs/screenshots/rss-ink-light.webp" alt="RSS Feeds in Ink Mode" width="180"></a> |
 
 ## Download & Installation
 
@@ -87,10 +90,11 @@ Checksums for all APKs are provided in `SHA256SUMS.txt` attached to each release
 Moyue includes a lightweight native C++ core library called via Dart FFI for compute- and I/O-intensive workloads:
 
 - **Streaming ZIP / `.moyue` import & multi-threaded export**: Powered by `zlib`. On import, a background Dart isolate stream-extracts `STORE` and `DEFLATE` entries to staging files while computing size limits, CRC32, and SHA-256 in a single pass (no post-write re-read). On export, entries are compressed in parallel batches (auto-scaled up to 4 threads) and written in original order with header backfill. Archive directory validation and staging filenames remain strictly controlled by Dart.
-- **Native HTML / EPUB parsing & chapter chunking**: Integrates offline-compiled Lexbor 3.0.0 to parse UTF-8 HTML/XHTML, prepare chunked sections for long HTML, read EPUB entries directly by central-directory offset without temp files, and clean EPUB chapters via `moyue_epub_prepare` to emit footnotes, bookmark anchors, and chunked cache payloads in one pass.
+- **Native HTML / EPUB parsing, batch scan & direct chapter reads**: Integrates offline-compiled Lexbor 3.0.0 to parse UTF-8 HTML/XHTML, power bidirectional chunked HTML rendering and RSS full-text extraction, batch-scan EPUB word counts and chapter titles during import (`moyue_epub_scan`), and read, verify, decompress, clean, and chunk EPUB chapters in a single offset-based call without temp files (`moyue_epub_read_chapter`), emitting footnotes, bookmark anchors, and `epub:4` cache payloads.
+- **Markdown structural indexing (`moyue_markdown_index`)**: Scans UTF-16 Markdown into chunk boundaries, headings, task checkboxes, reference definitions, and image/media links — powering visible-chunk on-demand rendering, TOC jumps, task toggles, long-image sharing, fast long-document live editing, and accurate asset collection during move, cleanup, and package export.
 - **Large TXT chunk indexing & range reads**: Builds byte-offset and UTF-16 code-unit indexes for continuous scrolling so large text files are read on demand without holding the entire file in memory.
 - **SHA-256 hashing & Ink Mode image quantization**: Native SHA-256 (`amosnier/sha-2`) powers image deduplication and `.moyue` manifest digest verification; Ink Mode 16-level forward grayscale quantization with Floyd–Steinberg error diffusion runs natively in C++.
-- **Fallback boundaries**: ZIP import/export (including `BZIP2`), SHA-256, HTML/EPUB parsing, and TXT chunking transparently fall back to Dart on platforms without a bundled native library (such as Web, iOS, or macOS) or ABI mismatch. Ink Mode image quantization has no Dart pixel fallback and surfaces a clear placeholder/error when the native library is unavailable.
+- **Fallback boundaries**: ZIP import/export (including `BZIP2`), SHA-256, HTML/EPUB parsing, Markdown structural indexing, and TXT chunking transparently fall back to Dart on platforms without a bundled native library (such as Web, iOS, or macOS) or ABI mismatch. Ink Mode image quantization has no Dart pixel fallback and surfaces a clear placeholder/error when the native library is unavailable.
 
 See [Moyue C++ Core Library](docs/moyue-core.md) (in Chinese) for build steps, API conventions, verification, and benchmark details.
 
@@ -111,17 +115,17 @@ For developers, Moyue follows a layered **Flutter UI + Dart Services & Storage +
 ```mermaid
 flowchart TB
     subgraph UI["Presentation - Flutter UI"]
-        App["App Shell & Navigation (lib/app/)"]
-        Features["Feature Pages (lib/features/) - Library / Reader / Editor / RSS / Settings"]
-        Widgets["Shared Widgets & Motion (lib/widgets/ / lib/core/) - Liquid Glass / Paper & Ink / Left-Handed / Floating Media"]
+        App["App Shell & Responsive Navigation (lib/app/) - Split Portrait Dock / Vertical Landscape Dock"]
+        Features["Feature Pages (lib/features/) - Library / Reader / Split Editor / RSS / Dual-Pane Settings"]
+        Widgets["Shared Widgets & Motion (lib/widgets/ / lib/core/) - prism_ui Liquid Glass / Paper & Ink / Left-Handed / Wide Overlays & Drawers"]
         App --> Features
         Features --> Widgets
     end
 
     subgraph Domain["Services - Dart Business Logic (lib/services/)"]
         PkgSvc["Package Codec & Streaming I/O (package_stream / package_archive_codec)"]
-        ReaderSvc["Reading & Parsing - EPUB / TXT / HTML Preprocess & Chunk Cache / Local WebView Server / Long PNG Stitcher"]
-        RssSvc["RSS Feed Refresh / Cache / Full-Text Extraction"]
+        ReaderSvc["Reading & Parsing - Markdown Index / EPUB Direct Read & Scan / Bidirectional HTML / TXT Chunks / Long PNG Stitcher"]
+        RssSvc["RSS Feed Refresh / Cache / Lexbor Full-Text Extraction / Save to Library"]
         MediaBridge["Cross-Platform Media Abstraction (media3_player / media_kit)"]
         SysBridge["System Integration - Share Import / IME Events / Image Compression / Dynamic Color / Update Check"]
     end
@@ -132,7 +136,7 @@ flowchart TB
     end
 
     subgraph Native["Native & Platform Layer"]
-        CppCore["C++ Core (native/moyue_core) - zlib ZIP I/O & EPUB Direct Read / Lexbor HTML & EPUB Sections / TXT Index / SHA-256 / Ink Quantize"]
+        CppCore["C++ Core (native/moyue_core) - zlib ZIP I/O / Lexbor HTML & EPUB Scan + Direct Read / Markdown Index / TXT Index / SHA-256 / Ink Quantize"]
         DartFallback["Dart Fallback (archive / html / crypto) - BZIP2 / Platforms Without Native Lib"]
         AndroidKt["Android Kotlin - Media3/ExoPlayer & Foreground Session / Keyboard Observer / WebP / Intents"]
         DesktopMedia["Desktop & iOS Media - media_kit (Experimental)"]
@@ -161,9 +165,9 @@ flowchart TB
     MediaBridge -. "Non-Android" .-> DesktopMedia
 ```
 
-- **Flutter UI & Core**: `lib/app/`, `lib/features/`, `lib/widgets/`, and `lib/core/` handle typography, Liquid Glass controls, Paper/Ink themes, Left-Handed Mode layouts, and chunked viewport rendering.
+- **Flutter UI & Core**: `lib/app/`, `lib/features/`, `lib/widgets/`, and `lib/core/` handle typography, `prism_ui` Liquid Glass controls, Paper/Ink themes, Left-Handed mirroring, tablet/foldable responsive layouts, and chunked viewport rendering.
 - **Dart Services & Persistence**: `lib/services/` coordinates business logic, storing metadata indexes (folders, documents, books, chapter caches, feeds) in SQLite (`MoyueIndexDatabase`) and document contents/assets in a content-addressed `blobs/` pool on disk.
-- **C++ FFI Core**: `lib/native/` binds the shared library built from `native/moyue_core/`, handling streaming `.zip`/`.moyue` import and multi-threaded export, SHA-256 hashing, native 16-level Ink Mode image quantization, Lexbor HTML/EPUB parsing and chapter preprocessing, and large TXT chunk indexing.
+- **C++ FFI Core**: `lib/native/` binds the shared library built from `native/moyue_core/`, handling streaming `.zip`/`.moyue` import and multi-threaded export, SHA-256 hashing, native 16-level Ink Mode image quantization, Lexbor HTML/EPUB scanning and direct chapter reads, Markdown structural indexing, and large TXT chunk indexing.
 - **Android Platform Bridge**: `android/app/src/main/kotlin/` exposes Media3/ExoPlayer playback with foreground media sessions, frame-synced IME keyboard animations, native WebP image compression, incoming file intents, and Material You dynamic color via platform channels.
 
 ## Local Development

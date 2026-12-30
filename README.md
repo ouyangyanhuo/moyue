@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://mkfc.cc"><strong>官网</strong></a> |
   <a href="https://github.com/ouyangyanhuo/moyue/releases/latest"><strong>下载 Android APK</strong></a> |
   <a href="#界面截图">界面截图</a> |
   <a href="#快速上手">快速上手</a> |
@@ -24,32 +25,34 @@
   <a href="README_EN.md">English</a>
 </p>
 
-墨阅以纸面排版为主，搭配 Material 3 和 Liquid Glass 控件。Markdown、HTML、TXT 与 EPUB 默认用 Flutter 原生组件排版，长文档与大书籍按块按需加载，并记住上次读到的位置。遇到依赖复杂样式或脚本的 HTML，可以在设置中启用系统 WebView。
+墨阅以纸面排版为主，搭配 Material 3 和 Liquid Glass 控件，自适应手机、折叠屏与平板宽屏布局。Markdown、HTML、TXT 与 EPUB 默认使用 Flutter 原生组件按块按需渲染，并记住上次阅读位置；复杂脚本网页可在设置中切到系统 WebView。
 
 ## 功能
 
-| 功能 | 你可以做什么 |
+| 功能 | 说明 |
 | --- | --- |
-| 文档阅读 | 用目录跳转、脚注弹层（EPUB）、调节字号、纸张/覆盖翻页与拖动进度条定位、恢复上次阅读位置，查看 LaTeX 公式、语法高亮代码块、可勾选 Markdown 待办项、双指灯箱缩放图片，以及支持后台播放与贴边浮窗的内联音视频。 |
-| 本地书库 | 用多级文件夹整理文档与电子书，支持多文件批量导入与可取消的文档包导入进度、长按「+」快速新建 Markdown、长标题横滑预览、拖拽排序与移动反馈、关键词搜索、多选分享，并把文件夹导出为 `.moyue` 文档包。 |
-| 文档编辑 | 支持实时 Markdown 与源码双模式，以及 TXT 纯文本编辑与编码切换；提供悬浮格式栏（标题、列表缩进、表格行列增删）与自动保存。 |
-| RSS / Atom | 添加 HTTPS 订阅源，在应用内阅读订阅内容。订阅只有摘要时，可尝试提取网页正文。已缓存的订阅和文章正文可离线查看。 |
-| 阅读外观与交互 | 切换浅色、深色和阅读配色，选择道林、棉浆、宣纸等纸纹与强度，支持左手单手操作模式，或启用减少动效、采用原生 16 阶正向灰度的墨模式。界面支持简体中文和 English。 |
-| 透明联网与更新 | 内置「网络协议」页面完整列出所有联网接口与触发时机；Android 端支持启动检查更新、展示新版本更新内容与强制/可选升级策略。 |
+| 文档阅读 | 支持目录跳转、EPUB 脚注弹层、书签、LaTeX 公式、代码高亮、待办勾选、图片灯箱缩放，以及支持后台播放与贴边浮窗的内联音视频；长文档与大书籍按可见块按需加载。 |
+| 本地书库 | 多级文件夹管理，支持列表与网格视图、长按拖拽排序与归类、单手悬浮多选、关键词搜索、批量导入，以及导出为 `.moyue` 文档包。 |
+| 文档编辑 | 支持 Markdown 实时预览与源码双模式、悬浮格式栏与自动保存；宽屏下提供双栏分屏同步滚动，同时支持 TXT 编辑与编码切换。 |
+| RSS / Atom | 支持 HTTPS 订阅、原生 Lexbor 正文提取、离线缓存阅读，以及将文章连同图片存入本地书库。 |
+| 外观与适配 | 支持浅色、夜间与阅读配色、道林/棉浆/宣纸纸纹、液态玻璃透度与液态融合，以及原生 16 阶墨模式；提供左手单手模式与横屏竖向 Dock、双栏设置等宽屏布局，界面支持中英双语。 |
+| 透明与更新 | 内置「网络协议」页面公开全部联网触发时机；Android 端支持启动检查更新与更新日志展示。 |
 
 ## 界面截图
 
+完整四态（纸/墨与浅/夜）交互对比可在 [官网](https://mkfc.cc) 查看。
+
 ### 纸模式
 
-| 本地书库 | Markdown 阅读 | Markdown 编辑 | RSS 订阅 |
+| 本地书库 | 阅读 | 编辑 | RSS 订阅 |
 | :---: | :---: | :---: | :---: |
-| <a href="docs/screenshots/library.png"><img src="docs/screenshots/library.png" alt="本地书库中的文件夹和文档列表" width="180"></a> | <a href="docs/screenshots/reader.png"><img src="docs/screenshots/reader.png" alt="Markdown 阅读页的标题、引用和列表" width="180"></a> | <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" alt="Markdown 编辑器的正文与格式工具栏" width="180"></a> | <a href="docs/screenshots/rss.png"><img src="docs/screenshots/rss.png" alt="RSS 订阅页的最新文章和订阅源" width="180"></a> |
+| <a href="docs/screenshots/library-paper-light.webp"><img src="docs/screenshots/library-paper-light.webp" alt="纸模式下的本地书库" width="180"></a> | <a href="docs/screenshots/reader-paper-light.webp"><img src="docs/screenshots/reader-paper-light.webp" alt="纸模式下的阅读排版、内联音视频与液态玻璃工具栏" width="180"></a> | <a href="docs/screenshots/editor-paper-light.webp"><img src="docs/screenshots/editor-paper-light.webp" alt="纸模式下的 Markdown 编辑器" width="180"></a> | <a href="docs/screenshots/rss-paper-light.webp"><img src="docs/screenshots/rss-paper-light.webp" alt="纸模式下的 RSS 订阅页" width="180"></a> |
 
 ### 墨模式
 
-| 本地书库 | Markdown 阅读 | Markdown 编辑 | RSS 订阅 |
+| 本地书库 | 阅读 | 编辑 | RSS 订阅 |
 | :---: | :---: | :---: | :---: |
-| <a href="docs/screenshots/ink-library.png"><img src="docs/screenshots/ink-library.png" alt="墨模式下的本地书库" width="180"></a> | <a href="docs/screenshots/ink-reader.png"><img src="docs/screenshots/ink-reader.png" alt="墨模式下的 Markdown 阅读排版" width="180"></a> | <a href="docs/screenshots/ink-editor.png"><img src="docs/screenshots/ink-editor.png" alt="墨模式下的 Markdown 编辑器与格式工具栏" width="180"></a> | <a href="docs/screenshots/ink-rss.png"><img src="docs/screenshots/ink-rss.png" alt="墨模式下的 RSS 最新文章与订阅源" width="180"></a> |
+| <a href="docs/screenshots/library-ink-light.webp"><img src="docs/screenshots/library-ink-light.webp" alt="墨模式下的本地书库与 16 阶灰度封面" width="180"></a> | <a href="docs/screenshots/reader-ink-light.webp"><img src="docs/screenshots/reader-ink-light.webp" alt="墨模式下的衬线阅读排版" width="180"></a> | <a href="docs/screenshots/editor-ink-light.webp"><img src="docs/screenshots/editor-ink-light.webp" alt="墨模式下的 Markdown 编辑器" width="180"></a> | <a href="docs/screenshots/rss-ink-light.webp"><img src="docs/screenshots/rss-ink-light.webp" alt="墨模式下的 RSS 订阅页" width="180"></a> |
 
 ## 下载与安装
 
@@ -87,10 +90,11 @@ Android 版要求 **Android 7.0（API 24）及以上**。大多数手机选择 `
 墨阅内置了轻量级原生 C++ 核心库，通过 Dart FFI 承接计算与 I/O 密集的底层流程：
 
 - **ZIP / `.moyue` 流式导入与多线程导出**：基于 `zlib`，导入时在后台 Isolate 对 `STORE` 和 `DEFLATE` 条目单趟流式解压写盘并同步完成长度检查、CRC32 与 SHA-256 校验（无写后回读）；导出时按原序分批多线程并行压缩（最多 4 线程自动调度）并回填条目头。目录安全校验与临时文件命名仍由 Dart 严格控制。
-- **HTML / EPUB 原生解析与章节分块**：离线编译集成 Lexbor 3.0.0，解析 UTF-8 HTML/XHTML，支持长 HTML 分块预准备、按偏移无临时文件直读 EPUB 章节资源，以及通过 `moyue_epub_prepare` 一次性清洗正文并输出脚注、书签位置与分块缓存数据。
+- **HTML / EPUB 原生解析、批量扫描与章节直读**：离线编译集成 Lexbor 3.0.0，解析 UTF-8 HTML/XHTML，支持双向分块长 HTML 渲染与 RSS 正文提取；EPUB 导入通过 `moyue_epub_scan` 批量扫描字数与章节标题，阅读时通过 `moyue_epub_read_chapter` 按偏移一次完成无临时文件直读、校验、解压与清洗分块，输出脚注、书签位置与 `epub:4` 缓存数据。
+- **Markdown 结构索引（`moyue_markdown_index`）**：顺序扫描 UTF-16 正文生成分块边界、标题、待办任务、引用定义与图片/媒体资源索引，支撑阅读器按可见块截取渲染、目录跳转、任务勾选复用、长图分享、长文即时编辑快速分块，以及文档移动和打包导出时的完整资源识别。
 - **大 TXT 分块索引与按段读取**：为连续滚动阅读生成字节偏移与 UTF-16 码元索引，阅读时按视口范围直接读取原文件块，避免大文本整篇常驻内存。
 - **SHA-256 摘要与墨模式图像量化**：内置原生 SHA-256（基于 `amosnier/sha-2`）用于图片去重缓存与 `.moyue` 清单校验；墨模式图片的 16 阶正向灰度与 Floyd–Steinberg 误差扩散由 C++ 原生执行。
-- **回退策略**：ZIP 导入导出（含 `BZIP2`）、SHA-256、HTML/EPUB 解析与 TXT 分块在无原生库平台（如 Web、iOS、macOS）或版本不匹配时自动回退到 Dart 实现；墨模式图像量化仅保留原生实现，缺库时返回明确错误并显示占位或失败提示。
+- **回退策略**：ZIP 导入导出（含 `BZIP2`）、SHA-256、HTML/EPUB 解析、Markdown 结构索引与 TXT 分块在无原生库平台（如 Web、iOS、macOS）或版本不匹配时自动回退到 Dart 实现；墨模式图像量化仅保留原生实现，缺库时返回明确错误并显示占位或失败提示。
 
 更多原生构建、测试、接口约定与基准数据详见 [墨阅 C++ 核心库](docs/moyue-core.md)。
 
@@ -111,17 +115,17 @@ Android 上，文档、订阅缓存和阅读偏好保存在本机，不包含统
 ```mermaid
 flowchart TB
     subgraph UI["表现层 - Flutter UI"]
-        App["应用入口与导航 (lib/app/)"]
-        Features["业务页面 (lib/features/) - 书库 / 阅读器 / 编辑器 / RSS / 设置"]
-        Widgets["通用组件与动效 (lib/widgets/ / lib/core/) - Liquid Glass / 纸纹 / 墨模式 / 左手模式 / 悬浮媒体窗"]
+        App["应用入口与响应式导航 (lib/app/) - 竖屏分体 Dock / 横屏竖向 Dock"]
+        Features["业务页面 (lib/features/) - 书库 / 阅读器 / 分屏编辑器 / RSS / 双栏设置"]
+        Widgets["通用组件与动效 (lib/widgets/ / lib/core/) - prism_ui Liquid Glass / 纸纹 / 墨模式 / 左手镜像 / 宽屏浮层与抽屉"]
         App --> Features
         Features --> Widgets
     end
 
     subgraph Domain["业务与服务层 - Dart Services (lib/services/)"]
         PkgSvc["文档包编解码与流式导入导出 (package_stream / package_archive_codec)"]
-        ReaderSvc["阅读与解析引擎 - EPUB / TXT / HTML 预处理与分块缓存 / 本地 WebView 媒体服务 / PNG 长图拼接"]
-        RssSvc["RSS 订阅刷新 / 缓存 / 网页正文提取"]
+        ReaderSvc["阅读与解析引擎 - Markdown 结构索引 / EPUB 直读与批量扫描 / HTML 双向分块 / TXT 分块 / PNG 长图拼接"]
+        RssSvc["RSS 订阅刷新 / 缓存 / Lexbor 正文提取 / 存入书库"]
         MediaBridge["跨平台音视频抽象 (media3_player / media_kit)"]
         SysBridge["系统交互服务 - 分享导入 / 键盘事件 / 图片压缩 / 动态取色 / 更新检查"]
     end
@@ -132,7 +136,7 @@ flowchart TB
     end
 
     subgraph Native["原生与平台层 - Native & Platform"]
-        CppCore["C++ 核心库 (native/moyue_core) - zlib ZIP 读写与 EPUB 直读 / Lexbor HTML 与 EPUB 分块 / TXT 索引 / SHA-256 / 墨模式图像量化"]
+        CppCore["C++ 核心库 (native/moyue_core) - zlib ZIP 读写 / Lexbor HTML 与 EPUB 扫描直读 / Markdown 索引 / TXT 索引 / SHA-256 / 墨模式量化"]
         DartFallback["Dart 回退 (archive / html / crypto) - BZIP2 / 无原生库平台"]
         AndroidKt["Android Kotlin - Media3/ExoPlayer 音视频与后台会话 / 键盘监听 / WebP 压缩 / Intent 接收"]
         DesktopMedia["桌面与 iOS 媒体后端 - media_kit (实验性)"]
@@ -161,9 +165,9 @@ flowchart TB
     MediaBridge -. "非 Android 平台" .-> DesktopMedia
 ```
 
-- **Flutter UI 与核心层**：`lib/app/`、`lib/features/`、`lib/widgets/`、`lib/core/` 负责界面排版、Liquid Glass 交互、纸纹/墨模式主题、左手模式适配与分块视口渲染。
+- **Flutter UI 与核心层**：`lib/app/`、`lib/features/`、`lib/widgets/`、`lib/core/` 负责界面排版、基于 `prism_ui` 的 Liquid Glass 交互、纸纹与墨模式主题、左手镜像与平板宽屏响应式布局，以及分块视口渲染。
 - **Dart 服务与数据层**：`lib/services/` 汇总业务逻辑，通过 SQLite（`MoyueIndexDatabase`）维护文档、书籍、章节缓存与 RSS 元数据索引，正文与附件通过 `blobs/` 内容寻址去重池存储在本地文件系统。
-- **C++ FFI 原生核心**：`lib/native/` 绑定 `native/moyue_core/` 编译出的共享库，承接 `.zip`/`.moyue` 流式导入导出、SHA-256 校验、墨模式 16 阶图像量化、Lexbor HTML/EPUB 解析与章节预处理，以及大 TXT 分块索引读取。
+- **C++ FFI 原生核心**：`lib/native/` 绑定 `native/moyue_core/` 编译出的共享库，承接 `.zip`/`.moyue` 流式导入导出、SHA-256 校验、墨模式 16 阶图像量化、Lexbor HTML/EPUB 扫描与章节直读、Markdown 结构索引，以及大 TXT 分块索引读取。
 - **Android 平台原生桥接**：`android/app/src/main/kotlin/` 通过 `MethodChannel` / `EventChannel` 提供 Media3/ExoPlayer 音视频及后台前台服务播放、IME 键盘逐帧动画监听、原生 WebP 压缩、系统分享接入与动态主题取色。
 
 ## 本地开发
