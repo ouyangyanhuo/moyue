@@ -57,7 +57,7 @@ class EpubReaderSource {
     _bytes = null;
     _inlineFiles = null;
     if (_closed) {
-      worker.close();
+      await worker.close();
       throw StateError('EPUB reader is closed');
     }
     return worker;
@@ -131,16 +131,16 @@ class EpubReaderSource {
     return (data as TransferableTypedData?)?.materialize().asUint8List();
   }
 
-  void close() {
+  Future<void> close() {
     _closed = true;
     _bytes = null;
     _inlineFiles = null;
     final worker = _worker;
-    if (worker != null) {
-      unawaited(
-        worker.then<void>((worker) => worker.close(), onError: (Object _) {}),
-      );
-    }
+    return worker?.then<void>(
+          (worker) => worker.close(),
+          onError: (Object _) {},
+        ) ??
+        Future<void>.value();
   }
 }
 
@@ -228,6 +228,7 @@ class _EpubWorker {
 
   final _replies = ReceivePort();
   final _ready = Completer<SendPort>();
+  final _exited = Completer<void>();
   final _pending = <int, Completer<Object?>>{};
   late final Isolate _isolate;
   SendPort? _commands;
@@ -259,6 +260,12 @@ class _EpubWorker {
   }
 
   void _onReply(dynamic message) {
+    // Only onExit guarantees the worker released the archive file handle.
+    if (message == null) {
+      _replies.close();
+      _exited.complete();
+      if (_closed) return;
+    }
     if (message is SendPort) {
       _ready.complete(message);
     } else if (message case (
@@ -279,7 +286,7 @@ class _EpubWorker {
       if (!_ready.isCompleted) {
         _ready.completeError(error);
       } else {
-        close(error);
+        unawaited(close(error));
       }
     }
   }
@@ -292,18 +299,18 @@ class _EpubWorker {
     return response.future;
   }
 
-  void close([Object? error]) {
-    if (_closed) return;
+  Future<void> close([Object? error]) {
+    if (_closed) return _exited.future;
     _closed = true;
     if (_commands != null) {
       _commands!.send(null);
     } else {
       _isolate.kill(priority: Isolate.immediate);
     }
-    _replies.close();
     for (final response in _pending.values) {
       response.completeError(error ?? StateError('EPUB reader is closed'));
     }
     _pending.clear();
+    return _exited.future;
   }
 }

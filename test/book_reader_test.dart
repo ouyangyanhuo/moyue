@@ -242,6 +242,9 @@ void main() {
       expect((await engine.loadChapter(0)).footnotes, contains('fn1'));
       expect(await engine.loadResource('OEBPS/images/cover.png'), _tinyPng);
       expect(await engine.loadResource('../../outside'), isNull);
+      await engine.dispose();
+      await file.delete();
+      expect(await file.exists(), isFalse);
     });
 
     test('长章按完整块建索引，保留图文段、表格与内部锚点', () {

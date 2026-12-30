@@ -128,10 +128,10 @@ class EpubReaderEngine {
   Future<Uint8List?> loadResource(String archivePath) =>
       _epub.resource(archivePath);
 
-  void dispose() {
+  Future<void> dispose() {
     _disposed = true;
-    _epub.close();
     _chapterCache.clear();
     _inflight.clear();
+    return _epub.close();
   }
 }
