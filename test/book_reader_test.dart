@@ -180,6 +180,26 @@ Widget _readerApp(
 );
 
 void main() {
+  test('EPUB 只为当前启用的仿真或水墨翻页请求对应着色器', () {
+    for (final style in EpubPageTurnStyle.values) {
+      final settings = EpubReaderSettings(pageTurnStyle: style);
+      expect(EpubPageTurnShaders.requiredStyle(settings, reduced: true), isNull);
+      expect(
+        EpubPageTurnShaders.requiredStyle(
+          settings.copyWith(readingMode: EpubReadingMode.scroll),
+          reduced: false,
+        ),
+        isNull,
+      );
+      expect(
+        EpubPageTurnShaders.requiredStyle(settings, reduced: false),
+        style == EpubPageTurnStyle.curl || style == EpubPageTurnStyle.inkWash
+            ? style
+            : null,
+      );
+    }
+  });
+
   setUpAll(() {
     sqfliteFfiInit();
     sqflite.databaseFactory = databaseFactoryFfi;

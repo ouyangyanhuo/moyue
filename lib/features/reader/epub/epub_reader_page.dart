@@ -338,7 +338,6 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScrollChanged);
     _settings.addListener(_onSettingsChanged);
-    unawaited(EpubPageTurnShaders.warmUp());
     unawaited(_bootstrap());
   }
 
@@ -2300,6 +2299,19 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     _toggleChrome();
   }
 
+  EpubPageTurnStyle? _requestedShader;
+
+  void _prepareTurnShader(EpubPageTurnStyle? style) {
+    if (_requestedShader == style) return;
+    _requestedShader = style;
+    if (style == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _requestedShader == style) {
+        unawaited(EpubPageTurnShaders.warmUp(style));
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2307,6 +2319,11 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     final inkMode = MoyueMotion.isInkModeOf(context);
     final reduced = moyueReduceMotionOf(context);
     final settings = _settings.value;
+    _prepareTurnShader(
+      _loading || _error != null
+          ? null
+          : EpubPageTurnShaders.requiredStyle(settings, reduced: reduced),
+    );
     final padding = MediaQuery.paddingOf(context);
     final viewportSize = MediaQuery.sizeOf(context);
     final layout = MoyueLayoutMetrics.of(context);

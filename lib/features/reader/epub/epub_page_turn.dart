@@ -179,29 +179,43 @@ double epubInkWashFullRadius(Size size, Offset center, {double edge = 48.0}) {
 abstract final class EpubPageTurnShaders {
   static ui.FragmentProgram? _curlProgram;
   static ui.FragmentProgram? _inkWashProgram;
-  static Future<void>? _warming;
+  static final _warming = <EpubPageTurnStyle, Future<void>>{};
 
   static ui.FragmentProgram? get curlProgram => _curlProgram;
   static ui.FragmentProgram? get inkWashProgram => _inkWashProgram;
 
-  static Future<void> warmUp() => _warming ??= _loadAll();
-
-  static Future<void> _loadAll() async {
-    try {
-      _curlProgram ??= await ui.FragmentProgram.fromAsset(
-        'assets/shaders/epub_page_curl.frag',
-      );
-    } on Object {
-      // Fall back cleanly if the runtime lacks shader support.
-    }
-    try {
-      _inkWashProgram ??= await ui.FragmentProgram.fromAsset(
-        'assets/shaders/epub_ink_wash.frag',
-      );
-    } on Object {
-      // Fall back cleanly to a soft radial gradient mask.
-    }
+  static EpubPageTurnStyle? requiredStyle(
+    EpubReaderSettings settings, {
+    required bool reduced,
+  }) {
+    if (reduced || settings.readingMode != EpubReadingMode.paged) return null;
+    return switch (settings.pageTurnStyle) {
+      EpubPageTurnStyle.cover || EpubPageTurnStyle.slide => null,
+      EpubPageTurnStyle.curl ||
+      EpubPageTurnStyle.inkWash => settings.pageTurnStyle,
+    };
   }
+
+  static Future<void> warmUp(EpubPageTurnStyle style) =>
+      _warming.putIfAbsent(style, () async {
+        try {
+          switch (style) {
+            case EpubPageTurnStyle.curl:
+              _curlProgram = await ui.FragmentProgram.fromAsset(
+                'assets/shaders/epub_page_curl.frag',
+              );
+            case EpubPageTurnStyle.inkWash:
+              _inkWashProgram = await ui.FragmentProgram.fromAsset(
+                'assets/shaders/epub_ink_wash.frag',
+              );
+            case EpubPageTurnStyle.cover:
+            case EpubPageTurnStyle.slide:
+              return;
+          }
+        } on Object {
+          // Keep the existing painter fallback on unsupported renderers.
+        }
+      });
 }
 
 /// Renders the active EPUB page-turn style while keeping [livePage] anchored
