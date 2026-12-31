@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/scrolling_title.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
@@ -38,7 +37,7 @@ class MoyueGlassTitlePill extends StatefulWidget {
   }) {
     final theme = Theme.of(context);
     final isInk =
-        inkMode ?? (theme.extension<MoyueInkTheme>()?.enabled ?? false);
+        inkMode ?? context.isInkMode;
     final style =
         theme.textTheme.labelLarge ?? DefaultTextStyle.of(context).style;
     final painter = TextPainter(
@@ -125,7 +124,7 @@ class _MoyueGlassTitlePillState extends State<MoyueGlassTitlePill> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     if (inkMode) {
       final inkStyle = theme.textTheme.labelLarge?.copyWith(
         color: widget.foregroundColor ?? colors.onSurface,

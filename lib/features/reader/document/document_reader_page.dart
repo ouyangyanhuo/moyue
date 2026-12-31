@@ -52,6 +52,7 @@ import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 class DocumentReaderPage extends StatefulWidget {
   const DocumentReaderPage({
@@ -383,7 +384,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    _inkMode = context.isInkMode;
     _prepareMarkdownChunks();
     if (!_chromeInitialized) {
       _chromeInitialized = true;
@@ -612,7 +613,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       return false;
     }
     final inkMode =
-        DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+        context.isInkMode;
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
       _inkPageGuide.clear();
@@ -740,7 +741,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       _scrolledPastTop = false;
       _scrollHideAnchor = null;
       _chromeVisible.value =
-          !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false);
+          !context.isInkMode;
       _chromeBackdrop.update(
         header: _chromeVisible.value,
         toolbar: _chromeVisible.value,
@@ -1577,7 +1578,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       _suppressNextChromeToggle = false;
       if (suppressed) return;
       final inkMode =
-          DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+          context.isInkMode;
       if (inkMode && !_usesWebView) {
         if (_chromeVisible.value) {
           _chromeVisible.value = false;
@@ -2695,7 +2696,7 @@ class _MarkdownView extends StatelessWidget {
               );
       final palette = moyueMarkdownPaletteOf(context);
       final inkMode =
-          DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+          context.isInkMode;
       final reducedMotion = moyueReduceMotionOf(context);
       final bodyStyle = styleSheet.p ?? const TextStyle(fontSize: 17);
       final scaledFontSize = MediaQuery.textScalerOf(

@@ -517,7 +517,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
     final padding = MediaQuery.paddingOf(context);
     final screenW = size.width;
     final screenH = size.height;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final isVideo =
         session.kind == DocumentMediaKind.video &&

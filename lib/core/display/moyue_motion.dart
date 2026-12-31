@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Shared continuity motion tokens and helpers across Moyue.
 ///
@@ -30,8 +31,11 @@ abstract final class MoyueMotion {
   static bool isDesktopLayout(BuildContext context) =>
       isDesktopPlatform || MediaQuery.sizeOf(context).width >= 720;
 
-  static bool isInkModeOf(BuildContext context) =>
-      DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+  static bool isInkModeOf(BuildContext context) {
+    final scoped = DisplayPreferencesScope.maybeOf(context);
+    if (scoped != null) return scoped.isInkMode;
+    return Theme.of(context).extension<MoyueInkTheme>()?.enabled ?? false;
+  }
 
   /// Scales [mobileDuration] to 2/3 on desktop.
   /// Returns [Duration.zero] under reduced motion or Ink Mode.
@@ -43,6 +47,11 @@ abstract final class MoyueMotion {
     if (isDesktopPlatform) ms *= 2 / 3;
     return Duration(milliseconds: ms.round().clamp(1, 2000));
   }
+}
+
+/// Unified single-source ink-mode accessor across all widgets and features.
+extension MoyueInkModeContext on BuildContext {
+  bool get isInkMode => MoyueMotion.isInkModeOf(this);
 }
 
 /// Staggered fade-in for items inside an expanding menu/sheet.

@@ -6,9 +6,9 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_math_fork/ast.dart' as math_ast;
 import 'package:markdown/markdown.dart' as md;
-import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 const String moyueInlineLatexTag = 'moyue-latex-inline';
 const String moyueBlockLatexTag = 'moyue-latex-block';
@@ -608,7 +608,7 @@ class MoyueLatexBuilder extends MarkdownElementBuilder {
     return _buildMoyueMathBlockCard(
       key: const ValueKey('markdown-latex-block'),
       palette: palette,
-      inkMode: DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false,
+      inkMode: context.isInkMode,
       formula: formula,
     );
   }

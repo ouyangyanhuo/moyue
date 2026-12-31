@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
-import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:moyue_application/widgets/reader/document_media_bindings.dart';
@@ -17,6 +16,7 @@ import 'package:moyue_application/services/reading_progress_service.dart';
 
 import 'reader_chunk_viewport.dart';
 import 'reader_scroll_controller.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 /// 把 HTML/CSS 映射成原生 Flutter widget 树，不创建 WebView。
 ///
@@ -571,7 +571,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
   Widget _compositionBar(BuildContext context) {
     final stats = _stats;
     final colors = Theme.of(context).colorScheme;
-    final ink = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    final ink = context.isInkMode;
     return SizedBox(
       height: 42,
       child: Row(
@@ -605,7 +605,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
     final values =
         reportWeightSets[_weightSet] ?? reportWeightSets[defaultReportWeights]!;
     final colors = Theme.of(context).colorScheme;
-    final ink = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    final ink = context.isInkMode;
     final maximum = values
         .map((entry) => entry.$2.abs())
         .reduce((a, b) => a > b ? a : b);
@@ -688,7 +688,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
   Widget _dotGrid(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final colors = Theme.of(context).colorScheme;
-      final ink = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+      final ink = context.isInkMode;
       const columns = 20;
       const gap = 5.0;
       final size = ((constraints.maxWidth - gap * (columns - 1)) / columns)
@@ -717,7 +717,7 @@ class NativeHtmlViewState extends State<NativeHtmlView> {
 
   Map<String, String>? _elementStyles(BuildContext context, String? tag) {
     final styles = <String, String>{};
-    final ink = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    final ink = context.isInkMode;
     if (tag == 'body') styles.addAll({'margin': '0', 'padding': '0'});
     if (tag == 'img') {
       styles.addAll({'max-width': '100%', 'height': 'auto'});

@@ -3,12 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/rss_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
@@ -237,8 +235,7 @@ class _RssFeedArticlesPageState extends State<RssFeedArticlesPage> {
     final colors = theme.colorScheme;
     final l10n = context.l10n;
     final inkMode =
-        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
-        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
+        context.isInkMode;
     final padding = MediaQuery.paddingOf(context);
     final layout = MoyueLayoutMetrics.of(context);
     final contentHorizontalInset = MoyueLayoutMetrics.centeredHorizontalInset(
@@ -600,8 +597,7 @@ class RssArticleRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode =
-        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
-        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
+        context.isInkMode;
     final titleText = article.title.trim().isEmpty
         ? context.l10n.untitledArticle
         : article.title;

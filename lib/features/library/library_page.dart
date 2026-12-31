@@ -706,7 +706,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     final dimmed = _dragging && _activeDragDocumentIds.contains(document.id);
     final progress = _progress.watch(document.id);
     final sourceKey = 'doc:${document.id}';
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final draggableDoc = _draggableRow(
       dragData: dragData,
       selection: _selectedIds,
@@ -1175,7 +1175,7 @@ class LibraryPageState extends State<LibraryPage>
         !widget.previewMode &&
         widget.documents.isEmpty &&
         widget.folders.isEmpty &&
-        !MoyueMotion.isInkModeOf(context)) {
+        !context.isInkMode) {
       _retiringPreviewFolders = oldWidget.folders;
       _retiringPreviewDocuments = oldWidget.documents;
       _previewExit.duration = moyueReduceMotionOf(context)
@@ -1213,7 +1213,7 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   void _replayEmptyStateReveal() {
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     if (inkMode) {
       _initialReveal.value = 1;
       return;
@@ -1233,7 +1233,7 @@ class LibraryPageState extends State<LibraryPage>
     }
     if (_emptyRevealPlayed) return;
     _emptyRevealPlayed = true;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     if (inkMode) {
       _initialReveal.value = 1;
@@ -1389,7 +1389,7 @@ class LibraryPageState extends State<LibraryPage>
     final filteredFolders = _visibleFolders;
 
     final selectingTitle = l10n.selectedItems(_selectionCount);
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final layout = MoyueLayoutMetrics.of(context);
     final shellMetrics = MoyueShellDockMetrics.maybeOf(context);
@@ -2520,7 +2520,7 @@ class _LibraryFolderRow extends StatelessWidget {
     final colors = theme.colorScheme;
     final showMark = selecting || selected;
     final emphasized = dropTarget || selected;
-    final zh = context.l10n.localeName.startsWith('zh');
+    final zh = context.isChinese;
     final subtitle = [
       context.l10n.documentCount(docCount),
       if (latestUpdatedAt != null) _formatDocumentTime(context, latestUpdatedAt!),
@@ -2631,7 +2631,7 @@ String _formatDocumentTime(BuildContext context, DateTime updatedAt) {
   }
   if (dayDiff == 1) return l10n.yesterday;
   if (local.year == now.year) {
-    return Localizations.localeOf(context).languageCode == 'zh'
+    return context.isChinese
         ? DateFormat('M月d日').format(local)
         : DateFormat('MMM d').format(local);
   }
@@ -2655,7 +2655,7 @@ String _documentActivityLabel(BuildContext context, ReadingDocument document) {
 }
 
 String _documentSubtitleLabel(BuildContext context, ReadingDocument document) {
-  final zh = Localizations.localeOf(context).languageCode == 'zh';
+  final zh = context.isChinese;
   if (document.kind == DocumentKind.epub) {
     final parts = <String>[];
     final author = document.bookAuthor?.trim();

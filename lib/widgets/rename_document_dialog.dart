@@ -18,7 +18,7 @@ Future<ReadingDocument?> renameReadingDocument(
   bool fromLibrary = false,
   RenameDocument? rename,
 }) async {
-  final zh = Localizations.localeOf(context).languageCode == 'zh';
+  final zh = context.isChinese;
   final name = await showRenameDocumentDialog(
     context,
     initialValue: document.title,
@@ -61,8 +61,8 @@ Future<String?> showRenameDocumentDialog(
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
-  final inkMode = MoyueMotion.isInkModeOf(context);
-  final zh = Localizations.localeOf(context).languageCode == 'zh';
+  final inkMode = context.isInkMode;
+  final zh = context.isChinese;
 
   return showModalBottomSheet<String>(
     context: context,
@@ -98,7 +98,7 @@ List<Widget> inputSheetHeader(
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
-  final inkMode = MoyueMotion.isInkModeOf(context);
+  final inkMode = context.isInkMode;
   final saveColor = inkMode ? colors.onSurface : colors.primary;
 
   Widget button(String label, VoidCallback? onPressed, {bool save = false}) {
@@ -243,7 +243,7 @@ class _RenameInputSheetState extends State<_RenameInputSheet> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     final bottomPadding = keyboardBottom > 0

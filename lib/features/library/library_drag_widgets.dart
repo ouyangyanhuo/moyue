@@ -123,7 +123,7 @@ class _ReorderRowMotionState extends State<_ReorderRowMotion>
 
   void _syncTargets({required bool animate}) {
     final motionDisabled =
-        MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
+        context.isInkMode || moyueReduceMotionOf(context);
     final targetShift = motionDisabled ? 0.0 : widget.shift;
     final targetScale = (!motionDisabled && widget.swell) ? 1.02 : 1.0;
     if (targetShift == _toShift && targetScale == _toScale) return;
@@ -219,7 +219,7 @@ class _ReorderInsertionOverlay extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final lineColor = inkMode ? colors.onSurface : colors.primary;
 
@@ -355,7 +355,7 @@ class _DragFeedbackStack extends StatelessWidget {
     if (count <= 1) return child;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final layers = math.min(count - 1, 2);
     final layerRadius = borderRadius ?? BorderRadius.circular(inkMode ? 4 : 12);
     final barColor = danger && !inkMode
@@ -517,7 +517,7 @@ class _DragFeedbackAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     return ValueListenableBuilder<_DragAvatarState>(
       valueListenable: avatarState,
@@ -609,7 +609,7 @@ class _CompactDragSlip extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final zh = context.l10n.localeName.startsWith('zh');
+    final zh = context.isChinese;
 
     return Material(
       color: dark ? colors.surfaceContainerHigh : colors.surfaceContainerLowest,
@@ -1032,7 +1032,7 @@ class _DragPillSegment extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final foreground = active && !inkMode ? colors.primary : colors.onSurface;
     final iconColor = active
         ? (inkMode ? colors.onSurface : colors.primary)

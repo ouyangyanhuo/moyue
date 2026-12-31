@@ -4,7 +4,6 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 
@@ -98,13 +97,13 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
   }
 
   Duration _openDuration(BuildContext context) {
-    if (MoyueMotion.isInkModeOf(context)) return Duration.zero;
+    if (context.isInkMode) return Duration.zero;
     if (moyueReduceMotionOf(context)) return MoyueMotion.reducedFade;
     return MoyueMotion.duration(context, const Duration(milliseconds: 380));
   }
 
   Duration _closeDuration(BuildContext context) {
-    if (MoyueMotion.isInkModeOf(context)) return Duration.zero;
+    if (context.isInkMode) return Duration.zero;
     if (moyueReduceMotionOf(context)) return MoyueMotion.reducedFade;
     return MoyueMotion.duration(context, const Duration(milliseconds: 300));
   }
@@ -148,7 +147,7 @@ class ExpandableGlassSearchState extends State<ExpandableGlassSearch>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final expandedWidth =
         widget.expandedWidth ??

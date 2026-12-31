@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 /// Circular author avatar rendered from the bundled WebP asset.
 class MoyueAuthorAvatar extends StatelessWidget {
@@ -13,7 +13,7 @@ class MoyueAuthorAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final decodeWidth = (size * dpr).round().clamp(64, 512);
 

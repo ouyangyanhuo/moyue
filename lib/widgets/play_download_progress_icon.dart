@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Material 3 Expressive / Google Play Store wavy circular progress indicator.
 ///
@@ -88,7 +87,7 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final inkMode =
-        Theme.of(context).extension<MoyueInkTheme>()?.enabled ?? false;
+        context.isInkMode;
     _reduceMotion = inkMode || moyueReduceMotionOf(context);
     _tickersEnabled = TickerMode.valuesOf(context).enabled;
     _syncWaveTicker();
@@ -162,7 +161,7 @@ class _PlayDownloadProgressIconState extends State<PlayDownloadProgressIcon>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final staticMode = inkMode || _reduceMotion;
 
     final scaleDuration = staticMode

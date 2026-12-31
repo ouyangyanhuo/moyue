@@ -50,7 +50,7 @@ class MoyueGlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isInk = inkMode ?? MoyueMotion.isInkModeOf(context);
+    final isInk = inkMode ?? context.isInkMode;
     final colors = Theme.of(context).colorScheme;
     if (isInk) {
       final h = inkHeight ?? height;

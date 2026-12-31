@@ -224,7 +224,7 @@ class _ImageLightboxState extends State<ImageLightbox>
       return;
     }
     if (_isZoomed ||
-        MoyueMotion.isInkModeOf(context) ||
+        context.isInkMode ||
         moyueReduceMotionOf(context)) {
       return;
     }
@@ -305,7 +305,7 @@ class _ImageLightboxState extends State<ImageLightbox>
   @override
   Widget build(BuildContext context) {
     final inkMode =
-        DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+        context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final colors = Theme.of(context).colorScheme;
     final baseBackground = inkMode ? colors.surface : Colors.black;

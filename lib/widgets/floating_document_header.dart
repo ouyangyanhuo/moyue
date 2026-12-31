@@ -238,7 +238,7 @@ class _FloatingDocumentHeaderState extends State<FloatingDocumentHeader> {
     final showSearch = widget.hasSearch;
     final showAction = widget.hasAction;
     final hasTrailing = showSearch || showAction;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final backTooltip =

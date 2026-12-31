@@ -7,7 +7,6 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 enum MoyueCreateAction { markdown, folder, import }
 
@@ -58,7 +57,7 @@ class MoyueMaterialSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final isWide = MoyueLayoutMetrics.of(context).isWide;
     final surface = Material(
       color: inkMode ? colors.surface : colors.surfaceContainerLow,
@@ -177,7 +176,7 @@ Future<T?> showMoyueWideSideDrawer<T>({
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
-  final inkMode = MoyueMotion.isInkModeOf(context);
+  final inkMode = context.isInkMode;
   final reduced = moyueReduceMotionOf(context);
   final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
   final layout = MoyueLayoutMetrics.of(context);
@@ -287,7 +286,7 @@ Future<T?> showMoyueAnchoredMenu<T>({
   required WidgetBuilder builder,
   double width = 280,
 }) {
-  final inkMode = MoyueMotion.isInkModeOf(context);
+  final inkMode = context.isInkMode;
   final reduced = moyueReduceMotionOf(context);
   return showGeneralDialog<T>(
     context: context,

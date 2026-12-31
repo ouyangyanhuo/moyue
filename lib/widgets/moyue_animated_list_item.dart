@@ -168,7 +168,7 @@ enum _ItemMotionMode { idle, flip, enter, exit }
 /// staggered shrink-and-sweep exit wave nearly finishes before atomically
 /// removing them and triggering surviving 2D FLIP compaction or empty reveal.
 Duration moyueListExitDuration(BuildContext context, int exitingCount) {
-  if (exitingCount <= 0 || MoyueMotion.isInkModeOf(context)) {
+  if (exitingCount <= 0 || context.isInkMode) {
     return Duration.zero;
   }
   if (moyueReduceMotionOf(context)) {
@@ -329,7 +329,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
   }
 
   void _startExitAnimation() {
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     if (inkMode) {
       _setAnimatingFlag(false);
       _mode = _ItemMotionMode.idle;
@@ -382,7 +382,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
   }
 
   void _startEnterAnimation() {
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     if (inkMode) {
       _setAnimatingFlag(false);
       _mode = _ItemMotionMode.idle;
@@ -507,7 +507,7 @@ class _MoyueAnimatedListItemState extends State<MoyueAnimatedListItem>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _measurementScheduled = false;
       if (!mounted) return;
-      final inkMode = MoyueMotion.isInkModeOf(context);
+      final inkMode = context.isInkMode;
       if (inkMode) {
         if (_controller != null) {
           _setAnimatingFlag(false);

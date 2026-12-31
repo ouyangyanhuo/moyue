@@ -350,7 +350,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         (box.localToGlobal(Offset.zero, ancestor: ancestor) & box.size).inflate(
           5,
         );
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     return RRect.fromRectAndRadius(
       rect,
       Radius.circular(inkMode ? 6 : rect.height / 2),
@@ -755,7 +755,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                         Expanded(
                           child: Builder(
                             builder: (context) {
-                              final inkMode = MoyueMotion.isInkModeOf(context);
+                              final inkMode = context.isInkMode;
                               final reduced = moyueReduceMotionOf(context);
                               final toPreview = _mode.value == 1;
                               final editorCanvas = _EditorCanvas(
@@ -1254,7 +1254,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       _bodyScrollController.position.maxScrollExtent,
     );
     if ((target - _bodyScrollController.offset).abs() < 1.0) return;
-    final duration = MoyueMotion.isInkModeOf(context)
+    final duration = context.isInkMode
         ? Duration.zero
         : const Duration(milliseconds: 180);
     if (duration == Duration.zero) {
@@ -1635,7 +1635,7 @@ class _EditorCanvas extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final bodyStyle = theme.textTheme.bodyLarge?.copyWith(
       height: 1.7,
       leadingDistribution: TextLeadingDistribution.even,
@@ -2127,7 +2127,7 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
     if (oldWidget.forceShowForGuide &&
         !widget.forceShowForGuide &&
         !_dockActive) {
-      if (MoyueMotion.isInkModeOf(context)) {
+      if (context.isInkMode) {
         _retiringFromGuide = false;
       } else {
         _retiringFromGuide = true;
@@ -2333,7 +2333,7 @@ class _EditorKeyboardDockState extends State<_EditorKeyboardDock>
       );
     } else if (dismissing) {
       dockVisual = IgnorePointer(
-        child: MoyueMotion.isInkModeOf(context)
+        child: context.isInkMode
             ? heldDock
             : prism.LiquidGlassFade(
                 opacity: _InsetFadeAnimation(widget.rawKeyboardInset),
@@ -2539,9 +2539,9 @@ class _ListIndentFloatingPill extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final isZh = context.isChinese;
     final outdentLabel = isZh ? '左移' : l10n.editorOutdent;
     final indentLabel = isZh ? '右移' : l10n.editorIndent;
 
@@ -2924,7 +2924,7 @@ class _FormatBarState extends State<_FormatBar> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final colors = Theme.of(context).colorScheme;
     final groups = _toolbarGroups(context);
     final activeStyles = widget.editor.active.value;

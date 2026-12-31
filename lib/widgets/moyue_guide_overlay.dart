@@ -108,7 +108,7 @@ class MoyueHomeGuideOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     return _MoyueSpotlightGuideOverlay(
       onDismiss: onDismiss,
       onDismissStart: onDismissStart,
@@ -163,7 +163,7 @@ class MoyueEditorGuideOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     return _MoyueSpotlightGuideOverlay(
       onDismiss: onDismiss,
       onDismissStart: onDismissStart,
@@ -285,7 +285,7 @@ class _MoyueSpotlightGuideOverlayState
         _toCardTop = top;
       });
       final instant =
-          MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
+          context.isInkMode || moyueReduceMotionOf(context);
       if (instant) {
         _fadeController.value = 1.0;
       } else {
@@ -388,7 +388,7 @@ class _MoyueSpotlightGuideOverlayState
       targetStep.estimatedHeight,
     );
     final instant =
-        MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
+        context.isInkMode || moyueReduceMotionOf(context);
 
     setState(() {
       _step = next;
@@ -430,7 +430,7 @@ class _MoyueSpotlightGuideOverlayState
     _dismissing = true;
     widget.onDismissStart?.call();
     final instant =
-        MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
+        context.isInkMode || moyueReduceMotionOf(context);
     if (!instant) {
       await _fadeController.reverse();
     }
@@ -442,7 +442,7 @@ class _MoyueSpotlightGuideOverlayState
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final l10n = context.l10n;
     final size = MediaQuery.sizeOf(context);
@@ -835,7 +835,7 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final instant =
-          MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
+          context.isInkMode || moyueReduceMotionOf(context);
       if (instant) {
         _fadeController.value = 1.0;
       } else {
@@ -854,7 +854,7 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
     if (_dismissing) return;
     _dismissing = true;
     final instant =
-        MoyueMotion.isInkModeOf(context) || moyueReduceMotionOf(context);
+        context.isInkMode || moyueReduceMotionOf(context);
     if (!instant) {
       await _fadeController.reverse();
     }
@@ -866,7 +866,7 @@ class _MoyueEpubGuideOverlayState extends State<MoyueEpubGuideOverlay>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final l10n = context.l10n;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
 

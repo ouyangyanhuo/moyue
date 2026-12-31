@@ -42,6 +42,7 @@ import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 Route<void> rssArticleReaderRoute(
   BuildContext context,
@@ -164,7 +165,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     super.didChangeDependencies();
     if (!_chromeInitialized) {
       _chromeInitialized = true;
-      final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+      final inkMode = context.isInkMode;
       if (inkMode) _chromeVisible.value = false;
     }
   }
@@ -1043,7 +1044,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
     }
-    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    final inkMode = context.isInkMode;
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
       _inkPageGuide.clear();

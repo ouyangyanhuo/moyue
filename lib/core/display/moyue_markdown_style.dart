@@ -12,6 +12,7 @@ import 'package:moyue_application/core/display/moyue_code_theme_registry.dart';
 import 'package:moyue_application/core/display/moyue_color_contrast.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 MoyueMarkdownThemeDefinition moyueMarkdownThemeOf(BuildContext context) {
   final id =
@@ -21,11 +22,11 @@ MoyueMarkdownThemeDefinition moyueMarkdownThemeOf(BuildContext context) {
 }
 
 bool usesAdaptiveReaderPaper(BuildContext context) =>
-    !(DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) &&
+    !context.isInkMode &&
     moyueMarkdownThemeOf(context).id == MoyueMarkdownThemeRegistry.defaultThemeId;
 
 MoyueMarkdownPalette moyueMarkdownPaletteOf(BuildContext context) =>
-    (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false)
+    context.isInkMode
     ? _inkMarkdownPalette(Theme.of(context))
     : moyueMarkdownThemeOf(context).palette(Theme.of(context).colorScheme);
 
@@ -37,7 +38,7 @@ MoyueCodeThemeDefinition moyueCodeThemeOf(BuildContext context) {
 }
 
 Map<String, TextStyle> moyueCodePaletteOf(BuildContext context) =>
-    (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false)
+    context.isInkMode
     ? _inkCodePalette(Theme.of(context))
     : moyueCodeThemeOf(context).palette(Theme.of(context).brightness);
 
@@ -192,7 +193,7 @@ MoyueCodeBlockPalette normalizeMoyueCodeBlockPalette({
 MarkdownStyleSheet buildMoyueMarkdownStyleSheet(BuildContext context) {
   final theme = Theme.of(context);
   final palette = moyueMarkdownPaletteOf(context);
-  final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+  final inkMode = context.isInkMode;
   final body = theme.textTheme.bodyLarge!.copyWith(
     height: inkMode ? 1.9 : 1.76,
     color: palette.foreground,
@@ -366,7 +367,7 @@ Widget buildMoyueCodeBlockWidget(
   );
   final selectionColor = Theme.of(context).colorScheme.primary
       .withValues(alpha: 0.28);
-  final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+  final inkMode = context.isInkMode;
   final readerIsDark =
       ThemeData.estimateBrightnessForColor(reader.surface) == Brightness.dark;
   final normalizedLanguage = MoyueCodeBlockBuilder.normalizeLanguage(language);
@@ -540,7 +541,7 @@ class _MoyueCodeBlockState extends State<MoyueCodeBlock> {
   @override
   Widget build(BuildContext context) {
     final palette = widget.palette;
-    final inkMode = DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false;
+    final inkMode = context.isInkMode;
     final borderColor = inkMode
         ? palette.foreground.withValues(alpha: 0.72)
         : palette.outline.withValues(alpha: 0.72);

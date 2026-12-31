@@ -4,11 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_lens.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/widgets/moyue_prism_popup_menu.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 /// A single action rendered inside a [MoyueGlassActionGroup] liquid capsule.
 class MoyueGlassGroupAction {
@@ -579,7 +579,7 @@ class _MoyueGlassActionGroupState extends State<MoyueGlassActionGroup>
     if (widget.actions.isEmpty) return const SizedBox.shrink();
     final colors = Theme.of(context).colorScheme;
     final inkMode =
-        Theme.of(context).extension<MoyueInkTheme>()?.enabled ?? false;
+        context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
 
     if (inkMode) {

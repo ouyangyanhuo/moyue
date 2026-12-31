@@ -2370,8 +2370,8 @@ class _LeftHandedLayoutPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final inkMode = context.isInkMode;
+    final zh = context.isChinese;
     final borderColor = inkMode
         ? colors.onSurface
         : colors.outlineVariant.withValues(alpha: 0.7);

@@ -681,7 +681,7 @@ class _DocumentMediaPlayerState extends State<DocumentMediaPlayer>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final radius = inkMode ? 4.0 : 16.0;
     final borderColor = inkMode
         ? colors.onSurface
@@ -1723,7 +1723,7 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls> {
   @override
   Widget build(BuildContext context) {
     final fullscreen = isFullscreen(context);
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final l10n = context.l10n;
     final fadeDuration = MoyueMotion.duration(
@@ -2063,7 +2063,7 @@ class _AudioCardState extends State<_AudioCard> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final radius = inkMode ? 4.0 : 16.0;
 
     final cardBg = inkMode

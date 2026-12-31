@@ -5,4 +5,6 @@ extension MoyueI18nContext on BuildContext {
   AppLocalizations get l10n =>
       Localizations.of<AppLocalizations>(this, AppLocalizations) ??
       lookupAppLocalizations(const Locale('zh'));
+
+  bool get isChinese => l10n.localeName.startsWith('zh');
 }

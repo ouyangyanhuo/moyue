@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/package_import_task.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 OverlayEntry? _activeFloatingToastEntry;
 Object? _activeFloatingToastOwner;
@@ -184,7 +184,7 @@ class MoyueFloatingPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final label = title == null
         ? Text(
             message,
@@ -349,8 +349,7 @@ class _FloatingToastPillState extends State<_FloatingToastPill>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
     return Positioned(
       left: 20,

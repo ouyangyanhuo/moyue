@@ -12,7 +12,6 @@ import 'package:moyue_application/widgets/empty_collection.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/features/rss/rss_feed_articles_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -382,8 +381,7 @@ class RssPageState extends State<RssPage>
     final colors = theme.colorScheme;
     final l10n = context.l10n;
     final inkMode =
-        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
-        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
+        context.isInkMode;
     final query = _query.trim().toLowerCase();
     final isSearching = query.isNotEmpty;
     final sources = _sources
@@ -1393,7 +1391,7 @@ class RssPageState extends State<RssPage>
     final colors = theme.colorScheme;
     final l10n = context.l10n;
     if (hasQuery) {
-      final separator = Localizations.localeOf(context).languageCode == 'zh'
+      final separator = context.isChinese
           ? '，'
           : ', ';
       return Padding(
@@ -1640,8 +1638,7 @@ class _FeedSourceTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inkMode =
-        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
-        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
+        context.isInkMode;
     final monogram = source.title.trim().isEmpty
         ? 'R'
         : source.title.trim().characters.first.toUpperCase();
@@ -1760,7 +1757,7 @@ class _RssDualPanePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final zh = context.isChinese;
     final topInset = MediaQuery.paddingOf(context).top;
     final bottomClearance = MoyueShellDockMetrics.bottomClearanceOf(context);
     final current = article;

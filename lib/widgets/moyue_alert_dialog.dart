@@ -16,7 +16,7 @@ Future<T?> showMoyueDialog<T>({
   required WidgetBuilder builder,
   bool barrierDismissible = true,
 }) {
-  final inkMode = MoyueMotion.isInkModeOf(context);
+  final inkMode = context.isInkMode;
   final reduced = moyueReduceMotionOf(context);
   final navigator = Navigator.of(context, rootNavigator: true);
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
@@ -102,7 +102,7 @@ class _MoyueDialogRoute<T> extends RawDialogRoute<T> {
 ButtonStyle moyueDestructiveButtonStyle(BuildContext context) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
-  final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+  final inkMode = context.isInkMode;
   return FilledButton.styleFrom(
     elevation: 0,
     backgroundColor: inkMode ? colors.onSurface : colors.error,
@@ -149,7 +149,7 @@ class _MoyueDialogFooter extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final radius = BorderRadius.circular(inkMode ? 4 : 11);
 

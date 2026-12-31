@@ -107,7 +107,7 @@ class _FolderPageState extends State<_FolderPage>
         (box.localToGlobal(Offset.zero, ancestor: ancestor) & box.size).inflate(
           5,
         );
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     return RRect.fromRectAndRadius(
       rect,
       Radius.circular(inkMode ? 6 : rect.height / 2),
@@ -129,7 +129,7 @@ class _FolderPageState extends State<_FolderPage>
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     // 与阅读页一致：列表视口铺满全屏，顶部留白放进滚动 padding，
     // 让文档横条从浮动头部的玻璃后方穿过（沉浸式）。
@@ -1001,7 +1001,7 @@ class _FolderPageState extends State<_FolderPage>
         selected.length == 1 && _selectedFolderKeys.isEmpty
         ? selected.first
         : null;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final zh = context.isChinese;
     final action = await showMoyueActionMenu<String>(
       context: context,
       title: context.l10n.selectedItems(_selectionCount),
@@ -1350,7 +1350,7 @@ class _FolderPageState extends State<_FolderPage>
       });
       final nextVisible = _children;
       if (nextVisible.dirs.isEmpty && nextVisible.docs.isEmpty) {
-        final inkMode = MoyueMotion.isInkModeOf(context);
+        final inkMode = context.isInkMode;
         if (inkMode) {
           _emptyReveal.value = 1;
         } else {

@@ -219,7 +219,7 @@ class _EpubCoverThumbnailState extends State<EpubCoverThumbnail> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final radius = BorderRadius.circular(inkMode ? 2 : 4);
 
     final borderColor = inkMode

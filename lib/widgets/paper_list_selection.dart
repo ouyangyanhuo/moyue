@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 
 /// Paper-native selectable list row.
 ///
@@ -73,7 +72,7 @@ class _PaperSelectableRowState extends State<PaperSelectableRow>
   void _syncChargeAnimation({required bool wasCharging}) {
     final nowCharging = widget.charging || widget.pressing;
     if (nowCharging == wasCharging) return;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     if (nowCharging) {
       final controller = _chargeController ??= AnimationController(
@@ -112,7 +111,7 @@ class _PaperSelectableRowState extends State<PaperSelectableRow>
         reverseDuration: _releaseDuration,
       );
       if (!controller.isAnimating && controller.value == 0.0) {
-        final inkMode = MoyueMotion.isInkModeOf(context);
+        final inkMode = context.isInkMode;
         final reduced = moyueReduceMotionOf(context);
         if (inkMode || reduced) {
           controller.value = 1.0;
@@ -141,7 +140,7 @@ class _PaperSelectableRowState extends State<PaperSelectableRow>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final isSlot = widget.slotPlaceholder;
     final isGhost = widget.ghost && !isSlot;
@@ -445,7 +444,7 @@ class _PaperSelectionMarkSlotState extends State<PaperSelectionMarkSlot>
   void didUpdateWidget(covariant PaperSelectionMarkSlot oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.visible == widget.visible) return;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final controller = _ensureController(
       initialValue: oldWidget.visible ? 1.0 : 0.0,
@@ -490,7 +489,7 @@ class _PaperSelectionMarkSlotState extends State<PaperSelectionMarkSlot>
         ),
       );
     }
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final mark = PaperSelectionMark(
       selected: widget.selected,
@@ -568,7 +567,7 @@ class PaperSelectionMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final duration = inkMode
         ? Duration.zero

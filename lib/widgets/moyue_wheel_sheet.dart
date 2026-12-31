@@ -57,7 +57,7 @@ class _MoyueWheelSheetState<T> extends State<MoyueWheelSheet<T>> {
   Widget _option(int index, bool selected) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final ink = MoyueMotion.isInkModeOf(context);
+    final ink = context.isInkMode;
     final activeColor = ink ? colors.onSurface : colors.onSecondaryContainer;
     final item = Semantics(
       selected: selected,

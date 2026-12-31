@@ -4,7 +4,6 @@ import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
@@ -45,7 +44,7 @@ Future<MoveDestination?> showMoveDestinationSheet({
 }) {
   final isDesktop = MoyueMotion.isDesktopLayout(context);
   if (isDesktop) {
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     return showMoyueDialog<MoveDestination>(
       context: context,
       builder: (dialogContext) {
@@ -296,7 +295,7 @@ class _MoveDestinationSheetBodyState extends State<_MoveDestinationSheetBody> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
 
     final currentRoot = _currentRoot;
     final destination = _currentDestination;

@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 /// Moyue's standalone circular liquid glass icon button.
 ///
@@ -65,7 +65,7 @@ class _MoyueGlassIconButtonState extends State<MoyueGlassIconButton> {
     final enabled = widget.onPressed != null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final onSurface = colors.onSurface;
     final resolvedForeground = widget.foregroundColor ?? onSurface;
     final iconColor = enabled

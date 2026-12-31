@@ -5,9 +5,9 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 /// Moyue's unified Liquid Glass slider backed by `prism_ui`.
 ///
@@ -229,7 +229,7 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final stripGroup = MoyueGlassStrip.groupOf(context);
     final active = widget.activeColor ?? colors.primary;
     final inactive =

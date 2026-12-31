@@ -1,9 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:moyue_application/core/display/display_preferences.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/section_label.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 /// 协议和许可页面共用排版，带搜索框的页面保留较紧凑的顶距。
 class InfoPageLayout {
@@ -12,8 +11,7 @@ class InfoPageLayout {
     final size = MediaQuery.sizeOf(context);
     final padding = MediaQuery.paddingOf(context);
     inkMode =
-        (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) ||
-        (theme.extension<MoyueInkTheme>()?.enabled ?? false);
+        context.isInkMode;
     horizontalPadding = math.max(16.0, (size.width - 680) / 2);
     final headerHeight = switch ((searchable, inkMode)) {
       (true, true) => 62,

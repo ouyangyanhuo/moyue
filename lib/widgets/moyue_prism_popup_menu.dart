@@ -194,7 +194,7 @@ Future<void> showMoyuePrismPopupMenu(
   Key? menuKey,
 }) {
   final navigator = Navigator.of(context);
-  final inkMode = MoyueMotion.isInkModeOf(context);
+  final inkMode = context.isInkMode;
   final reduced = moyueReduceMotionOf(context);
   final source = anchorKey.currentState;
 

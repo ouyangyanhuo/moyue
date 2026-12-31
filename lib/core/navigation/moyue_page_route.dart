@@ -83,5 +83,5 @@ MoyueMaterialPageRoute<T> moyuePageRoute<T>({
   animatedBuilder: animatedBuilder,
   allowSnapshotting: allowSnapshotting,
   reduceMotion: moyueReduceMotionOf(context),
-  inkMode: DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false,
+  inkMode: context.isInkMode,
 );

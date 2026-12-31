@@ -112,7 +112,7 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
   }
 
   String _entryCountLabel(BuildContext context, int count) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final isZh = context.isChinese;
     if (isZh) return '$count 条许可';
     return count == 1 ? '1 license' : '$count licenses';
   }
@@ -125,7 +125,7 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
     final layout = InfoPageLayout(context, searchable: true);
     final inkMode = layout.inkMode;
     final backTooltip = MaterialLocalizations.of(context).backButtonTooltip;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final isZh = context.isChinese;
 
     final scrollBody = FutureBuilder<List<BundledPackageLicenses>>(
       future: _licensesFuture,

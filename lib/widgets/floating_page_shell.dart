@@ -79,7 +79,7 @@ class _FloatingPageShellState extends State<FloatingPageShell> {
     final hasActions =
         widget.trailing != null ||
         (widget.showSearch && widget.onSearch != null);
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final hasSearch = widget.showSearch && widget.onSearch != null;
@@ -288,7 +288,7 @@ class FloatingPageTitle extends StatelessWidget {
     final theme = Theme.of(context);
     final hasSubtitle = subtitle != null && subtitle!.trim().isNotEmpty;
     final metrics = _FloatingShellMetricsScope.maybeOf(context);
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
     final stackBelow = leftHanded && reserveActions && (metrics?.stackTitleBelowActions ?? false);

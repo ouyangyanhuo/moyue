@@ -87,7 +87,7 @@ extension _EditorTools on _DocumentEditorPageState {
     bool multiline = false,
   }) {
     final colors = Theme.of(context).colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     return showModalBottomSheet<List<String>>(
       context: context,
       isScrollControlled: true,
@@ -481,7 +481,7 @@ extension _EditorTools on _DocumentEditorPageState {
     FocusManager.instance.primaryFocus?.unfocus();
     final l = context.l10n;
     final colors = Theme.of(context).colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final selected = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -501,7 +501,7 @@ extension _EditorTools on _DocumentEditorPageState {
       ),
     );
     if (!mounted || selected == null) return;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final zh = context.isChinese;
     if (!_txtBodyEdited && _currentDocument != null) {
       try {
         final updated = await _storage.updateTxtEncoding(
@@ -566,7 +566,7 @@ extension _EditorTools on _DocumentEditorPageState {
         .length;
     final lines = raw.split('\n').length;
     final minutes = (words / 300).ceil();
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final zh = context.isChinese;
     await showMoyuePrismPopupMenu(
       context,
       anchorKey: _moreButtonKey,
@@ -760,9 +760,9 @@ class _TxtEncodingActionSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l = context.l10n;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final isDark = theme.brightness == Brightness.dark;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final zh = context.isChinese;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     final normalizedCurrent = currentEncoding.trim().toLowerCase();
 
@@ -980,7 +980,7 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final controller = _inputs[index];
     final focusNode = _focusNodes[index];
     final isLast = index == _inputs.length - 1;
@@ -1161,7 +1161,7 @@ class _EditorFieldsSheetState extends State<_EditorFieldsSheet> {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final isDark = theme.brightness == Brightness.dark;
     final fg = enabled
         ? colors.onSurface

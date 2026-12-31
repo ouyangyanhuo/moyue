@@ -1834,7 +1834,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
     _previousIndex = oldWidget.index;
     _direction = widget.index > oldWidget.index ? 1 : -1;
 
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     if (inkMode) {
       _previousIndex = null;
@@ -1861,7 +1861,7 @@ class _DirectionalTabStackState extends State<_DirectionalTabStack>
   @override
   Widget build(BuildContext context) {
     final reduced = moyueReduceMotionOf(context);
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final transitioning = !inkMode && _previousIndex != null;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1970,7 +1970,7 @@ class _MorphingActionIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     if (inkMode) return Icon(icon);
     return AnimatedSwitcher(

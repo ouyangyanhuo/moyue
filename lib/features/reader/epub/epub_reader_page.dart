@@ -40,6 +40,7 @@ import 'package:moyue_application/widgets/moyue_transient_message.dart';
 import 'package:moyue_application/widgets/reader_top_edge_scrim.dart';
 import 'package:moyue_application/widgets/rename_document_dialog.dart';
 import 'package:moyue_application/widgets/stable_reader_image.dart';
+import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 
 Future<(Uint8List?, BookIndexData?, String?)> _readEpubOpeningData(
   ReadingDocument document,
@@ -589,7 +590,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     }
   }
 
-  bool get _isChinese => Localizations.localeOf(context).languageCode == 'zh';
+  bool get _isChinese => context.isChinese;
 
   Future<void> _bootstrap() async {
     try {
@@ -963,7 +964,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       chapterFraction: clamped,
     );
 
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     if (inkMode || reduced || !_scrollController.hasClients) {
       _stopScrollChase();
@@ -1090,7 +1091,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     _lastScrubFraction = value;
     _sliderPreviewFraction = value;
     if (!fromTap &&
-        !MoyueMotion.isInkModeOf(context) &&
+        !context.isInkMode &&
         !moyueReduceMotionOf(context)) {
       unawaited(_scrubRecedeAnim.forward());
     }
@@ -1225,7 +1226,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         located.chapterIndex == _chapterIndex &&
         _chapter != null &&
         _scrollController.hasClients &&
-        !MoyueMotion.isInkModeOf(context) &&
+        !context.isInkMode &&
         !moyueReduceMotionOf(context);
     if (sameChapterScroll) {
       // Let the damped scroll chase glide smoothly to the exact release target
@@ -1995,7 +1996,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       _scrollController.jumpTo(plan.targetPixels);
       _recordPageMove(direction, before, plan.targetPixels);
       _syncEpubMetrics();
-      if (!_isEpubPagedMode && MoyueMotion.isInkModeOf(context)) {
+      if (!_isEpubPagedMode && context.isInkMode) {
         _pageTurnGuide.show(plan);
       }
     } else {
@@ -2317,7 +2318,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final settings = _settings.value;
     _prepareTurnShader(

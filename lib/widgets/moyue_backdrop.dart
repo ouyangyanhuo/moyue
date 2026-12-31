@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 /// Asset path for each paper style's 512×512 seamless dual-tone texture.
 String moyuePaperTextureAsset(MoyuePaperStyle style) => switch (style) {
@@ -166,7 +167,7 @@ class MoyuePaperSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (DisplayPreferencesScope.maybeOf(context)?.isInkMode ?? false) {
+    if (context.isInkMode) {
       return ColoredBox(color: color, child: child);
     }
     final appearance = DisplayPreferencesScope.paperAppearanceOf(context);

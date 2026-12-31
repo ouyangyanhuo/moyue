@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/widgets/moyue_external_link.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
-import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/services/app_update_service.dart';
 import 'package:moyue_application/services/app_version_service.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
 
 class AppUpdatePrompt {
   AppUpdatePrompt({this._service = const AppUpdateService()});
@@ -190,7 +190,7 @@ class _ReleaseNotesBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = theme.extension<MoyueInkTheme>()?.enabled ?? false;
+    final inkMode = context.isInkMode;
     final isList =
         notes.length > 1 ||
         notes.any((line) => _bulletPrefix.hasMatch(line));

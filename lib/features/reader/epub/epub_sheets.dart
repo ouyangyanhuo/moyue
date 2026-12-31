@@ -14,9 +14,10 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/widgets/reader/epub_cover_thumbnail.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 
 bool _isChinese(BuildContext context) =>
-    Localizations.localeOf(context).languageCode == 'zh';
+    context.isChinese;
 
 ShapeBorder _sheetShape(bool inkMode, ColorScheme colors) =>
     RoundedRectangleBorder(
@@ -69,7 +70,7 @@ Future<EpubNavigationSelection?> showEpubTocAndBookmarksSheet({
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
-  final inkMode = MoyueMotion.isInkModeOf(context);
+  final inkMode = context.isInkMode;
   final layout = MoyueLayoutMetrics.of(context);
   if (layout.isWide) {
     return showMoyueWideSideDrawer<EpubNavigationSelection>(
@@ -218,7 +219,7 @@ class _EpubTocBookmarksSheetState extends State<_EpubTocBookmarksSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final zh = _isChinese(context);
     final entries = _reversed ? _flatToc.reversed.toList() : _flatToc;
@@ -582,7 +583,7 @@ Future<void> showEpubTypographySheet({
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
-  final inkMode = MoyueMotion.isInkModeOf(context);
+  final inkMode = context.isInkMode;
   final layout = MoyueLayoutMetrics.of(context);
   if (layout.isWide) {
     return showMoyueWideSideDrawer<void>(
@@ -627,7 +628,7 @@ class _EpubTypographySheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final inkMode = MoyueMotion.isInkModeOf(context);
+    final inkMode = context.isInkMode;
     final reduced = moyueReduceMotionOf(context);
     final zh = _isChinese(context);
 
@@ -855,7 +856,7 @@ Future<void> showEpubFootnoteCard({
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
-  final inkMode = MoyueMotion.isInkModeOf(context);
+  final inkMode = context.isInkMode;
   final zh = _isChinese(context);
 
   return showModalBottomSheet<void>(
@@ -943,7 +944,7 @@ Future<EpubDetailsAction?> showEpubDetailsSheet({
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
-  final inkMode = MoyueMotion.isInkModeOf(context);
+  final inkMode = context.isInkMode;
   final zh = _isChinese(context);
 
   final author = index?.author ?? document.bookAuthor;
