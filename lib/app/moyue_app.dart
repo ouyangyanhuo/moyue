@@ -773,7 +773,7 @@ class _MoyueShellState extends State<MoyueShell> {
                             const Duration(milliseconds: 180),
                           ),
                     child: RepaintBoundary(
-                      child: _MoyueGlassBottomDock(
+                      child: MoyueGlassBottomDock(
                         key: const ValueKey('moyue-glass-bottom-dock'),
                         selectedIndex: _selectedIndex,
                         onTabSelected: _selectTab,
@@ -1262,8 +1262,8 @@ class _MoyueVerticalDock extends StatelessWidget {
 /// Floating Liquid Glass bottom navigation dock for phones (full width) and
 /// portrait wide screens (split-corner 296dp pill + standalone 64dp action
 /// button), mirroring cleanly in Left-Handed Mode.
-class _MoyueGlassBottomDock extends StatelessWidget {
-  const _MoyueGlassBottomDock({
+class MoyueGlassBottomDock extends StatelessWidget {
+  const MoyueGlassBottomDock({
     required this.selectedIndex,
     required this.onTabSelected,
     required this.onPrimaryAction,
