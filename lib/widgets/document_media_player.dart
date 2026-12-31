@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -1096,7 +1094,6 @@ class _VideoGlassPillButton extends StatelessWidget {
     required this.inkMode,
     this.height = 34,
     this.overLiveVideo = false,
-    this.foregroundBoundaryKey,
   });
 
   final Widget child;
@@ -1105,7 +1102,6 @@ class _VideoGlassPillButton extends StatelessWidget {
   final bool inkMode;
   final double height;
   final bool overLiveVideo;
-  final GlobalKey? foregroundBoundaryKey;
 
   @override
   Widget build(BuildContext context) {
@@ -1145,11 +1141,6 @@ class _VideoGlassPillButton extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Center(child: child),
     );
-    // Keep the foreground snapshot boundary inside the blurred backdrop so
-    // capturing the rate label never includes BackdropFilter or video frames.
-    final content = foregroundBoundaryKey == null
-        ? padded
-        : RepaintBoundary(key: foregroundBoundaryKey, child: padded);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -1170,10 +1161,10 @@ class _VideoGlassPillButton extends StatelessWidget {
                       style: style,
                       borderRadius: BorderRadius.circular(height / 2),
                       pressed: pressed,
-                      child: content,
+                      child: padded,
                     )
                   : MoyueGlassStrip.contains(context)
-                  ? MoyueGlassSlot(style: style, child: content)
+                  ? MoyueGlassSlot(style: style, child: padded)
                   : prism.LiquidGlass(
                       style: style,
                       hold: MoyueGlassMotionHold.resolveRect(
@@ -1184,7 +1175,7 @@ class _VideoGlassPillButton extends StatelessWidget {
                         ancestorMargin: MoyueGlassMotionHold.of(context),
                       ),
                       steadyFrost: true,
-                      child: content,
+                      child: padded,
                     ),
             ),
           ),
@@ -1313,12 +1304,11 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls>
 
   Timer? _hideTimer;
   bool _visible = true;
-  bool _hideSpeedButton = false;
   double? _dragFraction;
   double _volumeBeforeMute = 100.0;
   final GlobalKey _speedAnchorKey = GlobalKey();
-  final GlobalKey _speedForegroundKey = GlobalKey();
   MoyueAnchoredPopupMenuRoute? _speedMenuRoute;
+  Animation<double>? _speedMenuAnimation;
 
   bool _playing = false;
   bool _buffering = false;
@@ -1457,36 +1447,6 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls>
     final navigator = Navigator.of(context);
     final reduced = moyueReduceMotionOf(context) || inkMode;
     final openingPlayer = _player;
-    final opacity = DisplayPreferencesScope.glassOpacityOf(context);
-    final normalized = (opacity / MoyueDisplayPreferences.maxGlassOpacity)
-        .clamp(0.0, 1.0);
-    final sourceColor = inkMode
-        ? Theme.of(context).colorScheme.surface
-        : const Color(0xFF1A1A1A).withValues(
-            alpha: ui.lerpDouble(0.14, 0.36, normalized)!,
-          );
-
-    // Capture only the small transparent foreground label once (outside any
-    // BackdropFilter or TextureLayer). If unavailable on this frame or under
-    // reduced motion / ink mode, fall back cleanly to the no-sourceImage path.
-    ui.Image? captured;
-    if (!reduced) {
-      final boundary = _speedForegroundKey.currentContext?.findRenderObject();
-      if (boundary is RenderRepaintBoundary &&
-          boundary.hasSize &&
-          !boundary.debugNeedsPaint) {
-        try {
-          captured = boundary.toImageSync(
-            pixelRatio: MediaQuery.devicePixelRatioOf(context),
-          );
-        } on Object {
-          captured = null;
-        }
-      }
-    }
-    final ValueNotifier<ui.Image?>? snapshot = captured == null
-        ? null
-        : ValueNotifier<ui.Image?>(captured);
 
     final route = _speedMenuRoute = MoyueAnchoredPopupMenuRoute(
       navigator: navigator,
@@ -1494,8 +1454,9 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls>
       disableGlass: true,
       liveGlassOverlay: !inkMode,
       reduced: reduced,
-      sourceColor: sourceColor,
-      sourceImage: snapshot,
+      sourceColor: inkMode
+          ? Theme.of(context).colorScheme.surface
+          : Colors.transparent,
       builder: (_) => _buildPlaybackSpeedMenu(
         currentRate: _rate,
         onSelected: (rate) {
@@ -1506,29 +1467,20 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls>
       ),
     );
 
-    if (snapshot != null && mounted) {
-      setState(() => _hideSpeedButton = true);
-    }
-
     unawaited(navigator.push(route));
-
-    void reveal() {
-      if (mounted && _hideSpeedButton) {
-        setState(() => _hideSpeedButton = false);
-      }
+    if (!inkMode && mounted) {
+      setState(() => _speedMenuAnimation = route.animation);
     }
-
-    route.animation?.addStatusListener((status) {
-      if (status.isDismissed) reveal();
-    });
 
     unawaited(
       route.completed.whenComplete(() {
         _speedMenuRoute = null;
-        reveal();
-        snapshot?.value?.dispose();
-        snapshot?.dispose();
-        if (mounted) _scheduleAutoHide();
+        if (mounted) {
+          if (_speedMenuAnimation != null) {
+            setState(() => _speedMenuAnimation = null);
+          }
+          _scheduleAutoHide();
+        }
       }),
     );
   }
@@ -1774,16 +1726,13 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls>
           key: const ValueKey('video-speed-volume'),
           mainAxisSize: MainAxisSize.min,
           children: [
-            Opacity(
+            Builder(
               key: _speedAnchorKey,
-              opacity: _hideSpeedButton ? 0.0 : 1.0,
-              child: IgnorePointer(
-                ignoring: _hideSpeedButton,
-                child: _VideoGlassPillButton(
+              builder: (anchorContext) {
+                final pill = _VideoGlassPillButton(
                   height: topBtnSize,
                   inkMode: inkMode,
                   overLiveVideo: true,
-                  foregroundBoundaryKey: _speedForegroundKey,
                   label: l10n.playbackSpeed,
                   onTap: () => _openSpeedMenu(inkMode: inkMode),
                   child: Text(
@@ -1796,8 +1745,26 @@ class _MoyueVideoControlsState extends State<_MoyueVideoControls>
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                ),
-              ),
+                );
+                final menuAnim = _speedMenuAnimation;
+                if (inkMode || menuAnim == null) return pill;
+                return AnimatedBuilder(
+                  animation: menuAnim,
+                  builder: (context, child) {
+                    final buttonFade = reduced
+                        ? (menuAnim.value > 0 ? 0.0 : 1.0)
+                        : (1.0 - menuAnim.value * 2.5).clamp(0.0, 1.0);
+                    return IgnorePointer(
+                      ignoring: buttonFade < 0.5,
+                      child: MoyueLiveGlassFadeScope(
+                        fade: MoyueLiveGlassFadeScope.of(context) * buttonFade,
+                        child: child!,
+                      ),
+                    );
+                  },
+                  child: pill,
+                );
+              },
             ),
             SizedBox(width: fullscreen ? 10 : 7),
             _VideoGlassOrbIconButton(

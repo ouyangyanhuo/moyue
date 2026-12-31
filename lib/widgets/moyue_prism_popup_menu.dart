@@ -284,14 +284,22 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
   final bool liveGlassOverlay;
 
   static const double _menuCardRadius = 24.0;
+  static const Duration _liveOpenDuration = Duration(milliseconds: 220);
+  static const Duration _liveReverseDuration = Duration(milliseconds: 180);
 
   @override
-  Duration get transitionDuration =>
-      reduced ? Duration.zero : super.transitionDuration;
+  Duration get transitionDuration {
+    if (reduced) return Duration.zero;
+    return liveGlassOverlay ? _liveOpenDuration : super.transitionDuration;
+  }
 
   @override
-  Duration get reverseTransitionDuration =>
-      reduced ? Duration.zero : super.reverseTransitionDuration;
+  Duration get reverseTransitionDuration {
+    if (reduced) return Duration.zero;
+    return liveGlassOverlay
+        ? _liveReverseDuration
+        : super.reverseTransitionDuration;
+  }
 
   prism.ThemeData _liveGlassTheme(BuildContext context) {
     final base = prism.Theme.of(context);
@@ -357,17 +365,60 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
     Widget child,
   ) {
     if (liveGlassOverlay) {
+      final anchor = anchorOf() ?? Rect.zero;
+      final mediaQuery = MediaQuery.of(context);
+      final safeInsets = mediaQuery.padding + mediaQuery.viewInsets;
+      final scaleAlignment = placement == prism.PopupPlacement.overAnchorStart
+          ? Alignment.topLeft
+          : Alignment.topRight;
+
       return prism.Theme(
         data: _liveGlassTheme(context),
         child: prism.LiquidGlassScope(
           enabled: false,
-          child: Builder(
-            builder: (inner) => super.buildTransitions(
-              inner,
-              animation,
-              secondaryAnimation,
-              child,
-            ),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: () {
+                    if (isCurrent) navigator?.pop();
+                  },
+                ),
+              ),
+              CustomSingleChildLayout(
+                delegate: _LiveGlassMenuLayoutDelegate(
+                  anchor: anchor,
+                  safeInsets: safeInsets,
+                  placement: placement,
+                ),
+                child: AnimatedBuilder(
+                  animation: animation,
+                  builder: (_, menuChild) {
+                    final raw = animation.value.clamp(0.0, 1.0);
+                    final isReversing =
+                        animation.status == AnimationStatus.reverse;
+                    final t = reduced
+                        ? (raw > 0 ? 1.0 : 0.0)
+                        : (isReversing
+                                ? Curves.easeInCubic.transform(raw)
+                                : Curves.easeOutCubic.transform(raw))
+                            .clamp(0.0, 1.0);
+                    final scale = reduced ? 1.0 : (0.86 + 0.14 * t);
+                    return Transform.scale(
+                      alignment: scaleAlignment,
+                      scale: scale,
+                      child: MoyueLiveGlassFadeScope(
+                        fade: t,
+                        child: menuChild!,
+                      ),
+                    );
+                  },
+                  child: child,
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -387,5 +438,73 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
             super.buildTransitions(inner, animation, secondaryAnimation, child),
       ),
     );
+  }
+}
+
+class _LiveGlassMenuLayoutDelegate extends SingleChildLayoutDelegate {
+  const _LiveGlassMenuLayoutDelegate({
+    required this.anchor,
+    required this.safeInsets,
+    required this.placement,
+  });
+
+  static const double _screenMargin = 16.0;
+  static const double _anchorOverlap = 8.0;
+
+  final Rect anchor;
+  final EdgeInsets safeInsets;
+  final prism.PopupPlacement placement;
+
+  EdgeInsets get _insets => safeInsets + const EdgeInsets.all(_screenMargin);
+
+  @override
+  Size getSize(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final insets = _insets;
+    return BoxConstraints.loose(
+      Size(
+        math.max(0.0, constraints.maxWidth - insets.horizontal),
+        math.max(0.0, constraints.maxHeight - insets.vertical),
+      ),
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final insets = _insets;
+    final maxX = size.width - insets.right - childSize.width;
+    final maxY = size.height - insets.bottom - childSize.height;
+    final (x, y) = switch (placement) {
+      prism.PopupPlacement.overAnchorEnd => (
+        anchor.right - childSize.width,
+        anchor.top - _anchorOverlap,
+      ),
+      prism.PopupPlacement.overAnchorStart => (
+        anchor.left,
+        anchor.top - _anchorOverlap,
+      ),
+      prism.PopupPlacement.belowPoint => (
+        anchor.left,
+        anchor.bottom > maxY && anchor.top - childSize.height >= insets.top
+            ? anchor.top - childSize.height
+            : anchor.bottom,
+      ),
+    };
+    final minY = placement == prism.PopupPlacement.belowPoint
+        ? insets.top
+        : math.max(safeInsets.top, math.min(insets.top, y));
+    return Offset(
+      x.clamp(insets.left, math.max(insets.left, maxX)),
+      y.clamp(minY, math.max(minY, maxY)),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_LiveGlassMenuLayoutDelegate oldDelegate) {
+    return oldDelegate.anchor != anchor ||
+        oldDelegate.safeInsets != safeInsets ||
+        oldDelegate.placement != placement;
   }
 }
