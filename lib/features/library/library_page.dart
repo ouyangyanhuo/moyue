@@ -1,16 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
-import 'package:moyue_application/core/files/document_import_policy.dart';
 import 'package:moyue_application/core/files/sample_document.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/empty_collection.dart';
@@ -20,13 +16,10 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/navigation/moyue_route_registry.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
-import 'package:moyue_application/widgets/moyue_glass_surface.dart';
-import 'package:moyue_application/widgets/reader/epub_cover_thumbnail.dart';
 import 'package:moyue_application/features/library/move_destination_sheet.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
-import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/widgets/moyue_action_menu.dart';
@@ -36,392 +29,15 @@ import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 import 'package:moyue_application/widgets/moyue_transient_message.dart';
-import 'package:moyue_application/widgets/paper_list_selection.dart';
 import 'package:moyue_application/widgets/rename_document_dialog.dart';
-import 'package:moyue_application/widgets/scrolling_title.dart';
 
 
-part 'library_drag_widgets.dart';
+import 'package:moyue_application/features/library/library_drag_widgets.dart';
+
+export 'package:moyue_application/features/library/library_drag_widgets.dart'
+    show reorderPartitionItems;
+
 part 'library_folder_page.dart';
-Route<void> _libraryReaderRoute(
-  BuildContext context,
-  ReadingDocument document, {
-  Object? titleHeroTag,
-}) => MoyueRoutes.readerFor(
-  context,
-  document,
-  titleHeroTag: titleHeroTag,
-);
-
-enum _FolderDropZone { before, inside, after }
-
-bool _selectingImport = false;
-
-Future<void> _pickAndImport(
-  BuildContext context,
-  Object toastOwner, {
-  LibraryFolder? folder,
-  String logicalDirectory = '',
-}) async {
-  final l10n = context.l10n;
-  if (_selectingImport) {
-    showMoyueSnackBar(context, l10n.importBusy);
-    return;
-  }
-  _selectingImport = true;
-  try {
-    // Android SAF can hide Markdown files when a MIME filter is applied.
-    final files = await FilePicker.pickFiles(type: FileType.any);
-    if (files.isEmpty || !context.mounted) return;
-
-    final storage = MoyueStorageService.instance;
-    final total = files.length;
-    final isBatch = total > 1;
-    var showingProgress = false;
-    var succeeded = 0;
-    ReadingDocument? singleImported;
-    ImportCancelled? cancelled;
-
-    try {
-      for (var i = 0; i < total; i++) {
-        final file = files[i];
-        final extension = DocumentImportPolicy.supportedExtensionOf(file.name);
-        if (extension == null) continue;
-        final isPackage = DocumentImportPolicy.packageExtensions.contains(
-          extension,
-        );
-        if (!context.mounted) break;
-        final isEpub = extension == 'epub';
-        final task = isPackage || isEpub ? PackageImportTask(isEpub: isEpub) : null;
-        VoidCallback? hideProgress;
-        try {
-          if (task != null) {
-            hideProgress = showPackageImportProgress(
-              Overlay.of(context, rootOverlay: true),
-              task,
-              batch: isBatch ? l10n.importingFilesProgress(i + 1, total) : null,
-            );
-          } else if (isBatch) {
-            showingProgress = true;
-            showMoyueSnackBar(
-              context,
-              l10n.importingFilesProgress(i + 1, total),
-              autoDismiss: false,
-              owner: toastOwner,
-            );
-          }
-          final length = task == null
-              ? await file.length()
-              : await task.read(file.length());
-          task?.check();
-          final ReadingDocument document;
-          // Unknown or large archives use the bounded streaming path.
-          if (isPackage && (length == null || length >= 64 * 1024)) {
-            final path = kIsWeb ? null : file.path;
-            document = await storage.importArchive(
-              fileName: file.name,
-              task: task,
-              path: path,
-              input: path == null
-                  ? file.readAsByteStream()
-                  : const Stream.empty(),
-              folder: folder,
-              logicalDirectory: logicalDirectory,
-            );
-          } else {
-            if (length != null) {
-              DocumentImportPolicy.checkSize(extension, length);
-            }
-            final bytes = task == null
-                ? await file.readAsBytes()
-                : await task.read(file.readAsBytes());
-            task?.check();
-            if (length != bytes.length) {
-              DocumentImportPolicy.checkSize(extension, bytes.length);
-            }
-            document = await storage.importDocumentPackage(
-              fileName: file.name,
-              task: task,
-              bytes: bytes,
-              folder: folder,
-              logicalDirectory: logicalDirectory,
-            );
-          }
-          succeeded++;
-          if (!isBatch) singleImported = document;
-        } on ImportCancelled catch (reason) {
-          cancelled = reason;
-          break;
-        } on Object catch (error, stack) {
-          logMoyueFailure('Import document', error, stack);
-        } finally {
-          hideProgress?.call();
-          task?.dispose();
-        }
-      }
-    } finally {
-      if (showingProgress) dismissMoyueOverlayMessage(owner: toastOwner);
-    }
-
-    if (!context.mounted) return;
-    if (cancelled != null) {
-      showMoyueSnackBar(
-        context,
-        cancelled.timedOut ? l10n.importTimedOut : l10n.importCancelled,
-        title: succeeded > 0 ? l10n.importMultipleSucceeded(succeeded) : null,
-      );
-      return;
-    }
-    final summary = switch (succeeded) {
-      0 => l10n.importFailedPlain,
-      _ when succeeded < total =>
-        l10n.importPartiallySucceeded(succeeded, total - succeeded),
-      1 => l10n.importSucceeded,
-      _ => l10n.importMultipleSucceeded(succeeded),
-    };
-    showMoyueSnackBar(context, summary);
-
-    // Folder pages already reload from the storage notification; multi-file
-    // imports stay on the list so the user sees all imported items and toast.
-    if (folder != null || singleImported == null) return;
-    unawaited(Navigator.of(context).push(_libraryReaderRoute(context, singleImported)));
-  } on Object catch (error, stack) {
-    logMoyueFailure('Import document', error, stack);
-    if (context.mounted) {
-      showMoyueSnackBar(context, l10n.importFailedPlain);
-    }
-  } finally {
-    _selectingImport = false;
-  }
-}
-
-/// Reorders a single partition (folders-only or documents-only) by moving all
-/// items matching [movingKeys] — preserving their original relative order —
-/// before or after the item at [targetIndex]. Returns `null` when the drop is a
-/// no-op (e.g. target is in [movingKeys] or resulting order is unchanged).
-@visibleForTesting
-List<T>? reorderPartitionItems<T, K>({
-  required List<T> current,
-  required Set<K> movingKeys,
-  required K Function(T item) keyOf,
-  required int targetIndex,
-  required bool insertAfter,
-}) {
-  if (movingKeys.isEmpty ||
-      targetIndex < 0 ||
-      targetIndex >= current.length) {
-    return null;
-  }
-  final targetKey = keyOf(current[targetIndex]);
-  if (movingKeys.contains(targetKey)) return null;
-
-  final moving = <T>[];
-  final remaining = <T>[];
-  for (final item in current) {
-    if (movingKeys.contains(keyOf(item))) {
-      moving.add(item);
-    } else {
-      remaining.add(item);
-    }
-  }
-  if (moving.isEmpty) return null;
-
-  final remainingTargetIndex = remaining.indexWhere(
-    (item) => keyOf(item) == targetKey,
-  );
-  if (remainingTargetIndex < 0) return null;
-
-  final insertIndex = insertAfter
-      ? remainingTargetIndex + 1
-      : remainingTargetIndex;
-  final next = <T>[
-    ...remaining.sublist(0, insertIndex),
-    ...moving,
-    ...remaining.sublist(insertIndex),
-  ];
-
-  var changed = false;
-  for (var i = 0; i < current.length; i++) {
-    if (keyOf(current[i]) != keyOf(next[i])) {
-      changed = true;
-      break;
-    }
-  }
-  return changed ? next : null;
-}
-
-/// Checks whether moving [movingKeys] into the partition gap [gapIndex]
-/// (`0..current.length`) actually changes the order, so hover feedback never
-/// renders meaningless no-op insertion lines beside the dragged items.
-bool _wouldReorderGapChange<T, K>({
-  required List<T> current,
-  required Set<K> movingKeys,
-  required K Function(T item) keyOf,
-  required int gapIndex,
-}) {
-  if (movingKeys.isEmpty || gapIndex < 0 || gapIndex > current.length) {
-    return false;
-  }
-  final before = <K>[];
-  final moving = <K>[];
-  final after = <K>[];
-  for (var i = 0; i < current.length; i++) {
-    final key = keyOf(current[i]);
-    if (movingKeys.contains(key)) {
-      moving.add(key);
-    } else if (i < gapIndex) {
-      before.add(key);
-    } else {
-      after.add(key);
-    }
-  }
-  if (moving.isEmpty) return false;
-  var pos = 0;
-  for (final key in before) {
-    if (keyOf(current[pos++]) != key) return true;
-  }
-  for (final key in moving) {
-    if (keyOf(current[pos++]) != key) return true;
-  }
-  for (final key in after) {
-    if (keyOf(current[pos++]) != key) return true;
-  }
-  return false;
-}
-
-String _moveSuccessMessage(
-  BuildContext context, {
-  required int count,
-  required String destinationLabel,
-}) => count <= 1
-    ? context.l10n.movedToDestination(destinationLabel)
-    : context.l10n.movedItemsToDestination(count, destinationLabel);
-
-@immutable
-class _DragHoverState {
-  const _DragHoverState({
-    this.folderKey,
-    this.folderZone,
-    this.partition,
-    this.insertGapIndex,
-    this.anchorIndex,
-  });
-
-  static const empty = _DragHoverState();
-
-  final String? folderKey;
-  final _FolderDropZone? folderZone;
-
-  /// `'folder'` or `'doc'` when hovering a valid reorder gap, `null` otherwise.
-  final String? partition;
-
-  /// Partition index immediately AFTER the active insertion gap (`0..len`).
-  /// Single-owner rule:
-  /// - In vertical lists: `gap == 0` draws on row 0's top; `gap == k` (`k >= 1`)
-  ///   draws on row `k - 1`'s bottom.
-  /// - In multi-column grids: [anchorIndex] keeps the single vertical bar on
-  ///   the hovered card's edge even across row wraps (never drawing two bars).
-  final int? insertGapIndex;
-  final int? anchorIndex;
-
-  bool get isEmpty => folderKey == null && insertGapIndex == null;
-
-  bool showsTopLineFor({
-    required String rowPartition,
-    required int index,
-    bool horizontal = false,
-  }) {
-    if (partition != rowPartition || insertGapIndex == null) return false;
-    if (horizontal && anchorIndex != null) {
-      return insertGapIndex == index && anchorIndex == index;
-    }
-    return insertGapIndex == 0 && index == 0;
-  }
-
-  bool showsBottomLineFor({
-    required String rowPartition,
-    required int index,
-    bool horizontal = false,
-  }) {
-    if (partition != rowPartition || insertGapIndex == null) return false;
-    if (horizontal && anchorIndex != null) {
-      return insertGapIndex == index + 1 && anchorIndex == index;
-    }
-    return insertGapIndex == index + 1;
-  }
-
-  bool hidesSeparatorAt({required int listIndex, required int folderCount}) {
-    final gap = insertGapIndex;
-    if (gap == null) return false;
-    if (partition == 'folder') {
-      return listIndex < folderCount - 1 && gap == listIndex + 1;
-    }
-    if (partition == 'doc') {
-      return listIndex >= folderCount && gap == (listIndex - folderCount) + 1;
-    }
-    return false;
-  }
-
-  double gapShiftFor({required String rowPartition, required int index}) {
-    if (partition != rowPartition || insertGapIndex == null) return 0;
-    if (index == insertGapIndex! - 1) return -8.0;
-    if (index == insertGapIndex) return 8.0;
-    return 0;
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is _DragHoverState &&
-      other.folderKey == folderKey &&
-      other.folderZone == folderZone &&
-      other.partition == partition &&
-      other.insertGapIndex == insertGapIndex &&
-      other.anchorIndex == anchorIndex;
-
-  @override
-  int get hashCode =>
-      Object.hash(folderKey, folderZone, partition, insertGapIndex, anchorIndex);
-}
-
-class _DragAvatarState {
-  const _DragAvatarState({
-    this.compact = false,
-    this.armedDelete = false,
-    this.armedMove = false,
-    this.tiltRad = 0.0,
-  });
-
-  static const initial = _DragAvatarState();
-
-  final bool compact;
-  final bool armedDelete;
-  final bool armedMove;
-  final double tiltRad;
-
-  _DragAvatarState copyWith({
-    bool? compact,
-    bool? armedDelete,
-    bool? armedMove,
-    double? tiltRad,
-  }) => _DragAvatarState(
-    compact: compact ?? this.compact,
-    armedDelete: armedDelete ?? this.armedDelete,
-    armedMove: armedMove ?? this.armedMove,
-    tiltRad: tiltRad ?? this.tiltRad,
-  );
-
-  @override
-  bool operator ==(Object other) =>
-      other is _DragAvatarState &&
-      other.compact == compact &&
-      other.armedDelete == armedDelete &&
-      other.armedMove == armedMove &&
-      (other.tiltRad - tiltRad).abs() < 0.002;
-
-  @override
-  int get hashCode =>
-      Object.hash(compact, armedDelete, armedMove, (tiltRad * 500).round());
-}
 
 // Both lists use the same drag coordinates, hover state and edge scrolling.
 mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
@@ -433,8 +49,8 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
   final ValueNotifier<Set<String>> _chargingKeys = ValueNotifier<Set<String>>(
     const <String>{},
   );
-  final ValueNotifier<_DragAvatarState> _avatarState =
-      ValueNotifier<_DragAvatarState>(_DragAvatarState.initial);
+  final ValueNotifier<LibraryDragAvatarState> _avatarState =
+      ValueNotifier<LibraryDragAvatarState>(LibraryDragAvatarState.initial);
   MoyueListReorderTracker get _reorderTracker;
   late final _progress = _DocumentListProgress(
     deferPublish: _reorderTracker.animating,
@@ -618,7 +234,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
       onPointerMove: _handleRowPointerMove,
       onPointerUp: (_) => _cancelPressCharge(),
       onPointerCancel: (_) => _cancelPressCharge(),
-      child: _DeferredLongPressDraggable<P>(
+      child: LibraryDeferredLongPressDraggable<P>(
         buildData: dragData,
         delay: const Duration(milliseconds: 280),
         hapticFeedbackOnStart: false,
@@ -638,7 +254,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
             final fullWidth =
                 _dragFeedbackWidth ??
                 (MediaQuery.sizeOf(feedbackContext).width - 32);
-            return _DragFeedbackAvatar(
+            return LibraryDragFeedbackAvatar(
               avatarState: _avatarState,
               count: count,
               fullWidth: fullWidth,
@@ -674,7 +290,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     compactTitle: name,
     onOpen: onOpen,
     buildRow: (feedback, slotPlaceholder, charging, dangerBar, onTap) =>
-        _LibraryFolderRow(
+        LibraryFolderRow(
           title: name,
           docCount: docCount,
           latestUpdatedAt: latestUpdatedAt,
@@ -715,10 +331,10 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
       dimmed: dimmed,
       compactTitle: document.title,
       onOpen: () => Navigator.of(context).push(
-        _libraryReaderRoute(context, document, titleHeroTag: docHeroTag),
+        libraryReaderRoute(context, document, titleHeroTag: docHeroTag),
       ),
       buildRow: (feedback, slotPlaceholder, charging, dangerBar, onTap) =>
-          _DocumentTile(
+          LibraryDocumentTile(
             document: document,
             progress: progress,
             deferCoverReveal: feedback ? null : _reorderTracker.animating,
@@ -735,7 +351,7 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
           ),
     );
     final cellChild = horizontal
-        ? _WideLibraryGridCell(inkMode: inkMode, child: draggableDoc)
+        ? WideLibraryGridCell(inkMode: inkMode, child: draggableDoc)
         : draggableDoc;
     return Builder(
       builder: (rowContext) => DragTarget<P>(
@@ -772,13 +388,13 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
           unawaited(reorder(details.data, insertAfter));
         },
         builder: (context, candidates, _) =>
-            ValueListenableBuilder<_DragHoverState>(
+            ValueListenableBuilder<LibraryDragHoverState>(
               valueListenable: _hoverState,
               builder: (context, hover, child) {
                 final shift = dimmed
                     ? 0.0
                     : hover.gapShiftFor(rowPartition: 'doc', index: docIndex);
-                return _ReorderRowMotion(
+                return LibraryReorderRowMotion(
                   shift: shift,
                   horizontal: horizontal,
                   swell: false,
@@ -807,12 +423,12 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
   double? _dragFeedbackWidth;
   String? _hoverSourceKey;
   final ScrollController _scrollController = ScrollController();
-  late final _DragEdgeAutoScroller _edgeAutoScroller = _DragEdgeAutoScroller(
+  late final LibraryDragEdgeAutoScroller _edgeAutoScroller = LibraryDragEdgeAutoScroller(
     _scrollController,
     this,
   );
-  final ValueNotifier<_DragHoverState> _hoverState = ValueNotifier(
-    _DragHoverState.empty,
+  final ValueNotifier<LibraryDragHoverState> _hoverState = ValueNotifier(
+    LibraryDragHoverState.empty,
   );
   int _lastTriggerMs = 0;
 
@@ -878,26 +494,26 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     return (localY / height).clamp(0.0, 1.0);
   }
 
-  _FolderDropZone _resolveFolderDropZone(
+  LibraryFolderDropZone _resolveFolderDropZone(
     BuildContext rowContext,
     DragTargetDetails<Object> details, {
     required bool canReorder,
     bool canMoveInside = true,
     bool horizontal = false,
   }) {
-    if (!canReorder) return _FolderDropZone.inside;
+    if (!canReorder) return LibraryFolderDropZone.inside;
     final fraction = _rowPointerFraction(
       rowContext,
       details.offset,
       horizontal: horizontal,
     );
     if (!canMoveInside) {
-      return fraction < 0.5 ? _FolderDropZone.before : _FolderDropZone.after;
+      return fraction < 0.5 ? LibraryFolderDropZone.before : LibraryFolderDropZone.after;
     }
     final edgeBand = horizontal ? 0.26 : 0.28;
-    if (fraction < edgeBand) return _FolderDropZone.before;
-    if (fraction > 1.0 - edgeBand) return _FolderDropZone.after;
-    return _FolderDropZone.inside;
+    if (fraction < edgeBand) return LibraryFolderDropZone.before;
+    if (fraction > 1.0 - edgeBand) return LibraryFolderDropZone.after;
+    return LibraryFolderDropZone.inside;
   }
 
   bool _resolveInsertAfter(
@@ -914,9 +530,9 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
 
   void _setHoverFolderDropInside(String sourceKey, String folderId) {
     _hoverSourceKey = sourceKey;
-    final next = _DragHoverState(
+    final next = LibraryDragHoverState(
       folderKey: folderId,
-      folderZone: _FolderDropZone.inside,
+      folderZone: LibraryFolderDropZone.inside,
     );
     if (_hoverState.value == next) return;
     _hoverState.value = next;
@@ -932,11 +548,11 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     _hoverSourceKey = sourceKey;
     if (!valid) {
       if (!_hoverState.value.isEmpty) {
-        _hoverState.value = _DragHoverState.empty;
+        _hoverState.value = LibraryDragHoverState.empty;
       }
       return;
     }
-    final next = _DragHoverState(
+    final next = LibraryDragHoverState(
       partition: partition,
       insertGapIndex: gapIndex,
       anchorIndex: anchorIndex,
@@ -950,14 +566,14 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     if (_hoverSourceKey != sourceKey) return;
     _hoverSourceKey = null;
     if (!_hoverState.value.isEmpty) {
-      _hoverState.value = _DragHoverState.empty;
+      _hoverState.value = LibraryDragHoverState.empty;
     }
   }
 
   void _clearHoverState() {
     _hoverSourceKey = null;
     if (_hoverState.value.isEmpty) return;
-    _hoverState.value = _DragHoverState.empty;
+    _hoverState.value = LibraryDragHoverState.empty;
   }
 
   int get _activeDragCount =>
@@ -987,8 +603,8 @@ mixin _LibraryDrag<T extends StatefulWidget> on State<T>, TickerProvider {
     _dragStartOffsetY = 0;
     _dragFeedbackWidth = null;
     _hoverSourceKey = null;
-    _hoverState.value = _DragHoverState.empty;
-    _avatarState.value = _DragAvatarState.initial;
+    _hoverState.value = LibraryDragHoverState.empty;
+    _avatarState.value = LibraryDragAvatarState.initial;
   }
 
   @override
@@ -1365,10 +981,10 @@ class LibraryPageState extends State<LibraryPage>
     _reorderTracker.syncOrder(ids, kind: kind);
   }
 
-  _LibraryMovePayload _dragSelection({
+  LibraryMovePayload _dragSelection({
     ReadingDocument? document,
     LibraryFolder? folder,
-  }) => _LibraryMovePayload(
+  }) => LibraryMovePayload(
     documents: [
       ..._currentDocuments.where((item) => _selectedIds.contains(item.id)),
       if (document != null && !_selectedIds.contains(document.id)) document,
@@ -1438,7 +1054,7 @@ class LibraryPageState extends State<LibraryPage>
           color: theme.colorScheme.outlineVariant.withValues(alpha: 0.55),
         );
         separator = _dragging
-            ? ValueListenableBuilder<_DragHoverState>(
+            ? ValueListenableBuilder<LibraryDragHoverState>(
                 valueListenable: _hoverState,
                 child: divider,
                 builder: (context, hover, child) => hover.hidesSeparatorAt(
@@ -1464,14 +1080,14 @@ class LibraryPageState extends State<LibraryPage>
             _dragging && _activeDragFolderKeys.contains(folder.id);
         final folderHeroTag = 'folder-title:root:${folder.id}';
         final sourceKey = 'folder:${folder.id}';
-        bool canAcceptFolder(_LibraryMovePayload data) =>
+        bool canAcceptFolder(LibraryMovePayload data) =>
             !data.folders.any((item) => item.id == folder.id) &&
             (data.documents.any(
                   (document) => document.folderId != folder.id,
                 ) ||
                 data.folders.isNotEmpty);
         final folderTile = Builder(
-          builder: (rowContext) => DragTarget<_LibraryMovePayload>(
+          builder: (rowContext) => DragTarget<LibraryMovePayload>(
             onWillAcceptWithDetails: (details) =>
                 canAcceptFolder(details.data),
             onMove: (details) {
@@ -1486,14 +1102,14 @@ class LibraryPageState extends State<LibraryPage>
                 canReorder: reorderable,
                 horizontal: isGrid,
               );
-              if (zone == _FolderDropZone.inside) {
+              if (zone == LibraryFolderDropZone.inside) {
                 _setHoverFolderDropInside(sourceKey, folder.id);
               } else {
-                final gapIndex = zone == _FolderDropZone.after
+                final gapIndex = zone == LibraryFolderDropZone.after
                     ? index + 1
                     : index;
                 final valid =
-                    _wouldReorderGapChange<LibraryFolder, String>(
+                    libraryWouldReorderGapChange<LibraryFolder, String>(
                       current: _currentFolders,
                       movingKeys: {
                         for (final item in details.data.folders) item.id,
@@ -1517,16 +1133,16 @@ class LibraryPageState extends State<LibraryPage>
                   canReorder &&
                   details.data.documents.isEmpty &&
                   details.data.folders.isNotEmpty;
-              final _FolderDropZone zone;
+              final LibraryFolderDropZone zone;
               if (currentHover.folderKey == folder.id &&
-                  currentHover.folderZone == _FolderDropZone.inside) {
-                zone = _FolderDropZone.inside;
+                  currentHover.folderZone == LibraryFolderDropZone.inside) {
+                zone = LibraryFolderDropZone.inside;
               } else if (reorderable &&
                   currentHover.partition == 'folder' &&
                   currentHover.insertGapIndex != null) {
                 zone = currentHover.insertGapIndex! > index
-                    ? _FolderDropZone.after
-                    : _FolderDropZone.before;
+                    ? LibraryFolderDropZone.after
+                    : LibraryFolderDropZone.before;
               } else {
                 zone = _resolveFolderDropZone(
                   rowContext,
@@ -1536,13 +1152,13 @@ class LibraryPageState extends State<LibraryPage>
                 );
               }
               _clearHoverState();
-              if (zone == _FolderDropZone.before ||
-                  zone == _FolderDropZone.after) {
+              if (zone == LibraryFolderDropZone.before ||
+                  zone == LibraryFolderDropZone.after) {
                 unawaited(
                   _reorderFolders(
                     details.data.folders,
                     folder,
-                    insertAfter: zone == _FolderDropZone.after,
+                    insertAfter: zone == LibraryFolderDropZone.after,
                   ),
                 );
               } else {
@@ -1550,7 +1166,7 @@ class LibraryPageState extends State<LibraryPage>
               }
             },
             builder: (context, candidates, _) =>
-                ValueListenableBuilder<_DragHoverState>(
+                ValueListenableBuilder<LibraryDragHoverState>(
                   valueListenable: _hoverState,
                   builder: (context, hover, _) {
                     final canReorderCandidate =
@@ -1566,7 +1182,7 @@ class LibraryPageState extends State<LibraryPage>
                         (!canReorderCandidate ||
                             (hover.folderKey == folder.id &&
                                 hover.folderZone ==
-                                    _FolderDropZone.inside));
+                                    LibraryFolderDropZone.inside));
                     final shift = dimmed
                         ? 0.0
                         : hover.gapShiftFor(
@@ -1577,7 +1193,7 @@ class LibraryPageState extends State<LibraryPage>
                       id: folder.id,
                       name: folder.name,
                       docCount: folder.documents.length,
-                      latestUpdatedAt: _latestDocumentTime(folder.documents),
+                      latestUpdatedAt: libraryLatestDocumentTime(folder.documents),
                       titleHeroTag: folderHeroTag,
                       dragData: () => _dragSelection(folder: folder),
                       dimmed: dimmed,
@@ -1595,7 +1211,7 @@ class LibraryPageState extends State<LibraryPage>
                         );
                       },
                     );
-                    return _ReorderRowMotion(
+                    return LibraryReorderRowMotion(
                       shift: shift,
                       horizontal: isGrid,
                       swell: dropInside,
@@ -1610,7 +1226,7 @@ class LibraryPageState extends State<LibraryPage>
                         horizontal: isGrid,
                       ),
                       child: isGrid
-                          ? _WideLibraryGridCell(
+                          ? WideLibraryGridCell(
                               inkMode: inkMode,
                               child: folderWidget,
                             )
@@ -1633,7 +1249,7 @@ class LibraryPageState extends State<LibraryPage>
       }
       final docIndex = index - filteredFolders.length;
       final document = filtered[docIndex];
-      final docTile = _documentTile<_LibraryMovePayload>(
+      final docTile = _documentTile<LibraryMovePayload>(
         context,
         document: document,
         docIndex: docIndex,
@@ -1646,7 +1262,7 @@ class LibraryPageState extends State<LibraryPage>
             data.documents.isNotEmpty &&
             !data.documents.any((item) => item.id == document.id),
         isValidReorderGap: (data, gapIndex) =>
-            _wouldReorderGapChange<ReadingDocument, String>(
+            libraryWouldReorderGapChange<ReadingDocument, String>(
               current: _currentDocuments,
               movingKeys: {for (final item in data.documents) item.id},
               keyOf: (item) => item.id,
@@ -1691,7 +1307,7 @@ class LibraryPageState extends State<LibraryPage>
               ? Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _HeaderGlassTextPill(
+                    LibraryHeaderGlassTextPill(
                       key: const ValueKey('library-select-all'),
                       label: allVisibleSelected
                           ? (zh ? '取消全选' : 'Clear all')
@@ -1740,7 +1356,7 @@ class LibraryPageState extends State<LibraryPage>
             ),
           if (widget.loading)
             SliverToBoxAdapter(
-              child: _LibraryLoadingPlaceholder(
+              child: LibraryLoadingPlaceholder(
                 horizontalInset: titleHorizontalInset,
               ),
             )
@@ -1816,34 +1432,34 @@ class LibraryPageState extends State<LibraryPage>
             right: 16,
             bottom: MediaQuery.paddingOf(context).bottom + 18,
             child: Center(
-              child: _DragBarReveal(
+              child: LibraryDragBarReveal(
                 inkMode: inkMode,
                 reduced: reduced,
-                child: _SelectionGlassBar(
+                child: LibrarySelectionGlassBar(
                   key: const ValueKey('library-selection-bottom-bar'),
                   inkMode: inkMode,
                   actions: [
                     if (_selectionCount == 1)
-                      _SelectionBarAction(
+                      LibrarySelectionBarAction(
                         key: const ValueKey('library-rename-selected'),
                         icon: Icons.drive_file_rename_outline,
                         label: zh ? '重命名' : 'Rename',
                         semanticLabel: zh ? '重命名所选项目' : 'Rename selected item',
                         onPressed: _renameSelected,
                       ),
-                    _SelectionBarAction(
+                    LibrarySelectionBarAction(
                       icon: Icons.drive_file_move_outline,
                       label: zh ? '移动' : 'Move',
                       semanticLabel: l10n.moveSelectedItems,
                       onPressed: _moveSelected,
                     ),
-                    _SelectionBarAction(
+                    LibrarySelectionBarAction(
                       icon: Icons.ios_share_rounded,
                       label: zh ? '分享' : 'Share',
                       semanticLabel: l10n.shareSelectedItems,
                       onPressed: _shareSelected,
                     ),
-                    _SelectionBarAction(
+                    LibrarySelectionBarAction(
                       icon: Icons.delete_rounded,
                       label: l10n.delete,
                       semanticLabel: l10n.deleteSelectedItems,
@@ -1863,10 +1479,10 @@ class LibraryPageState extends State<LibraryPage>
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
-                child: _DragBarReveal(
+                child: LibraryDragBarReveal(
                   inkMode: inkMode,
                   reduced: reduced,
-                  child: ValueListenableBuilder<_DragAvatarState>(
+                  child: ValueListenableBuilder<LibraryDragAvatarState>(
                     valueListenable: _avatarState,
                     builder: (context, avatar, _) {
                       final dragCount = _activeDragCount;
@@ -1880,7 +1496,7 @@ class LibraryPageState extends State<LibraryPage>
                         children: [
                           Expanded(
                             flex: avatar.armedMove ? 13 : 10,
-                            child: DragTarget<_LibraryMovePayload>(
+                            child: DragTarget<LibraryMovePayload>(
                               key: const ValueKey('library-drag-choose-target'),
                               onWillAcceptWithDetails: (details) =>
                                   details.data.documents.isNotEmpty ||
@@ -1897,7 +1513,7 @@ class LibraryPageState extends State<LibraryPage>
                                 );
                               },
                               builder: (context, candidates, _) =>
-                                  _MagneticDropZone(
+                                  LibraryMagneticDropZone(
                                     inkMode: inkMode,
                                     icon: Icons.folder_open_outlined,
                                     label: candidates.isNotEmpty
@@ -1912,7 +1528,7 @@ class LibraryPageState extends State<LibraryPage>
                           const SizedBox(width: 10),
                           Expanded(
                             flex: avatar.armedDelete ? 13 : 10,
-                            child: DragTarget<_LibraryMovePayload>(
+                            child: DragTarget<LibraryMovePayload>(
                               key: const ValueKey('library-drag-delete'),
                               onWillAcceptWithDetails: (details) =>
                                   details.data.documents.isNotEmpty ||
@@ -1927,7 +1543,7 @@ class LibraryPageState extends State<LibraryPage>
                                 unawaited(_deleteDragPayload(details.data));
                               },
                               builder: (context, candidates, _) =>
-                                  _MagneticDropZone(
+                                  LibraryMagneticDropZone(
                                     inkMode: inkMode,
                                     icon: Icons.delete_outline_rounded,
                                     label: candidates.isNotEmpty
@@ -2071,7 +1687,7 @@ class LibraryPageState extends State<LibraryPage>
       } on Object catch (error, stack) {
         logMoyueFailure('Rename folder', error, stack);
         if (mounted) {
-          await _showNotice(
+          await showLibraryNotice(
             context,
             context.l10n.renameFolderTitle,
             documentFailureMessage(context, error),
@@ -2090,7 +1706,7 @@ class LibraryPageState extends State<LibraryPage>
     }
   }
 
-  Future<void> _chooseLibraryDestination(_LibraryMovePayload payload) async {
+  Future<void> _chooseLibraryDestination(LibraryMovePayload payload) async {
     if (!mounted) return;
     final destination = await showMoveDestinationSheet(
       context: context,
@@ -2117,7 +1733,7 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   Future<void> _moveLibraryItems(
-    _LibraryMovePayload payload,
+    LibraryMovePayload payload,
     LibraryFolder target, {
     String targetParentPath = '',
   }) async {
@@ -2139,7 +1755,7 @@ class LibraryPageState extends State<LibraryPage>
             : target.name;
         showMoyueSnackBar(
           context,
-          _moveSuccessMessage(
+          libraryMoveSuccessMessage(
             context,
             count: movedCount,
             destinationLabel: targetLabel,
@@ -2155,7 +1771,7 @@ class LibraryPageState extends State<LibraryPage>
             _selectedFolderKeys.clear();
           });
         }
-        await _showNotice(
+        await showLibraryNotice(
           context,
           context.l10n.moveFailed,
           error is PartialMoveFailure
@@ -2184,7 +1800,7 @@ class LibraryPageState extends State<LibraryPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(
+        await showLibraryNotice(
           context,
           context.l10n.shareFailed,
           documentFailureMessage(context, error),
@@ -2195,7 +1811,7 @@ class LibraryPageState extends State<LibraryPage>
 
   Future<void> _deleteSelected() async {
     if (_deleting || !_selecting) return;
-    final payload = _LibraryMovePayload(
+    final payload = LibraryMovePayload(
       documents: widget.documents
           .where((document) => _selectedIds.contains(document.id))
           .toList(growable: false),
@@ -2206,7 +1822,7 @@ class LibraryPageState extends State<LibraryPage>
     await _deleteDragPayload(payload);
   }
 
-  Future<void> _deleteDragPayload(_LibraryMovePayload payload) async {
+  Future<void> _deleteDragPayload(LibraryMovePayload payload) async {
     if (_deleting) return;
     _finishDrag();
     final total = payload.documents.length + payload.folders.length;
@@ -2291,7 +1907,7 @@ class LibraryPageState extends State<LibraryPage>
           _optimisticDocuments = null;
           _visibleQuery = null;
         });
-        _showDeleteFailureNotice(context, total: total, failed: failed);
+        showLibraryDeleteFailureNotice(context, total: total, failed: failed);
       }
     } finally {
       _deleting = false;
@@ -2439,401 +2055,6 @@ class LibraryPageState extends State<LibraryPage>
     );
   }
 
-  Future<void> _importDocument() => _pickAndImport(context, _importToastOwner);
+  Future<void> _importDocument() => pickAndImportLibraryDocument(context, _importToastOwner);
 }
 
-DateTime? _latestDocumentTime(Iterable<ReadingDocument> documents) {
-  DateTime? latest;
-  for (final doc in documents) {
-    if (latest == null || doc.updatedAt.isAfter(latest)) {
-      latest = doc.updatedAt;
-    }
-  }
-  return latest;
-}
-
-/// Quiet paper card frame used for 2-3 column Library & Folder grids on wide
-/// screens while keeping the exact inner selectable row geometry.
-class _WideLibraryGridCell extends StatelessWidget {
-  const _WideLibraryGridCell({required this.inkMode, required this.child});
-
-  final bool inkMode;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: inkMode ? colors.surface : colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(inkMode ? 4 : 16),
-        border: Border.all(
-          color: inkMode
-              ? colors.outline
-              : colors.outlineVariant.withValues(alpha: 0.55),
-          width: inkMode ? 1.0 : 0.8,
-        ),
-      ),
-      child: Center(child: child),
-    );
-  }
-}
-
-/// Unified list row frame shared by root folders and subfolders.
-/// Keeps a bare folder icon while locking row height to match [_DocumentTile].
-class _LibraryFolderRow extends StatelessWidget {
-  const _LibraryFolderRow({
-    required this.docCount,
-    required this.title,
-    required this.latestUpdatedAt,
-    required this.selected,
-    required this.onTap,
-    this.selecting = false,
-    this.dropTarget = false,
-    this.elevated = false,
-    this.slotPlaceholder = false,
-    this.pressing = false,
-    this.charging = false,
-    this.chargeBarLit = false,
-    this.chargeBarDanger = false,
-    this.titleHeroTag,
-  });
-
-  final int docCount;
-  final String title;
-  final DateTime? latestUpdatedAt;
-  final bool selected;
-  final bool selecting;
-  final bool dropTarget;
-  final bool elevated;
-  final bool slotPlaceholder;
-  final bool pressing;
-  final bool charging;
-  final bool chargeBarLit;
-  final bool chargeBarDanger;
-  final Object? titleHeroTag;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final showMark = selecting || selected;
-    final emphasized = dropTarget || selected;
-    final zh = context.isChinese;
-    final subtitle = [
-      context.l10n.documentCount(docCount),
-      if (latestUpdatedAt != null) _formatDocumentTime(context, latestUpdatedAt!),
-    ].join('  ');
-    return PaperSelectableRow(
-      selected: selected,
-      dropTarget: dropTarget,
-      elevated: elevated,
-      slotPlaceholder: slotPlaceholder,
-      pressing: pressing,
-      charging: charging,
-      chargeBarLit: chargeBarLit,
-      chargeBarDanger: chargeBarDanger,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Row(
-          children: [
-            Icon(
-              emphasized ? Icons.folder_rounded : Icons.folder_outlined,
-              size: 22,
-              color: dropTarget
-                  ? colors.primary
-                  : emphasized
-                  ? colors.onSurface
-                  : colors.onSurfaceVariant,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  MoyueTitleHero(
-                    tag: elevated ? null : titleHeroTag,
-                    title: title,
-                    style: theme.textTheme.titleMedium,
-                    child: elevated || showMark
-                        ? Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium,
-                          )
-                        : ScrollingTitle(
-                            title,
-                            style: theme.textTheme.titleMedium,
-                          ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (dropTarget) ...[
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                decoration: BoxDecoration(
-                  color: colors.primary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  zh ? '移入' : 'Move in',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ] else ...[
-              if (!showMark) ...[
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: colors.onSurfaceVariant.withValues(alpha: 0.65),
-                ),
-              ],
-              PaperSelectionMarkSlot(visible: showMark, selected: selected),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-String _formatDocumentTime(BuildContext context, DateTime updatedAt) {
-  final l10n = context.l10n;
-  final local = updatedAt.toLocal();
-  final now = DateTime.now();
-  final diff = now.difference(local);
-  if (diff.inSeconds >= 0 && diff.inMinutes < 1) return l10n.justNow;
-  final today = DateTime.utc(now.year, now.month, now.day);
-  final day = DateTime.utc(local.year, local.month, local.day);
-  final dayDiff = today.difference(day).inDays;
-  if (dayDiff == 0) {
-    return l10n.todayAt(DateFormat('HH:mm').format(local));
-  }
-  if (dayDiff == 1) return l10n.yesterday;
-  if (local.year == now.year) {
-    return context.isChinese
-        ? DateFormat('M月d日').format(local)
-        : DateFormat('MMM d').format(local);
-  }
-  return DateFormat('yyyy-MM-dd').format(local);
-}
-
-String _documentActivityLabel(BuildContext context, ReadingDocument document) {
-  final l10n = context.l10n;
-  if (document.editedAt case final edited?) {
-    return l10n.documentEditedAt(_formatDocumentTime(context, edited));
-  }
-  if (document.createdAt case final added?) {
-    final time = _formatDocumentTime(context, added);
-    return switch (document.origin) {
-      DocumentOrigin.created => l10n.documentCreatedAt(time),
-      DocumentOrigin.imported => l10n.documentImportedAt(time),
-      null => l10n.documentAddedAt(time),
-    };
-  }
-  return _formatDocumentTime(context, document.updatedAt);
-}
-
-String _documentSubtitleLabel(BuildContext context, ReadingDocument document) {
-  final zh = context.isChinese;
-  if (document.kind == DocumentKind.epub) {
-    final parts = <String>[];
-    final author = document.bookAuthor?.trim();
-    if (author != null && author.isNotEmpty) {
-      parts.add(author);
-    }
-    final chapters = document.bookChapterCount ?? 0;
-    if (parts.isEmpty && chapters > 0) {
-      parts.add(zh ? '共 $chapters 章' : '$chapters chapters');
-    }
-    if (parts.isNotEmpty) return parts.join('  ');
-    return _documentActivityLabel(context, document);
-  }
-  if (document.kind == DocumentKind.txt) {
-    final chars = document.bookTotalChars ?? 0;
-    if (chars > 0) {
-      return formatBookWordCount(chars, chinese: zh);
-    }
-  }
-  return _documentActivityLabel(context, document);
-}
-
-class _DocumentTile extends StatelessWidget {
-  const _DocumentTile({
-    required this.document,
-    required this.onTap,
-    required this.selected,
-    this.selecting = false,
-    required this.progress,
-    this.deferCoverReveal,
-    this.elevated = false,
-    this.slotPlaceholder = false,
-    this.pressing = false,
-    this.charging = false,
-    this.chargeBarLit = false,
-    this.chargeBarDanger = false,
-    this.titleHeroTag,
-  });
-  final ReadingDocument document;
-  final VoidCallback onTap;
-  final bool selected;
-  final bool selecting;
-  final ValueNotifier<ReadingProgress?> progress;
-  final ValueListenable<bool>? deferCoverReveal;
-  final bool elevated;
-  final bool slotPlaceholder;
-  final bool pressing;
-  final bool charging;
-  final bool chargeBarLit;
-  final bool chargeBarDanger;
-  final Object? titleHeroTag;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final l10n = context.l10n;
-    final formatTag = switch (document.kind) {
-      DocumentKind.markdown => 'MD',
-      DocumentKind.html => 'HTML',
-      DocumentKind.epub => 'EPUB',
-      DocumentKind.txt => 'TXT',
-    };
-    final isEpub = document.kind == DocumentKind.epub;
-    final metaStyle = theme.textTheme.bodySmall?.copyWith(
-      color: colors.onSurfaceVariant,
-    );
-    final showMark = selecting || selected;
-
-    return PaperSelectableRow(
-      selected: selected,
-      elevated: elevated,
-      slotPlaceholder: slotPlaceholder,
-      pressing: pressing,
-      charging: charging,
-      chargeBarLit: chargeBarLit,
-      chargeBarDanger: chargeBarDanger,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: isEpub ? 58 : 48),
-        child: Row(
-          children: [
-            if (isEpub) ...[
-              EpubCoverThumbnail(
-                title: document.title,
-                coverBlobPath: document.bookCoverBlobPath,
-                width: 42,
-                height: 58,
-                deferReveal: deferCoverReveal,
-              ),
-              const SizedBox(width: 12),
-            ],
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: MoyueTitleHero(
-                          tag: elevated ? null : titleHeroTag,
-                          title: document.title,
-                          style: theme.textTheme.titleMedium,
-                          child: elevated || showMark
-                              ? Text(
-                                  document.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium,
-                                )
-                              : ScrollingTitle(
-                                  document.title,
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5.5,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest.withValues(
-                            alpha: 0.75,
-                          ),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(
-                          formatTag,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 10.5,
-                            letterSpacing: 0.5,
-                            fontWeight: FontWeight.w600,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _documentSubtitleLabel(context, document),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: metaStyle,
-                        ),
-                      ),
-                      ValueListenableBuilder<ReadingProgress?>(
-                        valueListenable: progress,
-                        builder: (context, saved, _) {
-                          final fraction = saved?.fraction ?? 0;
-                          if (fraction <= 0) return const SizedBox.shrink();
-                          final label = fraction >= 1
-                              ? l10n.readingCompleted
-                              : l10n.documentReadingProgress(
-                                  (fraction * 100).round().clamp(1, 99),
-                                );
-                          return Padding(
-                            padding: const EdgeInsetsDirectional.only(start: 8),
-                            child: Text(label, style: metaStyle),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            PaperSelectionMarkSlot(visible: showMark, selected: selected),
-          ],
-        ),
-      ),
-    );
-  }
-}

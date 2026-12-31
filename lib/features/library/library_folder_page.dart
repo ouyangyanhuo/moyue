@@ -45,10 +45,10 @@ class _FolderPageState extends State<_FolderPage>
     value: 1,
   );
 
-  _FolderMovePayload _dragSelection({
+  FolderMovePayload _dragSelection({
     ReadingDocument? document,
     String? directory,
-  }) => _FolderMovePayload(
+  }) => FolderMovePayload(
     sourceRoot: _folder,
     documents: [
       ..._folder.documents.where((item) => _selectedIds.contains(item.id)),
@@ -188,7 +188,7 @@ class _FolderPageState extends State<_FolderPage>
               .withValues(alpha: 0.55),
         );
         separator = _dragging
-            ? ValueListenableBuilder<_DragHoverState>(
+            ? ValueListenableBuilder<LibraryDragHoverState>(
                 valueListenable: _hoverState,
                 child: divider,
                 builder: (context, hover, child) => hover.hidesSeparatorAt(
@@ -218,7 +218,7 @@ class _FolderPageState extends State<_FolderPage>
           _folder,
           logicalPath: childPath,
         );
-        bool canAcceptSubDir(_FolderMovePayload data) {
+        bool canAcceptSubDir(FolderMovePayload data) {
           if (data.directories.contains(childPath)) {
             return false;
           }
@@ -237,7 +237,7 @@ class _FolderPageState extends State<_FolderPage>
           child: wrapFolderRow(
             index,
             Builder(
-              builder: (rowContext) => DragTarget<_FolderMovePayload>(
+              builder: (rowContext) => DragTarget<FolderMovePayload>(
               onWillAcceptWithDetails: (details) =>
                   canAcceptSubDir(details.data),
               onMove: (details) {
@@ -252,17 +252,17 @@ class _FolderPageState extends State<_FolderPage>
                   canMoveInside: details.data.canMoveTo(subDirDestination),
                   horizontal: isGrid,
                 );
-                if (zone == _FolderDropZone.inside) {
+                if (zone == LibraryFolderDropZone.inside) {
                   _setHoverFolderDropInside(sourceKey, childPath);
                 } else {
-                  final gapIndex = zone == _FolderDropZone.after
+                  final gapIndex = zone == LibraryFolderDropZone.after
                       ? index + 1
                       : index;
                   final movingNames = {
                     for (final path in details.data.directories)
                       path.split('/').last,
                   };
-                  final valid = _wouldReorderGapChange<String, String>(
+                  final valid = libraryWouldReorderGapChange<String, String>(
                     current: children.dirs,
                     movingKeys: movingNames,
                     keyOf: (dirName) => dirName,
@@ -283,16 +283,16 @@ class _FolderPageState extends State<_FolderPage>
                     details.data.documents.isEmpty &&
                     details.data.directories.isNotEmpty;
                 final currentHover = _hoverState.value;
-                final _FolderDropZone zone;
+                final LibraryFolderDropZone zone;
                 if (currentHover.folderKey == childPath &&
-                    currentHover.folderZone == _FolderDropZone.inside) {
-                  zone = _FolderDropZone.inside;
+                    currentHover.folderZone == LibraryFolderDropZone.inside) {
+                  zone = LibraryFolderDropZone.inside;
                 } else if (canReorder &&
                     currentHover.partition == 'folder' &&
                     currentHover.insertGapIndex != null) {
                   zone = currentHover.insertGapIndex! > index
-                      ? _FolderDropZone.after
-                      : _FolderDropZone.before;
+                      ? LibraryFolderDropZone.after
+                      : LibraryFolderDropZone.before;
                 } else {
                   zone = _resolveFolderDropZone(
                     rowContext,
@@ -303,14 +303,14 @@ class _FolderPageState extends State<_FolderPage>
                   );
                 }
                 _clearHoverState();
-                if (zone == _FolderDropZone.before ||
-                    zone == _FolderDropZone.after) {
+                if (zone == LibraryFolderDropZone.before ||
+                    zone == LibraryFolderDropZone.after) {
                   unawaited(
                     _reorderSubfolders(
                       children.dirs,
                       details.data.directories,
                       name,
-                      insertAfter: zone == _FolderDropZone.after,
+                      insertAfter: zone == LibraryFolderDropZone.after,
                     ),
                   );
                 } else if (details.data.canMoveTo(subDirDestination)) {
@@ -318,7 +318,7 @@ class _FolderPageState extends State<_FolderPage>
                 }
               },
               builder: (context, candidates, _) =>
-                  ValueListenableBuilder<_DragHoverState>(
+                  ValueListenableBuilder<LibraryDragHoverState>(
                     valueListenable: _hoverState,
                     builder: (context, hover, _) {
                       final canReorderCandidate = candidates.any(
@@ -332,7 +332,7 @@ class _FolderPageState extends State<_FolderPage>
                           (!canReorderCandidate ||
                               (hover.folderKey == childPath &&
                                   hover.folderZone ==
-                                      _FolderDropZone.inside));
+                                      LibraryFolderDropZone.inside));
                       final shift = dimmed
                           ? 0.0
                           : hover.gapShiftFor(
@@ -362,7 +362,7 @@ class _FolderPageState extends State<_FolderPage>
                           );
                         },
                       );
-                      return _ReorderRowMotion(
+                      return LibraryReorderRowMotion(
                         shift: shift,
                         horizontal: isGrid,
                         swell: dropInside,
@@ -375,7 +375,7 @@ class _FolderPageState extends State<_FolderPage>
                           index: index,
                         ),
                         child: isGrid
-                            ? _WideLibraryGridCell(
+                            ? WideLibraryGridCell(
                                 inkMode: inkMode,
                                 child: subFolderWidget,
                               )
@@ -400,7 +400,7 @@ class _FolderPageState extends State<_FolderPage>
         exitRank: docExitRank ?? 0,
         child: wrapFolderRow(
           index,
-          _documentTile<_FolderMovePayload>(
+          _documentTile<FolderMovePayload>(
             context,
             document: document,
             docIndex: docIndex,
@@ -412,7 +412,7 @@ class _FolderPageState extends State<_FolderPage>
                 data.documents.isNotEmpty &&
                 !data.documents.any((item) => item.id == document.id),
             isValidReorderGap: (data, gapIndex) =>
-                _wouldReorderGapChange<ReadingDocument, String>(
+                libraryWouldReorderGapChange<ReadingDocument, String>(
                   current: children.docs,
                   movingKeys: {for (final item in data.documents) item.id},
                   keyOf: (item) => item.id,
@@ -503,7 +503,7 @@ class _FolderPageState extends State<_FolderPage>
               right: 16,
               bottom: MediaQuery.paddingOf(context).bottom + 16,
               child: Center(
-                child: _DragBarReveal(
+                child: LibraryDragBarReveal(
                   inkMode: inkMode,
                   reduced: reduced,
                   child: Builder(
@@ -515,17 +515,17 @@ class _FolderPageState extends State<_FolderPage>
                       final selectedDirs = _selectedFolderKeys.toList(
                         growable: false,
                       );
-                      final selectionPayload = _FolderMovePayload(
+                      final selectionPayload = FolderMovePayload(
                         sourceRoot: _folder,
                         documents: selectedDocs,
                         directories: selectedDirs,
                       );
-                      return _SelectionGlassBar(
+                      return LibrarySelectionGlassBar(
                         key: const ValueKey('folder-selection-bottom-bar'),
                         inkMode: inkMode,
                         actions: [
                           if (_selectionCount == 1)
-                            _SelectionBarAction(
+                            LibrarySelectionBarAction(
                               icon: Icons.drive_file_rename_outline,
                               label: zh ? '重命名' : 'Rename',
                               semanticLabel: zh
@@ -545,14 +545,14 @@ class _FolderPageState extends State<_FolderPage>
                                 }
                               },
                             ),
-                          _SelectionBarAction(
+                          LibrarySelectionBarAction(
                             icon: Icons.drive_file_move_outline,
                             label: zh ? '移动' : 'Move',
                             semanticLabel: l10n.moveSelectedItems,
                             onPressed: () =>
                                 unawaited(_chooseMoveDestination(selectionPayload)),
                           ),
-                          _SelectionBarAction(
+                          LibrarySelectionBarAction(
                             icon: Icons.ios_share_rounded,
                             label: zh ? '分享' : 'Share',
                             semanticLabel: l10n.shareSelectedItems,
@@ -563,7 +563,7 @@ class _FolderPageState extends State<_FolderPage>
                               ),
                             ),
                           ),
-                          _SelectionBarAction(
+                          LibrarySelectionBarAction(
                             icon: Icons.delete_rounded,
                             label: l10n.delete,
                             semanticLabel: l10n.deleteSelectedItems,
@@ -585,10 +585,10 @@ class _FolderPageState extends State<_FolderPage>
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 460),
-                  child: _DragBarReveal(
+                  child: LibraryDragBarReveal(
                     inkMode: inkMode,
                     reduced: reduced,
-                    child: ValueListenableBuilder<_DragAvatarState>(
+                    child: ValueListenableBuilder<LibraryDragAvatarState>(
                       valueListenable: _avatarState,
                       builder: (context, avatar, _) {
                         final zh = l10n.localeName.startsWith('zh');
@@ -603,11 +603,11 @@ class _FolderPageState extends State<_FolderPage>
                           children: [
                             Flexible(
                               flex: 15,
-                              child: _DragGlassPill(
+                              child: LibraryDragGlassPill(
                                 inkMode: inkMode,
                                 height: 56,
                                 children: [
-                                  DragTarget<_FolderMovePayload>(
+                                  DragTarget<FolderMovePayload>(
                                     key: const ValueKey('folder-drag-to-home'),
                                     onWillAcceptWithDetails: (details) =>
                                         details.data.canMoveTo(
@@ -632,7 +632,7 @@ class _FolderPageState extends State<_FolderPage>
                                       );
                                     },
                                     builder: (context, candidates, _) =>
-                                        _DragPillSegment(
+                                        LibraryDragPillSegment(
                                           icon: Icons.home_outlined,
                                           label: parentDestination == null
                                               ? l10n.readingHome
@@ -641,7 +641,7 @@ class _FolderPageState extends State<_FolderPage>
                                         ),
                                   ),
                                   if (parentDestination != null)
-                                    DragTarget<_FolderMovePayload>(
+                                    DragTarget<FolderMovePayload>(
                                       key: const ValueKey(
                                         'folder-drag-to-parent',
                                       ),
@@ -668,14 +668,14 @@ class _FolderPageState extends State<_FolderPage>
                                         );
                                       },
                                       builder: (context, candidates, _) =>
-                                          _DragPillSegment(
+                                          LibraryDragPillSegment(
                                             icon: Icons
                                                 .drive_folder_upload_outlined,
                                             label: l10n.dragParentShort,
                                             active: candidates.isNotEmpty,
                                           ),
                                     ),
-                                  DragTarget<_FolderMovePayload>(
+                                  DragTarget<FolderMovePayload>(
                                     key: const ValueKey(
                                       'folder-drag-choose-other',
                                     ),
@@ -698,7 +698,7 @@ class _FolderPageState extends State<_FolderPage>
                                       );
                                     },
                                     builder: (context, candidates, _) =>
-                                        _DragPillSegment(
+                                        LibraryDragPillSegment(
                                           icon: Icons.folder_open_outlined,
                                           label: l10n.moreLocations,
                                           active: candidates.isNotEmpty,
@@ -710,7 +710,7 @@ class _FolderPageState extends State<_FolderPage>
                             const SizedBox(width: 8),
                             SizedBox(
                               width: avatar.armedDelete ? 132 : 104,
-                              child: DragTarget<_FolderMovePayload>(
+                              child: DragTarget<FolderMovePayload>(
                                 key: const ValueKey('folder-drag-delete'),
                                 onWillAcceptWithDetails: (details) =>
                                     details.data.documents.isNotEmpty ||
@@ -726,7 +726,7 @@ class _FolderPageState extends State<_FolderPage>
                                   unawaited(_deleteDragPayload(details.data));
                                 },
                                 builder: (context, candidates, _) =>
-                                    _MagneticDropZone(
+                                    LibraryMagneticDropZone(
                                       inkMode: inkMode,
                                       height: 56,
                                       icon: Icons.delete_outline_rounded,
@@ -988,7 +988,7 @@ class _FolderPageState extends State<_FolderPage>
     final selected = _folder.documents
         .where((document) => _selectedIds.contains(document.id))
         .toList(growable: false);
-    final selection = _FolderMovePayload(
+    final selection = FolderMovePayload(
       sourceRoot: _folder,
       documents: selected,
       directories: _selectedFolderKeys.toList(growable: false),
@@ -1062,7 +1062,7 @@ class _FolderPageState extends State<_FolderPage>
     }
   }
 
-  Future<void> _chooseMoveDestination(_FolderMovePayload selection) async {
+  Future<void> _chooseMoveDestination(FolderMovePayload selection) async {
     if (!mounted) return;
     final folders = <LibraryFolder>[
       _folder,
@@ -1113,7 +1113,7 @@ class _FolderPageState extends State<_FolderPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(
+        await showLibraryNotice(
           context,
           context.l10n.shareFailed,
           documentFailureMessage(context, error),
@@ -1130,7 +1130,7 @@ class _FolderPageState extends State<_FolderPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(
+        await showLibraryNotice(
           context,
           context.l10n.shareFailed,
           documentFailureMessage(context, error),
@@ -1140,7 +1140,7 @@ class _FolderPageState extends State<_FolderPage>
   }
 
   Future<void> _moveItems(
-    _FolderMovePayload selection,
+    FolderMovePayload selection,
     MoveDestination target,
   ) async {
     try {
@@ -1166,7 +1166,7 @@ class _FolderPageState extends State<_FolderPage>
           : target.folder!.name;
       showMoyueSnackBar(
         context,
-        _moveSuccessMessage(
+        libraryMoveSuccessMessage(
           context,
           count: movedCount,
           destinationLabel: targetLabel,
@@ -1190,7 +1190,7 @@ class _FolderPageState extends State<_FolderPage>
           _selectedFolderKeys.clear();
         });
       }
-      await _showNotice(
+      await showLibraryNotice(
         context,
         context.l10n.moveFailed,
         error is PartialMoveFailure
@@ -1250,7 +1250,7 @@ class _FolderPageState extends State<_FolderPage>
 
   Future<void> _deleteSelected() async {
     if (_deleting || !_selecting) return;
-    final payload = _FolderMovePayload(
+    final payload = FolderMovePayload(
       sourceRoot: _folder,
       documents: _folder.documents
           .where((document) => _selectedIds.contains(document.id))
@@ -1260,7 +1260,7 @@ class _FolderPageState extends State<_FolderPage>
     await _deleteDragPayload(payload);
   }
 
-  Future<void> _deleteDragPayload(_FolderMovePayload payload) async {
+  Future<void> _deleteDragPayload(FolderMovePayload payload) async {
     if (_deleting) return;
     _finishDrag();
     final total = payload.documents.length + payload.directories.length;
@@ -1334,7 +1334,7 @@ class _FolderPageState extends State<_FolderPage>
       );
       if (!mounted) return;
       if (failed > 0) {
-        _showDeleteFailureNotice(context, total: total, failed: failed);
+        showLibraryDeleteFailureNotice(context, total: total, failed: failed);
       }
       final folders = await MoyueStorageService.instance.loadFolders();
       if (!mounted) return;
@@ -1397,7 +1397,7 @@ class _FolderPageState extends State<_FolderPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(
+        await showLibraryNotice(
           context,
           context.l10n.renameFolderTitle,
           documentFailureMessage(context, error),
@@ -1446,7 +1446,7 @@ class _FolderPageState extends State<_FolderPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(
+        await showLibraryNotice(
           context,
           context.l10n.renameFolderTitle,
           documentFailureMessage(context, error),
@@ -1476,7 +1476,7 @@ class _FolderPageState extends State<_FolderPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {
-        await _showNotice(
+        await showLibraryNotice(
           context,
           context.l10n.newFolder,
           context.l10n.folderCreateFailed(
@@ -1498,7 +1498,7 @@ class _FolderPageState extends State<_FolderPage>
     );
   }
 
-  Future<void> _importDocument() => _pickAndImport(
+  Future<void> _importDocument() => pickAndImportLibraryDocument(
     context,
     _importToastOwner,
     folder: _folder,
