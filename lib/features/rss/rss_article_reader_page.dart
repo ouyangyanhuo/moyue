@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:http/http.dart' as http;
+import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
@@ -528,6 +529,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
         ? l10n.rssUpdatingLibraryCopy
         : l10n.rssSavingToLibrary;
     final progressMessage = ValueNotifier<String>(savingStatusLabel);
+    final batch = RssImageBatch();
     var completedWithToast = false;
     showMoyueSnackBar(
       context,
@@ -553,11 +555,11 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
           : _readerArticle.title.trim();
 
       var imageUrlOverrides = const <String, String>{};
-      var attachedImages = const <String, Uint8List>{};
       var attachedImageQualities = const <String, int?>{};
       var failedImageCount = 0;
       if (saveImagesLocally && !_textOnly) {
         final collected = await _collectOfflineImagesForSave(
+          batch: batch,
           onProgress: (completed, total) {
             if (!mounted) return;
             progressMessage.value = l10n.rssSavingImagesProgress(
@@ -567,7 +569,6 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
           },
         );
         imageUrlOverrides = collected.overrides;
-        attachedImages = collected.files;
         attachedImageQualities = collected.compressionQualities;
         failedImageCount = collected.failedCount;
         if (mounted) {
@@ -584,7 +585,8 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
         content: markdown,
         kind: DocumentKind.markdown,
         existingDocument: existing,
-        attachedImages: attachedImages,
+        attachedImages: batch.inlineImages,
+        stagedImages: batch.spilled ? batch : null,
         cleanupUnusedImages: existing != null,
         compressAttachedImages: false,
         attachedImageCompressionQualities: attachedImageQualities,
@@ -624,6 +626,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
         dismissMoyueOverlayMessage(owner: this);
       }
       progressMessage.dispose();
+      await batch.close();
       if (mounted) setState(() => _savingToLibrary = false);
     }
   }
@@ -634,12 +637,12 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   Future<
     ({
       Map<String, String> overrides,
-      Map<String, Uint8List> files,
       Map<String, int?> compressionQualities,
       int failedCount,
     })
   >
   _collectOfflineImagesForSave({
+    required RssImageBatch batch,
     void Function(int completed, int total)? onProgress,
   }) async {
     final urls = <String>[];
@@ -657,14 +660,12 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     if (urls.isEmpty) {
       return (
         overrides: const <String, String>{},
-        files: const <String, Uint8List>{},
         compressionQualities: const <String, int?>{},
         failedCount: 0,
       );
     }
 
     final overrides = <String, String>{};
-    final files = <String, Uint8List>{};
     final compressionQualities = <String, int?>{};
     var failedCount = 0;
     var completedCount = 0;
@@ -692,7 +693,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
               .substring(0, 10);
           final localPath = 'images/rss_$digest.${compressed.extension}';
           overrides[url] = localPath;
-          files[localPath] = compressed.bytes;
+          await batch.add(localPath, compressed.bytes);
           compressionQualities[localPath] = compressed.compressionQuality;
         } finally {
           completedCount++;
@@ -705,7 +706,6 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     await Future.wait([for (var i = 0; i < workerCount; i++) worker()]);
     return (
       overrides: overrides,
-      files: files,
       compressionQualities: compressionQualities,
       failedCount: failedCount,
     );

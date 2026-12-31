@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
@@ -285,6 +286,7 @@ class MoyueStorageService extends ChangeNotifier {
     ReadingDocument? existingDocument,
     String? encoding,
     Map<String, Uint8List> attachedImages = const {},
+    RssImageBatch? stagedImages,
     bool cleanupUnusedImages = false,
     bool compressAttachedImages = true,
     Map<String, int?> attachedImageCompressionQualities = const {},
@@ -295,6 +297,7 @@ class MoyueStorageService extends ChangeNotifier {
         content: content,
         existing: existingDocument,
         attachedImages: attachedImages,
+        stagedImages: stagedImages,
         cleanupUnusedImages: cleanupUnusedImages,
         compressAttachedImages: compressAttachedImages,
         attachedImageCompressionQualities: attachedImageCompressionQualities,

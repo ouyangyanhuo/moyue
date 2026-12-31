@@ -11,6 +11,7 @@ import 'package:moyue_application/services/database/database_connection.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/document_package_service.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
+import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -193,6 +194,40 @@ void main() {
     tearDown(() async {
       await service.close();
       if (await temp.exists()) await temp.delete(recursive: true);
+    });
+
+    test('多图 RSS 副本新建和更新复用暂存文件，保存后不依赖临时目录', () async {
+      const path = 'images/rss_0123456789.png';
+      final first = _fakeLargePng(1, size: 1200000);
+      final second = _fakeLargePng(2, size: 1200000);
+      final batch = RssImageBatch();
+      addTearDown(batch.close);
+      await batch.add(path, first);
+      expect(batch.inlineImages, isEmpty);
+      final original = await service.saveMarkdown(
+        title: 'RSS',
+        content: '![图]($path)',
+        stagedImages: batch,
+        compressAttachedImages: false,
+      );
+      await batch.close();
+      expect(await service.readLinkedResource(original, path), first);
+      final update = RssImageBatch();
+      addTearDown(update.close);
+      await update.add(path, second);
+      await update.add('images/rss_a.png', _fakeLargePng(3));
+      final updated = await service.saveMarkdown(
+        title: 'RSS',
+        existing: original,
+        content: '![图]($path)\n![图](images/rss_a.png)',
+        stagedImages: update,
+        compressAttachedImages: false,
+        cleanupUnusedImages: true,
+      );
+      await update.close();
+      expect(await service.readLinkedResource(updated, path), second);
+      expect(await service.readLinkedResource(updated, 'images/rss_a.png'), _fakeLargePng(3));
+      expect(compressionCalls, 0);
     });
 
     test('RSS index loads metadata before bodies and rejects stale writes', () async {

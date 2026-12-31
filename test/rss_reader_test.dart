@@ -7,6 +7,7 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_markdown_style.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
@@ -75,6 +76,7 @@ class _FakeStorage implements MoyueStorageService {
     String? encoding,
     ReadingDocument? existingDocument,
     Map<String, Uint8List> attachedImages = const {},
+    RssImageBatch? stagedImages,
     bool cleanupUnusedImages = false,
     bool compressAttachedImages = true,
     Map<String, int?> attachedImageCompressionQualities = const {},

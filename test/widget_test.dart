@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
 import 'package:moyue_application/features/library/library_page.dart';
@@ -2559,6 +2560,7 @@ class _RecordingEditorStorage implements MoyueStorageService {
     String? encoding,
     ReadingDocument? existingDocument,
     Map<String, Uint8List> attachedImages = const {},
+    RssImageBatch? stagedImages,
     Map<String, int?> attachedImageCompressionQualities = const {},
     bool compressAttachedImages = true,
     bool cleanupUnusedImages = false,

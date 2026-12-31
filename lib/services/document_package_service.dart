@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/package_archive_codec.dart';
 import 'package:moyue_application/services/package_payload.dart';
@@ -1268,6 +1269,7 @@ class DocumentPackageService {
     DocumentOrigin? origin = DocumentOrigin.imported,
     DateTime? editedAt,
     Map<String, Uint8List> attachedImages = const {},
+    RssImageBatch? stagedImages,
     bool compressImages = true,
     Map<String, int?> attachedImageCompressionQualities = const {},
   }) async {
@@ -1283,9 +1285,10 @@ class DocumentPackageService {
       return _importEntries(
         sourceName: fileName,
         task: task,
-        entries: PackagePayload.memory(entries, {path: ?contentHash}),
+        entries: stagedImages?.payload(primary: path, body: bytes, hash: contentHash) ??
+            PackagePayload.memory(entries, {path: ?contentHash}),
         single: true,
-        attachResourcesToPrimary: attachedImages.isNotEmpty,
+        attachResourcesToPrimary: attachedImages.isNotEmpty || stagedImages != null,
         compressImages: compressImages,
         attachedImageCompressionQualities: attachedImageCompressionQualities,
         origin: origin,
@@ -2107,10 +2110,14 @@ class DocumentPackageService {
     required String content,
     ReadingDocument? existing,
     Map<String, Uint8List> attachedImages = const {},
+    RssImageBatch? stagedImages,
     bool cleanupUnusedImages = false,
     bool compressAttachedImages = true,
     Map<String, int?> attachedImageCompressionQualities = const {},
   }) async {
+    if (stagedImages != null && (attachedImages.isNotEmpty || compressAttachedImages)) {
+      throw ArgumentError('Staged RSS images must be precompressed and exclusive');
+    }
     final folderId = existing?.folderId;
     final relativePath = existing?.relativePath;
     final isNewDocument =
@@ -2131,6 +2138,7 @@ class DocumentPackageService {
         contentHash: payload.hash,
         decodedContent: payload.importedContent,
         attachedImages: attachedImages,
+        stagedImages: stagedImages,
         compressImages: compressAttachedImages,
         attachedImageCompressionQualities: attachedImageCompressionQualities,
         origin: existing == null ? DocumentOrigin.created : existing.origin,
@@ -2228,11 +2236,43 @@ class DocumentPackageService {
         );
       }
     }
+    final staged = stagedImages?.payload();
+    if (staged != null) {
+      for (final path in staged.keys) {
+        final image = await _stageImage(
+          entries: staged,
+          archivePath: path,
+          logicalPath: path,
+          newlyWrittenBlobs: pendingBlobs,
+          compress: false,
+          precompressedQuality: attachedImageCompressionQualities[path],
+        );
+        final resourcePath = p.posix.join(documentDir, _safeArchivePath(path));
+        resourceRecords.add(ResourceRecord(
+          id: '$folderId-res-${sha256.convert(utf8.encode(resourcePath)).toString().substring(0, 16)}',
+          folderId: folderId,
+          documentId: existing.id,
+          name: p.posix.basename(resourcePath),
+          mimeType: image.mimeType,
+          relativePath: resourcePath,
+          contentHash: image.hash,
+          sizeBytes: image.sizeBytes,
+          blobPath: image.blobPath,
+          compressionQuality: image.compressionQuality,
+        ));
+      }
+    }
     final replacedBlobs = <String>[];
-    await _saveExisting(
-      db, updated, currentRow['content_hash']! as String, filesToWrite,
-      resources: resourceRecords, replacedBlobs: replacedBlobs,
-    );
+    try {
+      await _saveExisting(
+        db, updated, currentRow['content_hash']! as String, filesToWrite,
+        resources: resourceRecords, replacedBlobs: replacedBlobs,
+        staged: staged,
+      );
+    } catch (_) {
+      await _releaseUnusedBlobs(db, pendingBlobs);
+      rethrow;
+    }
     if (replacedBlobs.isNotEmpty) {
       await _releaseUnusedBlobs(db, replacedBlobs);
     }
@@ -2262,6 +2302,7 @@ class DocumentPackageService {
     String oldHash,
     Map<String, Uint8List> files, {
     BookRecord? book,
+    PackagePayload? staged,
     List<ResourceRecord> resources = const [],
     List<String>? replacedBlobs,
   }) async {
@@ -2276,11 +2317,15 @@ class DocumentPackageService {
 
     final store = _files;
     if (store is! LocalPackageFileStore) {
-      return commit(() => store.writeFiles(files));
+      return commit(() async {
+        await staged?.commit(store);
+        await store.writeFiles(files);
+      });
     }
     final body = files.remove(document.relativePath)!;
     await saveLocalDocument(store, document, body, (publish) {
       return commit(() async {
+        await staged?.commit(store);
         if (files.isNotEmpty) await store.writeFiles(files);
         await publish(oldHash);
       });
