@@ -63,18 +63,20 @@ class DocumentPlaybackService : MediaSessionService() {
             .apply { setSmallIcon(R.drawable.ic_media_notification) }
         setMediaNotificationProvider(notificationProvider)
 
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val sessionActivity = PendingIntent.getActivity(
-            this,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val session = MediaSession.Builder(this, player)
-            .setSessionActivity(sessionActivity)
-            .build()
+        val sessionBuilder = MediaSession.Builder(this, player)
+        if (launchIntent != null) {
+            val sessionActivity = PendingIntent.getActivity(
+                this,
+                0,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            sessionBuilder.setSessionActivity(sessionActivity)
+        }
+        val session = sessionBuilder.build()
         mediaSession = session
         // Explicitly register the session so MediaNotificationManager attaches
         // even when playback is initiated in-process without a MediaController.
