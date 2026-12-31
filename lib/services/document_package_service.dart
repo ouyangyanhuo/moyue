@@ -1,6 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'book/book_store.dart';
+
+import 'storage/feed_store.dart';
+
 import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/services/package_import_task.dart';
 import 'package:moyue_application/services/package_archive_codec.dart';
@@ -18,7 +22,6 @@ import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/native/hash.dart';
 import 'package:moyue_application/native/markdown.dart';
-import 'package:moyue_application/native/txt.dart';
 import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/book/txt_reader_source.dart';
@@ -684,92 +687,20 @@ class DocumentPackageService {
     await (await index).clearBookCaches();
   }
 
-  Future<String?> localBookPath(ReadingDocument document) async {
-    final store = _files;
-    final path = document.relativePath;
-    if (store is! LocalPackageFileStore || path == null) return null;
-    return store.resolveLocalFile(path);
-  }
+  late final _books = BookStore(_files, () => index);
 
-  /// 有本地路径时按范围读取，旧书首次打开才补建偏移表。
-  Future<TxtReaderSource?> openTxtReader(ReadingDocument document) async {
-    if (!nativeTxtAvailable || document.kind != DocumentKind.txt) return null;
-    final path = await localBookPath(document);
-    if (path == null) return null;
-    final db = await index;
-    final cached = await db.txtIndex(document.id);
-    if (cached == null) return null;
-    var blocks = cached.index;
-    if (blocks == null) {
-      final codec = TxtEncodingOption.all.indexOf(cached.encoding);
-      if (codec < 0) return null;
-      blocks = await compute<String, TxtBlockIndex>(
-        (String file) => indexNativeTxt(path: file, encoding: codec),
-        path,
-        debugLabel: 'Index TXT file',
-      );
-      await db.saveTxtIndex(document.id, cached.hash, cached.encoding, blocks);
-    }
-    return TxtReaderSource(path, blocks, cached.hash);
-  }
-
-  Future<Uint8List> readDocumentBytes(ReadingDocument document) async {
-    final path = document.relativePath;
-    if (path == null) throw StateError('文档路径不存在');
-    return _files.readBytes(path);
-  }
-
-  Future<Uint8List?> readBlobBytes(String blobPath) async {
-    if (blobPath.isEmpty) return null;
-    try {
-      if (!await _files.exists(blobPath)) return null;
-      return await _files.readBytes(blobPath);
-    } on Object {
-      return null;
-    }
-  }
-
-  Future<BookIndexData?> loadBookIndex(ReadingDocument document) async {
-    final row = await (await index).bookByDocumentId(document.id);
-    if (row == null) return null;
-    return BookIndexData(
-      documentId: row['document_id']! as String,
-      author: row['author'] as String?,
-      description: row['description'] as String?,
-      coverBlobPath: row['cover_blob_path'] as String?,
-      encoding: row['encoding'] as String?,
-      chapterCount: (row['chapter_count'] as num?)?.toInt() ?? 0,
-      totalChars: (row['total_chars'] as num?)?.toInt() ?? 0,
-      fileSizeBytes: (row['file_size_bytes'] as num?)?.toInt() ?? 0,
-      toc: BookTocEntry.decodeList(row['toc_json'] as String?),
-      spine: BookSpineItem.decodeList(row['spine_json'] as String?),
-      contentHash: row['content_hash'] as String?,
-      indexedEpub: row['indexed_epub'] == 1,
-    );
-  }
-
-  Future<List<BookBookmark>> loadBookBookmarks(String documentId) async {
-    final rows = await (await index).bookmarksForDocument(documentId);
-    return [
-      for (final row in rows)
-        BookBookmark(
-          id: row['id']! as String,
-          documentId: row['document_id']! as String,
-          chapterIndex: (row['chapter_index'] as num).toInt(),
-          charOffset: (row['char_offset'] as num).toInt(),
-          fraction: (row['fraction'] as num).toDouble(),
-          chapterTitle: (row['chapter_title'] as String?) ?? '',
-          excerpt: (row['excerpt'] as String?) ?? '',
-          createdAt: DateTime.fromMillisecondsSinceEpoch(
-            row['created_at']! as int,
-          ),
-          contentPosition: BookContentPosition.decode(
-            row['position_json'] as String?,
-          ),
-        ),
-    ];
-  }
-
+  Future<String?> localBookPath(ReadingDocument document) =>
+      _books.localBookPath(document);
+  Future<TxtReaderSource?> openTxtReader(ReadingDocument document) =>
+      _books.openTxtReader(document);
+  Future<Uint8List> readDocumentBytes(ReadingDocument document) =>
+      _books.readDocumentBytes(document);
+  Future<Uint8List?> readBlobBytes(String blobPath) =>
+      _books.readBlobBytes(blobPath);
+  Future<BookIndexData?> loadBookIndex(ReadingDocument document) =>
+      _books.loadBookIndex(document);
+  Future<List<BookBookmark>> loadBookBookmarks(String documentId) =>
+      _books.loadBookBookmarks(documentId);
   Future<BookBookmark> addBookBookmark({
     required String documentId,
     required int chapterIndex,
@@ -778,37 +709,17 @@ class DocumentPackageService {
     required String chapterTitle,
     required String excerpt,
     BookContentPosition? contentPosition,
-  }) async {
-    final now = DateTime.now();
-    final id = '${now.microsecondsSinceEpoch}-$chapterIndex-$charOffset';
-    final record = BookBookmarkRecord(
-      id: id,
-      documentId: documentId,
-      chapterIndex: chapterIndex,
-      charOffset: charOffset,
-      fraction: fraction.clamp(0.0, 1.0),
-      chapterTitle: chapterTitle,
-      excerpt: excerpt,
-      createdAt: now,
-      positionJson: contentPosition?.encode(),
-    );
-    await (await index).insertBookmark(record);
-    return BookBookmark(
-      id: id,
-      documentId: documentId,
-      chapterIndex: chapterIndex,
-      charOffset: charOffset,
-      fraction: record.fraction,
-      chapterTitle: chapterTitle,
-      excerpt: excerpt,
-      createdAt: now,
-      contentPosition: contentPosition,
-    );
-  }
-
-  Future<void> deleteBookBookmark(String bookmarkId) async {
-    await (await index).deleteBookmark(bookmarkId);
-  }
+  }) => _books.addBookBookmark(
+    documentId: documentId,
+    chapterIndex: chapterIndex,
+    charOffset: charOffset,
+    fraction: fraction,
+    chapterTitle: chapterTitle,
+    excerpt: excerpt,
+    contentPosition: contentPosition,
+  );
+  Future<void> deleteBookBookmark(String bookmarkId) =>
+      _books.deleteBookBookmark(bookmarkId);
 
   Future<({String title, BookRecord book})> _prepareBookRecord({
     PackageImportTask? task,
@@ -4166,107 +4077,16 @@ class DocumentPackageService {
     }
   }
 
-  static const String _rssDefaultMarker = 'rss-feed';
-  static const String _rssCustomTitleMarker = 'rss-feed:custom-title';
-  static final String _emptyContentHash = sha256.convert(const []).toString();
+  late final _feeds = FeedStore(_files, () => index);
 
-  Future<List<FeedSource>> loadFeedSources() async {
-    final rows = await (await index).rssDocuments();
-    return rows
-        .map((row) {
-          final marker = row['marker'] as String?;
-          final contentHash = row['content_hash'] as String?;
-          final updatedAtMs = row['updated_at'] as int?;
-          final hasCachedXml =
-              contentHash != null && contentHash != _emptyContentHash;
-          return FeedSource(
-            id: row['folder_id']! as String,
-            title: row['name']! as String,
-            url: Uri.parse(row['source_url']! as String),
-            rawFilePath: row['relative_path']! as String,
-            hasCustomTitle: marker == _rssCustomTitleMarker,
-            indexHash: hasCachedXml ? contentHash : null,
-            lastRefreshedAt: hasCachedXml && updatedAtMs != null
-                ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs)
-                : null,
-          );
-        })
-        .toList(growable: false);
-  }
-
-  Future<FeedSource> saveFeed(FeedSource source, String xml) async {
-    final now = DateTime.now();
-    final folderId = source.id;
-    final folderPath = 'rss/$folderId';
-    final relativePath = '$folderPath/feed.xml';
-    final data = Uint8List.fromList(utf8.encode(xml));
-    final folder = FolderRecord(
-      id: folderId,
-      category: 'rss',
-      name: source.title,
-      single: true,
-      marker: source.hasCustomTitle ? _rssCustomTitleMarker : _rssDefaultMarker,
-      relativePath: folderPath,
-      entryCount: 1,
-      createdAt: now,
-      updatedAt: now,
-    );
-    final document = DocumentRecord(
-      id: '$folderId-feed',
-      folderId: folderId,
-      name: source.title,
-      kind: 'rss',
-      relativePath: relativePath,
-      logicalPath: 'feed.xml',
-      isPrimary: true,
-      contentHash: await MoyueHash.bytes(data),
-      createdAt: now,
-      updatedAt: now,
-      sourceUrl: source.url.toString(),
-    );
-    await (await index).upsertRss(
-      folder: folder,
-      document: document,
-      writeFile: () => _files.writeFiles({relativePath: data}),
-    );
-    return source.copyWith(
-      rawFilePath: relativePath,
-      indexHash: document.contentHash,
-      lastRefreshedAt: xml.isEmpty ? null : now,
-      clearLastRefreshedAt: xml.isEmpty,
-    );
-  }
-
-  Future<String?> readFeed(FeedSource source) async {
-    final path = source.rawFilePath;
-    if (path == null) return null;
-    try {
-      return await _files.readText(path);
-    } on Object {
-      return null;
-    }
-  }
-
-  Future<Uint8List?> readFeedIcon(FeedSource source) async {
-    try {
-      final bytes = await _files.readBytes('rss/${source.id}/icon.bin');
-      return bytes.isEmpty ? null : bytes;
-    } on Object {
-      return null;
-    }
-  }
-
-  Future<void> saveFeedIcon(FeedSource source, Uint8List bytes) async {
-    if (bytes.isEmpty) return;
-    await _files.writeFiles({'rss/${source.id}/icon.bin': bytes});
-  }
-
-  Future<void> deleteFeed(FeedSource source) async {
-    final folder = await (await index).folder(source.id);
-    if (folder == null) return;
-    await _files.deleteFolder(folder['relative_path']! as String);
-    await (await index).deleteFolder(source.id);
-  }
+  Future<List<FeedSource>> loadFeedSources() => _feeds.loadFeedSources();
+  Future<FeedSource> saveFeed(FeedSource source, String xml) =>
+      _feeds.saveFeed(source, xml);
+  Future<String?> readFeed(FeedSource source) => _feeds.readFeed(source);
+  Future<Uint8List?> readFeedIcon(FeedSource source) => _feeds.readFeedIcon(source);
+  Future<void> saveFeedIcon(FeedSource source, Uint8List bytes) =>
+      _feeds.saveFeedIcon(source, bytes);
+  Future<void> deleteFeed(FeedSource source) => _feeds.deleteFeed(source);
 
   Future<String> _ensureNestedFolderPath({
     required MoyueIndexDatabase db,
