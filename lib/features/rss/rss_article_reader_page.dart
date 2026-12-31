@@ -25,6 +25,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/models/rss_reader_models.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
+import 'package:moyue_application/services/rss_image_download.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
@@ -720,17 +721,23 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
       final ext = _detectImageExtension(cached, url: url, trustedImage: true);
       if (ext != null) return (bytes: cached, extension: ext);
     }
-    final response = await _fetchImage(url, const Duration(seconds: 10));
-    if (response == null || response.bodyBytes.length > _maxOfflineImageBytes) {
+    final response = await downloadRssImage(
+      _imageClient,
+      url,
+      article: _readerArticle.link,
+      timeout: const Duration(seconds: 10),
+      maxBytes: _maxOfflineImageBytes,
+    );
+    if (response == null) {
       return null;
     }
     final ext = _detectImageExtension(
-      response.bodyBytes,
-      contentType: response.headers['content-type'],
+      response.bytes,
+      contentType: response.contentType,
       url: url,
       trustedImage: false,
     );
-    return ext == null ? null : (bytes: response.bodyBytes, extension: ext);
+    return ext == null ? null : (bytes: response.bytes, extension: ext);
   }
 
   static String? _detectImageExtension(
@@ -836,35 +843,12 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   }
 
   Future<Uint8List?> _loadRemoteImage(String url) async =>
-      (await _fetchImage(url, const Duration(seconds: 12)))?.bodyBytes;
-
-  Future<http.Response?> _fetchImage(String url, Duration timeout) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      return null;
-    }
-    try {
-      final referer = _readerArticle.link?.origin ?? uri.origin;
-      final response = await _imageClient
-          .get(
-            uri,
-            headers: {
-              'user-agent':
-                  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
-              'referer': '$referer/',
-              'accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-            },
-          )
-          .timeout(timeout);
-      if (response.statusCode < 200 || response.statusCode >= 300 ||
-          response.bodyBytes.isEmpty) {
-        return null;
-      }
-      return response;
-    } on Object {
-      return null;
-    }
-  }
+      (await downloadRssImage(
+        _imageClient,
+        url,
+        article: _readerArticle.link,
+        timeout: const Duration(seconds: 12),
+      ))?.bytes;
 
   Future<void> _showReaderMenu() async {
     final l10n = context.l10n;
