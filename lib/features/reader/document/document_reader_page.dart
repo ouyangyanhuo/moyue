@@ -21,6 +21,8 @@ import 'package:moyue_application/features/reader/document/chunked_markdown_view
 import 'package:moyue_application/features/reader/document/chunked_txt_view.dart';
 import 'package:moyue_application/services/book/txt_reader_source.dart';
 import 'package:moyue_application/widgets/reader/document_media_bindings.dart';
+import 'package:moyue_application/widgets/reader/reader_chrome_controller.dart';
+import 'package:moyue_application/widgets/reader/reader_immersive_tap_surface.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/features/reader/document/markdown_chunk_preparation.dart';
 import 'package:moyue_application/core/markdown/markdown_chunker.dart';
@@ -147,21 +149,16 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   int _initialChunkIndex = 0;
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
   final _readerMenuVisible = ValueNotifier<bool>(false);
-  final _chromeVisible = ValueNotifier<bool>(true);
+  final _chrome = ReaderChromeController();
+  final _tapController = ReaderImmersiveTapController();
   final _chromeBackdrop = ReaderBackdrop();
-  final _scrollProgress = ValueNotifier<double>(0);
-  final _inkPageGuide = InkPageTurnGuideController();
   final _readerMessage = ValueNotifier<String?>(null);
-  bool _chromeInitialized = false;
-  int? _tapPointerId;
-  Offset? _tapDownPosition;
-  DateTime? _tapDownAt;
-  bool _tapMoved = false;
-  bool _suppressNextChromeToggle = false;
-  bool _hasActiveSelection = false;
-  bool _userScrolling = false;
-  bool _scrolledPastTop = false;
-  double? _scrollHideAnchor;
+  ValueNotifier<bool> get _chromeVisible => _chrome.chromeVisible;
+  ValueNotifier<double> get _scrollProgress => _chrome.scrollProgress;
+  InkPageTurnGuideController get _inkPageGuide => _chrome.inkPageGuide;
+  bool get _hasActiveSelection => _tapController.hasActiveSelection;
+  set _hasActiveSelection(bool value) =>
+      _tapController.hasActiveSelection = value;
   Timer? _readerMessageTimer;
   String? _headingsContent;
   DocumentKind? _headingsKind;
@@ -386,10 +383,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     super.didChangeDependencies();
     _inkMode = context.isInkMode;
     _prepareMarkdownChunks();
-    if (!_chromeInitialized) {
-      _chromeInitialized = true;
-      if (_inkMode) _chromeVisible.value = false;
-    }
+    _chrome.initializeForDisplay(inkMode: _inkMode);
   }
 
   void _initializeProgress() {
@@ -605,81 +599,38 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     );
   }
 
-  static const double _chromeScrollHideDistance = 108;
-  static const double _chromeTopSafeZone = 64;
-
-  bool _onReaderScroll(ScrollNotification notification) {
-    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
-      return false;
-    }
-    final inkMode =
-        context.isInkMode;
-    if (notification is ScrollStartNotification &&
-        notification.dragDetails != null) {
-      _inkPageGuide.clear();
-      _takeOverReading();
-      _userScrolling = true;
-      _scrollHideAnchor = notification.metrics.pixels;
-    } else if (notification is UserScrollNotification &&
-        notification.direction != ScrollDirection.idle) {
-      _takeOverReading();
-      _userScrolling = true;
-      _scrollHideAnchor ??= notification.metrics.pixels;
-    } else if (notification is ScrollUpdateNotification) {
-      if (!_userNavigated &&
-          !_scrollController.hasPendingRestore &&
-          (notification.dragDetails != null ||
-              (notification.scrollDelta?.abs() ?? 0) > 0.5)) {
-        _takeOverReading();
-      }
-      if (_userScrolling || notification.dragDetails != null) {
-        final pixels = notification.metrics.pixels;
-        final distFromTop = pixels - notification.metrics.minScrollExtent;
-        if (distFromTop > _chromeTopSafeZone) _scrolledPastTop = true;
-        if (distFromTop <= 12 && _scrolledPastTop) {
-          _scrolledPastTop = false;
-          _scrollHideAnchor = pixels;
-          if (!inkMode && !_chromeVisible.value) {
-            _chromeVisible.value = true;
+  bool _onReaderScroll(ScrollNotification notification) =>
+      _chrome.handleVerticalScroll(
+        notification,
+        inkMode: context.isInkMode,
+        onUserDragStart: _takeOverReading,
+        onScrollUpdate: (update) {
+          if (!_userNavigated &&
+              !_scrollController.hasPendingRestore &&
+              (update.dragDetails != null ||
+                  (update.scrollDelta?.abs() ?? 0) > 0.5)) {
+            _takeOverReading();
           }
-        } else if (_chromeVisible.value) {
-          final anchor = _scrollHideAnchor ?? pixels;
-          if (pixels < anchor) {
-            _scrollHideAnchor = pixels;
-          } else if (distFromTop > _chromeTopSafeZone &&
-              pixels - anchor >= _chromeScrollHideDistance) {
-            _chromeVisible.value = false;
-          }
-        }
-      }
-    } else if (notification is ScrollEndNotification) {
-      final distFromTop =
-          notification.metrics.pixels - notification.metrics.minScrollExtent;
-      if (_userScrolling && distFromTop <= 12 && _scrolledPastTop && !inkMode) {
-        _scrolledPastTop = false;
-        _chromeVisible.value = true;
-      }
-      _scrollRecordTimer?.cancel();
-      _scrollRecordTimer = null;
-      _recordNativePosition();
-      unawaited(_progressSession.flush());
-      // A fast drag can end before RenderSliverList mounts the newly-entered
-      // chunk; re-capture after layout so sectionIndex/sectionOffset are exact.
-      if (_userNavigated &&
-          (_txtSource != null ||
-              _chunkedMarkdownKey.currentState != null ||
-              _htmlKey.currentState != null)) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_userNavigated) return;
+        },
+        onScrollEnd: (_) {
+          _scrollRecordTimer?.cancel();
+          _scrollRecordTimer = null;
           _recordNativePosition();
           unawaited(_progressSession.flush());
-        });
-      }
-      _userScrolling = false;
-      _scrollHideAnchor = null;
-    }
-    return false;
-  }
+          // A fast drag can end before RenderSliverList mounts the newly-entered
+          // chunk; re-capture after layout so sectionIndex/sectionOffset are exact.
+          if (_userNavigated &&
+              (_txtSource != null ||
+                  _chunkedMarkdownKey.currentState != null ||
+                  _htmlKey.currentState != null)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || !_userNavigated) return;
+              _recordNativePosition();
+              unawaited(_progressSession.flush());
+            });
+          }
+        },
+      );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -735,13 +686,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       _markdownHeadingKeys.clear();
       _resetMarkdownChunks();
       _initialChunkIndex = 0;
-      _scrollProgress.value = 0;
-      _inkPageGuide.clear();
-      _userScrolling = false;
-      _scrolledPastTop = false;
-      _scrollHideAnchor = null;
-      _chromeVisible.value =
-          !context.isInkMode;
+      _chrome.resetForNewDocument(inkMode: context.isInkMode);
       _chromeBackdrop.update(
         header: _chromeVisible.value,
         toolbar: _chromeVisible.value,
@@ -769,10 +714,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     MoyueStorageService.instance.removeListener(_reloadDocument);
     _readerMessageTimer?.cancel();
     _readerMenuVisible.dispose();
-    _chromeVisible.dispose();
+    _chrome.dispose();
     _chromeBackdrop.dispose();
-    _scrollProgress.dispose();
-    _inkPageGuide.dispose();
     _readerMessage.dispose();
     _scrollController.dispose();
     _imageCache.clear();
@@ -1055,13 +998,15 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     );
     final interactiveContent = useWebView
         ? nativeContent
-        : Listener(
+        : ReaderImmersiveTapSurface(
             key: const ValueKey('reader-immersive-tap-area'),
-            behavior: HitTestBehavior.translucent,
-            onPointerDown: _handlePointerDown,
-            onPointerMove: _handlePointerMove,
-            onPointerUp: _handlePointerUp,
-            onPointerCancel: _handlePointerCancel,
+            controller: _tapController,
+            inkPagingEnabled: !_usesWebView,
+            closeChromeBeforeInkStep: true,
+            isChromeVisible: () => _chromeVisible.value,
+            onHideChrome: _chrome.hideChrome,
+            onStepInkPage: _stepPage,
+            onToggleChrome: _toggleChrome,
             child: nativeContent,
           );
     final readerContent = NotificationListener<ScrollMetricsNotification>(
@@ -1528,94 +1473,11 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   }
 
   void _suppressChromeToggle() {
-    _suppressNextChromeToggle = true;
-  }
-
-  void _handlePointerDown(PointerDownEvent event) {
-    if (_tapPointerId != null) {
-      // Multi-touch cancels single-tap toggle.
-      _tapMoved = true;
-      return;
-    }
-    _tapPointerId = event.pointer;
-    _tapDownPosition = event.position;
-    _tapDownAt = DateTime.now();
-    _tapMoved = false;
-    _suppressNextChromeToggle = _hasActiveSelection;
-  }
-
-  void _handlePointerMove(PointerMoveEvent event) {
-    if (event.pointer != _tapPointerId || _tapDownPosition == null) return;
-    if ((event.position - _tapDownPosition!).distance > 10) {
-      _tapMoved = true;
-    }
-  }
-
-  void _handlePointerCancel(PointerCancelEvent event) {
-    if (event.pointer != _tapPointerId) return;
-    _tapPointerId = null;
-    _tapDownPosition = null;
-    _tapDownAt = null;
-    _tapMoved = false;
-  }
-
-  void _handlePointerUp(PointerUpEvent event) {
-    if (event.pointer != _tapPointerId) return;
-    final downAt = _tapDownAt;
-    final moved = _tapMoved;
-    final position = event.position;
-    _tapPointerId = null;
-    _tapDownPosition = null;
-    _tapDownAt = null;
-    _tapMoved = false;
-    if (moved || downAt == null) return;
-    if (DateTime.now().difference(downAt) > const Duration(milliseconds: 280)) {
-      return;
-    }
-    scheduleMicrotask(() {
-      if (!mounted) return;
-      final suppressed = _suppressNextChromeToggle;
-      _suppressNextChromeToggle = false;
-      if (suppressed) return;
-      final inkMode =
-          context.isInkMode;
-      if (inkMode && !_usesWebView) {
-        if (_chromeVisible.value) {
-          _chromeVisible.value = false;
-          return;
-        }
-        final size = MediaQuery.sizeOf(context);
-        final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
-        if (leftHanded) {
-          if (position.dx > size.width * 0.78) {
-            _stepPage(-1);
-            return;
-          }
-          if (position.dx < size.width * 0.22 ||
-              position.dy > size.height * 0.75) {
-            _stepPage(1);
-            return;
-          }
-        } else {
-          if (position.dx < size.width * 0.22) {
-            _stepPage(-1);
-            return;
-          }
-          if (position.dx > size.width * 0.78 ||
-              position.dy > size.height * 0.75) {
-            _stepPage(1);
-            return;
-          }
-        }
-      }
-      _toggleChrome();
-    });
+    _tapController.suppressNextTap();
   }
 
   void _toggleChrome() {
-    if (_readerMenuVisible.value) return;
-    _inkPageGuide.clear();
-    _chromeVisible.value = !_chromeVisible.value;
+    _chrome.toggleChrome(blocked: _readerMenuVisible.value);
   }
 
   Future<void> _renameCurrentDocument() async {

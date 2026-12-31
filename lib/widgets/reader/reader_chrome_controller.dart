@@ -32,6 +32,17 @@ class ReaderChromeController {
     if (inkMode) chromeVisible.value = false;
   }
 
+  /// Resets scroll progress, ink page guide, and scroll-hide tracking when
+  /// switching to a different document inside the same mounted reader route.
+  void resetForNewDocument({required bool inkMode}) {
+    scrollProgress.value = 0.0;
+    inkPageGuide.clear();
+    _userScrolling = false;
+    _scrolledPastTop = false;
+    _scrollHideAnchor = null;
+    chromeVisible.value = !inkMode;
+  }
+
   void showChrome() {
     if (!chromeVisible.value) chromeVisible.value = true;
   }

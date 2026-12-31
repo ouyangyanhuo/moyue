@@ -65,7 +65,21 @@ void main() {
               controller: tapController,
               onToggleChrome: () => toggles++,
               onStepInkPage: steps.add,
-              child: const SizedBox.expand(),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const SizedBox.expand(),
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: GestureDetector(
+                      key: const ValueKey('inner-interactive'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: tapController.suppressNextTap,
+                      child: const SizedBox(width: 120, height: 60),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -90,9 +104,8 @@ void main() {
     await tester.pump();
     expect(steps, [1, -1]);
 
-    // Suppressed tap does nothing.
-    tapController.suppressNextTap();
-    await tester.tapAt(const Offset(400, 300));
+    // Inner interactive tap suppresses the surrounding chrome toggle.
+    await tester.tap(find.byKey(const ValueKey('inner-interactive')));
     await tester.pump();
     expect(toggles, 1);
   });

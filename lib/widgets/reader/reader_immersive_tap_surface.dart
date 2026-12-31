@@ -95,6 +95,8 @@ class _ReaderImmersiveTapSurfaceState extends State<ReaderImmersiveTapSurface> {
     _moved = false;
     if (widget.controller.hasActiveSelection) {
       widget.controller.suppressNextTap();
+    } else {
+      widget.controller.clearSuppression();
     }
   }
 
@@ -134,8 +136,7 @@ class _ReaderImmersiveTapSurfaceState extends State<ReaderImmersiveTapSurface> {
 
   void _dispatchTap(Offset position) {
     if (!mounted) return;
-    if (widget.controller.consumeSuppression() ||
-        widget.controller.hasActiveSelection) {
+    if (widget.controller.consumeSuppression()) {
       return;
     }
     final inkMode = context.isInkMode;

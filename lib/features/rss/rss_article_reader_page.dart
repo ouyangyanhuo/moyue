@@ -7,7 +7,6 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart';
 import 'package:http/http.dart' as http;
 import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -21,6 +20,8 @@ import 'package:moyue_application/widgets/moyue_external_link.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/core/navigation/moyue_route_registry.dart';
 import 'package:moyue_application/core/markdown/markdown_math.dart';
+import 'package:moyue_application/widgets/reader/reader_chrome_controller.dart';
+import 'package:moyue_application/widgets/reader/reader_immersive_tap_surface.dart';
 import 'package:moyue_application/widgets/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/features/rss/rss_webview_extractor.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -114,14 +115,15 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   final GlobalKey<MoyuePrismPopupSourceState> _moreButtonKey =
       GlobalKey<MoyuePrismPopupSourceState>();
   final ReaderImageSessionCache _imageCache = ReaderImageSessionCache();
-  final ValueNotifier<bool> _chromeVisible = ValueNotifier<bool>(true);
-  final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
-  final InkPageTurnGuideController _inkPageGuide = InkPageTurnGuideController();
+  final _chrome = ReaderChromeController();
+  final _tapController = ReaderImmersiveTapController();
+  ValueNotifier<bool> get _chromeVisible => _chrome.chromeVisible;
+  ValueNotifier<double> get _scrollProgress => _chrome.scrollProgress;
+  InkPageTurnGuideController get _inkPageGuide => _chrome.inkPageGuide;
 
   late RssReaderArticle _readerArticle;
   _ExtractionStage _stage = _ExtractionStage.idle;
   bool _textOnly = false;
-  bool _chromeInitialized = false;
   bool _savingToLibrary = false;
   bool _extractionFailed = false;
   ReadingDocument? _savedLibraryDocument;
@@ -132,17 +134,6 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   Uri? _activeWebViewUrl;
   int _activeWebViewRunId = 0;
   Completer<RssWebViewExtractResult?>? _activeWebViewCompleter;
-
-  // Tap tracking for immersive chrome toggle and Ink Mode instant page step.
-  int? _tapPointerId;
-  Offset? _tapDownPosition;
-  DateTime? _tapDownAt;
-  bool _tapMoved = false;
-  bool _hasActiveSelection = false;
-  bool _pointerHitInteractive = false;
-  bool _userScrolling = false;
-  bool _scrolledPastTop = false;
-  double? _scrollHideAnchor;
 
   @override
   void initState() {
@@ -163,11 +154,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_chromeInitialized) {
-      _chromeInitialized = true;
-      final inkMode = context.isInkMode;
-      if (inkMode) _chromeVisible.value = false;
-    }
+    _chrome.initializeForDisplay(inkMode: context.isInkMode);
   }
 
   @override
@@ -176,9 +163,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     _cancelWebViewExtraction();
     _scrollController.removeListener(_onScrollChanged);
     _scrollController.dispose();
-    _chromeVisible.dispose();
-    _scrollProgress.dispose();
-    _inkPageGuide.dispose();
+    _chrome.dispose();
     dismissMoyueOverlayMessage(owner: this);
     _imageCache.clear();
     if (_ownsExtractor) _extractor.dispose();
@@ -186,19 +171,8 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     super.dispose();
   }
 
-  void _onScrollChanged() {
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    final maxExtent = position.maxScrollExtent;
-    final progress = maxExtent <= 0
-        ? 0.0
-        : (position.pixels / maxExtent).clamp(0.0, 1.0);
-    if ((progress - _scrollProgress.value).abs() >= 0.005 ||
-        progress == 0 ||
-        progress == 1) {
-      _scrollProgress.value = progress;
-    }
-  }
+  void _onScrollChanged() =>
+      _chrome.updateScrollProgressFrom(_scrollController);
 
   String get _articleIndexKey => RssArticleCacheService.articleIndexKey(
     articleId: widget.article.id,
@@ -975,49 +949,13 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     );
   }
 
-  void _stepInkPage(int direction) {
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    if (!position.hasContentDimensions) return;
-    _inkPageGuide.step(
-      position,
-      padding: MediaQuery.paddingOf(context),
-      footerHeight: 36,
-      textScale: _textScale,
-      direction: direction,
-    );
-  }
-
-  void _handleBodyTap(Offset position, Size viewport, bool inkMode) {
-    if (_pointerHitInteractive) {
-      _pointerHitInteractive = false;
-      return;
-    }
-    if (_hasActiveSelection) return;
-    if (inkMode) {
-      final leftHanded = DisplayPreferencesScope.isLeftHandedOf(context);
-      final relX = viewport.width <= 0 ? 0.5 : position.dx / viewport.width;
-      final relY = viewport.height <= 0 ? 0.5 : position.dy / viewport.height;
-      final prevZone = leftHanded
-          ? (relX > 0.72 || relY < 0.22)
-          : (relX < 0.28 || relY < 0.22);
-      final nextZone = leftHanded
-          ? (relX < 0.28 || relY > 0.78)
-          : (relX > 0.72 || relY > 0.78);
-      if (prevZone) {
-        _chromeVisible.value = false;
-        _stepInkPage(-1);
-        return;
-      }
-      if (nextZone) {
-        _chromeVisible.value = false;
-        _stepInkPage(1);
-        return;
-      }
-      _inkPageGuide.clear();
-    }
-    _chromeVisible.value = !_chromeVisible.value;
-  }
+  void _stepInkPage(int direction) => _chrome.stepInkPage(
+    _scrollController,
+    padding: MediaQuery.paddingOf(context),
+    footerHeight: 36,
+    textScale: _textScale,
+    direction: direction,
+  );
 
   String _originLabel(BuildContext context, RssContentOrigin origin) {
     final l10n = context.l10n;
@@ -1037,55 +975,8 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
     return '${local.year}-$mm-$dd';
   }
 
-  static const double _chromeScrollHideDistance = 108;
-  static const double _chromeTopSafeZone = 64;
-
-  bool _onRssScroll(ScrollNotification notification) {
-    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
-      return false;
-    }
-    final inkMode = context.isInkMode;
-    if (notification is ScrollStartNotification &&
-        notification.dragDetails != null) {
-      _inkPageGuide.clear();
-      _userScrolling = true;
-      _scrollHideAnchor = notification.metrics.pixels;
-    } else if (notification is UserScrollNotification &&
-        notification.direction != ScrollDirection.idle) {
-      _userScrolling = true;
-      _scrollHideAnchor ??= notification.metrics.pixels;
-    } else if (notification is ScrollUpdateNotification &&
-        (_userScrolling || notification.dragDetails != null)) {
-      final pixels = notification.metrics.pixels;
-      if (pixels > _chromeTopSafeZone) _scrolledPastTop = true;
-      if (pixels <= 12 && _scrolledPastTop) {
-        _scrolledPastTop = false;
-        _scrollHideAnchor = pixels;
-        if (!inkMode && !_chromeVisible.value) {
-          _chromeVisible.value = true;
-        }
-      } else if (_chromeVisible.value) {
-        final anchor = _scrollHideAnchor ?? pixels;
-        if (pixels < anchor) {
-          _scrollHideAnchor = pixels;
-        } else if (pixels > _chromeTopSafeZone &&
-            pixels - anchor >= _chromeScrollHideDistance) {
-          _chromeVisible.value = false;
-        }
-      }
-    } else if (notification is ScrollEndNotification) {
-      if (_userScrolling &&
-          notification.metrics.pixels <= 12 &&
-          _scrolledPastTop &&
-          !inkMode) {
-        _scrolledPastTop = false;
-        _chromeVisible.value = true;
-      }
-      _userScrolling = false;
-      _scrollHideAnchor = null;
-    }
-    return false;
-  }
+  bool _onRssScroll(ScrollNotification notification) =>
+      _chrome.handleVerticalScroll(notification, inkMode: context.isInkMode);
 
   @override
   Widget build(BuildContext context) {
@@ -1136,58 +1027,25 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
 
     final readerScrollBody = NotificationListener<ScrollNotification>(
       onNotification: _onRssScroll,
-      child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: (event) {
-                _tapPointerId = event.pointer;
-                _tapDownPosition = event.position;
-                _tapDownAt = DateTime.now();
-                _tapMoved = false;
-              },
-              onPointerMove: (event) {
-                if (event.pointer != _tapPointerId || _tapDownPosition == null) {
-                  return;
-                }
-                if ((event.position - _tapDownPosition!).distance > 12) {
-                  _tapMoved = true;
-                }
-              },
-              onPointerUp: (event) {
-                if (event.pointer != _tapPointerId) return;
-                final downAt = _tapDownAt;
-                final moved = _tapMoved;
-                final pos = event.position;
-                _tapPointerId = null;
-                _tapDownPosition = null;
-                _tapDownAt = null;
-                _tapMoved = false;
-                if (moved || downAt == null) {
-                  _pointerHitInteractive = false;
-                  return;
-                }
-                if (DateTime.now().difference(downAt) >
-                    const Duration(milliseconds: 280)) {
-                  _pointerHitInteractive = false;
-                  return;
-                }
-                _handleBodyTap(pos, mediaQuery.size, inkMode);
-              },
-              onPointerCancel: (_) {
-                _tapPointerId = null;
-                _tapDownPosition = null;
-                _tapDownAt = null;
-                _tapMoved = false;
-                _pointerHitInteractive = false;
-              },
-              child: MediaQuery(
-                data: mediaQuery.copyWith(
-                  textScaler: TextScaler.linear(_textScale),
-                ),
-                child: SelectionArea(
-                  onSelectionChanged: (content) {
-                    _hasActiveSelection =
-                        content?.plainText.trim().isNotEmpty ?? false;
-                  },
+      child: ReaderImmersiveTapSurface(
+        controller: _tapController,
+        inkEdgeZoneRatio: 0.28,
+        inkBottomNextZoneRatio: 0.78,
+        inkTopPrevZoneRatio: 0.22,
+        maxTapDrift: 12.0,
+        deferToMicrotask: false,
+        onHideChrome: _chrome.hideChrome,
+        onStepInkPage: _stepInkPage,
+        onToggleChrome: _chrome.toggleChrome,
+        child: MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: TextScaler.linear(_textScale),
+          ),
+          child: SelectionArea(
+            onSelectionChanged: (content) {
+              _tapController.hasActiveSelection =
+                  content?.plainText.trim().isNotEmpty ?? false;
+            },
                   child: CustomScrollView(
                     controller: _scrollController,
                     scrollCacheExtent: const ScrollCacheExtent.pixels(600),
@@ -1222,7 +1080,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                                     ? null
                                     : _formatDate(_readerArticle.publishedAt!),
                                 onInteractiveDown: () =>
-                                    _pointerHitInteractive = true,
+                                    _tapController.suppressNextTap(),
                                 onToggleTextOnly: () =>
                                     unawaited(_toggleTextOnly()),
                               ),
@@ -1277,7 +1135,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                                     imageCache: _imageCache,
                                     imageLoader: _loadRemoteImage,
                                     onInteractiveDown: () =>
-                                        _pointerHitInteractive = true,
+                                        _tapController.suppressNextTap(),
                                     onImageTap: (payload) => unawaited(
                                       ImageLightbox.show(
                                         context,
@@ -1320,7 +1178,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                                           widget.article.link) !=
                                       null,
                                   onInteractiveDown: () =>
-                                      _pointerHitInteractive = true,
+                                      _tapController.suppressNextTap(),
                                   onRetry: () => unawaited(
                                     _loadArticle(
                                       forceRefresh: true,
@@ -1356,7 +1214,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                                         palette: palette,
                                         inkMode: inkMode,
                                         onInteractiveDown: () =>
-                                            _pointerHitInteractive = true,
+                                            _tapController.suppressNextTap(),
                                         onTap: () =>
                                             unawaited(_openInLibrary()),
                                       ),
@@ -1369,7 +1227,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                                         inkMode: inkMode,
                                         busy: _savingToLibrary,
                                         onInteractiveDown: () =>
-                                            _pointerHitInteractive = true,
+                                            _tapController.suppressNextTap(),
                                         onTap: () => unawaited(
                                           _saveToLibrary(updateExisting: true),
                                         ),
@@ -1384,7 +1242,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                                         inkMode: inkMode,
                                         busy: _savingToLibrary,
                                         onInteractiveDown: () =>
-                                            _pointerHitInteractive = true,
+                                            _tapController.suppressNextTap(),
                                         onTap: () =>
                                             unawaited(_saveToLibrary()),
                                       ),
@@ -1394,7 +1252,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
                                       palette: palette,
                                       inkMode: inkMode,
                                       onInteractiveDown: () =>
-                                          _pointerHitInteractive = true,
+                                          _tapController.suppressNextTap(),
                                       onTap: () => unawaited(_openInBrowser()),
                                     ),
                                   ],
