@@ -16,6 +16,8 @@ import '../reader/document/markdown_math.dart';
 import '../reader/shared/document_media_bindings.dart';
 import 'editor_intelligence.dart';
 import 'live_markdown.dart';
+import 'markdown_preview.dart';
+import '../reader/document/markdown_chunker.dart';
 
 import 'dart:math' as math;
 import 'dart:ui' show BoxHeightStyle;
@@ -831,14 +833,15 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                                 n,
                                                 fromEditor: false,
                                               ),
-                                          child: AnimatedBuilder(
-                                            animation: _body.value,
-                                            builder: (context, _) =>
+                                          child: EditorMarkdownPreview(
+                                            source: _body.value,
+                                            builder: (context, chunks) =>
                                                 _PreviewCanvas(
                                                   key: const ValueKey(
                                                     'split-preview',
                                                   ),
-                                                  body: _body.value.text,
+                                                  body: chunks.source,
+                                                  chunks: chunks,
                                                   document: _currentDocument,
                                                   imageCache:
                                                       _previewImageCache,
@@ -1911,6 +1914,7 @@ class _EditorCanvas extends StatelessWidget {
 class _PreviewCanvas extends StatelessWidget {
   const _PreviewCanvas({
     required this.body,
+    this.chunks,
     required this.document,
     required this.imageCache,
     this.controller,
@@ -1918,6 +1922,7 @@ class _PreviewCanvas extends StatelessWidget {
     super.key,
   });
   final String body;
+  final MarkdownChunkDocument? chunks;
   final ReadingDocument? document;
   final ReaderImageSessionCache imageCache;
   final ScrollController? controller;
@@ -1926,53 +1931,86 @@ class _PreviewCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = DocumentMediaBindings.forDocument(document);
-    final preview = Markdown(
-      controller: controller,
-      data: body,
-      selectable: true,
-      padding: EdgeInsets.fromLTRB(24, 12, 24, bottomPadding),
-      inlineSyntaxes: [
-        MediaInlineSyntax(),
-        ...buildMoyueMarkdownInlineSyntaxes(),
-      ],
-      blockSyntaxes: [MediaBlockSyntax(), ...buildMoyueMarkdownBlockSyntaxes()],
-      onTapLink: (text, href, _) =>
-          media.openLink(context, Uri.tryParse(href ?? ''), title: text),
-      builders: {
-        ...media.builders,
-        'pre': buildMoyueCodeBlockBuilder(context),
-        ...buildMoyueMarkdownMathBuilders(),
-      },
-      imageBuilder: (uri, title, alt) {
-        final player = media.fromUri(uri, alt ?? title);
-        if (player != null) return player;
-        final current = document;
-        if (current == null) return const SizedBox.shrink();
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: StableReaderImage(
-            cacheKey: 'editor:${current.id}:${uri.toString()}',
-            sessionCache: imageCache,
-            loader: () => MoyueStorageService.instance.readLinkedResource(
-              current,
-              uri.toString(),
-            ),
-            semanticLabel: alt,
-            onTapImage: (payload) => unawaited(
-              ImageLightbox.show(
-                context,
-                payload.bytes,
-                sourceRect: payload.sourceRect,
-                intrinsicSize: payload.intrinsicSize,
-                sourceBorderRadius: BorderRadius.circular(12),
-                previewCacheWidth: payload.previewCacheWidth,
-              ),
+    final padding = EdgeInsets.fromLTRB(24, 12, 24, bottomPadding);
+    final sheet = buildMoyueMarkdownStyleSheet(context);
+    final inline = <md.InlineSyntax>[
+      MediaInlineSyntax(),
+      ...buildMoyueMarkdownInlineSyntaxes(),
+    ];
+    final blocks = <md.BlockSyntax>[
+      MediaBlockSyntax(),
+      ...buildMoyueMarkdownBlockSyntaxes(),
+    ];
+    void link(String text, String? href, String title) =>
+        media.openLink(context, Uri.tryParse(href ?? ''), title: text);
+    Map<String, MarkdownElementBuilder> builders() => {
+      ...media.builders,
+      'pre': buildMoyueCodeBlockBuilder(context),
+      ...buildMoyueMarkdownMathBuilders(),
+    };
+    Widget image(Uri uri, String? title, String? alt) {
+      final player = media.fromUri(uri, alt ?? title);
+      if (player != null) return player;
+      final current = document;
+      if (current == null) return const SizedBox.shrink();
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: StableReaderImage(
+          cacheKey: 'editor:${current.id}:${uri.toString()}',
+          sessionCache: imageCache,
+          loader: () => MoyueStorageService.instance.readLinkedResource(
+            current,
+            uri.toString(),
+          ),
+          semanticLabel: alt,
+          onTapImage: (payload) => unawaited(
+            ImageLightbox.show(
+              context,
+              payload.bytes,
+              sourceRect: payload.sourceRect,
+              intrinsicSize: payload.intrinsicSize,
+              sourceBorderRadius: BorderRadius.circular(12),
+              previewCacheWidth: payload.previewCacheWidth,
             ),
           ),
-        );
-      },
-      styleSheet: buildMoyueMarkdownStyleSheet(context),
-    );
+        ),
+      );
+    }
+
+    final parts = chunks?.chunks;
+    final preview = parts == null || parts.length < 2
+        ? Markdown(
+            controller: controller,
+            data: body,
+            selectable: true,
+            padding: padding,
+            inlineSyntaxes: inline,
+            blockSyntaxes: blocks,
+            onTapLink: link,
+            builders: builders(),
+            imageBuilder: image,
+            styleSheet: sheet,
+          )
+        : ListView.builder(
+            controller: controller,
+            padding: padding,
+            itemCount: parts.length,
+            itemBuilder: (context, i) => Padding(
+              padding: EdgeInsets.only(
+                bottom: i == parts.length - 1 ? 0 : sheet.blockSpacing ?? 16,
+              ),
+              child: MarkdownBody(
+                data: parts[i].renderText,
+                selectable: true,
+                inlineSyntaxes: inline,
+                blockSyntaxes: blocks,
+                onTapLink: link,
+                builders: builders(),
+                imageBuilder: image,
+                styleSheet: sheet,
+              ),
+            ),
+          );
     // The editor already paints the shared backdrop behind both canvases.
     if (usesAdaptiveReaderPaper(context)) return preview;
     return MoyuePaperSurface(
