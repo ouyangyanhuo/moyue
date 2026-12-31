@@ -34,7 +34,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 // Valid 1x1 transparent PNG bytes for testing inline image rendering without network.
 final Uint8List _samplePng = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII=',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAAbitOmMAAAAASUVORK5CYII=',
 );
 
 class _FakeStorage implements MoyueStorageService {
@@ -1361,7 +1361,10 @@ void main() {
 
       expect(
         requestedUris.map((u) => u.toString()),
-        contains('http://img.example.com/photo.png'),
+        containsAll([
+          'http://img.example.com/photo.png',
+          'https://img.example.com/secure.png',
+        ]),
       );
       expect(find.byType(MissingResourcePlaceholder), findsNothing);
       expect(find.byType(StableReaderImage), findsNWidgets(2));
