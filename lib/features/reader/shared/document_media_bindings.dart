@@ -5,7 +5,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 import 'package:markdown/markdown.dart' as md;
-import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
+import 'package:moyue_application/widgets/moyue_external_link.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';

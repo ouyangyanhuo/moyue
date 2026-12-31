@@ -17,6 +17,7 @@ import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dar
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
+import 'package:moyue_application/widgets/moyue_external_link.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/reader/document/markdown_math.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';

@@ -19,6 +19,7 @@ import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/debug_service.dart';
+import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/incoming_file_service.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
@@ -85,6 +86,9 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    ImageCompressionService.instance.updatePreset(
+      _display.imageCompressionPreset,
+    );
     WidgetsBinding.instance.addObserver(this);
     _incomingFiles.addListener(_handleIncomingFile);
     if (widget.display == null) unawaited(_display.load());

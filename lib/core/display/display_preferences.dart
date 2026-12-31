@@ -4,8 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:moyue_application/core/display/moyue_code_theme_registry.dart';
 import 'package:moyue_application/core/display/moyue_markdown_theme_registry.dart';
-import 'package:moyue_application/services/image_compression_service.dart';
-import 'package:moyue_application/services/system_appearance_service.dart';
+import 'package:moyue_application/core/display/system_appearance.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum ReadingDisplayMode { paper, ink }
@@ -133,6 +132,16 @@ abstract interface class DisplayModeController implements Listenable {
 
 class MoyueDisplayPreferences extends ChangeNotifier
     implements DisplayModeController {
+  static ValueChanged<MoyueImageCompressionPreset>? _imageCompressionSync;
+
+  /// Registers a callback invoked whenever the image compression preset is
+  /// loaded or changed, keeping [core/display] decoupled from [services/].
+  static void registerImageCompressionSync(
+    ValueChanged<MoyueImageCompressionPreset>? sync,
+  ) {
+    _imageCompressionSync = sync;
+  }
+
   /// Maximum actual tint opacity for Liquid Glass surfaces (maps to 100% UI).
   static const double maxGlassOpacity = 0.65;
 
@@ -410,7 +419,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       _htmlWebViewEnabled = htmlValue;
       _saveRssImagesLocally = saveRssImagesValue;
       _imageCompressionPreset = imageCompressionValue;
-      ImageCompressionService.instance.updatePreset(imageCompressionValue);
+      _imageCompressionSync?.call(imageCompressionValue);
       _reduceMotion = reduceMotionValue;
       _glassFusion = glassFusionValue;
       _appFontScale = nextFont;
@@ -509,7 +518,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   void setImageCompressionPreset(MoyueImageCompressionPreset value) {
     if (_imageCompressionPreset == value) return;
     _imageCompressionPreset = value;
-    ImageCompressionService.instance.updatePreset(value);
+    _imageCompressionSync?.call(value);
     notifyListeners();
     unawaited(_saveString(_imageCompressionPresetKey, value.name));
   }

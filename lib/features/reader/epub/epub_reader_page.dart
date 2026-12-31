@@ -16,6 +16,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/display/moyue_responsive.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
+import 'package:moyue_application/widgets/moyue_external_link.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/reader/epub/epub_page_turn.dart';
 import 'package:moyue_application/features/reader/epub/epub_sheets.dart';

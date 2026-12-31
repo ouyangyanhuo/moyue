@@ -39,7 +39,12 @@ class ImageCompressionService {
     // ignore: prefer_initializing_formals
     : _compressor = compressor;
 
-  static final ImageCompressionService instance = ImageCompressionService();
+  ImageCompressionService._singleton() : _compressor = null {
+    MoyueDisplayPreferences.registerImageCompressionSync(updatePreset);
+  }
+
+  static final ImageCompressionService instance =
+      ImageCompressionService._singleton();
 
   static const _channel = MethodChannel('com.moyue.application/system');
 

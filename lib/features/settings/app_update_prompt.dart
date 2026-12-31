@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
+import 'package:moyue_application/widgets/moyue_external_link.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/theme/moyue_theme.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
