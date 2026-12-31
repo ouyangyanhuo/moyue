@@ -36,7 +36,7 @@ class RssImageBatch {
     }
 
     return PackagePayload.staged(
-      {if (primary != null) primary: body!.length, ..._sizes},
+      {?primary: body!.length, ..._sizes},
       {if (primary != null && hash != null) primary: hash},
       read,
       (_, _) => throw StateError('RSS images are already compressed'),

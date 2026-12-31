@@ -12,6 +12,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/document_package_service.dart';
+import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/storage/storage_backend_base.dart';
 import 'package:moyue_application/services/system_share_service.dart';
@@ -79,6 +80,7 @@ class _Packages extends DocumentPackageService {
     required String content,
     ReadingDocument? existing,
     Map<String, Uint8List> attachedImages = const {},
+    RssImageBatch? stagedImages,
     bool cleanupUnusedImages = false,
     bool compressAttachedImages = true,
     Map<String, int?> attachedImageCompressionQualities = const {},
