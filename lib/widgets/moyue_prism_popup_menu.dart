@@ -1,8 +1,10 @@
 import 'dart:async' show unawaited;
 import 'dart:math' as math;
-import 'dart:ui' as ui show Image;
+import 'dart:ui' as ui show Image, ImageFilter, lerpDouble;
 
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
+import 'package:flutter/physics.dart' show SpringSimulation;
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
@@ -284,22 +286,14 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
   final bool liveGlassOverlay;
 
   static const double _menuCardRadius = 24.0;
-  static const Duration _liveOpenDuration = Duration(milliseconds: 220);
-  static const Duration _liveReverseDuration = Duration(milliseconds: 180);
 
   @override
-  Duration get transitionDuration {
-    if (reduced) return Duration.zero;
-    return liveGlassOverlay ? _liveOpenDuration : super.transitionDuration;
-  }
+  Duration get transitionDuration =>
+      reduced ? Duration.zero : super.transitionDuration;
 
   @override
-  Duration get reverseTransitionDuration {
-    if (reduced) return Duration.zero;
-    return liveGlassOverlay
-        ? _liveReverseDuration
-        : super.reverseTransitionDuration;
-  }
+  Duration get reverseTransitionDuration =>
+      reduced ? Duration.zero : super.reverseTransitionDuration;
 
   prism.ThemeData _liveGlassTheme(BuildContext context) {
     final base = prism.Theme.of(context);
@@ -309,8 +303,8 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
         onSurface: Colors.white,
         onSurfaceVariant: Colors.white.withValues(alpha: 0.72),
         // Make PopupMenuCard's built-in solid fill and interior-bleeding shadow
-        // transparent so MoyueLiveLiquidGlass owns the refracting surface and
-        // outer-only even-odd shadow cleanly.
+        // transparent so _LiveGlassPopupMorph owns the refracting surface and
+        // outer-only even-odd shadow cleanly on the root layer.
         surfaceBright: Colors.transparent,
         surfaceContainer: Colors.transparent,
         surfaceContainerHigh: Colors.transparent,
@@ -328,19 +322,13 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
     Animation<double> secondaryAnimation,
   ) {
     if (liveGlassOverlay) {
-      final videoScheme = moyueVideoPrismScheme(context);
       return prism.Theme(
         data: _liveGlassTheme(context),
         child: prism.LiquidGlassScope(
           enabled: false,
           child: Builder(
-            builder: (inner) => MoyueLiveLiquidGlass(
-              style: moyueVideoMenuGlassStyle(inner),
-              borderRadius: BorderRadius.circular(_menuCardRadius),
-              menuShine: prism.LiquidGlassRim.menu(videoScheme).shine,
-              shadows: prism.menuShadows(videoScheme),
-              child: super.buildPage(inner, animation, secondaryAnimation),
-            ),
+            builder: (inner) =>
+                super.buildPage(inner, animation, secondaryAnimation),
           ),
         ),
       );
@@ -368,9 +356,11 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
       final anchor = anchorOf() ?? Rect.zero;
       final mediaQuery = MediaQuery.of(context);
       final safeInsets = mediaQuery.padding + mediaQuery.viewInsets;
-      final scaleAlignment = placement == prism.PopupPlacement.overAnchorStart
-          ? Alignment.topLeft
-          : Alignment.topRight;
+      final videoScheme = moyueVideoPrismScheme(context);
+      final fromStyle = moyueVideoGlassStyle(context);
+      final toStyle = moyueVideoMenuGlassStyle(context);
+      final menuShine = prism.LiquidGlassRim.menu(videoScheme).shine;
+      final shadows = prism.menuShadows(videoScheme);
 
       return prism.Theme(
         data: _liveGlassTheme(context),
@@ -393,28 +383,16 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
                   safeInsets: safeInsets,
                   placement: placement,
                 ),
-                child: AnimatedBuilder(
+                child: _LiveGlassPopupMorph(
+                  anchor: anchor,
                   animation: animation,
-                  builder: (_, menuChild) {
-                    final raw = animation.value.clamp(0.0, 1.0);
-                    final isReversing =
-                        animation.status == AnimationStatus.reverse;
-                    final t = reduced
-                        ? (raw > 0 ? 1.0 : 0.0)
-                        : (isReversing
-                                ? Curves.easeInCubic.transform(raw)
-                                : Curves.easeOutCubic.transform(raw))
-                            .clamp(0.0, 1.0);
-                    final scale = reduced ? 1.0 : (0.86 + 0.14 * t);
-                    return Transform.scale(
-                      alignment: scaleAlignment,
-                      scale: scale,
-                      child: MoyueLiveGlassFadeScope(
-                        fade: t,
-                        child: menuChild!,
-                      ),
-                    );
-                  },
+                  sourceImage: sourceImage,
+                  fromStyle: fromStyle,
+                  toStyle: toStyle,
+                  menuShine: menuShine,
+                  shadows: shadows,
+                  devicePixelRatio: mediaQuery.devicePixelRatio,
+                  reduced: reduced,
                   child: child,
                 ),
               ),
@@ -438,6 +416,704 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
             super.buildTransitions(inner, animation, secondaryAnimation, child),
       ),
     );
+  }
+}
+
+/// Replicates `prism_ui`'s iOS 27 spring + liquid goo droplet morph animation
+/// (matching the audio player's speed menu 1:1), while painting the refracting
+/// [MoyueLiveGlassSurfacePainter] platter directly on the root layer outside
+/// the menu content's opacity/blur layers so live video frames blur and refract
+/// continuously from frame 0 to completion.
+class _LiveGlassPopupMorph extends SingleChildRenderObjectWidget {
+  const _LiveGlassPopupMorph({
+    required this.anchor,
+    required this.animation,
+    required this.sourceImage,
+    required this.fromStyle,
+    required this.toStyle,
+    required this.menuShine,
+    required this.shadows,
+    required this.devicePixelRatio,
+    required this.reduced,
+    super.child,
+  });
+
+  final Rect anchor;
+  final Animation<double> animation;
+  final ValueListenable<ui.Image?>? sourceImage;
+  final prism.LiquidGlassStyle fromStyle;
+  final prism.LiquidGlassStyle toStyle;
+  final double menuShine;
+  final List<BoxShadow> shadows;
+  final double devicePixelRatio;
+  final bool reduced;
+
+  @override
+  _RenderLiveGlassPopupMorph createRenderObject(BuildContext context) {
+    return _RenderLiveGlassPopupMorph(
+      anchor,
+      animation,
+      sourceImage,
+      fromStyle,
+      toStyle,
+      menuShine,
+      shadows,
+      devicePixelRatio,
+      reduced,
+    );
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderLiveGlassPopupMorph renderObject,
+  ) {
+    renderObject
+      ..anchor = anchor
+      ..animation = animation
+      ..sourceImage = sourceImage
+      ..fromStyle = fromStyle
+      ..toStyle = toStyle
+      ..menuShine = menuShine
+      ..shadows = shadows
+      ..devicePixelRatio = devicePixelRatio
+      ..reduced = reduced;
+  }
+}
+
+typedef _MorphOpening = ({
+  Rect platter,
+  double radius,
+  Rect? droplet,
+  double progress,
+});
+
+class _RenderLiveGlassPopupMorph extends RenderProxyBox {
+  _RenderLiveGlassPopupMorph(
+    this._anchor,
+    this._animation,
+    this._sourceImage,
+    this._fromStyle,
+    this._toStyle,
+    this._menuShine,
+    this._shadows,
+    this._devicePixelRatio,
+    this._reduced,
+  );
+
+  // Exact physics & timing constants from `prism_ui/lib/popup.dart` so video
+  // and audio speed menus share identical iOS 27 spring & droplet dynamics.
+  static const double _cardRadius = MoyueAnchoredPopupMenuRoute._menuCardRadius;
+  static const double _openSeconds = 0.45;
+  static const double _dismissSeconds = 0.50;
+  static const double _dismissScale = 0.8;
+  static const double _dropletBlend = 28.0;
+  static const double _dropletContentOut = 0.1;
+  static const double _dropletGlyphIn = 0.47;
+  static const Cubic _dropletGlyphCurve = Cubic(0.25, 0.1, 0.25, 1);
+  static const Interval _dropletAbsorbed = Interval(
+    0.6,
+    0.9,
+    curve: Curves.easeInOut,
+  );
+  static final SpringSimulation _dropletSpring = SpringSimulation(
+    prism.dropletSpring,
+    0,
+    1,
+    0,
+  );
+  static final SpringSimulation _openSpring = SpringSimulation(
+    SpringDescription.withDampingRatio(mass: 1, stiffness: 400, ratio: 0.754),
+    0,
+    1,
+    0,
+  );
+  static final SpringSimulation _cornersSpring = SpringSimulation(
+    SpringDescription.withDampingRatio(mass: 1, stiffness: 324, ratio: 0.75),
+    1,
+    0,
+    0,
+  );
+  static const double _cornersDelay = 0.07;
+  static const double _cornersReachPerWidth = 0.48;
+  static const double _openContentBlur = 4.0;
+  static const double _openBlurBump = 1.9;
+  static const double _maxContentBlur = 8.0;
+  static const double _unseenBlur = 0.1;
+  static const double _platterInControl = 0.41;
+  static const double _dropletShare = 0.25;
+  static const double _rimDepth = 8.0;
+  static const double _glyphUnderAt = 0.25;
+
+  late final _glassPainter = MoyueLiveGlassSurfacePainter(markNeedsPaint);
+  final _contentClipLayer = LayerHandle<ClipPathLayer>();
+
+  Rect _anchor;
+  set anchor(Rect value) {
+    if (value == _anchor) return;
+    _anchor = value;
+    markNeedsPaint();
+  }
+
+  Animation<double> _animation;
+  set animation(Animation<double> value) {
+    if (value == _animation) return;
+    if (attached) {
+      _animation
+        ..removeListener(markNeedsPaint)
+        ..removeStatusListener(_handleStatusChanged);
+      value
+        ..addListener(markNeedsPaint)
+        ..addStatusListener(_handleStatusChanged);
+    }
+    _animation = value;
+    markNeedsPaint();
+  }
+
+  ValueListenable<ui.Image?>? _sourceImage;
+  set sourceImage(ValueListenable<ui.Image?>? value) {
+    if (value == _sourceImage) return;
+    if (attached) {
+      _sourceImage?.removeListener(markNeedsPaint);
+      value?.addListener(markNeedsPaint);
+    }
+    _sourceImage = value;
+    markNeedsPaint();
+  }
+
+  prism.LiquidGlassStyle _fromStyle;
+  set fromStyle(prism.LiquidGlassStyle value) {
+    if (value == _fromStyle) return;
+    _fromStyle = value;
+    markNeedsPaint();
+  }
+
+  prism.LiquidGlassStyle _toStyle;
+  set toStyle(prism.LiquidGlassStyle value) {
+    if (value == _toStyle) return;
+    _toStyle = value;
+    markNeedsPaint();
+  }
+
+  double _menuShine;
+  set menuShine(double value) {
+    if (value == _menuShine) return;
+    _menuShine = value;
+    markNeedsPaint();
+  }
+
+  List<BoxShadow> _shadows;
+  set shadows(List<BoxShadow> value) {
+    if (listEquals(value, _shadows)) return;
+    _shadows = value;
+    markNeedsPaint();
+  }
+
+  double _devicePixelRatio;
+  set devicePixelRatio(double value) {
+    if (value == _devicePixelRatio) return;
+    _devicePixelRatio = value;
+    markNeedsPaint();
+  }
+
+  bool _reduced;
+  set reduced(bool value) {
+    if (value == _reduced) return;
+    _reduced = value;
+    markNeedsPaint();
+  }
+
+  double? _closingTime;
+  double _closingFrom = 1.0;
+
+  void _handleStatusChanged(AnimationStatus status) {
+    if (status != AnimationStatus.reverse) return;
+    _closingFrom = _animation.value;
+    _closingTime = _animation.value >= 1.0
+        ? null
+        : _animation.value * _openSeconds;
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _animation
+      ..addListener(markNeedsPaint)
+      ..addStatusListener(_handleStatusChanged);
+    _sourceImage?.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _animation
+      ..removeListener(markNeedsPaint)
+      ..removeStatusListener(_handleStatusChanged);
+    _sourceImage?.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _glassPainter.dispose();
+    _contentClipLayer.layer = null;
+    super.dispose();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => child != null;
+
+  Rect get _localAnchor =>
+      _anchor.shift(-(parentData! as BoxParentData).offset);
+
+  Size _beyondRound(Rect rect) => Size(
+    math.max(0.0, rect.width - rect.height),
+    math.max(0.0, rect.height - rect.width),
+  );
+
+  _MorphOpening _openingOf(double time, Rect card) {
+    final anchor = _localAnchor;
+    final progress = _openSpring.x(time);
+    final scale = ui.lerpDouble(
+      _platterInControl * anchor.shortestSide / math.max(card.width, 1.0),
+      1.0,
+      progress,
+    )!;
+    final height = ui.lerpDouble(card.width, card.height, progress)!;
+    final toCard = card.center.dy - anchor.center.dy;
+    final distance = toCard.abs();
+    final dip = _sourceImage == null
+        ? 0.0
+        : toCard.sign *
+              (math.min(1.0, distance / 30.0) * 23.0 + 0.124 * distance) *
+              prism.riseAndFall(time, 0.098, 3.3);
+    final beyond = _beyondRound(anchor) * (1.0 - progress).clamp(0.0, 1.0);
+    final platter = Rect.fromCenter(
+      center:
+          Offset.lerp(anchor.center, card.center, progress)! + Offset(0, dip),
+      width: math.max(0.0, card.width * scale + beyond.width),
+      height: math.max(0.0, height * scale + beyond.height),
+    );
+    final corners =
+        _cardRadius +
+        card.width *
+            _cornersReachPerWidth *
+            _cornersSpring.x(math.max(0.0, time - _cornersDelay));
+    Rect? droplet;
+    if (_sourceImage != null) {
+      final extent = anchor.size * ui.lerpDouble(1.0, _dropletShare, progress)!;
+      final inner = card.deflate(
+        anchor.longestSide * _dropletShare / 2 + _dropletBlend + _rimDepth,
+      );
+      final sunk = Offset.lerp(anchor.center, card.center, _dropletShare)!;
+      final target = inner.isEmpty
+          ? card.center
+          : Offset(
+              sunk.dx.clamp(inner.left, inner.right),
+              sunk.dy.clamp(inner.top, inner.bottom),
+            );
+      droplet = Rect.fromCenter(
+        center: Offset.lerp(anchor.center, target, progress)!,
+        width: extent.width,
+        height: extent.height,
+      );
+    }
+    return (
+      platter: platter,
+      radius: math.max(0.0, math.min(height / 2, corners) * scale),
+      droplet: droplet,
+      progress: progress,
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null || size.isEmpty) {
+      _glassPainter.clear();
+      _contentClipLayer.layer = null;
+      return;
+    }
+
+    if (_reduced) {
+      if (_animation.value <= 0.0) {
+        _glassPainter.clear();
+        _contentClipLayer.layer = null;
+        return;
+      }
+      _paintSettled(context, offset, child);
+      return;
+    }
+
+    if (_animation.status != AnimationStatus.reverse) {
+      if (_animation.value >= 1.0) {
+        _paintSettled(context, offset, child);
+      } else {
+        _paintOpening(context, offset, child, _animation.value * _openSeconds);
+      }
+      return;
+    }
+
+    final from = _closingFrom;
+    final dismissal = from <= 0
+        ? 1.0
+        : (1.0 - _animation.value / from).clamp(0.0, 1.0);
+    if (_sourceImage?.value != null) {
+      _paintReturn(
+        context,
+        offset,
+        child,
+        _closingTime,
+        dismissal * _dismissSeconds,
+      );
+      return;
+    }
+
+    // Fallback dismiss when no source snapshot exists: shrink smoothly while
+    // keeping live glass directly on the root layer via uFade.
+    final shrink = Curves.easeOut.transform(dismissal);
+    final fade = (1.0 - shrink).clamp(0.0, 1.0);
+    if (fade <= 0.001) {
+      _glassPainter.clear();
+      _contentClipLayer.layer = null;
+      return;
+    }
+    final scale = ui.lerpDouble(1.0, _dismissScale, shrink)!;
+    final anchorCenter = _localAnchor.center;
+    final origin = Offset(
+      anchorCenter.dx.clamp(0.0, size.width),
+      anchorCenter.dy.clamp(0.0, size.height),
+    );
+    final transform = Matrix4.translationValues(origin.dx, origin.dy, 0)
+      ..scaleByDouble(scale, scale, 1, 1)
+      ..translateByDouble(-origin.dx, -origin.dy, 0, 1);
+    final localRect = MatrixUtils.transformRect(transform, Offset.zero & size);
+    _glassPainter.paintRSuperellipse(
+      context,
+      offset,
+      needsCompositing: needsCompositing,
+      localRect: localRect,
+      globalTransform: getTransformTo(null),
+      devicePixelRatio: _devicePixelRatio,
+      corners: BorderRadius.circular(_cardRadius * scale),
+      style: _toStyle,
+      menuShine: _menuShine,
+      shadows: _shadows,
+      fade: fade,
+    );
+    _contentClipLayer.layer = null;
+    _paintContent(context, offset, child, fade, 0.0, transform);
+  }
+
+  void _paintSettled(PaintingContext context, Offset offset, RenderBox child) {
+    _contentClipLayer.layer = null;
+    _glassPainter.paintRSuperellipse(
+      context,
+      offset,
+      needsCompositing: needsCompositing,
+      localRect: Offset.zero & size,
+      globalTransform: getTransformTo(null),
+      devicePixelRatio: _devicePixelRatio,
+      corners: BorderRadius.circular(_cardRadius),
+      style: _toStyle,
+      menuShine: _menuShine,
+      shadows: _shadows,
+    );
+    context.paintChild(child, offset);
+  }
+
+  void _paintOpening(
+    PaintingContext context,
+    Offset offset,
+    RenderBox child,
+    double time,
+  ) {
+    final bounds = Offset.zero & size;
+    final (:platter, :radius, :droplet, :progress) = _openingOf(time, bounds);
+    final image = _sourceImage?.value;
+    final settled = progress.clamp(0.0, 1.0);
+    final clip = prism.AppShape.all(radius).getOuterPath(platter);
+    final depth = droplet == null
+        ? _rimDepth
+        : prism.gooPairDepth(platter, radius, droplet, _dropletBlend);
+    final merged = depth >= 0;
+    final outline = merged
+        ? clip
+        : prism.gooPairOutline(platter, radius, droplet!, _dropletBlend);
+    final shine = merged
+        ? _menuShine * settled * math.min(1.0, depth / _rimDepth)
+        : 0.0;
+    final style = prism.LiquidGlassStyle.lerp(_fromStyle, _toStyle, settled);
+
+    // 1. Live glass platter directly on root layer (never inside OpacityLayer).
+    _glassPainter.paintPath(
+      context,
+      offset,
+      needsCompositing: needsCompositing,
+      clipPath: outline,
+      localBounds: merged ? platter : outline.getBounds(),
+      shadowRect: platter,
+      shadowRadius: radius,
+      globalTransform: getTransformTo(null),
+      devicePixelRatio: _devicePixelRatio,
+      corners: BorderRadius.circular(radius),
+      style: style,
+      menuShine: shine,
+      shadows: _scaledShadows(settled),
+      fade: 1.0,
+    );
+
+    // 2. Source button glyph fading/blurring out inside the shrinking droplet.
+    if (image != null && droplet != null) {
+      final under = math.min(1.0, settled / _glyphUnderAt);
+      _paintSource(
+        context.canvas,
+        image,
+        droplet.shift(offset),
+        1.0 - under,
+        blur: _openContentBlur * under,
+      );
+    }
+
+    // 3. Menu text rows blurring/fading in inside the clipped platter.
+    if (settled > 0) {
+      final contentTransform = _contentTransform(
+        platter,
+        platter.width / math.max(size.width, 1.0),
+      );
+      final contentBlur = math.sqrt(
+        math.pow(_openContentBlur * (1.0 - settled), 2) +
+            math.pow(_openBlurBump * prism.riseAndFall(time, 0.069, 2.1), 2),
+      );
+      _contentClipLayer.layer = context.pushClipPath(
+        needsCompositing,
+        offset,
+        bounds,
+        clip,
+        (context, offset) => _paintContent(
+          context,
+          offset,
+          child,
+          settled,
+          contentBlur,
+          contentTransform,
+        ),
+        oldLayer: _contentClipLayer.layer,
+      );
+    } else {
+      _contentClipLayer.layer = null;
+    }
+  }
+
+  void _paintReturn(
+    PaintingContext context,
+    Offset offset,
+    RenderBox child,
+    double? startTime,
+    double time,
+  ) {
+    final image = _sourceImage!.value!;
+    final anchor = _localAnchor;
+    final bounds = Offset.zero & size;
+    final opening = startTime == null ? null : _openingOf(startTime, bounds);
+    final from = opening?.platter ?? bounds;
+    final fromRadius = opening?.radius ?? _cardRadius;
+    final fromDroplet =
+        opening?.droplet ??
+        Rect.fromCenter(
+          center: Offset.lerp(anchor.center, from.center, _dropletShare)!,
+          width: anchor.width * _dropletShare,
+          height: anchor.height * _dropletShare,
+        );
+
+    final ringing =
+        1.0 - Curves.easeIn.transform(((time - 0.4) / 0.1).clamp(0.0, 1.0));
+    final progress = 1.0 + (_dropletSpring.x(time) - 1.0) * ringing;
+    final toCard = from.center.dy - anchor.center.dy;
+    final away = toCard.sign;
+    final dip =
+        math.min(0.21 * toCard.abs(), 22.0) *
+        prism.riseAndFall(time, 0.072, 2.4);
+    final lift =
+        math.min(0.25 * toCard.abs(), 19.0) *
+        prism.riseAndFall(time, 0.176, 4.9);
+    final scale = ui.lerpDouble(
+      1.0,
+      _platterInControl *
+          anchor.shortestSide /
+          math.max(math.max(from.width, from.height), 1.0),
+      progress,
+    )!;
+    final beyond = _beyondRound(anchor) * progress.clamp(0.0, 1.0);
+    final platter = Rect.fromCenter(
+      center:
+          Offset.lerp(from.center, anchor.center, progress)! +
+          Offset(0, away * dip * ringing),
+      width: math.max(0.0, from.width * scale + beyond.width),
+      height: math.max(
+        0.0,
+        ui.lerpDouble(from.height, from.width, progress)! * scale +
+            beyond.height,
+      ),
+    );
+    final platterRadius = math.max(
+      0.0,
+      ui.lerpDouble(fromRadius, from.width / 2, progress)! * scale,
+    );
+    final droplet = Rect.fromCenter(
+      center:
+          Offset.lerp(fromDroplet.center, anchor.center, progress)! -
+          Offset(0, away * lift * ringing),
+      width: ui.lerpDouble(fromDroplet.width, anchor.width, progress)!,
+      height: ui.lerpDouble(fromDroplet.height, anchor.height, progress)!,
+    );
+    final absorbed = _dropletAbsorbed.transform(
+      (time / _dismissSeconds).clamp(0.0, 1.0),
+    );
+    final blend =
+        _dropletBlend * math.min(1.0, time / 0.05) * (1.0 - absorbed);
+    final outline = prism.gooPairOutline(platter, platterRadius, droplet, blend);
+    final remaining = (1.0 - progress).clamp(0.0, 1.0);
+    final reveal =
+        (opening?.progress.clamp(0.0, 1.0) ?? 1.0) *
+        (1.0 -
+            Curves.easeOut.transform(
+              (time / _dropletContentOut).clamp(0.0, 1.0),
+            ));
+    final style = prism.LiquidGlassStyle.lerp(
+      _fromStyle,
+      _toStyle,
+      remaining,
+    ).copyWith(
+      blur: ui.lerpDouble(_toStyle.blur, _fromStyle.blur, absorbed),
+    );
+
+    // 1. Live glass droplet + shrinking platter directly on root layer.
+    _glassPainter.paintPath(
+      context,
+      offset,
+      needsCompositing: needsCompositing,
+      clipPath: outline,
+      localBounds: outline.getBounds(),
+      shadowRect: platter,
+      shadowRadius: platterRadius,
+      globalTransform: getTransformTo(null),
+      devicePixelRatio: _devicePixelRatio,
+      corners: BorderRadius.circular(
+        math.max(platterRadius, droplet.shortestSide / 2),
+      ),
+      style: style,
+      menuShine: _menuShine * remaining,
+      shadows: _scaledShadows(remaining),
+      fade: 1.0,
+    );
+
+    // 2. Source button glyph returning into its resting button rect.
+    _paintSource(
+      context.canvas,
+      image,
+      droplet.shift(offset),
+      ui.lerpDouble(
+        0.2,
+        1.0,
+        _dropletGlyphCurve.transform((time / _dropletGlyphIn).clamp(0.0, 1.0)),
+      )!,
+    );
+
+    // 3. Menu text rows quickly blurring/fading out inside the shrinking platter.
+    if (reveal > 0) {
+      final contentTransform = _contentTransform(
+        platter,
+        math.min(
+          platter.width / math.max(bounds.width, 1.0),
+          platter.height / math.max(bounds.height, 1.0),
+        ),
+      );
+      _contentClipLayer.layer = null;
+      _paintContent(
+        context,
+        offset,
+        child,
+        reveal,
+        _maxContentBlur * (1.0 - reveal),
+        contentTransform,
+      );
+    } else {
+      _contentClipLayer.layer = null;
+    }
+  }
+
+  List<BoxShadow> _scaledShadows(double strength) {
+    if (strength <= 0.01 || _shadows.isEmpty) return const [];
+    if (strength >= 0.99) return _shadows;
+    return [
+      for (final s in _shadows)
+        s.copyWith(color: s.color.withValues(alpha: s.color.a * strength)),
+    ];
+  }
+
+  void _paintSource(
+    Canvas canvas,
+    ui.Image image,
+    Rect rect,
+    double opacity, {
+    double blur = 0,
+  }) {
+    if (Color.getAlphaFromOpacity(opacity) == 0 || rect.isEmpty) return;
+    canvas.drawImageRect(
+      image,
+      Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
+      rect,
+      Paint()
+        ..color = Color.fromRGBO(0, 0, 0, opacity)
+        ..filterQuality = FilterQuality.medium
+        ..imageFilter = blur > 0
+            ? ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur)
+            : null,
+    );
+  }
+
+  void _paintContent(
+    PaintingContext context,
+    Offset offset,
+    RenderBox child,
+    double reveal,
+    double blur,
+    Matrix4 transform,
+  ) {
+    void paintChild(PaintingContext context, Offset offset) =>
+        context.pushTransform(
+          needsCompositing,
+          offset,
+          transform,
+          (context, offset) => context.paintChild(child, offset),
+        );
+    void paintBlurred(PaintingContext context, Offset offset) {
+      if (blur < _unseenBlur) {
+        paintChild(context, offset);
+        return;
+      }
+      context.pushLayer(
+        ImageFilterLayer(
+          imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        ),
+        paintChild,
+        offset,
+      );
+    }
+
+    final alpha = Color.getAlphaFromOpacity(reveal);
+    if (alpha >= 255) {
+      paintBlurred(context, offset);
+      return;
+    }
+    context.pushOpacity(offset, alpha, paintBlurred);
+  }
+
+  Matrix4 _contentTransform(Rect rect, double scale) {
+    final source = Offset.zero & size;
+    return Matrix4.translationValues(rect.center.dx, rect.center.dy, 0)
+      ..scaleByDouble(scale, scale, 1, 1)
+      ..translateByDouble(-source.center.dx, -source.center.dy, 0, 1);
   }
 }
 

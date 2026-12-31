@@ -327,6 +327,495 @@ typedef _ShaderCacheKey = (
   double,
 );
 
+/// Reusable low-level painter that drives `live_liquid_glass.frag` inside a
+/// [BackdropFilterLayer] clipped to either an [RSuperellipse] or an arbitrary
+/// morphing [Path] (such as `prism.gooPairOutline` liquid droplet bridges).
+///
+/// Always paints on the caller's current layer (never wraps the backdrop in an
+/// [OpacityLayer]), so live `TextureLayer` video frames refract continuously on
+/// every animation frame.
+class MoyueLiveGlassSurfacePainter {
+  MoyueLiveGlassSurfacePainter(this._onShaderReady);
+
+  final VoidCallback _onShaderReady;
+
+  final _clipRSuperellipseLayer = LayerHandle<ClipRSuperellipseLayer>();
+  final _clipPathLayer = LayerHandle<ClipPathLayer>();
+  final _backdropLayer = LayerHandle<BackdropFilterLayer>();
+  final _childOpacityLayer = LayerHandle<OpacityLayer>();
+
+  ui.FragmentShader? _shader;
+  ui.ImageFilter? _cachedFilter;
+  _ShaderCacheKey? _cachedKey;
+
+  void clear() {
+    _clipRSuperellipseLayer.layer = null;
+    _clipPathLayer.layer = null;
+    _backdropLayer.layer = null;
+    _childOpacityLayer.layer = null;
+  }
+
+  void dispose() {
+    _LiveGlassProgram.forget(_onShaderReady);
+    clear();
+    _shader?.dispose();
+    _shader = null;
+    _cachedFilter = null;
+    _cachedKey = null;
+  }
+
+  ui.ImageFilter _resolveShaderFilter(
+    ui.FragmentProgram program,
+    Rect rectPx,
+    Size shapeSize,
+    BorderRadius corners,
+    prism.LiquidGlassStyle style,
+    prism.LiquidGlassGlow glow,
+    double menuShine,
+    double clampedFade,
+  ) {
+    final key = (
+      rectPx,
+      shapeSize,
+      corners,
+      style,
+      glow,
+      menuShine,
+      clampedFade,
+    );
+    if (_cachedFilter != null && _cachedKey == key) {
+      return _cachedFilter!;
+    }
+    final shader = _shader ??= program.fragmentShader();
+    final tint = style.tint;
+    final hairlineSide = style.hairlineSide ?? style.hairline;
+    // Indices 0..1 are uSize, automatically populated by Impeller.
+    shader
+      // uRectPx (2..5): global screen rect in physical pixels
+      ..setFloat(2, rectPx.left)
+      ..setFloat(3, rectPx.top)
+      ..setFloat(4, rectPx.width)
+      ..setFloat(5, rectPx.height)
+      // uShape (6..9)
+      ..setFloat(6, shapeSize.width)
+      ..setFloat(7, shapeSize.height)
+      ..setFloat(8, style.bevel)
+      ..setFloat(9, style.blur)
+      // uCorners (10..13): topLeft, topRight, bottomRight, bottomLeft
+      ..setFloat(10, corners.topLeft.x)
+      ..setFloat(11, corners.topRight.x)
+      ..setFloat(12, corners.bottomRight.x)
+      ..setFloat(13, corners.bottomLeft.x)
+      // uOptics (14..16)
+      ..setFloat(14, style.refraction)
+      ..setFloat(15, style.saturation)
+      ..setFloat(16, style.brightness)
+      // uTint (17..20)
+      ..setFloat(17, tint.r)
+      ..setFloat(18, tint.g)
+      ..setFloat(19, tint.b)
+      ..setFloat(20, tint.a)
+      // uLight (21..23)
+      ..setFloat(21, style.rim)
+      ..setFloat(22, style.rimWidth)
+      ..setFloat(23, style.endShade)
+      // uRim (24..27)
+      ..setFloat(24, style.rimTail)
+      ..setFloat(25, style.rimFocus)
+      ..setFloat(26, style.rimAdded)
+      ..setFloat(27, hairlineSide)
+      // uEdge (28..30)
+      ..setFloat(28, style.hairline)
+      ..setFloat(29, style.dispersion)
+      ..setFloat(30, style.rimBlur)
+      // uGlow (31..34)
+      ..setFloat(31, glow.center.dx)
+      ..setFloat(32, glow.center.dy)
+      ..setFloat(33, glow.strength)
+      ..setFloat(34, glow.reach)
+      // uFadeShine (35..38)
+      ..setFloat(35, clampedFade)
+      ..setFloat(36, menuShine)
+      ..setFloat(37, glow.wash)
+      ..setFloat(38, 0.0);
+
+    _cachedKey = key;
+    return _cachedFilter = ui.ImageFilter.shader(
+      shader,
+      filterQuality: FilterQuality.low,
+    );
+  }
+
+  ui.ImageFilter _buildFilter({
+    required bool useShader,
+    required ui.FragmentProgram? program,
+    required Matrix4 globalTransform,
+    required Rect localRect,
+    required double devicePixelRatio,
+    required BorderRadius corners,
+    required prism.LiquidGlassStyle style,
+    required prism.LiquidGlassGlow glow,
+    required double menuShine,
+    required double clampedFade,
+  }) {
+    if (useShader && program != null) {
+      final globalRect = MatrixUtils.transformRect(globalTransform, localRect);
+      final rectPx = Rect.fromLTWH(
+        globalRect.left * devicePixelRatio,
+        globalRect.top * devicePixelRatio,
+        globalRect.width * devicePixelRatio,
+        globalRect.height * devicePixelRatio,
+      );
+      return _resolveShaderFilter(
+        program,
+        rectPx,
+        localRect.size,
+        corners,
+        style,
+        glow,
+        menuShine,
+        clampedFade,
+      );
+    }
+    final sigma = style.blur > 0
+        ? style.blur.clamp(1.5, 12.0) * clampedFade
+        : (style.rimBlur > 0
+              ? style.rimBlur * clampedFade
+              : 2.5 * clampedFade);
+    return ui.ImageFilter.blur(
+      sigmaX: sigma,
+      sigmaY: sigma,
+      tileMode: TileMode.clamp,
+    );
+  }
+
+  void _paintOuterRSuperellipseShadows(
+    Canvas canvas,
+    Rect rect,
+    RSuperellipse outline,
+    List<BoxShadow> shadows,
+    double clampedFade,
+  ) {
+    final reach = shadows.fold(
+      0.0,
+      (acc, shadow) => math.max(
+        acc,
+        shadow.offset.distance + shadow.spreadRadius + shadow.blurRadius * 2,
+      ),
+    );
+    canvas
+      ..save()
+      ..clipPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(rect.inflate(reach))
+          ..addRSuperellipse(outline),
+      );
+    for (final shadow in shadows) {
+      final paint = shadow.toPaint();
+      if (clampedFade < 1.0) {
+        paint.color = paint.color.withValues(alpha: paint.color.a * clampedFade);
+      }
+      canvas.drawRSuperellipse(
+        outline.shift(shadow.offset).inflate(shadow.spreadRadius),
+        paint,
+      );
+    }
+    canvas.restore();
+  }
+
+  void _paintOuterPathShadows(
+    Canvas canvas,
+    Path shiftedPath,
+    Rect shadowRect,
+    double shadowRadius,
+    List<BoxShadow> shadows,
+    double clampedFade,
+  ) {
+    final reach = shadows.fold(
+      0.0,
+      (acc, shadow) => math.max(
+        acc,
+        shadow.offset.distance + shadow.spreadRadius + shadow.blurRadius * 2,
+      ),
+    );
+    canvas
+      ..save()
+      ..clipPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(shiftedPath.getBounds().inflate(reach))
+          ..addPath(shiftedPath, Offset.zero),
+      );
+    final corners = BorderRadius.circular(shadowRadius);
+    for (final shadow in shadows) {
+      final paint = shadow.toPaint();
+      if (clampedFade < 1.0) {
+        paint.color = paint.color.withValues(alpha: paint.color.a * clampedFade);
+      }
+      canvas.drawRSuperellipse(
+        corners.toRSuperellipse(
+          shadowRect.shift(shadow.offset).inflate(shadow.spreadRadius),
+        ),
+        paint,
+      );
+    }
+    canvas.restore();
+  }
+
+  void _paintFallbackRSuperellipse(
+    Canvas canvas,
+    Rect rect,
+    RSuperellipse outline,
+    prism.LiquidGlassStyle style,
+    double menuShine,
+    double clampedFade,
+  ) {
+    final tint = style.tint;
+    final fill = Paint()
+      ..color = tint.withValues(alpha: tint.a * clampedFade);
+    final rimAlpha = (style.rim + menuShine).clamp(0.0, 1.0) * clampedFade;
+    final rimStroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = style.rimWidth
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.white.withValues(alpha: rimAlpha),
+          Colors.white.withValues(alpha: rimAlpha * 0.08),
+          Colors.white.withValues(alpha: rimAlpha * 0.65),
+        ],
+      ).createShader(rect);
+    final hairlineSide = style.hairlineSide ?? style.hairline;
+    final hairlinePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _hairlineWidth
+      ..color = Colors.black.withValues(
+        alpha: (style.hairline + hairlineSide) / 2 * 0.3 * clampedFade,
+      );
+    canvas
+      ..drawRSuperellipse(outline, fill)
+      ..drawRSuperellipse(outline.deflate(style.rimWidth / 2), rimStroke)
+      ..drawRSuperellipse(outline.deflate(_hairlineWidth / 2), hairlinePaint);
+  }
+
+  void _paintFallbackPath(
+    Canvas canvas,
+    Rect rect,
+    Path shiftedPath,
+    prism.LiquidGlassStyle style,
+    double menuShine,
+    double clampedFade,
+  ) {
+    final tint = style.tint;
+    final fill = Paint()
+      ..color = tint.withValues(alpha: tint.a * clampedFade);
+    final rimAlpha = (style.rim + menuShine).clamp(0.0, 1.0) * clampedFade;
+    final rimStroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = style.rimWidth * 2
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.white.withValues(alpha: rimAlpha),
+          Colors.white.withValues(alpha: rimAlpha * 0.08),
+          Colors.white.withValues(alpha: rimAlpha * 0.65),
+        ],
+      ).createShader(rect);
+    canvas
+      ..drawPath(shiftedPath, fill)
+      ..drawPath(shiftedPath, rimStroke);
+  }
+
+  /// Paints live Liquid Glass clipped to a rounded superellipse, optionally
+  /// painting [paintChild] inside the clip (with child-only opacity when faded).
+  void paintRSuperellipse(
+    PaintingContext context,
+    Offset offset, {
+    required bool needsCompositing,
+    required Rect localRect,
+    required Matrix4 globalTransform,
+    required double devicePixelRatio,
+    required BorderRadius corners,
+    required prism.LiquidGlassStyle style,
+    prism.LiquidGlassGlow glow = prism.LiquidGlassGlow.none,
+    double menuShine = 0.0,
+    List<BoxShadow> shadows = const [],
+    double fade = 1.0,
+    PaintingContextCallback? paintChild,
+  }) {
+    final clampedFade = fade.clamp(0.0, 1.0);
+    if (clampedFade <= 0.001 || localRect.isEmpty) {
+      clear();
+      return;
+    }
+
+    _clipPathLayer.layer = null;
+    final localOutline = corners.toRSuperellipse(localRect);
+    final shiftedOutline = localOutline.shift(offset);
+    if (shadows.isNotEmpty) {
+      _paintOuterRSuperellipseShadows(
+        context.canvas,
+        localRect.shift(offset),
+        shiftedOutline,
+        shadows,
+        clampedFade,
+      );
+    }
+
+    final program = _LiveGlassProgram.request(_onShaderReady);
+    final useShader = program != null && ui.ImageFilter.isShaderFilterSupported;
+    final filter = _buildFilter(
+      useShader: useShader,
+      program: program,
+      globalTransform: globalTransform,
+      localRect: localRect,
+      devicePixelRatio: devicePixelRatio,
+      corners: corners,
+      style: style,
+      glow: glow,
+      menuShine: menuShine,
+      clampedFade: clampedFade,
+    );
+
+    final backdrop = _backdropLayer.layer ??= BackdropFilterLayer();
+    backdrop
+      ..filter = filter
+      ..blendMode = BlendMode.srcOver;
+
+    _clipRSuperellipseLayer.layer = context.pushClipRSuperellipse(
+      needsCompositing,
+      offset,
+      localRect,
+      localOutline,
+      (context, offset) {
+        context.pushLayer(
+          backdrop,
+          (context, offset) {
+            if (!useShader) {
+              _paintFallbackRSuperellipse(
+                context.canvas,
+                localRect.shift(offset),
+                localOutline.shift(offset),
+                style,
+                menuShine,
+                clampedFade,
+              );
+            }
+            if (paintChild != null) {
+              final alpha = ui.Color.getAlphaFromOpacity(clampedFade);
+              if (alpha >= 255) {
+                _childOpacityLayer.layer = null;
+                paintChild(context, offset);
+              } else if (alpha > 0) {
+                final opacity = _childOpacityLayer.layer ??= OpacityLayer();
+                opacity
+                  ..alpha = alpha
+                  ..offset = offset;
+                context.pushLayer(opacity, paintChild, Offset.zero);
+              } else {
+                _childOpacityLayer.layer = null;
+              }
+            } else {
+              _childOpacityLayer.layer = null;
+            }
+          },
+          offset,
+        );
+      },
+      oldLayer: _clipRSuperellipseLayer.layer,
+    );
+  }
+
+  /// Paints live Liquid Glass clipped to an arbitrary local [clipPath] (such as
+  /// `prism.gooPairOutline` during droplet morphing) directly on the root layer.
+  void paintPath(
+    PaintingContext context,
+    Offset offset, {
+    required bool needsCompositing,
+    required Path clipPath,
+    required Rect localBounds,
+    required Rect shadowRect,
+    required double shadowRadius,
+    required Matrix4 globalTransform,
+    required double devicePixelRatio,
+    required BorderRadius corners,
+    required prism.LiquidGlassStyle style,
+    prism.LiquidGlassGlow glow = prism.LiquidGlassGlow.none,
+    double menuShine = 0.0,
+    List<BoxShadow> shadows = const [],
+    double fade = 1.0,
+  }) {
+    final clampedFade = fade.clamp(0.0, 1.0);
+    if (clampedFade <= 0.001 || localBounds.isEmpty) {
+      clear();
+      return;
+    }
+
+    _clipRSuperellipseLayer.layer = null;
+    _childOpacityLayer.layer = null;
+    final shiftedPath = clipPath.shift(offset);
+    if (shadows.isNotEmpty) {
+      _paintOuterPathShadows(
+        context.canvas,
+        shiftedPath,
+        shadowRect.shift(offset),
+        shadowRadius,
+        shadows,
+        clampedFade,
+      );
+    }
+
+    final program = _LiveGlassProgram.request(_onShaderReady);
+    final useShader = program != null && ui.ImageFilter.isShaderFilterSupported;
+    final filter = _buildFilter(
+      useShader: useShader,
+      program: program,
+      globalTransform: globalTransform,
+      localRect: localBounds,
+      devicePixelRatio: devicePixelRatio,
+      corners: corners,
+      style: style,
+      glow: glow,
+      menuShine: menuShine,
+      clampedFade: clampedFade,
+    );
+
+    final backdrop = _backdropLayer.layer ??= BackdropFilterLayer();
+    backdrop
+      ..filter = filter
+      ..blendMode = BlendMode.srcOver;
+
+    _clipPathLayer.layer = context.pushClipPath(
+      needsCompositing,
+      offset,
+      localBounds,
+      clipPath,
+      (context, offset) {
+        context.pushLayer(
+          backdrop,
+          (context, offset) {
+            if (!useShader) {
+              _paintFallbackPath(
+                context.canvas,
+                localBounds.shift(offset),
+                clipPath.shift(offset),
+                style,
+                menuShine,
+                clampedFade,
+              );
+            }
+          },
+          offset,
+        );
+      },
+      oldLayer: _clipPathLayer.layer,
+    );
+  }
+}
+
 class _RenderLiveLiquidGlass extends RenderProxyBox {
   _RenderLiveLiquidGlass(
     this._style,
@@ -341,13 +830,7 @@ class _RenderLiveLiquidGlass extends RenderProxyBox {
     this._scrollPosition,
   );
 
-  final _clipLayer = LayerHandle<ClipRSuperellipseLayer>();
-  final _backdropLayer = LayerHandle<BackdropFilterLayer>();
-  final _childOpacityLayer = LayerHandle<OpacityLayer>();
-
-  ui.FragmentShader? _shader;
-  ui.ImageFilter? _cachedFilter;
-  _ShaderCacheKey? _cachedKey;
+  late final _painter = MoyueLiveGlassSurfacePainter(markNeedsPaint);
   Offset? _touch;
 
   prism.LiquidGlassStyle _style;
@@ -450,20 +933,9 @@ class _RenderLiveLiquidGlass extends RenderProxyBox {
     }
   }
 
-  void _clearLayers() {
-    _clipLayer.layer = null;
-    _backdropLayer.layer = null;
-    _childOpacityLayer.layer = null;
-  }
-
   @override
   void dispose() {
-    _LiveGlassProgram.forget(markNeedsPaint);
-    _clearLayers();
-    _shader?.dispose();
-    _shader = null;
-    _cachedFilter = null;
-    _cachedKey = null;
+    _painter.dispose();
     super.dispose();
   }
 
@@ -490,240 +962,22 @@ class _RenderLiveLiquidGlass extends RenderProxyBox {
         );
   }
 
-  ui.ImageFilter _resolveShaderFilter(
-    ui.FragmentProgram program,
-    Rect rectPx,
-    BorderRadius corners,
-    prism.LiquidGlassGlow glow,
-    double clampedFade,
-  ) {
-    final key = (rectPx, size, corners, _style, glow, _menuShine, clampedFade);
-    if (_cachedFilter != null && _cachedKey == key) {
-      return _cachedFilter!;
-    }
-    final shader = _shader ??= program.fragmentShader();
-    final tint = _style.tint;
-    final hairlineSide = _style.hairlineSide ?? _style.hairline;
-    // Indices 0..1 are uSize, automatically populated by Impeller.
-    shader
-      // uRectPx (2..5): global screen rect in physical pixels
-      ..setFloat(2, rectPx.left)
-      ..setFloat(3, rectPx.top)
-      ..setFloat(4, rectPx.width)
-      ..setFloat(5, rectPx.height)
-      // uShape (6..9)
-      ..setFloat(6, size.width)
-      ..setFloat(7, size.height)
-      ..setFloat(8, _style.bevel)
-      ..setFloat(9, _style.blur)
-      // uCorners (10..13): topLeft, topRight, bottomRight, bottomLeft
-      ..setFloat(10, corners.topLeft.x)
-      ..setFloat(11, corners.topRight.x)
-      ..setFloat(12, corners.bottomRight.x)
-      ..setFloat(13, corners.bottomLeft.x)
-      // uOptics (14..16)
-      ..setFloat(14, _style.refraction)
-      ..setFloat(15, _style.saturation)
-      ..setFloat(16, _style.brightness)
-      // uTint (17..20)
-      ..setFloat(17, tint.r)
-      ..setFloat(18, tint.g)
-      ..setFloat(19, tint.b)
-      ..setFloat(20, tint.a)
-      // uLight (21..23)
-      ..setFloat(21, _style.rim)
-      ..setFloat(22, _style.rimWidth)
-      ..setFloat(23, _style.endShade)
-      // uRim (24..27)
-      ..setFloat(24, _style.rimTail)
-      ..setFloat(25, _style.rimFocus)
-      ..setFloat(26, _style.rimAdded)
-      ..setFloat(27, hairlineSide)
-      // uEdge (28..30)
-      ..setFloat(28, _style.hairline)
-      ..setFloat(29, _style.dispersion)
-      ..setFloat(30, _style.rimBlur)
-      // uGlow (31..34)
-      ..setFloat(31, glow.center.dx)
-      ..setFloat(32, glow.center.dy)
-      ..setFloat(33, glow.strength)
-      ..setFloat(34, glow.reach)
-      // uFadeShine (35..38)
-      ..setFloat(35, clampedFade)
-      ..setFloat(36, _menuShine)
-      ..setFloat(37, glow.wash)
-      ..setFloat(38, 0.0);
-
-    _cachedKey = key;
-    return _cachedFilter = ui.ImageFilter.shader(
-      shader,
-      filterQuality: FilterQuality.low,
-    );
-  }
-
-  void _paintOuterShadows(
-    Canvas canvas,
-    Rect rect,
-    RSuperellipse outline,
-    double clampedFade,
-  ) {
-    final reach = _shadows.fold(
-      0.0,
-      (acc, shadow) => math.max(
-        acc,
-        shadow.offset.distance + shadow.spreadRadius + shadow.blurRadius * 2,
-      ),
-    );
-    canvas
-      ..save()
-      ..clipPath(
-        Path()
-          ..fillType = PathFillType.evenOdd
-          ..addRect(rect.inflate(reach))
-          ..addRSuperellipse(outline),
-      );
-    for (final shadow in _shadows) {
-      final paint = shadow.toPaint();
-      if (clampedFade < 1.0) {
-        paint.color = paint.color.withValues(alpha: paint.color.a * clampedFade);
-      }
-      canvas.drawRSuperellipse(
-        outline.shift(shadow.offset).inflate(shadow.spreadRadius),
-        paint,
-      );
-    }
-    canvas.restore();
-  }
-
-  void _paintFallbackSurface(
-    Canvas canvas,
-    Rect rect,
-    RSuperellipse outline,
-    double clampedFade,
-  ) {
-    final tint = _style.tint;
-    final fill = Paint()
-      ..color = tint.withValues(alpha: tint.a * clampedFade);
-    final rimAlpha = (_style.rim + _menuShine).clamp(0.0, 1.0) * clampedFade;
-    final rimStroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _style.rimWidth
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Colors.white.withValues(alpha: rimAlpha),
-          Colors.white.withValues(alpha: rimAlpha * 0.08),
-          Colors.white.withValues(alpha: rimAlpha * 0.65),
-        ],
-      ).createShader(rect);
-    final hairlineSide = _style.hairlineSide ?? _style.hairline;
-    final hairlinePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _hairlineWidth
-      ..color = Colors.black.withValues(
-        alpha: (_style.hairline + hairlineSide) / 2 * 0.3 * clampedFade,
-      );
-    canvas
-      ..drawRSuperellipse(outline, fill)
-      ..drawRSuperellipse(outline.deflate(_style.rimWidth / 2), rimStroke)
-      ..drawRSuperellipse(outline.deflate(_hairlineWidth / 2), hairlinePaint);
-  }
-
   @override
   void paint(PaintingContext context, Offset offset) {
-    final clampedFade = _fade.clamp(0.0, 1.0);
-    if (clampedFade <= 0.001 || size.isEmpty) {
-      _clearLayers();
-      return;
-    }
-
-    final rect = offset & size;
-    final corners = _resolvedCorners();
-    final localOutline = corners.toRSuperellipse(Offset.zero & size);
-    final shiftedOutline = localOutline.shift(offset);
-
-    if (_shadows.isNotEmpty) {
-      _paintOuterShadows(context.canvas, rect, shiftedOutline, clampedFade);
-    }
-
-    final program = _LiveGlassProgram.request(markNeedsPaint);
-    final useShader = program != null && ui.ImageFilter.isShaderFilterSupported;
-    final glow = _resolvedGlow();
-    final ui.ImageFilter filter;
-    if (useShader) {
-      final globalRect = MatrixUtils.transformRect(
-        getTransformTo(null),
-        Offset.zero & size,
-      );
-      final rectPx = Rect.fromLTWH(
-        globalRect.left * _devicePixelRatio,
-        globalRect.top * _devicePixelRatio,
-        globalRect.width * _devicePixelRatio,
-        globalRect.height * _devicePixelRatio,
-      );
-      filter = _resolveShaderFilter(
-        program,
-        rectPx,
-        corners,
-        glow,
-        clampedFade,
-      );
-    } else {
-      final sigma = _style.blur > 0
-          ? _style.blur.clamp(1.5, 12.0) * clampedFade
-          : (_style.rimBlur > 0 ? _style.rimBlur * clampedFade : 2.5 * clampedFade);
-      filter = ui.ImageFilter.blur(
-        sigmaX: sigma,
-        sigmaY: sigma,
-        tileMode: TileMode.clamp,
-      );
-    }
-
-    final backdrop = _backdropLayer.layer ??= BackdropFilterLayer();
-    backdrop
-      ..filter = filter
-      ..blendMode = BlendMode.srcOver;
-
-    _clipLayer.layer = context.pushClipRSuperellipse(
-      needsCompositing,
+    _painter.paintRSuperellipse(
+      context,
       offset,
-      Offset.zero & size,
-      localOutline,
-      (context, offset) {
-        context.pushLayer(
-          backdrop,
-          (context, offset) {
-            if (!useShader) {
-              _paintFallbackSurface(
-                context.canvas,
-                offset & size,
-                localOutline.shift(offset),
-                clampedFade,
-              );
-            }
-            if (child != null) {
-              final alpha = ui.Color.getAlphaFromOpacity(clampedFade);
-              if (alpha >= 255) {
-                _childOpacityLayer.layer = null;
-                super.paint(context, offset);
-              } else if (alpha > 0) {
-                final opacity = _childOpacityLayer.layer ??= OpacityLayer();
-                opacity
-                  ..alpha = alpha
-                  ..offset = offset;
-                context.pushLayer(opacity, super.paint, Offset.zero);
-              } else {
-                _childOpacityLayer.layer = null;
-              }
-            } else {
-              _childOpacityLayer.layer = null;
-            }
-          },
-          offset,
-        );
-      },
-      oldLayer: _clipLayer.layer,
+      needsCompositing: needsCompositing,
+      localRect: Offset.zero & size,
+      globalTransform: getTransformTo(null),
+      devicePixelRatio: _devicePixelRatio,
+      corners: _resolvedCorners(),
+      style: _style,
+      glow: _resolvedGlow(),
+      menuShine: _menuShine,
+      shadows: _shadows,
+      fade: _fade,
+      paintChild: child == null ? null : super.paint,
     );
   }
 }

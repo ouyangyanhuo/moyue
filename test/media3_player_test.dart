@@ -453,35 +453,24 @@ void main() {
       await drag.up();
       await tester.pumpAndSettle();
 
-      // 3. Video speed popup menu uses MoyueLiveLiquidGlass with smooth mid-animation fade (no OpacityLayer blocking BackdropFilter) and zero atlas captures.
+      // 3. Video speed popup menu runs the iOS 27 droplet morph with live glass
+      // painted on the root layer (never inside OpacityLayer) and zero atlas captures.
       final capturesBeforeMenu = prism.LiquidGlassDebug.atlasRecorders;
       final pair = find.byKey(const ValueKey('video-speed-volume'));
       await tester.tap(find.descendant(of: pair, matching: find.text('1.5×')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 80));
-      final menuGlass = find.ancestor(
-        of: find.byKey(const ValueKey('playback-speed-menu')),
-        matching: find.byType(MoyueLiveLiquidGlass),
-      );
-      expect(menuGlass, findsOneWidget);
-      final midFadeScope = find.ancestor(
-        of: menuGlass,
-        matching: find.byType(MoyueLiveGlassFadeScope),
-      );
-      expect(midFadeScope, findsOneWidget);
-      final midFade = tester.widget<MoyueLiveGlassFadeScope>(midFadeScope).fade;
-      expect(midFade, greaterThan(0.0));
-      expect(midFade, lessThan(1.0));
+      await tester.pump(const Duration(milliseconds: 120));
+      final menuFinder = find.byKey(const ValueKey('playback-speed-menu'));
+      expect(menuFinder, findsOneWidget);
       expect(
-        find.ancestor(of: menuGlass, matching: find.byType(Opacity)),
+        find.ancestor(of: menuFinder, matching: find.byType(Opacity)),
         findsNothing,
       );
       expect(
-        find.ancestor(of: menuGlass, matching: find.byType(AnimatedOpacity)),
+        find.ancestor(of: menuFinder, matching: find.byType(AnimatedOpacity)),
         findsNothing,
       );
       await tester.pumpAndSettle();
-      expect(tester.widget<MoyueLiveLiquidGlass>(menuGlass).menuShine, greaterThan(0));
       expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
       await tester.tapAt(const Offset(4, 4));
       await tester.pumpAndSettle();
