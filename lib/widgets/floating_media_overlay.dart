@@ -11,7 +11,7 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/services/document_media.dart';
-import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_live_liquid_glass.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Active audio/video playback session hosted above a scrolling reader page so
@@ -1109,12 +1109,7 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
       context,
       const Duration(milliseconds: 200),
     );
-    final videoGlassStyle = prism.LiquidGlassStyle.regular(
-      prism.ColorScheme.fromSeed(
-        seedColor: colors.primary,
-        brightness: Brightness.dark,
-      ),
-    ).copyWith(tint: const Color(0xFF1A1917).withValues(alpha: 0.48));
+    final videoGlassStyle = moyueVideoGlassStyle(context);
 
     Widget miniOrb({
       required IconData icon,
@@ -1144,15 +1139,70 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
           ),
         );
       }
-      return MoyueGlassIconButton(
-        icon: Icon(icon, size: iconSize),
-        onPressed: onTap,
+      return _FloatingPipGlassOrb(
+        icon: icon,
+        iconSize: iconSize,
+        label: label,
         size: size,
-        semanticLabel: label,
+        reduced: reduced,
         style: videoGlassStyle,
-        foregroundColor: Colors.white,
+        onTap: onTap,
       );
     }
+
+    final Widget controlsStack = Stack(
+      children: [
+        Positioned(
+          top: 6,
+          left: 6,
+          child: miniOrb(
+            icon: Icons.close_rounded,
+            label: l10n.closeFloatingPlayer,
+            onTap: () => unawaited(widget.controller.closeSession()),
+          ),
+        ),
+        Positioned(
+          top: 6,
+          right: 36,
+          child: miniOrb(
+            icon: Icons.north_east_rounded,
+            label: l10n.jumpToMediaPosition,
+            onTap: () => unawaited(widget.controller.jumpToInline()),
+          ),
+        ),
+        Positioned(
+          top: 6,
+          right: 6,
+          child: miniOrb(
+            icon: _dockRight
+                ? Icons.chevron_right_rounded
+                : Icons.chevron_left_rounded,
+            label: l10n.tuckFloatingPlayer,
+            iconSize: 16,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _videoCtrlTimer?.cancel();
+              setState(() {
+                _videoControlsVisible = false;
+                _tucked = true;
+              });
+            },
+          ),
+        ),
+        Center(
+          child: miniOrb(
+            icon: _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            label: _playing ? l10n.pauseMedia : l10n.playVideo,
+            size: 36,
+            iconSize: 20,
+            onTap: () {
+              unawaited(session.player.playOrPause());
+              _revealVideoControls();
+            },
+          ),
+        ),
+      ],
+    );
 
     return Container(
       width: width,
@@ -1201,74 +1251,37 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
             ),
             IgnorePointer(
               ignoring: !_videoControlsVisible,
-              child: AnimatedOpacity(
-                opacity: _videoControlsVisible ? 1.0 : 0.0,
-                duration: fadeDuration,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: inkMode
-                        ? colors.surface.withValues(alpha: 0.72)
-                        : const Color(0x46000000),
-                  ),
-                  child: Stack(
-                    children: [
-                      Positioned(
-                        top: 6,
-                        left: 6,
-                        child: miniOrb(
-                          icon: Icons.close_rounded,
-                          label: l10n.closeFloatingPlayer,
-                          onTap: () =>
-                              unawaited(widget.controller.closeSession()),
+              child: inkMode
+                  ? AnimatedOpacity(
+                      opacity: _videoControlsVisible ? 1.0 : 0.0,
+                      duration: fadeDuration,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.surface.withValues(alpha: 0.72),
                         ),
+                        child: controlsStack,
                       ),
-                      Positioned(
-                        top: 6,
-                        right: 36,
-                        child: miniOrb(
-                          icon: Icons.north_east_rounded,
-                          label: l10n.jumpToMediaPosition,
-                          onTap: () =>
-                              unawaited(widget.controller.jumpToInline()),
-                        ),
+                    )
+                  : TweenAnimationBuilder<double>(
+                      tween: Tween<double>(
+                        end: _videoControlsVisible ? 1.0 : 0.0,
                       ),
-                      Positioned(
-                        top: 6,
-                        right: 6,
-                        child: miniOrb(
-                          icon: _dockRight
-                              ? Icons.chevron_right_rounded
-                              : Icons.chevron_left_rounded,
-                          label: l10n.tuckFloatingPlayer,
-                          iconSize: 16,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            _videoCtrlTimer?.cancel();
-                            setState(() {
-                              _videoControlsVisible = false;
-                              _tucked = true;
-                            });
-                          },
-                        ),
-                      ),
-                      Center(
-                        child: miniOrb(
-                          icon: _playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          label: _playing ? l10n.pauseMedia : l10n.playVideo,
-                          size: 36,
-                          iconSize: 20,
-                          onTap: () {
-                            unawaited(session.player.playOrPause());
-                            _revealVideoControls();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                      duration: fadeDuration,
+                      curve: Curves.easeOutCubic,
+                      builder: (context, fade, child) {
+                        if (fade <= 0.001) return const SizedBox.shrink();
+                        return DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.27 * fade),
+                          ),
+                          child: MoyueLiveGlassFadeScope(
+                            fade: fade,
+                            child: child!,
+                          ),
+                        );
+                      },
+                      child: controlsStack,
+                    ),
             ),
             Positioned(
               left: inkMode ? 6 : 10,
@@ -1300,6 +1313,85 @@ class _FloatingMediaOverlayLayerState extends State<_FloatingMediaOverlayLayer>
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FloatingPipGlassOrb extends StatefulWidget {
+  const _FloatingPipGlassOrb({
+    required this.icon,
+    required this.iconSize,
+    required this.label,
+    required this.size,
+    required this.reduced,
+    required this.style,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final double iconSize;
+  final String label;
+  final double size;
+  final bool reduced;
+  final prism.LiquidGlassStyle style;
+  final VoidCallback onTap;
+
+  @override
+  State<_FloatingPipGlassOrb> createState() => _FloatingPipGlassOrbState();
+}
+
+class _FloatingPipGlassOrbState extends State<_FloatingPipGlassOrb> {
+  int? _activePointer;
+
+  void _onDown(PointerDownEvent event) {
+    if (_activePointer != null) return;
+    setState(() => _activePointer = event.pointer);
+  }
+
+  void _onEnd(PointerEvent event) {
+    if (event.pointer != _activePointer) return;
+    setState(() => _activePointer = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: widget.label,
+      onTap: widget.onTap,
+      child: prism.ElasticPress(
+        enabled: !widget.reduced,
+        maxGrowth: 4,
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: _onDown,
+          onPointerUp: _onEnd,
+          onPointerCancel: _onEnd,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: widget.onTap,
+            child: SizedBox.square(
+              dimension: widget.size,
+              child: MoyueLiveLiquidGlass(
+                style: widget.style,
+                borderRadius: BorderRadius.circular(widget.size / 2),
+                pressed: _activePointer != null,
+                child: Center(
+                  child: Icon(
+                    widget.icon,
+                    size: widget.iconSize,
+                    color: Colors.white,
+                    shadows: const [
+                      Shadow(color: Color(0x66000000), blurRadius: 4),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

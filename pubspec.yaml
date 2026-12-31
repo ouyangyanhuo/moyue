@@ -114,6 +114,7 @@ flutter:
   shaders:
     - assets/shaders/epub_page_curl.frag
     - assets/shaders/epub_ink_wash.frag
+    - assets/shaders/live_liquid_glass.frag
 
 # Android/iOS 使用 sqflite 平台原生 SQLite，不依赖 package:sqlite3 FFI；
 # Linux/macOS CI 与开发机使用系统 libsqlite3，跳过 GitHub 预编译库下载，避免网络失败与 APK 体积膨胀。

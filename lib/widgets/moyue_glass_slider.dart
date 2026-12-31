@@ -1,11 +1,11 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
+import 'package:moyue_application/widgets/moyue_live_liquid_glass.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/display/moyue_motion.dart';
 
@@ -436,31 +436,8 @@ class _MoyueGlassSliderState extends State<MoyueGlassSlider>
     BuildContext context, {
     required double lift,
   }) {
-    final sigma = 10.0 * lift;
-    return ClipOval(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        child: ColoredBox(
-          color: const Color(0xFF1A1A1A).withValues(alpha: 0.14 * lift),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.white.withValues(alpha: 0.36 * lift),
-                  Colors.white.withValues(alpha: 0.10 * lift),
-                ],
-              ),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.72 * lift),
-                width: 1.2,
-              ),
-            ),
-          ),
-        ),
-      ),
+    return MoyueLiveLiquidGlass(
+      style: moyueVideoLensGlassStyle(context, lift: lift),
     );
   }
 }

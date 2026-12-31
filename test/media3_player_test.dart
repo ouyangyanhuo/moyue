@@ -8,6 +8,9 @@ import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/media3_player.dart';
 import 'package:moyue_application/widgets/document_media_player.dart';
+import 'package:moyue_application/widgets/floating_media_overlay.dart';
+import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
+import 'package:moyue_application/widgets/moyue_live_liquid_glass.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 void main() {
@@ -368,6 +371,132 @@ void main() {
       expect(menuFinder, findsNothing);
       expect(calls.where((c) => c.method == 'rate').last.arguments['value'], 1.0);
       expect(prism.LiquidGlassDebug.atlasRecorders, initialCaptures);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
+
+  testWidgets(
+    'Video controls, scrubber lens, speed menu, and PiP all use unified MoyueLiveLiquidGlass',
+    (tester) async {
+      final display = MoyueDisplayPreferences();
+      addTearDown(display.dispose);
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+
+      await tester.pumpWidget(
+        DisplayPreferencesScope(
+          controller: display,
+          child: MaterialApp(
+            localizationsDelegates: const [
+              DefaultMaterialLocalizations.delegate,
+              DefaultWidgetsLocalizations.delegate,
+              moyuePrismUiLocalizationsDelegate,
+            ],
+            builder: (_, child) => MoyuePrismHost(inkMode: false, child: child!),
+            home: Scaffold(
+              body: MoyueFloatingMediaHost(
+                child: SingleChildScrollView(
+                  controller: scrollController,
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        width: 340,
+                        child: DocumentMediaPlayer(
+                          kind: DocumentMediaKind.video,
+                          sources: const ['demo.mp4'],
+                          loadMedia: (_) async =>
+                              const DocumentMediaSource.file('/demo.mp4'),
+                        ),
+                      ),
+                      const SizedBox(height: 1600),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(DocumentMediaPlayer));
+      await tester.pump();
+      final openCall = calls.firstWhere((call) => call.method == 'open');
+      final id = openCall.arguments['id'] as int;
+      await event('video', id, {'texture': 99, 'width': 1280, 'height': 720});
+      await event('state', id, {...state, 'playing': false});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      // 1. Inline playing video controls use MoyueLiveLiquidGlass with Prism regular optics.
+      final livePanes = tester
+          .widgetList<MoyueLiveLiquidGlass>(find.byType(MoyueLiveLiquidGlass))
+          .toList();
+      expect(livePanes.length, greaterThanOrEqualTo(5));
+      for (final pane in livePanes) {
+        expect(pane.style.blur, closeTo(2.5, 0.01));
+        expect(pane.style.refraction, greaterThan(0));
+      }
+
+      // 2. Dragging the video scrubber lifts into a refractive lens droplet with dispersion.
+      final scrubber = find.byKey(const ValueKey('moyue-video-scrubber'));
+      expect(scrubber, findsOneWidget);
+      final drag = await tester.startGesture(tester.getCenter(scrubber));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+      final lensPanes = tester
+          .widgetList<MoyueLiveLiquidGlass>(find.byType(MoyueLiveLiquidGlass))
+          .where((p) => p.style.refraction < 0 && p.style.dispersion > 0)
+          .toList();
+      expect(lensPanes, hasLength(1));
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      // 3. Video speed popup menu uses MoyueLiveLiquidGlass with menu shine and zero atlas captures.
+      final capturesBeforeMenu = prism.LiquidGlassDebug.atlasRecorders;
+      final pair = find.byKey(const ValueKey('video-speed-volume'));
+      await tester.tap(find.descendant(of: pair, matching: find.text('1.5×')));
+      await tester.pumpAndSettle();
+      final menuGlass = find.ancestor(
+        of: find.byKey(const ValueKey('playback-speed-menu')),
+        matching: find.byType(MoyueLiveLiquidGlass),
+      );
+      expect(menuGlass, findsOneWidget);
+      expect(tester.widget<MoyueLiveLiquidGlass>(menuGlass).menuShine, greaterThan(0));
+      expect(prism.LiquidGlassDebug.atlasRecorders, capturesBeforeMenu);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+
+      // 4. Scrolling video out of view activates floating PiP whose controls use MoyueLiveLiquidGlass.
+      scrollController.jumpTo(1200);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      final pipVideos = find.byType(Video);
+      expect(pipVideos, findsNWidgets(2));
+      // Tap the floating PiP video to reveal its controls.
+      await tester.tap(pipVideos.last);
+      await tester.pumpAndSettle();
+      final pipHost = find.byType(MoyueFloatingMediaHost);
+      final pipClose = find.descendant(
+        of: pipHost,
+        matching: find.byIcon(Icons.close_rounded),
+      );
+      expect(pipClose, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: pipClose,
+          matching: find.byType(MoyueLiveLiquidGlass),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: pipClose,
+          matching: find.byType(MoyueGlassIconButton),
+        ),
+        findsNothing,
+      );
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 4));

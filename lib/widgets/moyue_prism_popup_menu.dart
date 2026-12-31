@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
+import 'package:moyue_application/widgets/moyue_live_liquid_glass.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
@@ -247,7 +248,8 @@ Future<void> showMoyuePrismPopupMenu(
   return future;
 }
 
-/// 视频始终关闭菜单局部玻璃，普通菜单只在墨模式下关闭。
+/// 视频菜单关闭 LiquidGlassHost 图集抓取，改由 [liveGlassOverlay] 在合成器层渲染真液态玻璃；
+/// 普通菜单只在墨模式下关闭玻璃。
 class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
   MoyueAnchoredPopupMenuRoute({
     required NavigatorState navigator,
@@ -255,6 +257,7 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
     required super.builder,
     required this.disableGlass,
     required this.reduced,
+    this.liveGlassOverlay = false,
     super.placement = prism.PopupPlacement.overAnchorEnd,
     super.sourceColor = Colors.transparent,
     super.sourceImage,
@@ -274,6 +277,14 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
   final bool disableGlass;
   final bool reduced;
 
+  /// When true (video overlays in non-Ink mode), keeps `LiquidGlassScope`
+  /// disabled so `LiquidGlassHost` performs zero atlas captures, while wrapping
+  /// the menu in a compositor-level [MoyueLiveLiquidGlass] surface that
+  /// refracts live `TextureLayer` video frames directly.
+  final bool liveGlassOverlay;
+
+  static const double _menuCardRadius = 24.0;
+
   @override
   Duration get transitionDuration =>
       reduced ? Duration.zero : super.transitionDuration;
@@ -282,12 +293,50 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
   Duration get reverseTransitionDuration =>
       reduced ? Duration.zero : super.reverseTransitionDuration;
 
+  prism.ThemeData _liveGlassTheme(BuildContext context) {
+    final base = prism.Theme.of(context);
+    final videoScheme = moyueVideoPrismScheme(context);
+    return prism.ThemeData(
+      colorScheme: videoScheme.copyWith(
+        onSurface: Colors.white,
+        onSurfaceVariant: Colors.white.withValues(alpha: 0.72),
+        // Make PopupMenuCard's built-in solid fill and interior-bleeding shadow
+        // transparent so MoyueLiveLiquidGlass owns the refracting surface and
+        // outer-only even-odd shadow cleanly.
+        surfaceBright: Colors.transparent,
+        surfaceContainer: Colors.transparent,
+        surfaceContainerHigh: Colors.transparent,
+        shadow: Colors.transparent,
+      ),
+      fontFamily: base.fontFamily,
+      scaffoldBackgroundColor: base.scaffoldBackgroundColor,
+    );
+  }
+
   @override
   Widget buildPage(
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
+    if (liveGlassOverlay) {
+      final videoScheme = moyueVideoPrismScheme(context);
+      return prism.Theme(
+        data: _liveGlassTheme(context),
+        child: prism.LiquidGlassScope(
+          enabled: false,
+          child: Builder(
+            builder: (inner) => MoyueLiveLiquidGlass(
+              style: moyueVideoMenuGlassStyle(inner),
+              borderRadius: BorderRadius.circular(_menuCardRadius),
+              menuShine: prism.LiquidGlassRim.menu(videoScheme).shine,
+              shadows: prism.menuShadows(videoScheme),
+              child: super.buildPage(inner, animation, secondaryAnimation),
+            ),
+          ),
+        ),
+      );
+    }
     if (!disableGlass) {
       return super.buildPage(context, animation, secondaryAnimation);
     }
@@ -307,6 +356,22 @@ class MoyueAnchoredPopupMenuRoute extends prism.AnchoredPopupRoute<void> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
+    if (liveGlassOverlay) {
+      return prism.Theme(
+        data: _liveGlassTheme(context),
+        child: prism.LiquidGlassScope(
+          enabled: false,
+          child: Builder(
+            builder: (inner) => super.buildTransitions(
+              inner,
+              animation,
+              secondaryAnimation,
+              child,
+            ),
+          ),
+        ),
+      );
+    }
     if (!disableGlass) {
       return super.buildTransitions(
         context,
