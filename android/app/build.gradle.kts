@@ -124,7 +124,9 @@ val prepareHighlighting = tasks.register<Sync>("prepareReleaseHighlighting") {
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("release")) {
-    tasks.named<FlutterTask>("compileFlutterBuildRelease") {
+    // 单独构建 Debug 或 Profile 时，Flutter 不会注册 Release 编译任务。
+    tasks.withType<FlutterTask>().configureEach {
+        if (name != "compileFlutterBuildRelease") return@configureEach
         dependsOn(prepareHighlighting)
         inputs.file(releasePackages)
         extraFrontEndOptions = listOfNotNull(
