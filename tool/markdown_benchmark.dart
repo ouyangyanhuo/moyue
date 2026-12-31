@@ -2,7 +2,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
+import 'package:moyue_application/core/markdown/markdown_chunker.dart';
 import 'package:moyue_application/native/markdown.dart';
 
 void main() {
