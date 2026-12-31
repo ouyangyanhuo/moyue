@@ -2001,6 +2001,8 @@ class _PreviewCanvas extends StatelessWidget {
               ),
               child: MarkdownBody(
                 data: parts[i].renderText,
+                // Match the full-width layout of the single Markdown view.
+                fitContent: false,
                 selectable: true,
                 inlineSyntaxes: inline,
                 blockSyntaxes: blocks,

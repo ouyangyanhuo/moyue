@@ -1,6 +1,7 @@
 import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -230,6 +231,47 @@ void main() {
     final headerRect = tester.getRect(headerFinder);
     expect(headerRect.left, greaterThan(250));
     expect(headerRect.width, lessThanOrEqualTo(840));
+  });
+
+  testWidgets('长文双栏预览按视口加载并保持整栏宽度和末段可达', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final display = MoyueDisplayPreferences();
+    addTearDown(display.dispose);
+    final paragraph = '段落内容与 **加粗** 文字。' * 16;
+    await tester.pumpWidget(_wrapWideApp(
+      display: display,
+      child: DocumentEditorPage(
+        document: ReadingDocument(
+          id: 'md-wide-long',
+          title: '分屏',
+          content: '${'$paragraph\n\n' * 48}最后一段',
+          kind: DocumentKind.markdown,
+          updatedAt: DateTime(2026),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.visibility_outlined));
+    await tester.pumpAndSettle();
+    final preview = find.byKey(const ValueKey('split-preview'));
+    final parts = find.descendant(of: preview, matching: find.byType(MarkdownBody));
+    expect(parts, findsWidgets);
+    expect(tester.widget<MarkdownBody>(parts.first).fitContent, isFalse);
+    bool reachedEnd() => tester.widgetList<MarkdownBody>(parts).any(
+      (part) => part.data.contains('最后一段'),
+    );
+    expect(reachedEnd(), isFalse);
+    final scroll = tester.widget<ListView>(
+      find.descendant(of: preview, matching: find.byType(ListView)).first,
+    ).controller!;
+    for (var i = 0; i < 8 && !reachedEnd(); i++) {
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+    expect(reachedEnd(), isTrue);
   });
 
   testWidgets('Markdown 双栏分屏编辑器在超大屏下限制总宽并居中', (tester) async {
