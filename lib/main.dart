@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/app/moyue_app.dart';
+import 'package:moyue_application/app/moyue_routes.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/features/settings/app_update_prompt.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
@@ -8,6 +9,7 @@ import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerMoyueRoutes();
   MoyueGuidePreferences.enabled = true;
   final display = MoyueDisplayPreferences();
   MoyueLibrarySnapshot? initialLibrary;

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/features/settings/info_page_layout.dart';
-import 'package:moyue_application/features/reader/document/document_reader_page.dart';
+import 'package:moyue_application/core/navigation/moyue_route_registry.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
 import 'package:moyue_application/widgets/section_label.dart';
@@ -102,7 +102,7 @@ class _BundledLicensesPageState extends State<BundledLicensesPage> {
       updatedAt: DateTime(2026),
     );
     Navigator.of(context).push(
-      documentReaderRoute(
+      MoyueRoutes.documentReader(
         context,
         document,
         titleHeroTag: heroTag,

@@ -37,6 +37,7 @@ import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/core/navigation/moyue_route_registry.dart';
 import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
@@ -113,29 +114,11 @@ Map<String, Object?>? markdownEditorArguments(
   ReadingDocument? document, {
   LibraryFolder? targetFolder,
   String targetLogicalDirectory = '',
-}) {
-  if (document == null) {
-    if (targetFolder == null) return null;
-    return {
-      'targetFolderId': targetFolder.id,
-      'targetFolderName': targetFolder.name,
-      'targetLogicalDirectory': targetLogicalDirectory,
-    };
-  }
-  return {
-    'id': document.id,
-    'title': document.title,
-    'content': document.content,
-    'contentLoaded': document.contentLoaded,
-    'kind': document.kind.name,
-    'updatedAt': document.updatedAt.millisecondsSinceEpoch,
-    'filePath': document.filePath,
-    'folderId': document.folderId,
-    'relativePath': document.relativePath,
-    'logicalPath': document.logicalPath,
-    'bookEncoding': document.bookEncoding,
-  };
-}
+}) => moyueMarkdownEditorArguments(
+  document,
+  targetFolder: targetFolder,
+  targetLogicalDirectory: targetLogicalDirectory,
+);
 
 class DocumentEditorPage extends StatefulWidget {
   const DocumentEditorPage({

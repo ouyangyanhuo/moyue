@@ -17,14 +17,12 @@ import 'package:moyue_application/widgets/empty_collection.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/core/navigation/moyue_route_registry.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_surface.dart';
 import 'package:moyue_application/widgets/reader/epub_cover_thumbnail.dart';
-import 'package:moyue_application/features/reader/epub/epub_reader_page.dart';
-import 'package:moyue_application/features/editor/document_editor_page.dart';
 import 'package:moyue_application/features/library/move_destination_sheet.dart';
-import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/library_folder.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
@@ -49,9 +47,11 @@ Route<void> _libraryReaderRoute(
   BuildContext context,
   ReadingDocument document, {
   Object? titleHeroTag,
-}) => document.kind == DocumentKind.epub
-    ? epubReaderRoute(context, document, titleHeroTag: titleHeroTag)
-    : documentReaderRoute(context, document, titleHeroTag: titleHeroTag);
+}) => MoyueRoutes.readerFor(
+  context,
+  document,
+  titleHeroTag: titleHeroTag,
+);
 
 enum _FolderDropZone { before, inside, after }
 
@@ -2329,7 +2329,7 @@ class LibraryPageState extends State<LibraryPage>
   }
 
   Future<void> createMarkdown() async {
-    Navigator.of(context).restorablePush<ReadingDocument?>(documentEditorRoute);
+    Navigator.of(context).restorablePush<ReadingDocument?>(moyueDocumentEditorRoute);
   }
 
   Future<void> _openSampleDocument() async {
@@ -2343,7 +2343,9 @@ class LibraryPageState extends State<LibraryPage>
         kind: DocumentKind.markdown,
       );
       if (!mounted) return;
-      await Navigator.of(context).push(documentReaderRoute(context, document));
+      await Navigator.of(
+        context,
+      ).push(MoyueRoutes.documentReader(context, document));
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (mounted) {

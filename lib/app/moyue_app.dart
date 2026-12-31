@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:moyue_application/app/moyue_routes.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_glass_style.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
@@ -86,6 +87,7 @@ class _MoyueAppState extends State<MoyueApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    registerMoyueRoutes();
     ImageCompressionService.instance.updatePreset(
       _display.imageCompressionPreset,
     );

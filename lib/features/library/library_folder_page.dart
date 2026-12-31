@@ -1489,8 +1489,8 @@ class _FolderPageState extends State<_FolderPage>
 
   Future<void> _createMarkdown() async {
     Navigator.of(context).restorablePush<ReadingDocument?>(
-      documentEditorRoute,
-      arguments: markdownEditorArguments(
+      moyueDocumentEditorRoute,
+      arguments: moyueMarkdownEditorArguments(
         null,
         targetFolder: _folder,
         targetLogicalDirectory: _subPath,

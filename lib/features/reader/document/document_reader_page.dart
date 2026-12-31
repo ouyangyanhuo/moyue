@@ -16,7 +16,7 @@ import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
-import 'package:moyue_application/features/editor/document_editor_page.dart';
+import 'package:moyue_application/core/navigation/moyue_route_registry.dart';
 import 'package:moyue_application/features/reader/document/chunked_markdown_view.dart';
 import 'package:moyue_application/features/reader/document/chunked_txt_view.dart';
 import 'package:moyue_application/services/book/txt_reader_source.dart';
@@ -1655,8 +1655,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     _recordNativePosition();
     unawaited(_progressSession.flush());
     Navigator.of(context).restorablePush<ReadingDocument?>(
-      documentEditorRoute,
-      arguments: markdownEditorArguments(_document),
+      moyueDocumentEditorRoute,
+      arguments: moyueMarkdownEditorArguments(_document),
     );
   }
 

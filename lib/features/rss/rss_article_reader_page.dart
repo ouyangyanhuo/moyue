@@ -19,8 +19,8 @@ import 'package:moyue_application/core/i18n/moyue_i18n.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/widgets/moyue_external_link.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/core/navigation/moyue_route_registry.dart';
 import 'package:moyue_application/core/markdown/markdown_math.dart';
-import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/widgets/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/features/rss/rss_webview_extractor.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -501,7 +501,9 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
 
   Future<void> _openSavedDocument(ReadingDocument document) async {
     if (!mounted) return;
-    await Navigator.of(context).push(documentReaderRoute(context, document));
+    await Navigator.of(context).push(
+      MoyueRoutes.documentReader(context, document),
+    );
     if (mounted) {
       await _refreshSavedDocumentLink();
     }
