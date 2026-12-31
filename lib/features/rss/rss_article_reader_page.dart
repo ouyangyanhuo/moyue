@@ -26,7 +26,7 @@ import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/models/rss_reader_models.dart';
 import 'package:moyue_application/services/image_compression_service.dart';
-import 'package:moyue_application/services/rss_image_download.dart';
+import 'package:moyue_application/services/image_download.dart';
 import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/rss_article_cache_service.dart';
 import 'package:moyue_application/services/rss_article_extractor.dart';
@@ -721,7 +721,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
       final ext = _detectImageExtension(cached, url: url, trustedImage: true);
       if (ext != null) return (bytes: cached, extension: ext);
     }
-    final response = await downloadRssImage(
+    final response = await downloadImage(
       _imageClient,
       url,
       article: _readerArticle.link,
@@ -843,7 +843,7 @@ class _RssArticleReaderPageState extends State<RssArticleReaderPage>
   }
 
   Future<Uint8List?> _loadRemoteImage(String url) async =>
-      (await downloadRssImage(
+      (await downloadImage(
         _imageClient,
         url,
         article: _readerArticle.link,

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'book/book_store.dart';
 
 import 'storage/feed_store.dart';
+import 'storage/linked_resource_loader.dart';
 
 import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/services/package_import_task.dart';
@@ -154,13 +155,10 @@ class DocumentPackageService {
   @visibleForTesting
   static http.Client? debugRemoteClientOverride;
 
-  static const int _maxRemoteResourceBytes = 20 * 1024 * 1024;
-
   final PackageFileStore _files;
   final Future<List<ReadingDocument>> Function()? _documentsLoader;
   final http.Client? _httpClient;
   final ImageCompressionService _imageCompressor;
-  http.Client? _ownedHttpClient;
   MoyueIndexDatabase? _index;
   late final readerCache = ReaderCacheService(() => index);
 
@@ -208,8 +206,7 @@ class DocumentPackageService {
     await _index?.close();
     _opening = null;
     _index = null;
-    _ownedHttpClient?.close();
-    _ownedHttpClient = null;
+    _resources.close();
   }
 
   static bool _isImageFileName(String path) {
@@ -3946,136 +3943,17 @@ class DocumentPackageService {
     );
   }
 
-  Future<Uint8List?> readLinkedResource(
-    ReadingDocument document,
-    String link,
-  ) async {
-    try {
-      return await _readLinkedResource(document, link);
-    } on Object {
-      // Missing files, malformed URLs and unavailable indexes are optional
-      // resource failures, not document failures.
-      return null;
-    }
-  }
+  late final _resources = LinkedResourceLoader(
+    _files,
+    () => index,
+    () => debugRemoteClientOverride ?? _httpClient,
+  );
 
-  Future<Uint8List?> _readLinkedResource(
-    ReadingDocument document,
-    String link,
-  ) async {
-    final trimmed = link.trim();
-    if (trimmed.isEmpty) return null;
-    final normalized = trimmed.startsWith('//') ? 'https:$trimmed' : trimmed;
-    final uri = Uri.tryParse(normalized);
-    if (uri == null) return null;
-    if (uri.scheme == 'http' || uri.scheme == 'https') {
-      return _readRemoteResource(uri);
-    }
-    if (uri.scheme == 'data') {
-      final bytes = uri.data?.contentAsBytes();
-      if (bytes == null ||
-          bytes.isEmpty ||
-          bytes.length > _maxRemoteResourceBytes) {
-        return null;
-      }
-      return Uint8List.fromList(bytes);
-    }
-    final paths = await _linkedPaths(document, uri);
-    if (paths == null) return null;
-    for (final path in paths) {
-      try {
-        return await _files.readBytes(path);
-      } on Object {
-        // A missing CAS blob can still have a loose file at its logical path.
-      }
-    }
-    return null;
-  }
+  Future<Uint8List?> readLinkedResource(ReadingDocument document, String link) =>
+      _resources.readLinkedResource(document, link);
 
-  Future<DocumentMediaSource?> linkedMedia(
-    ReadingDocument document,
-    String link,
-  ) async {
-    try {
-      final uri = Uri.tryParse(link.trim());
-      if (uri == null || DocumentMediaKind.fromUri(uri) == null) return null;
-      final paths = await _linkedPaths(document, uri);
-      if (paths == null) return null;
-      final store = _files;
-      for (final path in paths) {
-        if (!await store.exists(path)) continue;
-        if (store is LocalPackageFileStore) {
-          return DocumentMediaSource.file(await store.resolveLocalFile(path));
-        }
-        return DocumentMediaSource.memory(await store.readBytes(path));
-      }
-    } on Object {
-      // Unavailable attachments must not interrupt the document.
-    }
-    return null;
-  }
-
-  Future<List<String>?> _linkedPaths(ReadingDocument document, Uri uri) async {
-    if (uri.hasScheme || uri.hasAuthority || uri.path.isEmpty) return null;
-    final documentPath = document.relativePath;
-    final folderId = document.folderId;
-    if (documentPath == null || folderId == null) return null;
-    var relative = Uri.decodeComponent(uri.path);
-    if (relative.startsWith('/') ||
-        relative.contains('\\') ||
-        relative.contains('\x00') ||
-        relative.contains(':')) {
-      return null;
-    }
-    if (relative.startsWith('./')) relative = relative.substring(2);
-    final folder = await (await index).folder(folderId);
-    if (folder == null) return null;
-    final folderPath = folder['relative_path']! as String;
-    final resolved = p.posix.normalize(
-      p.posix.join(p.posix.dirname(documentPath), relative),
-    );
-    if (resolved != folderPath && !p.posix.isWithin(folderPath, resolved)) {
-      return null;
-    }
-    try {
-      final resourceRow = await (await index).resourceByRelativePath(resolved);
-      final blobPath = resourceRow?['blob_path'] as String?;
-      if (blobPath != null && blobPath.isNotEmpty) {
-        return [blobPath, resolved];
-      }
-    } on Object {
-      // 索引不可用或 CAS 缺失时回退按逻辑路径直接读盘。
-    }
-    return [resolved];
-  }
-
-  Future<Uint8List?> _readRemoteResource(Uri uri) async {
-    final client =
-        debugRemoteClientOverride ??
-        _httpClient ??
-        (_ownedHttpClient ??= http.Client());
-    try {
-      final response = await client
-          .get(
-            uri,
-            headers: {
-              'user-agent':
-                  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
-              if (uri.hasAuthority) 'referer': '${uri.origin}/',
-              'accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-            },
-          )
-          .timeout(const Duration(seconds: 12));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return null;
-      }
-      final bytes = response.bodyBytes;
-      if (bytes.isEmpty || bytes.length > _maxRemoteResourceBytes) return null;
-      return bytes;
-    } on Object {
-      return null;
-    }
-  }
+  Future<DocumentMediaSource?> linkedMedia(ReadingDocument document, String link) =>
+      _resources.linkedMedia(document, link);
 
   late final _feeds = FeedStore(_files, () => index);
 

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:moyue_application/services/rss_image_download.dart';
+import 'package:moyue_application/services/image_download.dart';
 
 void main() {
   for (final declared in [true, false]) {
@@ -22,7 +22,7 @@ void main() {
         ),
       );
       addTearDown(client.close);
-      final image = await downloadRssImage(
+      final image = await downloadImage(
         client,
         'https://example.org/a.png',
         article: null,

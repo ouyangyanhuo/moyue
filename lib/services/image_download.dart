@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 
 /// Limit both declared and actual lengths, including chunked responses.
 /// The deadline includes DNS, headers and the last byte of the response.
-Future<({Uint8List bytes, String? contentType})?> downloadRssImage(
+Future<({Uint8List bytes, String? contentType})?> downloadImage(
   http.Client client,
   String url, {
   required Uri? article,
