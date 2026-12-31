@@ -1249,7 +1249,15 @@ class _EditorFormatBarSchematic extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    const tokens = ['H', 'B', 'I', '☑', '⊞', '</>', '∑'];
+    const icons = <IconData>[
+      Icons.title_rounded,
+      Icons.format_bold_rounded,
+      Icons.format_italic_rounded,
+      Icons.check_box_outlined,
+      Icons.table_chart_outlined,
+      Icons.code_rounded,
+      Icons.functions,
+    ];
 
     return _SchematicBox(
       inkMode: inkMode,
@@ -1260,25 +1268,25 @@ class _EditorFormatBarSchematic extends StatelessWidget {
           _SchematicTile(
             inkMode: inkMode,
             filled: false,
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             child: Row(
               children: [
                 Expanded(
                   child: Wrap(
-                    spacing: 11,
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      for (final token in tokens)
-                        Text(
-                          token,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: colors.onSurface.withValues(alpha: 0.85),
-                          ),
+                      for (final icon in icons)
+                        Icon(
+                          icon,
+                          size: 15,
+                          color: colors.onSurface.withValues(alpha: 0.84),
                         ),
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   l10n.guideEditorDockSwipeHint,
                   style: theme.textTheme.labelSmall?.copyWith(
