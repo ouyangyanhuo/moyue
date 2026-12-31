@@ -435,7 +435,7 @@ void main() {
           .toList();
       expect(livePanes.length, greaterThanOrEqualTo(5));
       for (final pane in livePanes) {
-        expect(pane.style.blur, closeTo(2.5, 0.01));
+        expect(pane.style.blur, closeTo(3.0, 0.01));
         expect(pane.style.refraction, greaterThan(0));
       }
 

@@ -36,9 +36,20 @@ prism.LiquidGlassStyle moyueVideoGlassStyle(BuildContext context) {
   final scheme = moyueVideoPrismScheme(context);
   return prism.LiquidGlassStyle.regular(scheme).copyWith(
     tint: const Color(0xFF1A1A1A).withValues(
-      alpha: ui.lerpDouble(0.14, 0.36, normalized)!,
+      alpha: ui.lerpDouble(0.16, 0.38, normalized)!,
     ),
-    hairline: 0.16,
+    blur: 3.0,
+    refraction: 24.0,
+    bevel: 14.0,
+    saturation: 1.35,
+    brightness: 1.06,
+    rim: 0.42,
+    rimWidth: 1.3,
+    rimTail: 0.22,
+    rimFocus: 0.75,
+    rimAdded: 0.55,
+    hairline: 0.14,
+    hairlineSide: 0.35,
     contrast: 0,
   );
 }
@@ -55,18 +66,20 @@ prism.LiquidGlassStyle moyueVideoMenuGlassStyle(BuildContext context) {
   final scheme = moyueVideoPrismScheme(context);
   return prism.LiquidGlassStyle.menu(scheme).copyWith(
     tint: const Color(0xFF1A1A1A).withValues(
-      alpha: ui.lerpDouble(0.32, 0.58, normalized)!,
+      alpha: ui.lerpDouble(0.34, 0.58, normalized)!,
     ),
-    blur: 10.5,
-    saturation: 1.85,
-    brightness: 1.35,
-    rim: 0.22,
-    rimWidth: 1.2,
-    rimTail: 0.17,
-    rimFocus: 1.0,
-    rimAdded: 0.38,
-    hairline: 0.20,
-    hairlineSide: 0.55,
+    blur: 10.0,
+    refraction: 28.0,
+    bevel: 18.0,
+    saturation: 1.35,
+    brightness: 1.15,
+    rim: 0.34,
+    rimWidth: 1.3,
+    rimTail: 0.20,
+    rimFocus: 0.85,
+    rimAdded: 0.50,
+    hairline: 0.16,
+    hairlineSide: 0.40,
     contrast: 0,
   );
 }
@@ -156,6 +169,8 @@ class MoyueLiveLiquidGlass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final scrollPosition = Scrollable.maybeOf(context)?.position;
     final effectiveFade = (fade * MoyueLiveGlassFadeScope.of(context)).clamp(
       0.0,
       1.0,
@@ -170,6 +185,8 @@ class MoyueLiveLiquidGlass extends StatelessWidget {
         glow: glow,
         menuShine: menuShine,
         fade: effectiveFade,
+        devicePixelRatio: dpr,
+        scrollPosition: scrollPosition,
         child: child,
       );
     }
@@ -190,6 +207,8 @@ class MoyueLiveLiquidGlass extends StatelessWidget {
         glow: null,
         menuShine: menuShine,
         fade: effectiveFade,
+        devicePixelRatio: dpr,
+        scrollPosition: scrollPosition,
         child: child,
       ),
       child: child,
@@ -247,6 +266,8 @@ class _LiveLiquidGlassBox extends SingleChildRenderObjectWidget {
     required this.glow,
     required this.menuShine,
     required this.fade,
+    required this.devicePixelRatio,
+    required this.scrollPosition,
     super.child,
   });
 
@@ -258,6 +279,8 @@ class _LiveLiquidGlassBox extends SingleChildRenderObjectWidget {
   final prism.LiquidGlassGlow? glow;
   final double menuShine;
   final double fade;
+  final double devicePixelRatio;
+  final ScrollPosition? scrollPosition;
 
   @override
   _RenderLiveLiquidGlass createRenderObject(BuildContext context) {
@@ -270,6 +293,8 @@ class _LiveLiquidGlassBox extends SingleChildRenderObjectWidget {
       glow,
       menuShine,
       fade,
+      devicePixelRatio,
+      scrollPosition,
     );
   }
 
@@ -286,11 +311,14 @@ class _LiveLiquidGlassBox extends SingleChildRenderObjectWidget {
       ..fading = fading
       ..glow = glow
       ..menuShine = menuShine
-      ..fade = fade;
+      ..fade = fade
+      ..devicePixelRatio = devicePixelRatio
+      ..scrollPosition = scrollPosition;
   }
 }
 
 typedef _ShaderCacheKey = (
+  Rect,
   Size,
   BorderRadius,
   prism.LiquidGlassStyle,
@@ -309,6 +337,8 @@ class _RenderLiveLiquidGlass extends RenderProxyBox {
     this._glow,
     this._menuShine,
     this._fade,
+    this._devicePixelRatio,
+    this._scrollPosition,
   );
 
   final _clipLayer = LayerHandle<ClipRSuperellipseLayer>();
@@ -377,6 +407,34 @@ class _RenderLiveLiquidGlass extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  double _devicePixelRatio;
+  set devicePixelRatio(double value) {
+    if (value == _devicePixelRatio) return;
+    _devicePixelRatio = value;
+    markNeedsPaint();
+  }
+
+  ScrollPosition? _scrollPosition;
+  set scrollPosition(ScrollPosition? value) {
+    if (identical(value, _scrollPosition)) return;
+    if (attached) _scrollPosition?.removeListener(markNeedsPaint);
+    _scrollPosition = value;
+    if (attached) _scrollPosition?.addListener(markNeedsPaint);
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _scrollPosition?.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _scrollPosition?.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
   @override
   bool get alwaysNeedsCompositing => true;
 
@@ -434,11 +492,12 @@ class _RenderLiveLiquidGlass extends RenderProxyBox {
 
   ui.ImageFilter _resolveShaderFilter(
     ui.FragmentProgram program,
+    Rect rectPx,
     BorderRadius corners,
     prism.LiquidGlassGlow glow,
     double clampedFade,
   ) {
-    final key = (size, corners, _style, glow, _menuShine, clampedFade);
+    final key = (rectPx, size, corners, _style, glow, _menuShine, clampedFade);
     if (_cachedFilter != null && _cachedKey == key) {
       return _cachedFilter!;
     }
@@ -447,48 +506,53 @@ class _RenderLiveLiquidGlass extends RenderProxyBox {
     final hairlineSide = _style.hairlineSide ?? _style.hairline;
     // Indices 0..1 are uSize, automatically populated by Impeller.
     shader
-      // uShape (2..5)
-      ..setFloat(2, size.width)
-      ..setFloat(3, size.height)
-      ..setFloat(4, _style.bevel)
-      ..setFloat(5, _style.blur)
-      // uCorners (6..9): topLeft, topRight, bottomRight, bottomLeft
-      ..setFloat(6, corners.topLeft.x)
-      ..setFloat(7, corners.topRight.x)
-      ..setFloat(8, corners.bottomRight.x)
-      ..setFloat(9, corners.bottomLeft.x)
-      // uOptics (10..12)
-      ..setFloat(10, _style.refraction)
-      ..setFloat(11, _style.saturation)
-      ..setFloat(12, _style.brightness)
-      // uTint (13..16)
-      ..setFloat(13, tint.r)
-      ..setFloat(14, tint.g)
-      ..setFloat(15, tint.b)
-      ..setFloat(16, tint.a)
-      // uLight (17..19)
-      ..setFloat(17, _style.rim)
-      ..setFloat(18, _style.rimWidth)
-      ..setFloat(19, _style.endShade)
-      // uRim (20..23)
-      ..setFloat(20, _style.rimTail)
-      ..setFloat(21, _style.rimFocus)
-      ..setFloat(22, _style.rimAdded)
-      ..setFloat(23, hairlineSide)
-      // uEdge (24..26)
-      ..setFloat(24, _style.hairline)
-      ..setFloat(25, _style.dispersion)
-      ..setFloat(26, _style.rimBlur)
-      // uGlow (27..30)
-      ..setFloat(27, glow.center.dx)
-      ..setFloat(28, glow.center.dy)
-      ..setFloat(29, glow.strength)
-      ..setFloat(30, glow.reach)
-      // uFadeShine (31..34)
-      ..setFloat(31, clampedFade)
-      ..setFloat(32, _menuShine)
-      ..setFloat(33, glow.wash)
-      ..setFloat(34, 0.0);
+      // uRectPx (2..5): global screen rect in physical pixels
+      ..setFloat(2, rectPx.left)
+      ..setFloat(3, rectPx.top)
+      ..setFloat(4, rectPx.width)
+      ..setFloat(5, rectPx.height)
+      // uShape (6..9)
+      ..setFloat(6, size.width)
+      ..setFloat(7, size.height)
+      ..setFloat(8, _style.bevel)
+      ..setFloat(9, _style.blur)
+      // uCorners (10..13): topLeft, topRight, bottomRight, bottomLeft
+      ..setFloat(10, corners.topLeft.x)
+      ..setFloat(11, corners.topRight.x)
+      ..setFloat(12, corners.bottomRight.x)
+      ..setFloat(13, corners.bottomLeft.x)
+      // uOptics (14..16)
+      ..setFloat(14, _style.refraction)
+      ..setFloat(15, _style.saturation)
+      ..setFloat(16, _style.brightness)
+      // uTint (17..20)
+      ..setFloat(17, tint.r)
+      ..setFloat(18, tint.g)
+      ..setFloat(19, tint.b)
+      ..setFloat(20, tint.a)
+      // uLight (21..23)
+      ..setFloat(21, _style.rim)
+      ..setFloat(22, _style.rimWidth)
+      ..setFloat(23, _style.endShade)
+      // uRim (24..27)
+      ..setFloat(24, _style.rimTail)
+      ..setFloat(25, _style.rimFocus)
+      ..setFloat(26, _style.rimAdded)
+      ..setFloat(27, hairlineSide)
+      // uEdge (28..30)
+      ..setFloat(28, _style.hairline)
+      ..setFloat(29, _style.dispersion)
+      ..setFloat(30, _style.rimBlur)
+      // uGlow (31..34)
+      ..setFloat(31, glow.center.dx)
+      ..setFloat(32, glow.center.dy)
+      ..setFloat(33, glow.strength)
+      ..setFloat(34, glow.reach)
+      // uFadeShine (35..38)
+      ..setFloat(35, clampedFade)
+      ..setFloat(36, _menuShine)
+      ..setFloat(37, glow.wash)
+      ..setFloat(38, 0.0);
 
     _cachedKey = key;
     return _cachedFilter = ui.ImageFilter.shader(
@@ -588,7 +652,23 @@ class _RenderLiveLiquidGlass extends RenderProxyBox {
     final glow = _resolvedGlow();
     final ui.ImageFilter filter;
     if (useShader) {
-      filter = _resolveShaderFilter(program, corners, glow, clampedFade);
+      final globalRect = MatrixUtils.transformRect(
+        getTransformTo(null),
+        Offset.zero & size,
+      );
+      final rectPx = Rect.fromLTWH(
+        globalRect.left * _devicePixelRatio,
+        globalRect.top * _devicePixelRatio,
+        globalRect.width * _devicePixelRatio,
+        globalRect.height * _devicePixelRatio,
+      );
+      filter = _resolveShaderFilter(
+        program,
+        rectPx,
+        corners,
+        glow,
+        clampedFade,
+      );
     } else {
       final sigma = _style.blur > 0
           ? _style.blur.clamp(1.5, 12.0) * clampedFade
