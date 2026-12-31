@@ -78,6 +78,15 @@ void main() {
                       child: const SizedBox(width: 120, height: 60),
                     ),
                   ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Listener(
+                      key: const ValueKey('inner-pointer-down'),
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: (_) => tapController.suppressNextTap(),
+                      child: const SizedBox(width: 120, height: 60),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -108,6 +117,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('inner-interactive')));
     await tester.pump();
     expect(toggles, 1);
+
+    // Inner PointerDown suppression (fires before parent Listener) must not be
+    // cleared by parent's onPointerDown.
+    await tester.tap(find.byKey(const ValueKey('inner-pointer-down')));
+    await tester.pump();
+    expect(toggles, 1);
+    expect(steps, [1, -1]);
   });
 
   testWidgets('context.isInkMode 在无 Scope 时回退 MoyueInkTheme，context.isChinese 正确识别中文', (

@@ -93,10 +93,10 @@ class _ReaderImmersiveTapSurfaceState extends State<ReaderImmersiveTapSurface> {
     _downPosition = event.position;
     _downAt = DateTime.now();
     _moved = false;
+    // Inner child Listeners fire before this parent Listener on PointerDown;
+    // never clear a suppression already armed by an interactive descendant.
     if (widget.controller.hasActiveSelection) {
       widget.controller.suppressNextTap();
-    } else {
-      widget.controller.clearSuppression();
     }
   }
 
