@@ -1,11 +1,38 @@
-part of 'library_page.dart';
+import 'dart:async';
+import 'dart:math' as math;
 
-class _FolderPage extends StatefulWidget {
-  const _FolderPage({
+import 'package:material_ui/material_ui.dart';
+import 'package:moyue_application/core/display/display_preferences.dart';
+import 'package:moyue_application/core/display/moyue_motion.dart';
+import 'package:moyue_application/core/display/moyue_responsive.dart';
+import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
+import 'package:moyue_application/core/i18n/moyue_i18n.dart';
+import 'package:moyue_application/core/navigation/moyue_page_route.dart';
+import 'package:moyue_application/core/navigation/moyue_route_registry.dart';
+import 'package:moyue_application/features/library/library_drag_widgets.dart';
+import 'package:moyue_application/features/library/library_interaction_mixin.dart';
+import 'package:moyue_application/features/library/move_destination_sheet.dart';
+import 'package:moyue_application/models/library_folder.dart';
+import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/moyue_storage_service.dart';
+import 'package:moyue_application/services/system_share_service.dart';
+import 'package:moyue_application/widgets/floating_document_header.dart';
+import 'package:moyue_application/widgets/moyue_action_menu.dart';
+import 'package:moyue_application/widgets/moyue_alert_dialog.dart';
+import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
+import 'package:moyue_application/widgets/moyue_backdrop.dart';
+import 'package:moyue_application/widgets/moyue_create_menu.dart';
+import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
+import 'package:moyue_application/widgets/moyue_transient_message.dart';
+import 'package:moyue_application/widgets/rename_document_dialog.dart';
+
+class LibraryFolderPage extends StatefulWidget {
+  const LibraryFolderPage({
     required this.folder,
     this.subPath = '',
     this.initialDestinations = const [],
     this.titleHeroTag,
+    super.key,
   });
   final LibraryFolder folder;
 
@@ -15,7 +42,7 @@ class _FolderPage extends StatefulWidget {
   final Object? titleHeroTag;
 
   @override
-  State<_FolderPage> createState() => _FolderPageState();
+  State<LibraryFolderPage> createState() => LibraryFolderPageState();
 }
 
 typedef _FolderChildren = ({
@@ -25,19 +52,19 @@ typedef _FolderChildren = ({
   List<ReadingDocument> docs,
 });
 
-class _FolderPageState extends State<_FolderPage>
-    with TickerProviderStateMixin, _LibraryDrag<_FolderPage> {
+class LibraryFolderPageState extends State<LibraryFolderPage>
+    with TickerProviderStateMixin, LibraryDragMixin<LibraryFolderPage> {
   late LibraryFolder _folder;
   late String _subPath = widget.subPath;
 
   @override
-  double get _dragBottomInset => 96;
+  double get dragBottomInset => 96;
 
   int _reloadGeneration = 0;
   bool _indexReloading = false;
   bool _deleting = false;
   @override
-  final MoyueListReorderTracker _reorderTracker = MoyueListReorderTracker();
+  final MoyueListReorderTracker reorderTracker = MoyueListReorderTracker();
   Map<Object, int> _exitingItemRanks = const <Object, int>{};
   late final AnimationController _emptyReveal = AnimationController(
     vsync: this,
@@ -51,12 +78,12 @@ class _FolderPageState extends State<_FolderPage>
   }) => FolderMovePayload(
     sourceRoot: _folder,
     documents: [
-      ..._folder.documents.where((item) => _selectedIds.contains(item.id)),
-      if (document != null && !_selectedIds.contains(document.id)) document,
+      ..._folder.documents.where((item) => selectedIds.contains(item.id)),
+      if (document != null && !selectedIds.contains(document.id)) document,
     ],
     directories: [
-      ..._selectedFolderKeys,
-      if (directory != null && !_selectedFolderKeys.contains(directory))
+      ...selectedFolderKeys,
+      if (directory != null && !selectedFolderKeys.contains(directory))
         directory,
     ],
   );
@@ -74,7 +101,7 @@ class _FolderPageState extends State<_FolderPage>
   void initState() {
     super.initState();
     _folder = widget.folder;
-    unawaited(_progress.load(_children.docs));
+    unawaited(progress.load(_children.docs));
     MoyueStorageService.instance.addListener(_reloadFolder);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_maybeShowFolderGuide());
@@ -87,7 +114,7 @@ class _FolderPageState extends State<_FolderPage>
     final shouldShow = await MoyueGuidePreferences.shouldShowFolderGuide();
     if (!shouldShow || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _selecting) return;
+      if (!mounted || selecting) return;
       if (ModalRoute.of(context)?.isCurrent != true) return;
       setState(() => _showFolderGuide = true);
     });
@@ -119,8 +146,8 @@ class _FolderPageState extends State<_FolderPage>
   @override
   void dispose() {
     dismissMoyueOverlayMessage(owner: _importToastOwner);
-    _progress.dispose();
-    _reorderTracker.dispose();
+    progress.dispose();
+    reorderTracker.dispose();
     _emptyReveal.dispose();
     MoyueStorageService.instance.removeListener(_reloadFolder);
     super.dispose();
@@ -135,7 +162,7 @@ class _FolderPageState extends State<_FolderPage>
     // 让文档横条从浮动头部的玻璃后方穿过（沉浸式）。
     final topInset = MediaQuery.paddingOf(context).top + 72;
     final children = _children;
-    _reorderTracker.syncOrder([
+    reorderTracker.syncOrder([
       for (final name in children.dirs) 'dir:$name',
       for (final doc in children.docs) 'doc:${doc.id}',
     ]);
@@ -168,9 +195,9 @@ class _FolderPageState extends State<_FolderPage>
         if (i < children.dirs.length) {
           final name = children.dirs[i];
           final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
-          return _selectedFolderKeys.contains(childPath);
+          return selectedFolderKeys.contains(childPath);
         }
-        return _selectedIds.contains(
+        return selectedIds.contains(
           children.docs[i - children.dirs.length].id,
         );
       }
@@ -187,9 +214,9 @@ class _FolderPageState extends State<_FolderPage>
           color: Theme.of(context).colorScheme.outlineVariant
               .withValues(alpha: 0.55),
         );
-        separator = _dragging
+        separator = dragging
             ? ValueListenableBuilder<LibraryDragHoverState>(
-                valueListenable: _hoverState,
+                valueListenable: hoverState,
                 child: divider,
                 builder: (context, hover, child) => hover.hidesSeparatorAt(
                   listIndex: index,
@@ -211,7 +238,7 @@ class _FolderPageState extends State<_FolderPage>
         final name = children.dirs[index];
         final childPath = _subPath.isEmpty ? name : '$_subPath/$name';
         final dimmed =
-            _dragging && _activeDragFolderKeys.contains(childPath);
+            dragging && activeDragFolderKeys.contains(childPath);
         final subDirHeroTag = 'folder-title:${_folder.id}:$childPath';
         final sourceKey = 'dir:$childPath';
         final subDirDestination = MoveDestination.folder(
@@ -231,7 +258,7 @@ class _FolderPageState extends State<_FolderPage>
         return MoyueAnimatedListItem(
           key: ValueKey('sub-dir-row-$childPath'),
           itemId: dirItemId,
-          tracker: _reorderTracker,
+          tracker: reorderTracker,
           exiting: dirExitRank != null,
           exitRank: dirExitRank ?? 0,
           child: wrapFolderRow(
@@ -245,7 +272,7 @@ class _FolderPageState extends State<_FolderPage>
                 final canReorder =
                     details.data.documents.isEmpty &&
                     details.data.directories.isNotEmpty;
-                final zone = _resolveFolderDropZone(
+                final zone = resolveFolderDropZone(
                   rowContext,
                   details,
                   canReorder: canReorder,
@@ -253,7 +280,7 @@ class _FolderPageState extends State<_FolderPage>
                   horizontal: isGrid,
                 );
                 if (zone == LibraryFolderDropZone.inside) {
-                  _setHoverFolderDropInside(sourceKey, childPath);
+                  setHoverFolderDropInside(sourceKey, childPath);
                 } else {
                   final gapIndex = zone == LibraryFolderDropZone.after
                       ? index + 1
@@ -268,7 +295,7 @@ class _FolderPageState extends State<_FolderPage>
                     keyOf: (dirName) => dirName,
                     gapIndex: gapIndex,
                   );
-                  _setHoverReorderGap(
+                  setHoverReorderGap(
                     sourceKey: sourceKey,
                     partition: 'folder',
                     gapIndex: gapIndex,
@@ -277,12 +304,12 @@ class _FolderPageState extends State<_FolderPage>
                   );
                 }
               },
-              onLeave: (_) => _clearHoverFrom(sourceKey),
+              onLeave: (_) => clearHoverFrom(sourceKey),
               onAcceptWithDetails: (details) {
                 final canReorder =
                     details.data.documents.isEmpty &&
                     details.data.directories.isNotEmpty;
-                final currentHover = _hoverState.value;
+                final currentHover = hoverState.value;
                 final LibraryFolderDropZone zone;
                 if (currentHover.folderKey == childPath &&
                     currentHover.folderZone == LibraryFolderDropZone.inside) {
@@ -294,7 +321,7 @@ class _FolderPageState extends State<_FolderPage>
                       ? LibraryFolderDropZone.after
                       : LibraryFolderDropZone.before;
                 } else {
-                  zone = _resolveFolderDropZone(
+                  zone = resolveFolderDropZone(
                     rowContext,
                     details,
                     canReorder: canReorder,
@@ -302,7 +329,7 @@ class _FolderPageState extends State<_FolderPage>
                     horizontal: isGrid,
                   );
                 }
-                _clearHoverState();
+                clearHoverState();
                 if (zone == LibraryFolderDropZone.before ||
                     zone == LibraryFolderDropZone.after) {
                   unawaited(
@@ -319,7 +346,7 @@ class _FolderPageState extends State<_FolderPage>
               },
               builder: (context, candidates, _) =>
                   ValueListenableBuilder<LibraryDragHoverState>(
-                    valueListenable: _hoverState,
+                    valueListenable: hoverState,
                     builder: (context, hover, _) {
                       final canReorderCandidate = candidates.any(
                         (c) =>
@@ -339,7 +366,7 @@ class _FolderPageState extends State<_FolderPage>
                               rowPartition: 'folder',
                               index: index,
                             );
-                      final subFolderWidget = _folderTile(
+                      final subFolderWidget = folderTile(
                         id: childPath,
                         name: name,
                         titleHeroTag: subDirHeroTag,
@@ -352,7 +379,7 @@ class _FolderPageState extends State<_FolderPage>
                           Navigator.of(context).push(
                             moyuePageRoute<void>(
                               context: context,
-                              builder: (_) => _FolderPage(
+                              builder: (_) => LibraryFolderPage(
                                 folder: _folder,
                                 subPath: childPath,
                                 initialDestinations: widget.initialDestinations,
@@ -395,12 +422,12 @@ class _FolderPageState extends State<_FolderPage>
       return MoyueAnimatedListItem(
         key: ValueKey('folder-doc-row-${document.id}'),
         itemId: docItemId,
-        tracker: _reorderTracker,
+        tracker: reorderTracker,
         exiting: docExitRank != null,
         exitRank: docExitRank ?? 0,
         child: wrapFolderRow(
           index,
-          _documentTile<FolderMovePayload>(
+          documentTile<FolderMovePayload>(
             context,
             document: document,
             docIndex: docIndex,
@@ -453,7 +480,7 @@ class _FolderPageState extends State<_FolderPage>
           )
         : isGrid
         ? GridView.builder(
-            controller: _scrollController,
+            controller: scrollController,
             padding: EdgeInsets.fromLTRB(
               horizontalInset,
               topInset,
@@ -471,7 +498,7 @@ class _FolderPageState extends State<_FolderPage>
             itemBuilder: buildFolderEntry,
           )
         : ListView.builder(
-            controller: _scrollController,
+            controller: scrollController,
             padding: EdgeInsets.fromLTRB(
               horizontalInset,
               topInset,
@@ -497,110 +524,77 @@ class _FolderPageState extends State<_FolderPage>
         children: [
           const Positioned.fill(child: MoyueBackdrop()),
           Positioned.fill(child: listContent),
-          if (_showSelectionVisuals && !_dragging)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: MediaQuery.paddingOf(context).bottom + 16,
-              child: Center(
-                child: LibraryDragBarReveal(
-                  inkMode: inkMode,
-                  reduced: reduced,
-                  child: Builder(
-                    builder: (context) {
-                      final zh = l10n.localeName.startsWith('zh');
-                      final selectedDocs = _folder.documents
-                          .where((doc) => _selectedIds.contains(doc.id))
-                          .toList(growable: false);
-                      final selectedDirs = _selectedFolderKeys.toList(
-                        growable: false,
-                      );
-                      final selectionPayload = FolderMovePayload(
-                        sourceRoot: _folder,
-                        documents: selectedDocs,
-                        directories: selectedDirs,
-                      );
-                      return LibrarySelectionGlassBar(
-                        key: const ValueKey('folder-selection-bottom-bar'),
-                        inkMode: inkMode,
-                        actions: [
-                          if (_selectionCount == 1)
-                            LibrarySelectionBarAction(
-                              icon: Icons.drive_file_rename_outline,
-                              label: zh ? '重命名' : 'Rename',
-                              semanticLabel: zh
-                                  ? '重命名所选项目'
-                                  : 'Rename selected item',
-                              onPressed: () {
-                                if (selectedDirs.length == 1 &&
-                                    selectedDocs.isEmpty) {
-                                  unawaited(
-                                    _renameSubfolderPath(selectedDirs.first),
-                                  );
-                                } else if (selectedDocs.length == 1 &&
-                                    selectedDirs.isEmpty) {
-                                  unawaited(
-                                    _renameFolderDocument(selectedDocs.first),
-                                  );
-                                }
-                              },
-                            ),
-                          LibrarySelectionBarAction(
-                            icon: Icons.drive_file_move_outline,
-                            label: zh ? '移动' : 'Move',
-                            semanticLabel: l10n.moveSelectedItems,
-                            onPressed: () =>
-                                unawaited(_chooseMoveDestination(selectionPayload)),
-                          ),
-                          LibrarySelectionBarAction(
-                            icon: Icons.ios_share_rounded,
-                            label: zh ? '分享' : 'Share',
-                            semanticLabel: l10n.shareSelectedItems,
-                            onPressed: () => unawaited(
-                              _shareSelectedFolderItems(
-                                selectedDocs,
-                                selectedDirs,
-                              ),
-                            ),
-                          ),
-                          LibrarySelectionBarAction(
-                            icon: Icons.delete_rounded,
-                            label: l10n.delete,
-                            semanticLabel: l10n.deleteSelectedItems,
-                            destructive: true,
-                            onPressed: _deleteSelected,
-                          ),
-                        ],
-                      );
-                    },
+          if (showSelectionVisuals && !dragging)
+            () {
+              final zh = context.isChinese;
+              final selectedDocs = _folder.documents
+                  .where((doc) => selectedIds.contains(doc.id))
+                  .toList(growable: false);
+              final selectedDirs = selectedFolderKeys.toList(growable: false);
+              final selectionPayload = FolderMovePayload(
+                sourceRoot: _folder,
+                documents: selectedDocs,
+                directories: selectedDirs,
+              );
+              return buildSelectionBottomOverlay(
+                context,
+                inkMode: inkMode,
+                reduced: reduced,
+                bottomOffset: 16,
+                barKey: const ValueKey('folder-selection-bottom-bar'),
+                actions: [
+                  if (selectionCount == 1)
+                    LibrarySelectionBarAction(
+                      icon: Icons.drive_file_rename_outline,
+                      label: zh ? '重命名' : 'Rename',
+                      semanticLabel: zh
+                          ? '重命名所选项目'
+                          : 'Rename selected item',
+                      onPressed: () {
+                        if (selectedDirs.length == 1 && selectedDocs.isEmpty) {
+                          unawaited(_renameSubfolderPath(selectedDirs.first));
+                        } else if (selectedDocs.length == 1 &&
+                            selectedDirs.isEmpty) {
+                          unawaited(_renameFolderDocument(selectedDocs.first));
+                        }
+                      },
+                    ),
+                  LibrarySelectionBarAction(
+                    icon: Icons.drive_file_move_outline,
+                    label: zh ? '移动' : 'Move',
+                    semanticLabel: l10n.moveSelectedItems,
+                    onPressed: () =>
+                        unawaited(_chooseMoveDestination(selectionPayload)),
                   ),
-                ),
-              ),
-            ),
-          if (_dragging)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: MediaQuery.paddingOf(context).bottom + 16,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: LibraryDragBarReveal(
-                    inkMode: inkMode,
-                    reduced: reduced,
-                    child: ValueListenableBuilder<LibraryDragAvatarState>(
-                      valueListenable: _avatarState,
-                      builder: (context, avatar, _) {
-                        final zh = l10n.localeName.startsWith('zh');
-                        final dragCount = _activeDragCount;
-                        final armedDeleteLabel = zh
-                            ? (dragCount > 1 ? '松手删 $dragCount 项' : '松手删除')
-                            : (dragCount > 1
-                                  ? 'Delete $dragCount'
-                                  : 'Drop to delete');
-                        return Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
+                  LibrarySelectionBarAction(
+                    icon: Icons.ios_share_rounded,
+                    label: zh ? '分享' : 'Share',
+                    semanticLabel: l10n.shareSelectedItems,
+                    onPressed: () => unawaited(
+                      _shareSelectedFolderItems(selectedDocs, selectedDirs),
+                    ),
+                  ),
+                  LibrarySelectionBarAction(
+                    icon: Icons.delete_rounded,
+                    label: l10n.delete,
+                    semanticLabel: l10n.deleteSelectedItems,
+                    destructive: true,
+                    onPressed: _deleteSelected,
+                  ),
+                ],
+              );
+            }(),
+          if (dragging)
+            buildDragBottomDockOverlay(
+              context,
+              inkMode: inkMode,
+              reduced: reduced,
+              maxWidth: 460,
+              bottomOffset: 16,
+              compactDeleteCopy: true,
+              builder: (context, avatar, armedDeleteLabel) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                             Flexible(
                               flex: 15,
                               child: LibraryDragGlassPill(
@@ -613,14 +607,14 @@ class _FolderPageState extends State<_FolderPage>
                                         details.data.canMoveTo(
                                           const MoveDestination.library(),
                                         ),
-                                    onMove: (_) => _setDropZoneArmed(
+                                    onMove: (_) => setDropZoneArmed(
                                       move: true,
                                       delete: false,
                                     ),
                                     onLeave: (_) =>
-                                        _setDropZoneArmed(move: false),
+                                        setDropZoneArmed(move: false),
                                     onAcceptWithDetails: (details) {
-                                      _setDropZoneArmed(
+                                      setDropZoneArmed(
                                         move: false,
                                         delete: false,
                                       );
@@ -649,14 +643,14 @@ class _FolderPageState extends State<_FolderPage>
                                           details.data.canMoveTo(
                                             parentDestination,
                                           ),
-                                      onMove: (_) => _setDropZoneArmed(
+                                      onMove: (_) => setDropZoneArmed(
                                         move: true,
                                         delete: false,
                                       ),
                                       onLeave: (_) =>
-                                          _setDropZoneArmed(move: false),
+                                          setDropZoneArmed(move: false),
                                       onAcceptWithDetails: (details) {
-                                        _setDropZoneArmed(
+                                        setDropZoneArmed(
                                           move: false,
                                           delete: false,
                                         );
@@ -682,14 +676,14 @@ class _FolderPageState extends State<_FolderPage>
                                     onWillAcceptWithDetails: (details) =>
                                         details.data.documents.isNotEmpty ||
                                         details.data.directories.isNotEmpty,
-                                    onMove: (_) => _setDropZoneArmed(
+                                    onMove: (_) => setDropZoneArmed(
                                       move: true,
                                       delete: false,
                                     ),
                                     onLeave: (_) =>
-                                        _setDropZoneArmed(move: false),
+                                        setDropZoneArmed(move: false),
                                     onAcceptWithDetails: (details) {
-                                      _setDropZoneArmed(
+                                      setDropZoneArmed(
                                         move: false,
                                         delete: false,
                                       );
@@ -715,14 +709,14 @@ class _FolderPageState extends State<_FolderPage>
                                 onWillAcceptWithDetails: (details) =>
                                     details.data.documents.isNotEmpty ||
                                     details.data.directories.isNotEmpty,
-                                onMove: (_) => _setDropZoneArmed(
+                                onMove: (_) => setDropZoneArmed(
                                   delete: true,
                                   move: false,
                                 ),
                                 onLeave: (_) =>
-                                    _setDropZoneArmed(delete: false),
+                                    setDropZoneArmed(delete: false),
                                 onAcceptWithDetails: (details) {
-                                  _setDropZoneArmed(move: false, delete: false);
+                                  setDropZoneArmed(move: false, delete: false);
                                   unawaited(_deleteDragPayload(details.data));
                                 },
                                 builder: (context, candidates, _) =>
@@ -741,12 +735,7 @@ class _FolderPageState extends State<_FolderPage>
                               ),
                             ),
                           ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ),
+                        ),
             ),
           Positioned(
             top: 0,
@@ -763,27 +752,27 @@ class _FolderPageState extends State<_FolderPage>
                 ),
                 child: FloatingDocumentHeader(
                   titleKey: _folderTitleKey,
-                  title: _showSelectionVisuals
-                      ? l10n.selectedItems(_selectionCount)
+                  title: showSelectionVisuals
+                      ? l10n.selectedItems(selectionCount)
                       : currentName,
-                  titleHeroTag: _showSelectionVisuals
+                  titleHeroTag: showSelectionVisuals
                       ? null
                       : widget.titleHeroTag,
                   onBack: () => moyuePopCurrentRoute(context),
-                  actionIcon: _showSelectionVisuals
+                  actionIcon: showSelectionVisuals
                       ? Icons.more_horiz_rounded
                       : Icons.add_rounded,
-                  actionLabel: _showSelectionVisuals
+                  actionLabel: showSelectionVisuals
                       ? l10n.selectedItemActions
                       : l10n.newOrImportDocument,
-                  onAction: _showSelectionVisuals
+                  onAction: showSelectionVisuals
                       ? _showSelectionActions
                       : _showAddMenu,
-                  onActionLongPress: _showSelectionVisuals
+                  onActionLongPress: showSelectionVisuals
                       ? null
                       : _createMarkdown,
                   // 根文件夹与任意深度的嵌套子文件夹均支持点击标题重命名。
-                  onTitleTap: _showSelectionVisuals ? null : _renameFolder,
+                  onTitleTap: showSelectionVisuals ? null : _renameFolder,
                 ),
               ),
             ),
@@ -932,8 +921,8 @@ class _FolderPageState extends State<_FolderPage>
         subfolderPaths: nextSubfolderPaths,
         subfolderSortOrders: Map.unmodifiable(nextOrders),
       );
-      _selectedIds.clear();
-      _selectedFolderKeys.clear();
+      selectedIds.clear();
+      selectedFolderKeys.clear();
     });
     try {
       await MoyueStorageService.instance.reorderSubfolders(
@@ -972,8 +961,8 @@ class _FolderPageState extends State<_FolderPage>
     ];
     setState(() {
       _folder = _folder.copyWith(documents: updatedAllDocs);
-      _selectedIds.clear();
-      _selectedFolderKeys.clear();
+      selectedIds.clear();
+      selectedFolderKeys.clear();
     });
     try {
       await MoyueStorageService.instance.reorderDocuments([
@@ -986,25 +975,25 @@ class _FolderPageState extends State<_FolderPage>
 
   Future<void> _showSelectionActions() async {
     final selected = _folder.documents
-        .where((document) => _selectedIds.contains(document.id))
+        .where((document) => selectedIds.contains(document.id))
         .toList(growable: false);
     final selection = FolderMovePayload(
       sourceRoot: _folder,
       documents: selected,
-      directories: _selectedFolderKeys.toList(growable: false),
+      directories: selectedFolderKeys.toList(growable: false),
     );
     final singleSubfolder =
-        selected.isEmpty && _selectedFolderKeys.length == 1
-        ? _selectedFolderKeys.first
+        selected.isEmpty && selectedFolderKeys.length == 1
+        ? selectedFolderKeys.first
         : null;
     final singleDocument =
-        selected.length == 1 && _selectedFolderKeys.isEmpty
+        selected.length == 1 && selectedFolderKeys.isEmpty
         ? selected.first
         : null;
     final zh = context.isChinese;
     final action = await showMoyueActionMenu<String>(
       context: context,
-      title: context.l10n.selectedItems(_selectionCount),
+      title: context.l10n.selectedItems(selectionCount),
       actions: [
         if (singleSubfolder != null)
           MoyueMenuAction(
@@ -1023,13 +1012,13 @@ class _FolderPageState extends State<_FolderPage>
           label: context.l10n.moveTo,
           icon: Icons.drive_file_move_outline,
         ),
-        if (selected.isNotEmpty || _selectedFolderKeys.isNotEmpty)
+        if (selected.isNotEmpty || selectedFolderKeys.isNotEmpty)
           MoyueMenuAction(
             value: 'share',
             label: context.l10n.shareSelectedItems,
             icon: Icons.ios_share_rounded,
           ),
-        if (_selectedFolderKeys.isEmpty && selected.isNotEmpty)
+        if (selectedFolderKeys.isEmpty && selected.isNotEmpty)
           MoyueMenuAction(
             value: 'share-folder',
             label: context.l10n.shareEntireFolder,
@@ -1053,7 +1042,7 @@ class _FolderPageState extends State<_FolderPage>
     } else if (action == 'share') {
       await _shareSelectedFolderItems(
         selected,
-        _selectedFolderKeys.toList(growable: false),
+        selectedFolderKeys.toList(growable: false),
       );
     } else if (action == 'share-folder') {
       await _shareCurrentFolder();
@@ -1152,10 +1141,10 @@ class _FolderPageState extends State<_FolderPage>
         targetParentPath: target.logicalPath,
       );
       if (!mounted) return;
-      _finishDrag();
+      finishDrag();
       setState(() {
-        _selectedIds.clear();
-        _selectedFolderKeys.clear();
+        selectedIds.clear();
+        selectedFolderKeys.clear();
       });
       final movedCount =
           selection.documents.length + selection.directories.length;
@@ -1183,11 +1172,11 @@ class _FolderPageState extends State<_FolderPage>
     } on Object catch (error, stack) {
       logMoyueFailure('Library operation', error, stack);
       if (!mounted) return;
-      _finishDrag();
+      finishDrag();
       if (error is PartialMoveFailure) {
         setState(() {
-          _selectedIds.clear();
-          _selectedFolderKeys.clear();
+          selectedIds.clear();
+          selectedFolderKeys.clear();
         });
       }
       await showLibraryNotice(
@@ -1234,7 +1223,7 @@ class _FolderPageState extends State<_FolderPage>
       if (mounted && generation == _reloadGeneration && matches.isNotEmpty) {
         _pendingEdits.clear();
         setState(() => _folder = matches.first);
-        unawaited(_progress.load(_children.docs));
+        unawaited(progress.load(_children.docs));
       }
     } on Object catch (error, stack) {
       logMoyueFailure('Load folder', error, stack);
@@ -1249,20 +1238,20 @@ class _FolderPageState extends State<_FolderPage>
   }
 
   Future<void> _deleteSelected() async {
-    if (_deleting || !_selecting) return;
+    if (_deleting || !selecting) return;
     final payload = FolderMovePayload(
       sourceRoot: _folder,
       documents: _folder.documents
-          .where((document) => _selectedIds.contains(document.id))
+          .where((document) => selectedIds.contains(document.id))
           .toList(growable: false),
-      directories: _selectedFolderKeys.toList(growable: false),
+      directories: selectedFolderKeys.toList(growable: false),
     );
     await _deleteDragPayload(payload);
   }
 
   Future<void> _deleteDragPayload(FolderMovePayload payload) async {
     if (_deleting) return;
-    _finishDrag();
+    finishDrag();
     final total = payload.documents.length + payload.directories.length;
     if (total == 0) return;
     final storage = MoyueStorageService.instance;
@@ -1314,16 +1303,16 @@ class _FolderPageState extends State<_FolderPage>
       final exitDuration = moyueListExitDuration(context, ranks.length);
       if (exitDuration > Duration.zero && ranks.isNotEmpty) {
         setState(() {
-          _selectedIds.removeAll(deleteDocIds);
-          _selectedFolderKeys.removeAll(deleteDirPaths);
+          selectedIds.removeAll(deleteDocIds);
+          selectedFolderKeys.removeAll(deleteDirPaths);
           _exitingItemRanks = ranks;
         });
         await Future<void>.delayed(exitDuration);
         if (!mounted) return;
       } else {
         setState(() {
-          _selectedIds.removeAll(deleteDocIds);
-          _selectedFolderKeys.removeAll(deleteDirPaths);
+          selectedIds.removeAll(deleteDocIds);
+          selectedFolderKeys.removeAll(deleteDirPaths);
         });
       }
 
@@ -1375,7 +1364,7 @@ class _FolderPageState extends State<_FolderPage>
   }
 
   Future<void> _renameFolder() async {
-    if (_selecting) return;
+    if (selecting) return;
     if (_subPath.isNotEmpty) {
       await _renameSubfolderPath(_subPath, updateCurrentSubPath: true);
       return;
@@ -1409,7 +1398,7 @@ class _FolderPageState extends State<_FolderPage>
   Future<void> _renameFolderDocument(ReadingDocument document) async {
     final renamed = await renameReadingDocument(context, document, fromLibrary: true);
     if (!mounted || renamed == null) return;
-    setState(() => _selectedIds.remove(document.id));
+    setState(() => selectedIds.remove(document.id));
     await _reloadFolder();
   }
 
@@ -1440,7 +1429,7 @@ class _FolderPageState extends State<_FolderPage>
         if (updateCurrentSubPath) {
           _subPath = nextPath;
         }
-        _selectedFolderKeys.remove(logicalPath);
+        selectedFolderKeys.remove(logicalPath);
       });
       await _reloadFolder();
     } on Object catch (error, stack) {
