@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../reader/document/markdown_chunker.dart';
+import 'package:moyue_application/core/markdown/markdown_chunker.dart';
 import 'editor_intelligence.dart';
 
 enum MdStyle {

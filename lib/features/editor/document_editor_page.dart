@@ -12,12 +12,12 @@ import 'package:flutter/rendering.dart'
         TransformLayer;
 import 'package:markdown/markdown.dart' as md;
 
-import '../reader/document/markdown_math.dart';
-import '../reader/shared/document_media_bindings.dart';
+import 'package:moyue_application/core/markdown/markdown_math.dart';
+import 'package:moyue_application/widgets/reader/document_media_bindings.dart';
 import 'editor_intelligence.dart';
 import 'live_markdown.dart';
 import 'markdown_preview.dart';
-import '../reader/document/markdown_chunker.dart';
+import 'package:moyue_application/core/markdown/markdown_chunker.dart';
 
 import 'dart:math' as math;
 import 'dart:ui' show BoxHeightStyle;

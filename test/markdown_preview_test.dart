@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/features/editor/markdown_preview.dart';
-import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
+import 'package:moyue_application/core/markdown/markdown_chunker.dart';
 
 void main() {
   testWidgets('分屏预览忽略选区变化，连续输入只发布最后一版并保留跨段引用', (tester) async {

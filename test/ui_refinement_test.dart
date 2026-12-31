@@ -8,7 +8,7 @@ import 'package:moyue_application/features/editor/live_markdown.dart';
 import 'package:moyue_application/features/reader/document/chunked_markdown_view.dart';
 import 'package:moyue_application/features/library/library_page.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
-import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/widgets/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/models/feed_models.dart';

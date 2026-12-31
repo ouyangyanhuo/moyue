@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/features/reader/document/chunked_markdown_view.dart';
-import 'package:moyue_application/features/reader/document/markdown_math.dart';
+import 'package:moyue_application/core/markdown/markdown_math.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';

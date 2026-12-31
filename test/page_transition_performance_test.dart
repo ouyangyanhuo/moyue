@@ -11,7 +11,7 @@ import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
-import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/widgets/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/features/rss/rss_article_reader_page.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';

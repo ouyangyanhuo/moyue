@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:moyue_application/features/reader/shared/document_media_bindings.dart';
+import 'package:moyue_application/widgets/reader/document_media_bindings.dart';
 import 'package:moyue_application/features/reader/document/native_html_view.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/package_archive_codec.dart';

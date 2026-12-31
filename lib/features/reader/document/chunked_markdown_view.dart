@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
-import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
+import 'package:moyue_application/core/markdown/markdown_chunker.dart';
 import 'package:moyue_application/features/reader/document/reader_scroll_controller.dart';
 
 import 'reader_chunk_viewport.dart';

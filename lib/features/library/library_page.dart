@@ -20,7 +20,7 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/widgets/moyue_animated_list_item.dart';
 import 'package:moyue_application/widgets/moyue_glass_icon_button.dart';
 import 'package:moyue_application/widgets/moyue_glass_surface.dart';
-import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
+import 'package:moyue_application/widgets/reader/epub_cover_thumbnail.dart';
 import 'package:moyue_application/features/reader/epub/epub_reader_page.dart';
 import 'package:moyue_application/features/editor/document_editor_page.dart';
 import 'package:moyue_application/features/library/move_destination_sheet.dart';

@@ -9,7 +9,7 @@ import 'package:moyue_application/core/display/display_preferences.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 import 'package:moyue_application/features/reader/document/chunked_markdown_view.dart';
 import 'package:moyue_application/features/reader/document/markdown_chunk_preparation.dart';
-import 'package:moyue_application/features/reader/document/markdown_chunker.dart';
+import 'package:moyue_application/core/markdown/markdown_chunker.dart';
 import 'package:moyue_application/features/reader/document/document_reader_page.dart';
 import 'package:moyue_application/features/reader/document/native_html_view.dart';
 import 'package:moyue_application/models/reading_document.dart';

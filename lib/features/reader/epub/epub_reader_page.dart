@@ -21,7 +21,7 @@ import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/reader/epub/epub_page_turn.dart';
 import 'package:moyue_application/features/reader/epub/epub_sheets.dart';
 import 'package:moyue_application/features/reader/epub/epub_scroll_anchors.dart';
-import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/widgets/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/book/epub_reader_engine.dart';

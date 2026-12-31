@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/widgets/moyue_external_link.dart';
 import 'package:moyue_application/core/i18n/moyue_i18n.dart';
-import 'package:moyue_application/features/reader/shared/reader_overlay_tone_sampler.dart';
+import 'package:moyue_application/widgets/reader/reader_overlay_tone_sampler.dart';
 import 'package:moyue_application/services/webview_document_builder.dart';
 import 'package:moyue_application/services/document_media.dart';
 import 'package:moyue_application/services/webview_media_server.dart';

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/widgets.dart';
 
-import '../reader/document/markdown_chunker.dart';
+import 'package:moyue_application/core/markdown/markdown_chunker.dart';
 
 /// Keep the last complete preview visible while indexing a new revision.
 /// Indexing only finds safe boundaries. Markdown parsing stays viewport-local.

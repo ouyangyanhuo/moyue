@@ -11,7 +11,7 @@ import 'package:moyue_application/widgets/moyue_create_menu.dart';
 import 'package:moyue_application/widgets/moyue_switch.dart';
 import 'package:moyue_application/widgets/moyue_wheel_sheet.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
-import 'package:moyue_application/features/reader/epub/epub_cover_thumbnail.dart';
+import 'package:moyue_application/widgets/reader/epub_cover_thumbnail.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
 
