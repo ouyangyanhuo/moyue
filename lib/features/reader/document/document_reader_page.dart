@@ -56,6 +56,29 @@ import 'package:moyue_application/widgets/missing_resource_placeholder.dart';
 import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/core/display/moyue_motion.dart';
 
+/// 一批勾选只保留最近一次落盘结果和最新正文。失败时可直接恢复原指纹。
+class MarkdownTaskEdits {
+  MarkdownTaskEdits(this.saved) : content = saved.content;
+
+  ReadingDocument saved;
+  String content;
+
+  Future<void> save(
+    Future<ReadingDocument> Function(ReadingDocument, String) write,
+  ) async {
+    while (content != saved.content) {
+      final pending = content;
+      try {
+        saved = await write(saved, pending);
+        if (pending == content) return;
+      } catch (_) {
+        // 后续勾选包含此前的修改，允许最新快照继续保存。
+        if (pending == content) rethrow;
+      }
+    }
+  }
+}
+
 class DocumentReaderPage extends StatefulWidget {
   const DocumentReaderPage({
     required this.document,
@@ -198,7 +221,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     });
     WidgetsBinding.instance.scheduleFrame();
   }
-  String _layout = '';
+  String _layoutOptions = '';
+  String get _layout => '$_contentHash:$_layoutOptions';
   late String _contentHash;
   int _reloadGeneration = 0;
   ReadingDocument? _pendingRevision;
@@ -207,7 +231,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   bool _documentLoadFailed = false;
   int _contentLoadGeneration = 0;
   bool _inkMode = false;
-  Future<void> _checkboxSaveChain = Future<void>.value();
+  Future<void>? _checkboxSaveChain;
+  MarkdownTaskEdits? _taskEdits;
 
   void _toggleMarkdownTaskCheckbox(int charOffset, bool checked) {
     if (widget.readOnly || _document.kind != DocumentKind.markdown) return;
@@ -218,68 +243,62 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     final nextChar = checked ? 'x' : ' ';
     if ((currentChar != ' ') == checked) return;
 
-    final docId = _document.id;
-    final nextContent = content.replaceRange(charOffset, charOffset + 1, nextChar);
-    final nextHash = readingContentFingerprint(nextContent);
+    _reloadGeneration++;
+    final edits = _taskEdits ??= MarkdownTaskEdits(
+      _document.copyWith(contentFingerprint: _contentHash),
+    );
+    edits.content = content.replaceRange(charOffset, charOffset + 1, nextChar);
     HapticFeedback.selectionClick();
-    setState(() {
-      _document = _document.copyWith(
-        content: nextContent,
-        contentFingerprint: nextHash,
-      );
-      _contentHash = nextHash;
-      if (_chunkDocument != null) {
-        _chunkDocument = _chunkDocument!.withTaskChange(nextContent);
-        _chunkedContent = nextContent;
-      }
-    });
+    _showTaskDocument(_document.copyWith(content: edits.content));
+    _checkboxSaveChain ??= _saveTaskEdits(edits);
+  }
 
-    _checkboxSaveChain = _checkboxSaveChain.then((_) async {
-      if (!mounted || _document.id != docId) return;
-      try {
-        final saved = await MoyueStorageService.instance.saveDocument(
-          title: _document.title,
-          content: _document.content,
-          kind: DocumentKind.markdown,
-          existingDocument: _document,
-        );
-        if (mounted &&
-            _document.id == saved.id &&
-            _document.content == saved.content) {
-          _document = saved;
-        }
-      } on Object catch (error, stack) {
-        logMoyueFailure('Toggle Markdown checkbox', error, stack);
-        if (!mounted || _document.id != docId) return;
-        final reverted = _document.content;
-        if (charOffset < reverted.length && reverted[charOffset] == nextChar) {
-          final restored = reverted.replaceRange(
-            charOffset,
-            charOffset + 1,
-            currentChar,
-          );
-          final restoredHash = readingContentFingerprint(restored);
-          setState(() {
-            _document = _document.copyWith(
-              content: restored,
-              contentFingerprint: restoredHash,
-            );
-            _contentHash = restoredHash;
-            if (_chunkDocument != null) {
-              _chunkDocument = _chunkDocument!.withTaskChange(restored);
-              _chunkedContent = restored;
-            }
-          });
-        }
-        showMoyueSnackBar(context, documentFailureMessage(context, error));
+  // 勾选只替换一个字符，原分块边界、标题和阅读位置仍有效。
+  void _showTaskDocument(ReadingDocument next) {
+    setState(() {
+      _document = next;
+      if (_chunkDocument != null && _chunkedContent != next.content) {
+        _chunkDocument = _chunkDocument!.withTaskChange(next.content);
+        _chunkedContent = next.content;
+      }
+      if (_taskEdits == null) {
+        _contentHash = documentFingerprint(next);
+        _prepareMarkdownChunks();
       }
     });
+  }
+
+  Future<void> _saveTaskEdits(MarkdownTaskEdits edits) async {
+    Object? failure;
+    try {
+      await edits.save((existing, content) {
+        return MoyueStorageService.instance.saveDocument(
+          title: existing.title,
+          content: content,
+          kind: DocumentKind.markdown,
+          existingDocument: existing,
+          backgroundMarkdownSave: true,
+        );
+      });
+    } on Object catch (error, stack) {
+      logMoyueFailure('Toggle Markdown checkbox', error, stack);
+      failure = error;
+    }
+    // 切换文档或退出后，已排队的写入仍会完成，但不更新其他页面。
+    if (!mounted || edits != _taskEdits) return;
+    _taskEdits = null;
+    _checkboxSaveChain = null;
+    _showTaskDocument(edits.saved);
+    if (failure != null) {
+      showMoyueSnackBar(context, documentFailureMessage(context, failure));
+    }
   }
 
   void _prepareMarkdownChunks() {
     final document = _document;
     final content = document.content;
-    if (_expandedMarkdownSelection ||
+    if (_taskEdits != null ||
+        _expandedMarkdownSelection ||
         document.kind != DocumentKind.markdown ||
         !document.contentLoaded ||
         _chunkedContent == content) {
@@ -344,8 +363,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       }
       final loaded = await (prefetched ?? storage.readDocument(_document));
       if (!mounted || generation != _contentLoadGeneration) return;
-      final nextHash =
-          loaded.contentFingerprint ?? readingContentFingerprint(loaded.content);
+      final nextHash = documentFingerprint(loaded);
       setState(() {
         _document = loaded;
         _documentLoadFailed = false;
@@ -387,9 +405,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   }
 
   void _initializeProgress() {
-    _contentHash =
-        _document.contentFingerprint ??
-        readingContentFingerprint(_document.content);
+    _contentHash = _document.contentLoaded ? documentFingerprint(_document) : '';
     _progressSession = ReadingProgressSession(
       _document.id,
       ReadingProgressService.instance,
@@ -552,7 +568,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   }
 
   void _recordNativePosition({ReaderChunkAnchor? anchor}) {
-    if (_expandedMarkdownSelection ||
+    if (_taskEdits != null ||
+        _expandedMarkdownSelection ||
         _htmlKey.currentState?.selectingAll == true) {
       return;
     }
@@ -643,6 +660,10 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
     _scrollRecordTimer?.cancel();
     _scrollRecordTimer = null;
     if (widget.readOnly) return;
+    if (_checkboxSaveChain != null) {
+      await _checkboxSaveChain;
+      if (!mounted) return;
+    }
     _recordNativePosition();
     await _webViewKey.currentState?.reportReadingPosition();
     await _progressSession.flush();
@@ -677,6 +698,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       _contentLoadGeneration++;
       _txtSource = null;
       _document = widget.document;
+      _taskEdits = null;
+      _checkboxSaveChain = null;
       _pendingRevision = null;
       _expandedMarkdownSelection = false;
       _progressReady = _userNavigated = false;
@@ -782,8 +805,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
         : 12.0;
     _usesWebView = useWebView;
     _inkDocumentLayout = inkDocumentLayout;
-    _layout = [
-      _contentHash,
+    _layoutOptions = [
       useWebView
           ? 'web'
           : _document.kind == DocumentKind.html
@@ -1491,6 +1513,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   }
 
   Future<void> _editDocument() async {
+    await _checkboxSaveChain;
+    if (!mounted) return;
     final hasRssLink = await RssArticleCacheService.instance
         .hasRssLinkForDocument(_document.id);
     if (!mounted) return;
@@ -1524,6 +1548,8 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
   }
 
   Future<void> _reloadDocument() async {
+    // 保存服务在返回结果前同步通知。当前队列会提交最新版本，跳过中间通知。
+    if (_taskEdits != null) return;
     final changed = MoyueStorageService.instance.changedDocument;
     if (changed != null && changed.id != _document.id) return;
     final generation = ++_reloadGeneration;
@@ -1597,8 +1623,7 @@ class _DocumentReaderPageState extends State<DocumentReaderPage>
       // invalidate the bytes or dimensions of unchanged image references.
       if (!fromEditor) _imageCache.clear();
       if (next.content != _document.content) {
-        _contentHash =
-            next.contentFingerprint ?? readingContentFingerprint(next.content);
+        _contentHash = documentFingerprint(next);
       }
     }
     setState(() {

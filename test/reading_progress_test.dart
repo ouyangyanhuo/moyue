@@ -35,6 +35,29 @@ final class _CountingPreferences extends InMemorySharedPreferencesAsync {
 }
 
 void main() {
+  test('连续勾选跳过中间版本，最后一次失败时保留上次保存结果和指纹', () async {
+    final original = ReadingDocument(
+      id: 'tasks', title: '任务', content: '   ', contentFingerprint: 'initial',
+      kind: DocumentKind.markdown, updatedAt: DateTime(2026),
+    );
+    final edits = MarkdownTaskEdits(original)..content = 'x  ';
+    final writes = <String>[];
+    final first = Completer<ReadingDocument>();
+    final saving = edits.save((existing, text) async {
+      writes.add(text);
+      if (writes.length == 1) return first.future;
+      expect(existing.contentFingerprint, 'first');
+      throw StateError('写入失败');
+    });
+    edits.content = 'xx ';
+    edits.content = 'xxx';
+    first.complete(original.copyWith(content: 'x  ', contentFingerprint: 'first'));
+    await expectLater(saving, throwsStateError);
+    expect(writes, ['x  ', 'xxx']);
+    expect(edits.saved.content, 'x  ');
+    expect(edits.saved.contentFingerprint, 'first');
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
