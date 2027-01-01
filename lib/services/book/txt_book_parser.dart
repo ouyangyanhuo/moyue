@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:charset/charset.dart';
 import 'package:moyue_application/native/txt.dart';
 import 'package:moyue_application/services/database/index_models.dart';
+import 'package:moyue_application/services/text_decoder.dart' show hasUtf8Bom;
 
 /// Supported encoding identifiers for TXT books.
 abstract final class TxtEncodingOption {
@@ -70,10 +71,7 @@ String decodeTxtBlock(Uint8List bytes, int encoding) {
     text = decoder.decodeUtf16Le(bytes, 0, null, false);
   } else if (TxtEncodingOption.all[encoding] == TxtEncodingOption.utf8Name) {
     text = utf8.decode(bytes, allowMalformed: true);
-    if (bytes.length >= 3 &&
-        bytes[0] == 0xef &&
-        bytes[1] == 0xbb &&
-        bytes[2] == 0xbf) {
+    if (hasUtf8Bom(bytes)) {
       return '\ufeff${normalizeTxtNewlines(text)}';
     }
   } else {
@@ -95,12 +93,9 @@ String decodeTxtBlock(Uint8List bytes, int encoding) {
       detectedEncoding: normalized,
     );
   }
-  if (bytes.length >= 3 &&
-      bytes[0] == 0xef &&
-      bytes[1] == 0xbb &&
-      bytes[2] == 0xbf) {
+  if (hasUtf8Bom(bytes)) {
     return (
-      text: utf8.decode(bytes.sublist(3), allowMalformed: true),
+      text: utf8.decode(Uint8List.sublistView(bytes, 3), allowMalformed: true),
       detectedEncoding: TxtEncodingOption.utf8Name,
     );
   }
@@ -128,13 +123,7 @@ String decodeTxtBlock(Uint8List bytes, int encoding) {
 String _decodeWithExplicitEncoding(Uint8List bytes, String encoding) {
   switch (encoding) {
     case TxtEncodingOption.utf8Name:
-      final data =
-          bytes.length >= 3 &&
-              bytes[0] == 0xef &&
-              bytes[1] == 0xbb &&
-              bytes[2] == 0xbf
-          ? bytes.sublist(3)
-          : bytes;
+      final data = hasUtf8Bom(bytes) ? Uint8List.sublistView(bytes, 3) : bytes;
       return utf8.decode(data, allowMalformed: true);
     case TxtEncodingOption.gbkName:
       return gbk.decode(bytes, allowMalformed: true);
@@ -176,7 +165,7 @@ Uint8List encodeTxtBytes(
       try {
         return Uint8List.fromList(gbk.encode(text));
       } on Object {
-        return Uint8List.fromList(utf8.encode(text));
+        return utf8.encode(text);
       }
     case TxtEncodingOption.utf16Name:
       return Uint8List.fromList(utf16.encode(text));
@@ -190,7 +179,7 @@ Uint8List encodeTxtBytes(
         }
         return out;
       } on Object {
-        return Uint8List.fromList(utf8.encode(text));
+        return utf8.encode(text);
       }
     case TxtEncodingOption.latin1Name:
       final out = Uint8List(text.length);
@@ -202,7 +191,7 @@ Uint8List encodeTxtBytes(
     case TxtEncodingOption.utf8Name:
     case TxtEncodingOption.auto:
     default:
-      return Uint8List.fromList(utf8.encode(text));
+      return utf8.encode(text);
   }
 }
 

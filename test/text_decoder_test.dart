@@ -8,6 +8,31 @@ import 'package:moyue_application/models/reading_document.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 
 void main() {
+  test('阅读指纹只包含正文，兼容 UTF-8、BOM、UTF-16 与字节视图', () async {
+    final row = ReadingDocument(
+      id: 'test',
+      title: '测试',
+      content: '',
+      kind: DocumentKind.html,
+      updatedAt: DateTime(2026),
+      contentLoaded: false,
+    );
+    final bytes = utf8.encode('中A');
+    final bom = [0xef, 0xbb, 0xbf];
+    for (final data in [
+      bytes,
+      Uint8List.fromList([...bom, ...bytes]),
+      Uint8List.fromList([...bom, ...bom, ...bytes]),
+      Uint8List.fromList([0xff, 0xfe, 0x2d, 0x4e, 65, 0]),
+      Uint8List.fromList([0xfe, 0xff, 0x4e, 0x2d, 0, 65]),
+      Uint8List.sublistView(Uint8List.fromList([0, ...bytes, 0]), 1, 5),
+    ]) {
+      final result = await decodeReadingDocument(row, data);
+      expect(result.content, '中A');
+      expect(result.contentFingerprint, sha256.convert(bytes).toString());
+    }
+  });
+
   test('后台解码大文档时沿用解码后 UTF-8 正文的阅读位置指纹', () async {
     final content = '# 中文标题\n${'旧文档内容\n' * 9000}';
     final row = ReadingDocument(
