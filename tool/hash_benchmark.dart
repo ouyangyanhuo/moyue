@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -99,6 +100,25 @@ Future<double> measure(
 }
 
 void main() {
+  test('约 2 MiB 阅读正文哈希，包含原生调用和字节复制', () async {
+    final content = '中文A\n' * (mib ~/ 4);
+    final bytes = utf8.encode(content);
+    final expected = sha256.convert(bytes).toString();
+    final dart = await measure(
+      () async => sha256.convert(utf8.encode(content)).toString(),
+      expected,
+    );
+    final encoded = await measure(
+      () async => MoyueHash.bytesSync(utf8.encode(content)),
+      expected,
+    );
+    final reused = await measure(
+      () async => MoyueHash.bytesSync(bytes),
+      expected,
+    );
+    stdout.writeln('reader (ms): Dart=$dart encoded=$encoded reused=$reused');
+  });
+
   test('SHA-256 和批量 CAS 导入耗时', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;

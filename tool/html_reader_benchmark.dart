@@ -14,6 +14,40 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../test/support/package_stores.dart';
 
 void main() {
+  test('6000 段普通正文及样式预处理耗时', () async {
+    const text = '中文段落 Text Example 测试内容';
+    final paragraphs = List.generate(
+      6000,
+      (i) => '<p class="c${i % 40}">$text</p>',
+    ).join();
+    final rules = List.generate(
+      40,
+      (i) => '.c$i{color:#333;font-size:16px}',
+    ).join();
+    for (final entry in {
+      'plain': '<p>$text</p>' * 6000,
+      'class': paragraphs,
+      'one': '<style>p{color:#333;font-size:16px}</style>$paragraphs',
+      'forty': '<style>$rules</style>$paragraphs',
+    }.entries) {
+      final times = <int>[];
+      for (var i = 0; i < 9; i++) {
+        final watch = Stopwatch()..start();
+        final prepared = await NativeHtmlPreprocessor.prepareDocument(
+          data: entry.value,
+          viewportWidth: 390,
+        );
+        if (i >= 2) times.add(watch.elapsedMicroseconds);
+        expect(prepared.sections, hasLength(500));
+        if (nativeHtmlAvailable) {
+          expect(prepared.sections.first.fragment, isTrue);
+        }
+      }
+      times.sort();
+      debugPrint('HTML ${entry.key} median: ${times[3] / 1000} ms');
+    }
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('HTML 冷处理、内存命中与 SQLite 恢复', () async {
