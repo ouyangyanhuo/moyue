@@ -1,5 +1,6 @@
 #include "moyue_core.h"
 #include "html_section.h"
+#include "html_style.h"
 #include <lexbor/dom/interfaces/character_data.h>
 #include <lexbor/dom/interfaces/document_type.h>
 #include <lexbor/dom/interfaces/element.h>
@@ -132,17 +133,21 @@ namespace
     }
 } // 结束 DOM 编码辅助函数
 
+/* 区分完整节点、样式来源与阅读器分块，共用 Lexbor 的文档生命周期。 */
+enum class HtmlMode { Document, Styles, Sections };
+
 /**
  * @brief 用 Lexbor 解析 UTF-8 文档，按 DOM 顺序输出节点与属性。
  * @param data 输入 HTML 或 XHTML，不要求以零结尾。
  * @param size 输入的字节数。
  * @param result 返回的节点数据，由 moyue_html_free 释放。
- * @param prepare 阅读器请求分块。目录和样式表分析始终使用完整 DOM。
+ * @param mode 指定需要返回的内容。
+ * @param rules 普通 HTML 的样式声明，未处理样式时为空视图。
  * @param baseDir 提供章节目录时启用 EPUB 专用清洗。
  * @return 节点数据的字节数，解析失败返回 0。
  */
 static size_t parseHtml(const uint8_t* data, size_t size, uint8_t** result,
-                        bool prepare, const char* baseDir = nullptr)
+                        HtmlMode mode, const char* baseDir = nullptr, std::string_view rules = {})
 {
     auto* doc = lxb_html_document_create();
     if (!doc)
@@ -154,21 +159,26 @@ static size_t parseHtml(const uint8_t* data, size_t size, uint8_t** result,
     std::string out;
     if (lxb_html_document_parse(doc, data, size) == LXB_STATUS_OK)
     {
-        out.reserve(size);
-        /* 同一次解析中选择分块或节点流，避免复杂文档重新解析。 */
-        bool ready = false;
-        if (baseDir)
+        if (mode == HtmlMode::Styles) // 只提取样式，避免为节点流分配正文大小的内存。
         {
-            ready = writeEpubSections(out, doc, baseDir);
+            html::collectStyles(out, doc);
         }
-        else if (prepare)
+        else
         {
-            ready = writeHtmlSections(out, doc);
-        }
-        /* 不支持的排版保留原文档，Dart 无需再解析一次 XHTML。 */
-        if (!ready)
-        {
-            writeDocument(out, lxb_dom_interface_node(doc));
+            out.reserve(size);
+            bool ready = false;
+            if (baseDir) // EPUB 沿用专用章节排版。
+            {
+                ready = writeEpubSections(out, doc, baseDir);
+            }
+            else if (mode == HtmlMode::Sections)
+            {
+                ready = writeHtmlSections(out, doc, rules);
+            }
+            if (!ready) // 复杂布局直接复用这棵未修改的 DOM。
+            {
+                writeDocument(out, lxb_dom_interface_node(doc));
+            }
         }
     }
     lxb_html_document_destroy(doc);
@@ -190,20 +200,38 @@ static size_t parseHtml(const uint8_t* data, size_t size, uint8_t** result,
 /** @brief 保持原有完整 DOM 接口供目录解析等调用方使用。 */
 size_t moyue_html_parse(const uint8_t* data, size_t size, uint8_t** result)
 {
-    return parseHtml(data, size, result, false);
+    return parseHtml(data, size, result, HtmlMode::Document);
 }
 
 /** @brief 阅读器入口，优先输出可以逐块读取的正文。 */
 size_t moyue_html_prepare(const uint8_t* data, size_t size, uint8_t epub, uint8_t** result)
 {
     /* 旧版 EPUB 调用方只认识节点流和 R 分块，继续返回其可读取的节点流。 */
-    return parseHtml(data, size, result, epub == 0);
+    if (epub)
+    {
+        return moyue_html_parse(data, size, result);
+    }
+    return parseHtml(data, size, result, HtmlMode::Sections);
+}
+
+/** @brief 只读取样式信息，不向 Dart 暴露 Lexbor 指针。 */
+size_t moyue_html_styles(const uint8_t* data, size_t size, uint8_t** result)
+{
+    return parseHtml(data, size, result, HtmlMode::Styles);
+}
+
+/** @brief 将规则表作为只读视图传入，分块完成后由 Dart 释放输入。 */
+size_t moyue_html_prepare_styled(const uint8_t* data, size_t size,
+                                 const uint8_t* rules, size_t length, uint8_t** result)
+{
+    const std::string_view styles(reinterpret_cast<const char*>(rules), length);
+    return parseHtml(data, size, result, HtmlMode::Sections, nullptr, styles);
 }
 
 /** @brief 使用书内目录解析插图，复用 HTML 文档的解析与内存管理。 */
 size_t moyue_epub_prepare(const uint8_t* data, size_t size, const char* baseDir, uint8_t** result)
 {
-    return parseHtml(data, size, result, true, baseDir);
+    return parseHtml(data, size, result, HtmlMode::Sections, baseDir);
 }
 
 /**

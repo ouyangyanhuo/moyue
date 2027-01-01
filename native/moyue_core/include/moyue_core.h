@@ -152,6 +152,27 @@ MOYUE_API size_t moyue_html_prepare(const uint8_t* data, size_t size, uint8_t ep
                                     uint8_t** result);
 
 /**
+ * @brief 提取样式及外部样式引用，字段以零字节分隔。
+ * @param data 原始 HTML 的 UTF-8 字节。
+ * @param size 正文字节数。
+ * @param result 由 moyue_html_free 释放的样式来源列表。
+ * @return 结果字节数，没有样式时返回 0。
+ */
+MOYUE_API size_t moyue_html_styles(const uint8_t* data, size_t size, uint8_t** result);
+
+/**
+ * @brief 对已整理样式的长文进行分块，复杂布局返回原始节点流。
+ * @param data 原始 HTML 的 UTF-8 字节。
+ * @param size 正文字节数。
+ * @param rules 选择器、属性名、属性值三元组，字段以零字节分隔。
+ * @param length 规则表字节数。
+ * @param result R 为正文片段，H 为带 body 的完整块，其他为节点流。
+ * @return 结果字节数，调用方通过 moyue_html_free 释放结果。
+ */
+MOYUE_API size_t moyue_html_prepare_styled(const uint8_t* data, size_t size,
+                                         const uint8_t* rules, size_t length, uint8_t** result);
+
+/**
  * @brief 清洗 EPUB 正文，生成脚注、书签位置与分块数据。
  * @param data 解压后的 XHTML 原始字节。
  * @param size 输入字节数。

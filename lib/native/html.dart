@@ -9,7 +9,13 @@ import 'src/html_stub.dart' if (dart.library.ffi) 'src/html_ffi.dart' as native;
 
 bool get nativeHtmlAvailable => native.nativeHtmlAvailable;
 
-/// 目录和 CSS 级联需要完整 DOM。
+/// 仅传回内嵌样式、链接和去重后的行内样式。旧版原生库沿用 DOM 处理。
+List<String>? readerHtmlStyles(String html) {
+  if (!native.nativeStylesAvailable) return null;
+  return native.styleSources(utf8.encode(html));
+}
+
+/// 目录和复杂 CSS 级联需要完整 DOM。
 dom.Document parseReaderHtml(String html) {
   if (!nativeHtmlAvailable) return parser.parse(html);
   return native.parse(utf8.encode(html)).document!;
@@ -17,12 +23,13 @@ dom.Document parseReaderHtml(String html) {
 
 /// 长文优先使用原生索引。复杂排版直接使用同一次解析返回的 DOM。
 ({dom.Document? document, HtmlSections? sections}) prepareReaderHtml(
-  String html,
-) {
+  String html, {
+  Uint8List? rules,
+}) {
   if (!nativeHtmlAvailable) {
     return (document: parser.parse(html), sections: null);
   }
-  return native.parse(utf8.encode(html), prepare: true);
+  return native.parse(utf8.encode(html), prepare: true, rules: rules);
 }
 
 /// 直接传递解压后的 XHTML，原生端同时处理分块与整章排版。

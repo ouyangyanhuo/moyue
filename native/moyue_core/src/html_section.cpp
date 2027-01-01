@@ -1,4 +1,5 @@
 #include "html_section.h"
+#include "html_style.h"
 #include <lexbor/dom/interfaces/character_data.h>
 #include <lexbor/html/interfaces/document.h>
 #include <lexbor/html/serialize.h>
@@ -64,6 +65,7 @@ namespace html
         uint32_t length = 0;     /* 排版估高，包含空白。 */
         uint32_t visible = 0;    /* EPUB 进度，排除空白。 */
         uint32_t images = 0;     /* 段内插图数量。 */
+        bool styled = false;     /* 行内样式已由 Dart 整理。 */
         bool plain = true;       /* 是否只包含可以独立排版的行内内容。 */
     };
 
@@ -97,7 +99,7 @@ namespace html
     }
 
     /** @brief 限定普通排版属性，跨段样式、脚注和交互标记留给完整 DOM。 */
-    bool plainAttributes(lxb_dom_node_t* node, bool top)
+    bool plainAttributes(lxb_dom_node_t* node, bool top, bool styled)
     {
         /* 内嵌锚点需要独立定位，保留完整 DOM 处理其层级。 */
         for (auto* attr = lxb_dom_interface_element(node)->first_attr; attr; attr = attr->next)
@@ -106,6 +108,18 @@ namespace html
             {
                 case LXB_DOM_ATTR_ID:
                     if (!top)
+                    {
+                        return false;
+                    }
+                    break;
+                case LXB_DOM_ATTR_CLASS:
+                    if (specialClass(node)) // 保留报告序号和清单标记。
+                    {
+                        return false;
+                    }
+                    break;
+                case LXB_DOM_ATTR_STYLE:
+                    if (!styled) // 尚未检查行内样式的布局影响。
                     {
                         return false;
                     }
@@ -119,7 +133,15 @@ namespace html
                 case LXB_DOM_ATTR_DIR:
                     break;
                 default:
-                    return false;
+                {
+                    /* Lexbor 的固定属性表未列出 lang，按属性名识别。 */
+                    size_t length = 0;
+                    const auto* name = lxb_dom_attr_qualified_name(attr, &length);
+                    if (std::string_view(reinterpret_cast<const char*>(name), length) != "lang")
+                    {
+                        return false;
+                    }
+                }
             }
         }
         return true;
@@ -157,7 +179,7 @@ namespace html
                 part.plain = false;
                 return LEXBOR_ACTION_STOP;
         }
-        if (!plainAttributes(node, false))
+        if (!plainAttributes(node, false, part.styled))
         {
             part.plain = false;
             return LEXBOR_ACTION_STOP;
@@ -232,10 +254,10 @@ namespace html
         }
     }
 
-    /** @brief 找到没有样式的单一正文容器，保留带属性或混排文本的外层。 */
+    /** @brief 寻找单一正文容器，HTML 分块时会补回容器及其属性。 */
     lxb_dom_node_t* flowRoot(lxb_dom_node_t* body, bool epub)
     {
-        /* EPUB 章节常套多层无属性 div；普通 HTML 只展开 main 和 article。 */
+        /* EPUB 章节允许多层无属性容器，普通 HTML 只展开一层。 */
         auto* root = body;
         while (true)
         {
@@ -260,8 +282,8 @@ namespace html
                 }
                 const auto tag = node->local_name;
                 const bool container = tag == LXB_TAG_MAIN || tag == LXB_TAG_ARTICLE ||
-                                       (epub && (tag == LXB_TAG_DIV || tag == LXB_TAG_SECTION));
-                if (child || !container || lxb_dom_interface_element(node)->first_attr)
+                                       tag == LXB_TAG_DIV || (epub && tag == LXB_TAG_SECTION);
+                if (child || !container || (epub && lxb_dom_interface_element(node)->first_attr))
                 {
                     return root;
                 }
@@ -284,24 +306,27 @@ namespace html
  * @brief 先检查全文能否独立分块，通过后再写入定位标记，避免改变复杂文档。
  * @param out 分块数据。每块依次存储长度、可见字符数、图片数、段数、锚点和正文。
  * @param doc 已解析的 Lexbor 文档。
+ * @param rules 已整理的样式表，默认构造的视图表示未做样式预处理。
  * @return 成功写入分块返回 true，否则由调用方输出原始节点流。
  */
-bool writeHtmlSections(std::string& out, lxb_html_document_t* doc)
+bool writeHtmlSections(std::string& out, lxb_html_document_t* doc, std::string_view rules)
 {
     using namespace html;
     auto* body = lxb_dom_interface_node(doc->body);
-    if (!body || lxb_dom_interface_element(body)->first_attr)
+    const bool styled = rules.data() != nullptr;
+    /* 外层 id 会在每个块重复，保留完整文档处理该类锚点。 */
+    if (!body || !plainAttributes(body, false, styled))
     {
         return false;
     }
 
-    /* 外部样式和脚本需要保留完整文档。 */
+    /* 脚本和未解析的样式交给完整文档处理。 */
     if (doc->head)
     {
         for (auto* node = lxb_dom_interface_node(doc->head)->first_child; node; node = node->next)
         {
-            if (node->local_name == LXB_TAG_STYLE || node->local_name == LXB_TAG_LINK ||
-                node->local_name == LXB_TAG_SCRIPT)
+            const auto tag = node->local_name;
+            if (tag == LXB_TAG_SCRIPT || (!styled && (tag == LXB_TAG_STYLE || tag == LXB_TAG_LINK)))
             {
                 return false;
             }
@@ -309,12 +334,17 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc)
     }
 
     auto* root = flowRoot(body, false);
+    if (root != body && !plainAttributes(root, false, styled))
+    {
+        return false;
+    }
     std::vector<Paragraph> parts;
     std::unordered_set<std::string> ids;
     /* 直接文本、表格、脚注和复杂容器需要由 Dart 保留整体布局。 */
     for (auto* node = root->first_child; node; node = node->next)
     {
         Paragraph part{node, {}};
+        part.styled = styled;
         if (node->type == LXB_DOM_NODE_TYPE_TEXT)
         {
             countText(lxb_dom_interface_character_data(node)->data, part.length, part.visible);
@@ -329,7 +359,7 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc)
         {
             return false;
         }
-        if (!plainAttributes(node, true))
+        if (!plainAttributes(node, true, styled))
         {
             return false;
         }
@@ -354,21 +384,40 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc)
         return false;
     }
 
-    out.push_back('R');
+    /* 确认整篇可以拆分后才修改节点，完整 DOM 路径始终读取原文。 */
+    if (!rules.empty() && !applyStyles(body, rules))
+    {
+        return false;
+    }
+
+    std::string prefix;
+    std::string suffix;
+    if (lxb_dom_interface_element(body)->first_attr) // H 格式保留正文继承样式。
+    {
+        out.push_back('H');
+        prefix = "<html>";
+        lxb_html_serialize_cb(body, appendHtml, &prefix);
+        suffix = "</body></html>";
+    }
+    else // R 格式只需正文片段。
+    {
+        out.push_back('R');
+    }
+    if (root != body) // 每块复用同一份容器起止标签。
+    {
+        lxb_html_serialize_cb(root, appendHtml, &prefix);
+        size_t size = 0;
+        const auto* tag = lxb_dom_element_qualified_name(lxb_dom_interface_element(root), &size);
+        suffix.insert(0, "</" + std::string(reinterpret_cast<const char*>(tag), size) + ">");
+    }
     unsigned nextId = 0;
     size_t start = 0;
     while (start < parts.size())
     {
         uint32_t length = 0, visible = 0, images = 0;
-        std::string markup;
-        std::string anchors;
         size_t end = start;
-
-        /* 为每个独立渲染块补回原有语义容器。 */
-        if (root != body)
-        {
-            lxb_html_serialize_cb(root, appendHtml, &markup);
-        }
+        std::string markup = prefix;
+        std::string anchors;
 
         /* 每组最多十二段。独立 HTML 的标题单独成块，便于目录跳转。 */
         do
@@ -387,10 +436,7 @@ bool writeHtmlSections(std::string& out, lxb_html_document_t* doc)
             }
         } while (end < parts.size() && end - start < 12 && length < 4500);
 
-        if (root != body)
-        {
-            markup += root->local_name == LXB_TAG_MAIN ? "</main>" : "</article>";
-        }
+        markup += suffix;
 
         /* 锚点用零长度结束，正文按字节数跳过，Dart 首屏只解码所需块。 */
         writeNumber(out, length);

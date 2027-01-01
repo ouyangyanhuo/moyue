@@ -20,8 +20,7 @@ class HtmlSection {
   String get html => fragment ? '<html><body>$content</body></html>' : content;
 }
 
-/// Dart 完成 CSS 级联后，沿用原生 R 分块的字段顺序。
-/// H 表示每块已经带有 body 及其样式，不再添加外层标签。
+/// 复杂布局由 Dart 写入 H 格式，与原生带 body 的完整分块共用字段顺序。
 class HtmlSectionWriter {
   final _output = BytesBuilder()..addByte(0x48); // H
   final _number = Uint32List(1);
