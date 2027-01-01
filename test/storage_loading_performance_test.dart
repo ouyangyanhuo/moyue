@@ -79,6 +79,7 @@ class _Packages extends DocumentPackageService {
     required String title,
     required String content,
     ReadingDocument? existing,
+    bool background = false,
     Map<String, Uint8List> attachedImages = const {},
     RssImageBatch? stagedImages,
     bool cleanupUnusedImages = false,

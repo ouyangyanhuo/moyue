@@ -37,20 +37,10 @@ import 'package:moyue_application/services/storage/package_file_store_base.dart'
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
 
-typedef _MarkdownSavePayload = ({
-  Uint8List bytes,
-  String hash,
-  String? importedContent,
-});
-
-_MarkdownSavePayload _prepareMarkdownSave((String, bool) request) {
-  final (content, isNewDocument) = request;
+/// 同一份 UTF-8 字节同时用于写入、CAS 和阅读进度。
+({Uint8List bytes, String hash}) _prepareMarkdownSave(String content) {
   final bytes = utf8.encode(content);
-  return (
-    bytes: bytes,
-    hash: MoyueHash.bytesSync(bytes),
-    importedContent: isNewDocument ? decodeImportedText(bytes) : null,
-  );
+  return (bytes: bytes, hash: MoyueHash.bytesSync(bytes));
 }
 
 typedef _ImportEntry = ({
@@ -112,9 +102,16 @@ class MoyueExport {
   final (bytes, preferred) = request;
   final decoded = decodeTxtBytes(bytes, preferredEncoding: preferred);
   final text = normalizeTxtNewlines(decoded.text);
+  // TXT 可容错解码，替换字符或规范化换行都可能改变正文的 UTF-8 字节。
+  final utf8Text = decoded.detectedEncoding == TxtEncodingOption.utf8Name;
+  final data = utf8Text && hasUtf8Bom(bytes)
+      ? Uint8List.sublistView(bytes, 3)
+      : bytes;
+  final reuse = utf8Text && !hasUtf8Bom(data) &&
+      text == decoded.text && !text.contains('\uFFFD');
   return (
     content: text,
-    fingerprint: readingContentFingerprint(text),
+    fingerprint: reuse ? MoyueHash.bytesSync(data) : readingContentFingerprint(text),
     encoding: decoded.detectedEncoding,
   );
 }
@@ -129,7 +126,7 @@ class MoyueExport {
   return (
     bytes: bytes,
     hash: hash,
-    fingerprint: encoding.trim().toLowerCase() == TxtEncodingOption.utf8Name
+    fingerprint: encoding == TxtEncodingOption.utf8Name
         ? hash
         : readingContentFingerprint(content),
   );
@@ -1497,12 +1494,21 @@ class DocumentPackageService {
     final target = batch.target;
     final primary = batch.documents.firstWhere((item) => item.isPrimary);
     final kind = _kindFor(primary.logicalPath);
-    // Only a root import opens the reader immediately. Never decode the whole
-    // archive to populate a folder list, or fail a read after committing it.
-    final content = target != null || kind.isBook
-        ? ''
-        : decodedPrimaryContent ??
-            decodeImportedText(await batch.entries.read(batch.primaryPath));
+    // 文件夹导入只保留索引。直接打开的正文若未转码，可复用入库哈希。
+    final loaded = target == null && !kind.isBook;
+    var content = '';
+    String? fingerprint;
+    if (loaded) {
+      if (decodedPrimaryContent != null) {
+        content = decodedPrimaryContent;
+        fingerprint = primary.contentHash;
+      } else {
+        final bytes = await batch.entries.read(batch.primaryPath);
+        final decoded = decodeImportedBody(bytes);
+        content = decoded.content;
+        if (identical(decoded.utf8Bytes, bytes)) fingerprint = primary.contentHash;
+      }
+    }
     task?.progress(ImportStage.saving);
     var writing = false;
     try {
@@ -1540,7 +1546,8 @@ class DocumentPackageService {
         id: doc.id,
         title: doc.name,
         content: content,
-        contentLoaded: target == null && !kind.isBook,
+        contentLoaded: loaded,
+        contentFingerprint: fingerprint,
         kind: DocumentKind.fromStorage(doc.kind),
         updatedAt: doc.updatedAt,
         createdAt: doc.createdAt,
@@ -2017,6 +2024,7 @@ class DocumentPackageService {
     required String title,
     required String content,
     ReadingDocument? existing,
+    bool background = false,
     Map<String, Uint8List> attachedImages = const {},
     RssImageBatch? stagedImages,
     bool cleanupUnusedImages = false,
@@ -2028,23 +2036,21 @@ class DocumentPackageService {
     }
     final folderId = existing?.folderId;
     final relativePath = existing?.relativePath;
-    final isNewDocument =
-        existing == null || folderId == null || relativePath == null;
-    final request = (content, isNewDocument);
-    // Keep isolate startup out of small saves and large text work off the UI.
-    final payload = content.length < backgroundDocumentTextThreshold
-        ? _prepareMarkdownSave(request)
+    // 阅读器勾选任务时，编码与哈希一并移至后台。
+    final payload = !background && content.length < backgroundDocumentTextThreshold
+        ? _prepareMarkdownSave(content)
         : await compute(
             _prepareMarkdownSave,
-            request,
+            content,
             debugLabel: 'Markdown save',
           );
     if (existing == null || folderId == null || relativePath == null) {
-      final imported = await _importFile(
+      return _importFile(
         '$title.md',
         payload.bytes,
         contentHash: payload.hash,
-        decodedContent: payload.importedContent,
+        // 含 BOM 的文件沿用导入解码，普通 Markdown 直接复用编辑器正文。
+        decodedContent: hasUtf8Bom(payload.bytes) ? null : content,
         attachedImages: attachedImages,
         stagedImages: stagedImages,
         compressImages: compressAttachedImages,
@@ -2055,9 +2061,6 @@ class DocumentPackageService {
                 existing.content != content
             ? DateTime.now()
             : existing?.editedAt,
-      );
-      return imported.copyWith(
-        contentFingerprint: imported.content == content ? payload.hash : null,
       );
     }
     final now = DateTime.now();

@@ -35,6 +35,26 @@ void main() {
     addTearDown(() => service.close());
   });
 
+  test('直接打开 UTF-8 文档复用入库哈希，带 BOM 时仍按正文定位', () async {
+    final file = await service.importFile('正文.html', utf8.encode('<p>正文</p>'));
+    expect(file.contentFingerprint, sha256.convert(utf8.encode(file.content)).toString());
+    final saved = await service.saveMarkdown(title: '正文', content: '\ufeff# 首页');
+    expect(saved.content, '# 首页');
+    expect((await service.readDocument(saved.metadata)).content, saved.content);
+  });
+
+  test('TXT 阅读指纹按规范化后的换行计算，Markdown 后台保存直接返回指纹', () async {
+    final txt = await service.importFile('行.txt', utf8.encode('甲\r\n乙\r'));
+    final loaded = await service.readDocument(txt.metadata);
+    expect(loaded.contentFingerprint, sha256.convert(utf8.encode('甲\n乙\n')).toString());
+    final md = await service.saveMarkdown(title: '任务', content: '- [ ] 清单');
+    final saved = await service.saveMarkdown(
+      title: md.title, content: '- [x] 清单', existing: md, background: true,
+    );
+    expect(saved.contentFingerprint, sha256.convert(utf8.encode(saved.content)).toString());
+    expect((await service.readDocument(saved.metadata)).contentFingerprint, saved.contentFingerprint);
+  });
+
   test('记录创建、导入和实际正文编辑，移动和原样保存保留历史', () async {
     final created = await service.saveMarkdown(title: '新建', content: '初稿');
     final imported = await service.importFile('旧文.md', utf8.encode('外部正文'));
