@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:moyue_application/native/hash.dart';
@@ -47,7 +49,7 @@ class PreparedNativeHtml {
 
 typedef _HtmlPreparation = ({
   String data,
-  dom.Document? parsed,
+  List<String>? sources,
   double width,
   Map<String, Uint8List> styles,
 });
@@ -62,6 +64,8 @@ class NativeHtmlPreprocessor {
 
   static final _linkTag = RegExp(r'<link\b', caseSensitive: false);
 
+  static final _styleTag = RegExp(r'style\b', caseSensitive: false);
+
   static Future<PreparedNativeHtml> prepareDocument({
     required String data,
     required double viewportWidth,
@@ -71,19 +75,27 @@ class NativeHtmlPreprocessor {
     Future<Uint8List?> Function(String source)? resourceLoader,
   }) async {
     final styles = <String, Uint8List>{};
-    dom.Document? parsed;
+    List<String>? sources;
     final styleHashes = <String>[];
     if (resourceLoader != null && _linkTag.hasMatch(data)) {
-      // 从同一棵 DOM 读取外部样式并应用级联。重开时复用样式路径列表。
+      // 首次只读取样式来源。命中链接缓存时，无需解析正文即可校验外部 CSS。
       Future<List<String>> findLinks() async {
-        parsed = data.length < 24000
-            ? parseReaderHtml(data)
+        sources = data.length < 24000
+            ? _styleSources(data)
             : await compute(
-                _parseDocument,
+                _styleSources,
                 data,
                 debugLabel: 'moyue-html-links',
               );
-        return _styleLinks(parsed!);
+        return sources!
+            .where((source) => source.startsWith('L'))
+            .map((source) => source.substring(1).trim())
+            .where(
+              (href) =>
+                  href.isNotEmpty && !(Uri.tryParse(href)?.hasScheme ?? true),
+            )
+            .toSet()
+            .toList();
       }
 
       final links = cache == null || documentId == null || fingerprint == null
@@ -118,7 +130,7 @@ class NativeHtmlPreprocessor {
     }
     final request = (
       data: data,
-      parsed: parsed,
+      sources: sources,
       width: viewportWidth,
       styles: styles,
     );
@@ -135,7 +147,7 @@ class NativeHtmlPreprocessor {
     return cache.load<PreparedNativeHtml>(
       id: documentId,
       signature:
-          'html:3:$fingerprint:$viewportWidth:'
+          'html:4:$fingerprint:$viewportWidth:'
           '$defaultReportPeriod:$defaultReportWeights:$defaultReportAuthor:${styleHashes.join(",")}',
       prepare: prepare,
       encode: (value) => value.bytes,
@@ -144,26 +156,30 @@ class NativeHtmlPreprocessor {
     );
   }
 
-  static dom.Document _parseDocument(String data) => parseReaderHtml(data);
-
-  static List<String> _styleLinks(dom.Document document) => document
-      .querySelectorAll('link[rel~="stylesheet"][href]')
-      .map((node) => node.attributes['href']!.trim())
-      .where(
-        (href) => href.isNotEmpty && !(Uri.tryParse(href)?.hasScheme ?? true),
-      )
-      .toSet()
-      .toList();
+  static List<String> _styleSources(String data) {
+    final sources = readerHtmlStyles(data);
+    if (sources != null) return sources;
+    return parseReaderHtml(data)
+        .querySelectorAll('link[rel~="stylesheet"][href]')
+        .map((link) => 'L${link.attributes['href']}')
+        .toList();
+  }
 
   static PreparedNativeHtml _prepareDocument(_HtmlPreparation request) {
-    final parsed = request.parsed == null
-        ? prepareReaderHtml(request.data)
-        : null;
-    final indexed = parsed?.sections;
-    if (indexed != null) {
-      return PreparedNativeHtml(indexed);
-    }
-    final document = request.parsed ?? parsed!.document!;
+    final data = request.data;
+    final hasStyles =
+        request.sources != null ||
+        _styleTag.hasMatch(data) ||
+        _linkTag.hasMatch(data);
+    final sources =
+        request.sources ?? (hasStyles ? readerHtmlStyles(data) : null);
+    final rules = sources == null ? null : _nativeRules(sources, request);
+    final parsed = hasStyles && rules == null
+        ? (document: parseReaderHtml(data), sections: null)
+        : prepareReaderHtml(data, rules: rules);
+    final indexed = parsed.sections;
+    if (indexed != null) return PreparedNativeHtml(indexed);
+    final document = parsed.document!;
     for (final link in document.querySelectorAll(
       'link[rel~="stylesheet"][href]',
     )) {
@@ -297,11 +313,97 @@ class NativeHtmlPreprocessor {
     }
   }
 
-  static void _inlineStyleSheets(dom.Document document, double width) {
+  static final _simpleSelector = RegExp(
+    r'^(?:\*|(?:[a-z][\w-]*|#[\w-]+|\.[\w-]+)(?:\.[\w-]+)*)$',
+  );
+
+  // 只接受不会改变容器边界、间距和定位方式的属性。
+  static const _textStyles = {
+    'color',
+    'background-color',
+    'font-size',
+    'font-weight',
+    'font-family',
+    'font-style',
+    'line-height',
+    'letter-spacing',
+    'word-spacing',
+    'text-align',
+    'text-indent',
+    'text-decoration',
+    'white-space',
+  };
+
+  /// 只向原生层传规则。需要上下文或特殊布局时保留整棵 DOM。
+  static Uint8List? _nativeRules(
+    List<String> sources,
+    _HtmlPreparation request,
+  ) {
+    final sheets = <String>[];
+    for (final source in sources) {
+      if (source.startsWith('S')) {
+        sheets.add(source.substring(1));
+      } else if (source.startsWith('L')) {
+        final data = request.styles[source.substring(1).trim()];
+        if (data != null) sheets.add(decodeImportedText(data));
+      }
+    }
+    final (rules, variables) = _styleRules(sheets, request.width);
+    final declarations = <({String selector, String key, _CascadeValue css})>[];
+
+    bool add(String selector, Map<String, _CssDeclaration> props, int order) {
+      final inline = selector.startsWith('@');
+      if (!inline && !_simpleSelector.hasMatch(selector)) return false;
+      final specificity = inline ? 1000 : _specificity(selector);
+      for (final entry in props.entries) {
+        if (entry.key.startsWith('--') && !inline) continue;
+        if (!_textStyles.contains(entry.key)) return false;
+        var value = _resolveVariables(entry.value.value, variables);
+        if (value.contains('\x00')) return false;
+        if (entry.key == 'font-size') value = _fontSize(value, request.width);
+        declarations.add((
+          selector: selector,
+          key: entry.key,
+          css: _CascadeValue(
+            value: value,
+            important: inline || entry.value.important,
+            specificity: specificity,
+            order: order,
+          ),
+        ));
+      }
+      return true;
+    }
+
+    for (final rule in rules) {
+      for (final raw in rule.selectors) {
+        final selector = raw.trim();
+        if (selector == ':root') continue;
+        if (!add(selector, rule.declarations, rule.order)) return null;
+      }
+    }
+    // 行内声明以原文作键，只解析一次，与完整 DOM 路径保持相同覆盖顺序。
+    for (final source in sources.where((s) => s.startsWith('I'))) {
+      final style = source.substring(1);
+      if (!add('@$style', _parseDeclarations(style), rules.length)) return null;
+    }
+    declarations.sort((a, b) => a.css.compareTo(b.css));
+    final encoded = StringBuffer();
+    for (final d in declarations) {
+      encoded.write('${d.selector}\x00${d.key}\x00${d.css.value}\x00');
+    }
+    return utf8.encode(encoded.toString());
+  }
+
+  /// 两种布局共用规则解析、媒体查询与根变量。
+  static (List<_CssRule>, Map<String, String>) _styleRules(
+    Iterable<String> sheets,
+    double width,
+  ) {
     final rules = <_CssRule>[];
     var order = 0;
-    for (final style in document.querySelectorAll('style')) {
-      _collectRules(style.text, width, rules, () => order++);
+    for (final sheet in sheets) {
+      _collectRules(sheet, width, rules, () => order++);
     }
 
     final variables = <String, String>{};
@@ -316,6 +418,14 @@ class NativeHtmlPreprocessor {
       }
     }
 
+    return (rules, variables);
+  }
+
+  static void _inlineStyleSheets(dom.Document document, double width) {
+    final (rules, variables) = _styleRules(
+      document.querySelectorAll('style').map((style) => style.text),
+      width,
+    );
     final cascades = <dom.Element, Map<String, _CascadeValue>>{};
     for (final rule in rules) {
       for (final rawSelector in rule.selectors) {
@@ -344,7 +454,7 @@ class NativeHtmlPreprocessor {
               order: rule.order,
             );
             final previous = target[declaration.key];
-            if (previous == null || candidate.outranks(previous)) {
+            if (previous == null || candidate.compareTo(previous) >= 0) {
               target[declaration.key] = candidate;
             }
           }
@@ -402,19 +512,8 @@ class NativeHtmlPreprocessor {
     }
 
     final fontSize = styles['font-size'];
-    if (fontSize != null && fontSize.trim().startsWith('clamp(')) {
-      final values = _splitTopLevel(
-        fontSize.substring(6, fontSize.length - 1),
-        ',',
-      );
-      if (values.length == 3) {
-        final min = _cssPixels(values[0], viewportWidth);
-        final preferred = _cssPixels(values[1], viewportWidth);
-        final max = _cssPixels(values[2], viewportWidth);
-        if (min != null && preferred != null && max != null) {
-          styles['font-size'] = '${preferred.clamp(min, max)}px';
-        }
-      }
+    if (fontSize != null) {
+      styles['font-size'] = _fontSize(fontSize, viewportWidth);
     }
 
     for (final key in const [
@@ -449,6 +548,19 @@ class NativeHtmlPreprocessor {
         styles.remove(key);
       }
     }
+  }
+
+  static String _fontSize(String size, double width) {
+    if (!size.startsWith('clamp(') || !size.endsWith(')')) return size;
+    final values = _splitTopLevel(size.substring(6, size.length - 1), ',');
+    if (values.length != 3) return size;
+    final min = _cssPixels(values[0], width);
+    final preferred = _cssPixels(values[1], width);
+    final max = _cssPixels(values[2], width);
+    if (min == null || preferred == null || max == null || min > max) {
+      return size;
+    }
+    return '${preferred.clamp(min, max)}px';
   }
 
   static void _collectRules(
@@ -585,6 +697,7 @@ class NativeHtmlPreprocessor {
   }
 
   static String _resolveVariables(String value, Map<String, String> variables) {
+    if (!value.contains('var(')) return value;
     var resolved = value;
     final pattern = RegExp(r'var\(\s*(--[\w-]+)(?:\s*,\s*([^\)]+))?\)');
     for (var attempt = 0; attempt < 8; attempt++) {
@@ -858,11 +971,11 @@ class _CascadeValue {
   final int specificity;
   final int order;
 
-  bool outranks(_CascadeValue other) {
-    if (important != other.important) return important;
+  int compareTo(_CascadeValue other) {
+    if (important != other.important) return important ? 1 : -1;
     if (specificity != other.specificity) {
-      return specificity > other.specificity;
+      return specificity.compareTo(other.specificity);
     }
-    return order >= other.order;
+    return order.compareTo(other.order);
   }
 }

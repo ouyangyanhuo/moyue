@@ -8,6 +8,80 @@ import 'package:moyue_application/services/book/epub_book_parser.dart';
 import 'package:moyue_application/services/native_html_preprocessor.dart';
 
 void main() {
+  test('段落及行内 class 直接分块，属性容器保留继承样式和锚点', () async {
+    final paragraphs = '<p class="text"><span class="em">正文</span></p>' * 36;
+    if (nativeHtmlAvailable) {
+      expect(prepareReaderHtml(paragraphs).sections, hasLength(3));
+    }
+    final result = await NativeHtmlPreprocessor.prepareDocument(
+      data:
+          '<style>.reader {color:red} .content {text-align:left}</style>'
+          '<body class="reader" lang="zh"><div class="content">'
+          '<h1 id="start">标题</h1>$paragraphs</div></body>',
+      viewportWidth: 400,
+    );
+    if (nativeHtmlAvailable) {
+      expect(result.sections, hasLength(4));
+      expect(result.bytes.first, 'H'.codeUnitAt(0));
+      expect(result.anchorSections['start'], 0);
+      expect(result.anchorSections['moyue-heading-0'], 0);
+    }
+    final last = PreparedNativeHtml.fromBytes(result.bytes).sections.last.html;
+    expect(last, contains('lang="zh"'));
+    expect(last, contains('color:red'));
+    expect(last, contains('text-align:left'));
+    expect(last, contains('class="em"'));
+    expect(last, contains('</div></body></html>'));
+  });
+
+  test('常规样式按来源顺序、权重、行内声明和视口宽度合并', () async {
+    final links = <String>[];
+    final result = await NativeHtmlPreprocessor.prepareDocument(
+      data:
+          '<link rel="icon" href="favicon.ico">'
+          '<style>:root{--ink:purple} .text{color:blue} *{font-style:normal}</style>'
+          '<link rel="stylesheet" href="main.css">'
+          '<style>.text{color:green} #a{color:red} p.text.dark{color:var(--ink)!important}'
+          '@media (max-width:450px){p{font-size:clamp(12px,4vw,20px)}}</style>'
+          '<p id="a" class="dark text">甲</p>'
+          '<p class="text" style="color:orange">乙</p>'
+          '${'<p class="text">丙</p>' * 36}',
+      viewportWidth: 400,
+      resourceLoader: (path) async {
+        links.add(path);
+        return utf8.encode('.text{color:grey;font-weight:bold}');
+      },
+    );
+    expect(links, ['main.css']);
+    if (nativeHtmlAvailable) expect(result.sections.first.fragment, isFalse);
+    final doc = parseReaderHtml(result.sections.first.html);
+    final styles = doc
+        .querySelectorAll('p')
+        .map((p) => p.attributes['style']!)
+        .toList();
+    expect(styles[0], contains('color:purple'));
+    expect(styles[1], contains('color:orange'));
+    expect(styles[2], contains('color:green'));
+    expect(styles[2], contains('font-weight:bold'));
+    expect(styles[2], contains('font-size:16.0px'));
+    expect(styles[2], contains('font-style:normal'));
+  });
+
+  test('特殊组件及跨节点选择器保留完整 DOM 处理', () async {
+    final result = await NativeHtmlPreprocessor.prepareDocument(
+      data:
+          '<style>p + p {color:blue}</style><p class="stage">标题</p>'
+          '${'<p>段落</p>' * 36}',
+      viewportWidth: 390,
+    );
+    expect(result.sections.first.html, contains('moyue-generated-stage'));
+    expect(result.sections.first.html, contains('color:blue'));
+    expect(
+      prepareReaderHtml('<p class="stage">标题</p>${'<p>段落</p>' * 36}').sections,
+      isNull,
+    );
+  });
+
   test('长 HTML 可先读最后一块，再读取标题、原锚点及段内图片', () async {
     final html =
         '<body><h1 id="title">中文标题</h1>'
@@ -289,6 +363,7 @@ void main() {
       viewportWidth: 400,
       resourceLoader: (path) async => utf8.encode('h1 { color: red; }'),
     );
+    if (nativeHtmlAvailable) expect(result.sections.first.fragment, isTrue);
     expect(result.sections.first.html, contains('color:red'));
     expect(result.anchorSections['moyue-heading-0'], 0);
     expect(result.sections.length, lessThan(300));

@@ -147,7 +147,7 @@ void main() {
     await service.readerCache.flush();
     service.readerCache.clearMemory();
     const key =
-        'html:3:long:360.0:'
+        'html:4:long:360.0:'
         '$defaultReportPeriod:$defaultReportWeights:$defaultReportAuthor:';
     final db = await service.index;
     final payload = await db.readReaderCache(id, key);
