@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:moyue_application/core/display/moyue_code_theme_registry.dart';
 import 'package:moyue_application/core/display/display_preferences.dart';
@@ -41,6 +43,8 @@ class SettingsPage extends StatefulWidget {
 }
 
 class SettingsPageState extends State<SettingsPage> {
+  bool get _isIOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   int _selectedCategoryIndex = 0;
   static const _fontScales = <double>[0.85, 0.95, 1.0, 1.1, 1.2, 1.3, 1.4];
   static const _customColors = <int>[
@@ -157,12 +161,22 @@ class SettingsPageState extends State<SettingsPage> {
     bool enabled,
   ) async {
     final l10n = context.l10n;
+    final mode = enabled ? ReadingDisplayMode.ink : ReadingDisplayMode.paper;
+    if (_isIOS && mode == display.mode) {
+      // Reverting a pending choice leaves the current rendering unchanged.
+      await _saveIOSMode(display, mode);
+      return;
+    }
     final confirmed = await showMoyueDialog<bool>(
       context: context,
       builder: (dialogContext) => moyueAlertDialog(
         icon: const Icon(Icons.water_drop_outlined),
         title: Text(dialogContext.l10n.restartRequired),
-        content: Text(dialogContext.l10n.inkModeRestartDescription),
+        content: Text(
+          _isIOS
+              ? dialogContext.l10n.iosInkModeRestartDescription
+              : dialogContext.l10n.inkModeRestartDescription,
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -170,23 +184,44 @@ class SettingsPageState extends State<SettingsPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(dialogContext.l10n.applyAndRestart),
+            child: Text(
+              _isIOS
+                  ? dialogContext.l10n.save
+                  : dialogContext.l10n.applyAndRestart,
+            ),
           ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
+    if (_isIOS) {
+      await _saveIOSMode(display, mode);
+      return;
+    }
     // 墨模式需要重启生效：这里只落盘偏好并重启，绝不在运行时热切换
     // ——热切换会让主题、玻璃质量域与纸纹在同一帧内重建，与新引擎
     // 的启动争抢资源导致卡死。重启失败时提示用户手动重启。
-    await display.saveModePreference(
-      enabled ? ReadingDisplayMode.ink : ReadingDisplayMode.paper,
-    );
+    await display.saveModePreference(mode);
     final restarted = await AppRestartService.restart();
     if (!restarted && mounted) {
       await _showStorageResult(
         succeeded: true,
         message: l10n.inkModeSavedRestartManually,
+      );
+    }
+  }
+
+  Future<void> _saveIOSMode(
+    DisplayModeController display,
+    ReadingDisplayMode mode,
+  ) async {
+    try {
+      await display.saveModePreference(mode);
+    } on Object {
+      if (!mounted) return;
+      await _showStorageResult(
+        succeeded: false,
+        message: context.l10n.storageOperationFailed,
       );
     }
   }
@@ -214,12 +249,19 @@ class SettingsPageState extends State<SettingsPage> {
             (
               value: scale,
               title: '${(scale * 100).round()}%',
-              description: l10n.fontSizeDescription((scale * 100).round()),
+              description: _isIOS
+                  ? l10n.iosFontSizeDescription((scale * 100).round())
+                  : l10n.fontSizeDescription((scale * 100).round()),
             ),
         ],
       ),
     );
     if (selected == null || selected == display.appFontScale || !mounted) {
+      return;
+    }
+    if (_isIOS) {
+      // The app-level MediaQuery already listens to this preference.
+      await display.setAppFontScale(selected);
       return;
     }
     final confirmed = await showMoyueDialog<bool>(
@@ -473,33 +515,37 @@ class SettingsPageState extends State<SettingsPage> {
             key: const ValueKey('应用配色-setting-detail'),
             icon: Icons.palette_outlined,
             title: l10n.appColors,
-            description: l10n.appColorsDescription,
+            description: _isIOS
+                ? l10n.iosAppColorsDescription
+                : l10n.appColorsDescription,
             control: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(child: Text(l10n.useSystemMonet)),
-                    MoyueSwitch(
-                      touchAreaKey: const ValueKey(
-                        'dynamic-color-switch-touch-area',
+                if (!_isIOS) ...[
+                  Row(
+                    children: [
+                      Expanded(child: Text(l10n.useSystemMonet)),
+                      MoyueSwitch(
+                        touchAreaKey: const ValueKey(
+                          'dynamic-color-switch-touch-area',
+                        ),
+                        value: display.useDynamicColor && systemAvailable,
+                        onChanged: systemAvailable
+                            ? display.setUseDynamicColor
+                            : null,
+                        semanticLabel: l10n.monetColors,
                       ),
-                      value: display.useDynamicColor && systemAvailable,
-                      onChanged: systemAvailable
-                          ? display.setUseDynamicColor
-                          : null,
-                      semanticLabel: l10n.monetColors,
-                    ),
-                  ],
-                ),
-                if (!systemAvailable)
-                  Text(
-                    l10n.monetUnavailable,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                    ],
                   ),
-                const SizedBox(height: 8),
+                  if (!systemAvailable)
+                    Text(
+                      l10n.monetUnavailable,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                ],
                 Wrap(
                   spacing: 12,
                   runSpacing: 12,
@@ -566,14 +612,16 @@ class SettingsPageState extends State<SettingsPage> {
     final l10n = context.l10n;
     final confirmed = await _confirmDangerousAction(
       title: l10n.clearCacheQuestion,
-      message: l10n.clearCacheWarning,
+      message: _isIOS ? l10n.iosClearCacheWarning : l10n.clearCacheWarning,
       actionLabel: l10n.clearCache,
     );
     if (!confirmed || !mounted) return;
     final cleared = await AppStorageMaintenanceService.clearCache();
-    unawaited(
-      MoyueStorageService.instance.sweepOrphanBlobs().catchError((_) => 0),
-    );
+    if (!_isIOS) {
+      unawaited(
+        MoyueStorageService.instance.sweepOrphanBlobs().catchError((_) => 0),
+      );
+    }
     if (!mounted) return;
     await _showStorageResult(
       succeeded: cleared,
@@ -762,19 +810,25 @@ class SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const Divider(indent: 56),
-                _SettingSwitchTile(
-                  value: display.isInkMode,
-                  onChanged: (value) => _requestInkModeChange(display, value),
-                  icon: Icons.water_drop_outlined,
-                  title: l10n.inkMode,
-                  subtitle: l10n.inkModeShort,
-                  onDetails: () => _showSwitchDetail(
-                    listenable: display,
+                ValueListenableBuilder<ReadingDisplayMode?>(
+                  valueListenable: display.savedMode,
+                  builder: (context, saved, _) => _SettingSwitchTile(
+                    value: (saved ?? display.mode) == ReadingDisplayMode.ink,
+                    onChanged: (value) => _requestInkModeChange(display, value),
                     icon: Icons.water_drop_outlined,
                     title: l10n.inkMode,
-                    description: l10n.inkModeDescription,
-                    value: () => display.isInkMode,
-                    onChanged: (value) => _requestInkModeChange(display, value),
+                    subtitle: saved != null && saved != display.mode
+                        ? l10n.iosInkModePending
+                        : l10n.inkModeShort,
+                    onDetails: () => _showSwitchDetail(
+                      listenable: Listenable.merge([display, display.savedMode]),
+                      icon: Icons.water_drop_outlined,
+                      title: l10n.inkMode,
+                      description: l10n.inkModeDescription,
+                      value: () => (display.savedMode.value ?? display.mode) ==
+                          ReadingDisplayMode.ink,
+                      onChanged: (value) => _requestInkModeChange(display, value),
+                    ),
                   ),
                 ),
               ],
@@ -981,12 +1035,14 @@ class SettingsPageState extends State<SettingsPage> {
                   status: l10n.clearCacheSummary,
                   onTap: _clearCache,
                 ),
-                const Divider(indent: 56),
-                _DangerSettingTile(
-                  title: l10n.clearApplicationData,
-                  status: l10n.clearApplicationDataSummary,
-                  onTap: _clearApplicationData,
-                ),
+                if (!_isIOS) ...[
+                  const Divider(indent: 56),
+                  _DangerSettingTile(
+                    title: l10n.clearApplicationData,
+                    status: l10n.clearApplicationDataSummary,
+                    onTap: _clearApplicationData,
+                  ),
+                ],
               ],
             ),
           ),

@@ -103,7 +103,7 @@ abstract interface class DisplayModeController implements Listenable {
 
   Future<void> setMode(ReadingDisplayMode mode);
 
-  /// 只把模式写入持久化偏好，不修改当前运行时状态、也不广播通知。
+  /// 保存下次启动的模式，不修改本次运行的主题。
   ///
   /// 供需要重启才能生效的切换使用（如墨模式）：先落盘偏好再重启，
   /// 由新的引擎在启动时通过 [load] 应用，避免运行时热切换。
@@ -130,6 +130,14 @@ abstract interface class DisplayModeController implements Listenable {
   void setCustomSeedArgb(int value);
 }
 
+/// Controllers without a next-launch preference keep showing the active mode.
+extension SavedDisplayMode on DisplayModeController {
+  ValueListenable<ReadingDisplayMode?> get savedMode => switch (this) {
+    MoyueDisplayPreferences preferences => preferences._savedMode,
+    _ => const AlwaysStoppedAnimation<ReadingDisplayMode?>(null),
+  };
+}
+
 class MoyueDisplayPreferences extends ChangeNotifier
     implements DisplayModeController {
   static ValueChanged<MoyueImageCompressionPreset>? _imageCompressionSync;
@@ -146,6 +154,10 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const double maxGlassOpacity = 0.65;
 
   ReadingDisplayMode _mode = ReadingDisplayMode.paper;
+  final _savedMode = ValueNotifier<ReadingDisplayMode?>(null);
+  Future<void> _modeWrites = Future<void>.value();
+  ReadingDisplayMode? _storedModeDuringWrite;
+  bool _disposed = false;
   bool _reduceMotion = false;
   bool _glassFusion = false;
   final _leftHandedMode = ValueNotifier<bool>(false);
@@ -294,6 +306,11 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   Future<void> load({bool includeSystemAppearance = true}) async {
     try {
+      // A foreground refresh must not apply a next-launch choice or a stale
+      // read that overlapped a mode write, even when the user undid it.
+      final modeWrites = _modeWrites;
+      final keepMode =
+          _savedMode.value != null || _storedModeDuringWrite != null;
       final preferences = SharedPreferencesAsync();
       final Map<String, Object?> values;
       SystemAppearance? appearance;
@@ -307,16 +324,19 @@ class MoyueDisplayPreferences extends ChangeNotifier
       } else {
         values = await preferences.getAll(allowList: _preferenceKeys);
       }
+      if (_disposed) return;
       T? read<T>(String key) {
         final value = values[key];
         return value is T ? value : null;
       }
 
-      final modeValue = _enumByName(
-        ReadingDisplayMode.values,
-        read<String>(_displayModeKey),
-        ReadingDisplayMode.paper,
-      );
+      final modeValue = keepMode || modeWrites != _modeWrites
+          ? _mode
+          : _enumByName(
+              ReadingDisplayMode.values,
+              read<String>(_displayModeKey),
+              ReadingDisplayMode.paper,
+            );
       final htmlValue = read<bool>(_htmlWebViewKey) ?? false;
       final saveRssImagesValue = read<bool>(_saveRssImagesLocallyKey) ?? true;
       final imageCompressionValue = _enumByName(
@@ -464,15 +484,46 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   @override
   Future<void> setMode(ReadingDisplayMode mode) async {
-    if (_mode == mode) return;
+    if (_mode == mode &&
+        _savedMode.value == null &&
+        _storedModeDuringWrite == null) {
+      return;
+    }
+    final saving = saveModePreference(mode);
     _mode = mode;
+    _savedMode.value = null;
     notifyListeners();
-    await _saveString(_displayModeKey, mode.name);
+    try {
+      await saving;
+    } on Object {
+      // As with the other live preferences, keep the running app's choice.
+    }
   }
 
   @override
-  Future<void> saveModePreference(ReadingDisplayMode mode) =>
-      _saveString(_displayModeKey, mode.name);
+  Future<void> saveModePreference(ReadingDisplayMode mode) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+      return _saveString(_displayModeKey, mode.name);
+    }
+    // Serialize iOS writes. Only the last request publishes the value that
+    // reached storage, so a failed undo keeps the previous successful choice.
+    final previous = _modeWrites;
+    final finished = Completer<void>();
+    _modeWrites = finished.future;
+    _storedModeDuringWrite ??= _savedMode.value ?? _mode;
+    try {
+      await previous;
+      await SharedPreferencesAsync().setString(_displayModeKey, mode.name);
+      _storedModeDuringWrite = mode;
+    } finally {
+      finished.complete();
+      if (_modeWrites == finished.future) {
+        final stored = _storedModeDuringWrite;
+        _storedModeDuringWrite = null;
+        if (!_disposed) _savedMode.value = stored == _mode ? null : stored;
+      }
+    }
+  }
 
   @override
   void setReduceMotion(bool value) {
@@ -576,6 +627,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   @override
   void dispose() {
+    _disposed = true;
+    _savedMode.dispose();
     _leftHandedMode.dispose();
     _glassOpacity.dispose();
     _paperAppearance.dispose();

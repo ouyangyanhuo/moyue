@@ -707,6 +707,12 @@ abstract class AppLocalizations {
   /// **'Choose the accent for buttons, selections, and notices. Supported Android devices can follow the wallpaper; otherwise use a preset or the color picker.'**
   String get appColorsDescription;
 
+  /// No description provided for @iosAppColorsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a preset or the color picker to choose the accent for buttons, selections, and notices.'**
+  String get iosAppColorsDescription;
+
   /// No description provided for @useSystemMonet.
   ///
   /// In en, this message translates to:
@@ -857,6 +863,18 @@ abstract class AppLocalizations {
   /// **'Give the app a grayscale, e-ink look. When reading Markdown, tap the left or right edge of the screen to turn the page.\n\nTurning Ink Mode on or off requires restarting Moyue. Your display settings are saved.'**
   String get inkModeDescription;
 
+  /// No description provided for @iosInkModeRestartDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'After saving, swipe up on Moyue in the app switcher and reopen it. Your font, text size and color preferences will be kept.'**
+  String get iosInkModeRestartDescription;
+
+  /// No description provided for @iosInkModePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies after restart'**
+  String get iosInkModePending;
+
   /// No description provided for @inkModeRestartDescription.
   ///
   /// In en, this message translates to:
@@ -910,6 +928,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Adjust the interface text size across Moyue. The current choice is {percent}%, and applying it requires a restart.'**
   String fontSizeDescription(int percent);
+
+  /// No description provided for @iosFontSizeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Interface text size is set to {percent}%. Tap Apply to update it immediately.'**
+  String iosFontSizeDescription(int percent);
 
   /// No description provided for @restartRequired.
   ///
@@ -2260,6 +2284,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Clear the cache?'**
   String get clearCacheQuestion;
+
+  /// No description provided for @iosClearCacheWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'This clears cached reading layouts and cover previews. Documents, reading positions, bookmarks, subscriptions and settings will be kept.'**
+  String get iosClearCacheWarning;
 
   /// No description provided for @clearCacheWarning.
   ///

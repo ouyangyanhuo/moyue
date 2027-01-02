@@ -43,7 +43,7 @@
 - 导出时优先复用已有摘要。需要补算时，`moyue_sha256_file` 只接收本地路径和输出缓冲区，顺序读取 64 KiB 数据块。打开或读取失败会中止操作。Windows 路径使用 UTF-16，其他平台使用 UTF-8。
 - ZIP 内的原图沿用解包摘要。相同源摘要、扩展名和压缩设置的图片在一次导入中只处理一次。缓存只保存最终路径、摘要、大小、MIME 和压缩质量，每条逻辑引用仍独立入库。原图直接使用暂存文件，转码后按最终字节生成新地址。
 - `.moyue` 中实际存在的资源必须与 `blobs` 声明的摘要一致。已优化或本地已存在的图片最多读取 256 字节识别类型。写入失败时只清理本次新增的文件。
-- 原生库或哈希符号不可用时沿用 Dart 的 `crypto`。原生读盘失败不重试。Web 仅使用内存接口。以后接入 iOS 时需将 `hash.cpp` 与 `sha-256.c` 编入目标并接入符号加载。
+- 原生库或哈希符号不可用时沿用 Dart 的 `crypto`。原生读盘失败不重试。Web 仅使用内存接口。iOS 通过本地 CocoaPod 编译哈希实现。
 
 ## 墨模式图片
 
@@ -52,7 +52,7 @@
 - 像素计算只有 `native/moyue_core/src/ink_image.cpp` 一份实现。调用方提供连续的 RGBA 缓冲区及主题中的 16 个 RGB 色值。C++ 原地写回 RGB，保留 Alpha。FFI 在释放原生内存前把结果复制进 `TransferableTypedData`。
 - 亮度、S 曲线和误差扩散运算用双精度；为避免深色模式下图片反色，统一使用正向 16 阶主题灰度，接口中的 `dark` 参数仅作为 ABI 兼容占位保留并始终忽略。两行滚动缓冲区保存单精度，每次更新后按原算法舍入。宽度为 2048 时两行合计 16 KiB，不含 RGBA 数据。Floyd–Steinberg 按从左到右、从上到下的顺序处理，禁止浮点乘加融合。
 - 库或符号不可用时返回明确错误。阅读器显示占位，灯箱显示加载失败，长图导出中断并释放已载入图片。没有 Dart 像素算法回退。
-- 原生接口采用 C ABI 和标准 C++17，不依赖 zlib 或平台图形 API。以后接入 iOS 需要把实现和版本查询编入 Xcode 目标，保留导出符号，设置相同浮点选项并补充 Dart 加载逻辑。
+- 原生接口采用 C ABI 和标准 C++17，不依赖 zlib 或平台图形 API。iOS 的 `MoyueCore.podspec` 使用相同的浮点选项，Dart 从应用内的 `MoyueCore.framework` 加载符号。
 
 ## HTML / EPUB 原生解析与章节分块
 
@@ -89,7 +89,7 @@ HTML 与 EPUB 解析集成离线逐文件编译的 [Lexbor v3.0.0](https://githu
 
 - Android 使用 Flutter 指定的 NDK 和 Android SDK CMake 3.22.1。正常运行 `flutter build apk` 即可，Gradle 负责按 ABI 编译和打包。缺少 CMake 时可在 Android Studio 的 SDK Manager 中安装对应版本。
 - Windows 和 Linux 使用 CMake 查找 zlib，未找到开发库时定义 `MOYUE_NO_ARCHIVE`，仍构建 ABI 查询、SHA-256、墨模式图像量化、Lexbor HTML/EPUB 解析与 TXT 分块索引接口（仅 `archive.cpp`、`archive_writer.cpp`、`epub.cpp` 与 `epub_scan.cpp` 依赖 zlib 和 Threads）。可用 `-DZLIB_ROOT=...` 指定安装目录。Windows 建议使用静态 zlib，动态链接时需同时部署 zlib DLL。Android 直接链接 NDK 提供的 zlib。
-- Web、iOS、macOS 暂时返回不可用。库缺失、找不到版本符号或版本不兼容时，`isAvailable` 也返回 `false`。
+- Web、macOS 暂时返回不可用。库缺失、找不到版本符号或版本不兼容时，`isAvailable` 也返回 `false`。
 
 ## 验证
 

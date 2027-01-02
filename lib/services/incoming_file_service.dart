@@ -25,7 +25,7 @@ class IncomingFileEvent {
   final DocumentFailure? error;
 }
 
-/// Receives files staged by the Android share/open-with intent bridge.
+/// Receives files staged by Android intents and iOS document opening.
 class IncomingFileService extends ChangeNotifier {
   IncomingFileService._();
 
@@ -70,19 +70,27 @@ class IncomingFileService extends ChangeNotifier {
             await _import((name: file.name, path: path));
             cancelled = _latestEvent?.cancelled != null;
           } else if (!cancelled) {
-            final reason = file.failure == 'unsupportedType'
-                ? DocumentFailureReason.unsupportedType
-                : DocumentFailureReason.unreadableFile;
+            final failure = file.failure ?? '';
+            final limit = failure.startsWith('tooLarge:')
+                ? int.tryParse(failure.substring('tooLarge:'.length))
+                : null;
+            final reason = switch (failure) {
+              'unsupportedType' => DocumentFailureReason.unsupportedType,
+              'packageTooLarge' => DocumentFailureReason.packageTooLarge,
+              _ => DocumentFailureReason.unreadableFile,
+            };
             _emit(
               fileName: file.name,
               succeeded: false,
-              error: DocumentFailure(reason, 'Unable to stage incoming file'),
+              error: limit == null
+                  ? DocumentFailure(reason, 'Unable to stage incoming file')
+                  : DocumentFailure.tooLarge(limit),
             );
           }
         }
       } while (_drainAgain);
     } on MissingPluginException {
-      // Non-Android platforms have no incoming intent bridge.
+      // This platform has no incoming file bridge.
     } on PlatformException {
       // A failed platform query must not prevent normal app startup.
     } finally {

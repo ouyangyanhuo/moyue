@@ -24,6 +24,10 @@ class _IoStorageBackend implements MoyueStorageBackend {
         root =
             '${Directory.systemTemp.path}${Platform.pathSeparator}moyue_test_data';
       }
+    } else if (Platform.isIOS) {
+      root =
+          await _channel.invokeMethod<String>('libraryDirectory') ??
+          (throw StateError('iOS library directory unavailable'));
     } else if (Platform.isWindows) {
       root =
           '${Platform.environment['APPDATA'] ?? Directory.current.path}'

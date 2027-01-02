@@ -327,6 +327,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '调整按钮、选中状态与提示的强调色。支持壁纸取色的 Android 设备可跟随壁纸；关闭后可选择预设色或用调色盘自定义。';
 
   @override
+  String get iosAppColorsDescription => '选择预设色或使用调色盘，调整按钮、选中状态和提示的强调色。';
+
+  @override
   String get useSystemMonet => '使用壁纸莫奈取色';
 
   @override
@@ -403,6 +406,13 @@ class AppLocalizationsZh extends AppLocalizations {
       '界面会变成墨水屏一样的黑白灰。阅读 Markdown 时，轻点屏幕左侧或右侧即可翻页。\n\n开启或关闭墨模式都需要重启墨阅，原来的显示设置会保留。';
 
   @override
+  String get iosInkModeRestartDescription =>
+      '保存后，请从应用切换器中向上轻扫关闭墨阅，再重新打开。原有的字体、字号和配色会保留。';
+
+  @override
+  String get iosInkModePending => '重启墨阅后生效';
+
+  @override
   String get inkModeRestartDescription =>
       '切换墨模式需要重启墨阅。原来的字体、字号、配色和阅读器风格会保留，并在关闭墨模式后恢复。';
 
@@ -431,6 +441,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String fontSizeDescription(int percent) {
     return '调整墨阅所有页面的界面字号。当前选择 $percent%，应用后需要重启。';
+  }
+
+  @override
+  String iosFontSizeDescription(int percent) {
+    return '调整墨阅的界面字号。当前选择 $percent%，应用后立即生效。';
   }
 
   @override
@@ -1157,6 +1172,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get clearCacheQuestion => '确定清空缓存？';
+
+  @override
+  String get iosClearCacheWarning => '将清除阅读排版和封面预览缓存。文档、阅读进度、书签、订阅和设置都会保留。';
 
   @override
   String get clearCacheWarning => '这是危险操作。临时导入文件及缓存会被删除，但文档、订阅和设置会保留。';

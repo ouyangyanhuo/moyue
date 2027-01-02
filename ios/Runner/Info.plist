@@ -68,5 +68,65 @@
 		</array>
 		<key>UIStatusBarHidden</key>
 		<false/>
+		<key>FlutterDeepLinkingEnabled</key>
+		<false/>
+		<key>LSSupportsOpeningDocumentsInPlace</key>
+		<true/>
+		<key>CFBundleDocumentTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleTypeName</key>
+				<string>Moyue Documents</string>
+				<key>CFBundleTypeRole</key>
+				<string>Viewer</string>
+				<key>LSHandlerRank</key>
+				<string>Alternate</string>
+				<key>LSItemContentTypes</key>
+				<array>
+					<string>net.daringfireball.markdown</string>
+					<string>public.plain-text</string>
+					<string>public.html</string>
+					<string>org.idpf.epub-container</string>
+					<string>public.zip-archive</string>
+					<string>com.moyue.application.package</string>
+				</array>
+			</dict>
+		</array>
+		<key>UTImportedTypeDeclarations</key>
+		<array>
+			<dict>
+				<key>UTTypeIdentifier</key>
+				<string>net.daringfireball.markdown</string>
+				<key>UTTypeConformsTo</key>
+				<array>
+					<string>public.plain-text</string>
+				</array>
+				<key>UTTypeTagSpecification</key>
+				<dict>
+					<key>public.filename-extension</key>
+					<array>
+						<string>md</string>
+					</array>
+				</dict>
+			</dict>
+		</array>
+		<key>UTExportedTypeDeclarations</key>
+		<array>
+			<dict>
+				<key>UTTypeIdentifier</key>
+				<string>com.moyue.application.package</string>
+				<key>UTTypeConformsTo</key>
+				<array>
+					<string>public.zip-archive</string>
+				</array>
+				<key>UTTypeTagSpecification</key>
+				<dict>
+					<key>public.filename-extension</key>
+					<array>
+						<string>moyue</string>
+					</array>
+				</dict>
+			</dict>
+		</array>
 	</dict>
 </plist>

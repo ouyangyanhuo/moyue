@@ -351,6 +351,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Choose the accent for buttons, selections, and notices. Supported Android devices can follow the wallpaper; otherwise use a preset or the color picker.';
 
   @override
+  String get iosAppColorsDescription =>
+      'Use a preset or the color picker to choose the accent for buttons, selections, and notices.';
+
+  @override
   String get useSystemMonet => 'Use wallpaper Monet colors';
 
   @override
@@ -432,6 +436,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Give the app a grayscale, e-ink look. When reading Markdown, tap the left or right edge of the screen to turn the page.\n\nTurning Ink Mode on or off requires restarting Moyue. Your display settings are saved.';
 
   @override
+  String get iosInkModeRestartDescription =>
+      'After saving, swipe up on Moyue in the app switcher and reopen it. Your font, text size and color preferences will be kept.';
+
+  @override
+  String get iosInkModePending => 'Applies after restart';
+
+  @override
   String get inkModeRestartDescription =>
       'Switching ink mode restarts Moyue. Your font, size, color, and reader-style preferences are preserved and return when ink mode is disabled.';
 
@@ -461,6 +472,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String fontSizeDescription(int percent) {
     return 'Adjust the interface text size across Moyue. The current choice is $percent%, and applying it requires a restart.';
+  }
+
+  @override
+  String iosFontSizeDescription(int percent) {
+    return 'Interface text size is set to $percent%. Tap Apply to update it immediately.';
   }
 
   @override
@@ -1225,6 +1241,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get clearCacheQuestion => 'Clear the cache?';
+
+  @override
+  String get iosClearCacheWarning =>
+      'This clears cached reading layouts and cover previews. Documents, reading positions, bookmarks, subscriptions and settings will be kept.';
 
   @override
   String get clearCacheWarning =>

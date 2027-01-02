@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:moyue_application/services/image_compression_service.dart';
 import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/models/book_models.dart';
 import 'package:moyue_application/models/feed_models.dart';
@@ -80,7 +81,7 @@ class MoyueStorageService extends ChangeNotifier {
       _packages.readDocumentBytes(document);
 
   Future<Uint8List?> readBookCover(String path) async {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    if (ImageCompressionService.supported) {
       try {
         final preview = await (await _packages.index).coverPreview(path);
         if (preview != null) return preview;
