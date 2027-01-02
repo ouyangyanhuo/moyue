@@ -19,6 +19,7 @@ import 'package:moyue_application/core/i18n/moyue_error_feedback.dart';
 import 'package:moyue_application/widgets/moyue_external_link.dart';
 import 'package:moyue_application/core/navigation/moyue_page_route.dart';
 import 'package:moyue_application/features/reader/epub/epub_page_turn.dart';
+import 'package:moyue_application/features/reader/epub/epub_reader_content_view.dart';
 import 'package:moyue_application/features/reader/epub/epub_sheets.dart';
 import 'package:moyue_application/features/reader/epub/epub_scroll_anchors.dart';
 import 'package:moyue_application/widgets/reader/reader_overlay_tone_sampler.dart';
@@ -30,9 +31,7 @@ import 'package:moyue_application/services/moyue_storage_service.dart';
 import 'package:moyue_application/services/reading_progress_service.dart';
 import 'package:moyue_application/services/system_share_service.dart';
 import 'package:moyue_application/widgets/floating_document_header.dart';
-import 'package:moyue_application/widgets/image_lightbox.dart';
 import 'package:moyue_application/widgets/ink_page_turn_guide.dart';
-import 'package:moyue_application/widgets/moyue_backdrop.dart';
 import 'package:moyue_application/widgets/moyue_floating_glass_motion.dart';
 import 'package:moyue_application/widgets/moyue_guide_overlay.dart';
 import 'package:moyue_application/widgets/moyue_glass_action_group.dart';
@@ -2373,195 +2372,44 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         settings.readingMode == EpubReadingMode.paged;
     final isDark = theme.brightness == Brightness.dark;
 
-    final pageSurface = RepaintBoundary(
-      key: _pageCaptureKey,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const Positioned.fill(child: MoyueBackdrop()),
-          Positioned.fill(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _error!,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                          const SizedBox(height: 16),
-                          OutlinedButton(
-                            onPressed: () => moyuePopCurrentRoute(context),
-                            child: Text(zh ? '返回' : 'Back'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(height: topInset + 6),
-                      if (settings.showHeaderFooter)
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            effectiveHorizontalPadding,
-                            2,
-                            effectiveHorizontalPadding,
-                            8,
-                          ),
-                          child: Text(
-                            _currentChapterTitle(),
-                            key: const ValueKey('book-running-header'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colors.onSurfaceVariant.withValues(
-                                alpha: inkMode ? 0.85 : 0.68,
-                              ),
-                            ),
-                          ),
-                        ),
-                      Expanded(
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            AnimatedBuilder(
-                              key: const ValueKey('book-scrub-motion-layer'),
-                              animation: Listenable.merge([
-                                _scrubSlideAnim,
-                                _scrubRecedeAnim,
-                              ]),
-                              child: _buildReaderContent(
-                                settings: settings,
-                                bodyStyle: bodyStyle,
-                                titleStyle: titleStyle,
-                                horizontalPadding: effectiveHorizontalPadding,
-                              ),
-                              builder: (context, content) {
-                                final recedeRaw = (inkMode || reduced)
-                                    ? 0.0
-                                    : _scrubRecedeAnim.value;
-                                final slideAnimating =
-                                    !inkMode &&
-                                    !reduced &&
-                                    _scrubSlideAnim.value < 1.0 &&
-                                    _scrubMotionDirection != 0;
-                                double scale = 1.0;
-                                double dx = 0.0;
-                                double dy = 0.0;
-                                double opacity = 1.0;
-                                if (recedeRaw > 0.0005) {
-                                  final recedeT = Curves.easeOutCubic.transform(
-                                    recedeRaw.clamp(0.0, 1.0),
-                                  );
-                                  scale = 1.0 - 0.015 * recedeT;
-                                }
-                                if (slideAnimating) {
-                                  final slideT = Curves.easeOutCubic.transform(
-                                    _scrubSlideAnim.value.clamp(0.0, 1.0),
-                                  );
-                                  final remaining = 1.0 - slideT;
-                                  if (_scrubMotionVertical) {
-                                    dy =
-                                        _scrubMotionDirection *
-                                        18.0 *
-                                        remaining;
-                                  } else {
-                                    dx =
-                                        _scrubMotionDirection *
-                                        20.0 *
-                                        remaining;
-                                  }
-                                  opacity = (0.74 + 0.26 * slideT).clamp(
-                                    0.0,
-                                    1.0,
-                                  );
-                                }
-                                // Keep fixed tree depth so CustomScrollView /
-                                // HtmlWidget / ScrollController never remount
-                                // when scrub animations start or settle.
-                                final matrix = (scale == 1.0 && dx == 0.0 && dy == 0.0)
-                                    ? Matrix4.identity()
-                                    : (Matrix4.translationValues(dx, dy, 0.0)
-                                        ..multiply(
-                                          Matrix4.diagonal3Values(
-                                            scale,
-                                            scale,
-                                            1.0,
-                                          ),
-                                        ));
-                                return Opacity(
-                                  opacity: opacity,
-                                  child: Transform(
-                                    alignment: Alignment.center,
-                                    transform: matrix,
-                                    child: content,
-                                  ),
-                                );
-                              },
-                            ),
-                            Positioned.fill(
-                              child: InkPageTurnGuideOverlay(
-                                controller: _pageTurnGuide,
-                                horizontalInset: effectiveHorizontalPadding,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (settings.showHeaderFooter)
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            effectiveHorizontalPadding,
-                            6,
-                            effectiveHorizontalPadding,
-                            bottomInset + 10,
-                          ),
-                          child: ListenableBuilder(
-                            listenable: _positionChanges,
-                            builder: (context, _) => Row(
-                              children: [
-                                Text(
-                                  _pageIndicatorText(settings),
-                                  key: const ValueKey('book-page-indicator'),
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colors.onSurfaceVariant.withValues(
-                                      alpha: inkMode ? 0.85 : 0.68,
-                                    ),
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                                const Spacer(),
-                                Text(
-                                  '${(_bookFraction * 100).toStringAsFixed(1)}%',
-                                  key: const ValueKey('book-progress-footer'),
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colors.onSurfaceVariant.withValues(
-                                      alpha: inkMode ? 0.85 : 0.68,
-                                    ),
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      else
-                        SizedBox(height: bottomInset + 10),
-                    ],
-                  ),
-          ),
-        ],
+    final pageSurface = EpubPageSurface(
+      captureKey: _pageCaptureKey,
+      loading: _loading,
+      error: _error,
+      settings: settings,
+      topInset: topInset,
+      bottomInset: bottomInset,
+      horizontalPadding: effectiveHorizontalPadding,
+      chapterTitle: _currentChapterTitle(),
+      inkMode: inkMode,
+      reducedMotion: reduced,
+      scrubSlideAnim: _scrubSlideAnim,
+      scrubRecedeAnim: _scrubRecedeAnim,
+      scrubMotionDirection: _scrubMotionDirection,
+      scrubMotionVertical: _scrubMotionVertical,
+      pageTurnGuide: _pageTurnGuide,
+      positionChanges: _positionChanges,
+      pageIndicatorText: () => _pageIndicatorText(settings),
+      bookFraction: () => _bookFraction,
+      content: EpubReaderContentView(
+        chapter: _chapter,
+        chapterIndex: _chapterIndex,
+        viewportGeneration: _epubViewportGeneration,
+        pivot: _epubPivot,
+        htmlKey: _epubHtmlKey,
+        pageClipKey: _epubPageClipKey,
+        scrollController: _scrollController,
+        scrollAnchors: _scrollAnchors,
+        settings: settings,
+        bodyStyle: bodyStyle,
+        titleStyle: titleStyle,
+        horizontalPadding: effectiveHorizontalPadding,
+        engine: _engine,
+        imageCache: _imageCache,
+        onTailSpacerChanged: (value) => _epubTailSpacerHeight = value,
+        wrapScrollListeners: _wrapScrollAnchorListeners,
+        onTapUrl: _handleEpubLink,
+        onOpenChapter: (index) => unawaited(_openChapter(index)),
       ),
     );
 
@@ -3183,176 +3031,6 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     );
   }
 
-  Widget _buildReaderContent({
-    required EpubReaderSettings settings,
-    required TextStyle bodyStyle,
-    required TextStyle titleStyle,
-    required double horizontalPadding,
-  }) {
-    final chapter = _chapter;
-    if (chapter == null) return const SizedBox.shrink();
-
-    final isPaged = settings.readingMode == EpubReadingMode.paged;
-    final sections = chapter.epubSections;
-    final pivot = _epubPivot;
-    const center = ValueKey('epub-center');
-    return LayoutBuilder(
-      builder: (context, viewportConstraints) {
-        final viewportHeight = viewportConstraints.maxHeight.isFinite
-            ? viewportConstraints.maxHeight
-            : MediaQuery.sizeOf(context).height;
-        final tailSpacer = isPaged ? math.max(0.0, viewportHeight) : 0.0;
-        _epubTailSpacerHeight = tailSpacer;
-        final maxImageHeight = isPaged
-            ? math.max(180.0, viewportHeight - 24.0)
-            : null;
-
-        Widget html(String htmlContent, {int? section}) => HtmlWidget(
-          htmlContent,
-          key: section == null || section == pivot
-              ? _epubHtmlKey
-              : ValueKey(section),
-          renderMode: section == null
-              ? RenderMode.sliverList
-              : RenderMode.column,
-          factoryBuilder: () => EpubPositionFactory(
-            _scrollAnchors,
-            (id) => _chapter?.epubPositionIds.contains(id) ?? false,
-          ),
-          textStyle: bodyStyle,
-          customStylesBuilder: (element) {
-            if (element.localName == 'p') {
-              return {
-                'margin':
-                    '0 0 ${(settings.fontSize * 0.65).toStringAsFixed(1)}px 0',
-                'text-align': 'justify',
-                if (settings.firstLineIndent) 'text-indent': '2em',
-              };
-            }
-            if (element.localName == 'h1' ||
-                element.localName == 'h2' ||
-                element.localName == 'h3') {
-              return {'font-weight': '600', 'margin': '14px 0 12px 0'};
-            }
-            if (element.localName == 'blockquote') {
-              return {
-                'margin': '10px 0 14px 12px',
-                'padding': '4px 0 4px 12px',
-              };
-            }
-            return null;
-          },
-          customWidgetBuilder: (element) {
-            if (element.localName != 'img') return null;
-            final src = element.attributes['src'];
-            if (src == null || src.isEmpty) return null;
-            final sourceType = src.toLowerCase();
-            if (sourceType.startsWith('http://') ||
-                sourceType.startsWith('https://') ||
-                sourceType.startsWith('data:')) {
-              return null;
-            }
-            final width = double.tryParse(element.attributes['width'] ?? '');
-            final height = double.tryParse(element.attributes['height'] ?? '');
-            final ratio = (width ?? 0) / (height ?? 0);
-            // Custom widgets bypass the HTML factory's buildImage hook.
-            return EpubScrollMarker(
-              anchors: _scrollAnchors,
-              blockId: element.id,
-              isImage: true,
-              child: _EpubInlineImage(
-                placeholderRatio: ratio.isFinite && ratio > 0 ? ratio : null,
-                maxHeight: maxImageHeight,
-                archivePath: src,
-                engine: _engine!,
-                cache: _imageCache,
-              ),
-            );
-          },
-          onTapUrl: (url) => _handleEpubLink(url, chapter),
-        );
-        Widget block(int index) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
-            index == 0 ? 8 : 0,
-            horizontalPadding,
-            index == sections.length - 1 && isPaged ? 16 : 0,
-          ),
-          child: html(sections[index], section: index),
-        );
-        return KeyedSubtree(
-          key: ValueKey('epub-scroll-view-$_chapterIndex'),
-          child: EpubPageClipBox(
-            key: _epubPageClipKey,
-            enabled: isPaged,
-            child: _wrapScrollAnchorListeners(
-              CustomScrollView(
-                key: ValueKey((_chapterIndex, _epubViewportGeneration)),
-                controller: _scrollController,
-                center: sections.isEmpty ? null : center,
-                physics: isPaged
-                    ? const NeverScrollableScrollPhysics()
-                    : const BouncingScrollPhysics(),
-                slivers: [
-                  if (sections.isNotEmpty) ...[
-                    if (pivot > 0)
-                      SliverList.builder(
-                        itemCount: pivot,
-                        itemBuilder: (_, i) => block(pivot - 1 - i),
-                      ),
-                    SliverList.builder(
-                      key: center,
-                      itemCount: sections.length - pivot,
-                      itemBuilder: (_, i) => block(pivot + i),
-                    ),
-                  ] else
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        8,
-                        horizontalPadding,
-                        isPaged ? 16 : 0,
-                      ),
-                      sliver: (chapter.html ?? '').trim().isEmpty
-                          ? SliverToBoxAdapter(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 40,
-                                ),
-                                child: Text(
-                                  chapter.title,
-                                  style: titleStyle,
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
-                            )
-                          : html(chapter.html!),
-                    ),
-                  if (isPaged)
-                    SliverToBoxAdapter(
-                      child: SizedBox(height: tailSpacer),
-                    )
-                  else
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          settings.horizontalPadding,
-                          0,
-                          settings.horizontalPadding,
-                          48,
-                        ),
-                        child: _buildChapterFooterNav(),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   String _pageIndicatorText(EpubReaderSettings settings) {
     if (settings.readingMode == EpubReadingMode.scroll) {
       return _isChinese ? '上下滚动' : 'Scroll';
@@ -3416,92 +3094,6 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         ),
       );
 
-  Widget _buildChapterFooterNav() {
-    final engine = _engine;
-    final zh = _isChinese;
-    final colors = Theme.of(context).colorScheme;
-    final hasPrev = _chapterIndex > 0;
-    final hasNext = engine != null && _chapterIndex + 1 < engine.chapterCount;
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 24, bottom: 16),
-      child: Column(
-        children: [
-          Divider(
-            height: 1,
-            thickness: 0.6,
-            color: colors.outlineVariant.withValues(alpha: 0.55),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: hasPrev
-                      ? () => unawaited(_openChapter(_chapterIndex - 1))
-                      : null,
-                  child: Text(zh ? '上一章' : 'Previous'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: hasNext
-                      ? () => unawaited(_openChapter(_chapterIndex + 1))
-                      : null,
-                  child: Text(zh ? '下一章' : 'Next chapter'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EpubInlineImage extends StatelessWidget {
-  const _EpubInlineImage({
-    required this.archivePath,
-    this.placeholderRatio,
-    this.maxHeight,
-    required this.engine,
-    required this.cache,
-  });
-
-  final String archivePath;
-  final double? placeholderRatio;
-  final double? maxHeight;
-  final EpubReaderEngine engine;
-  final ReaderImageSessionCache cache;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Center(
-        child: StableReaderImage(
-          loader: () => engine.loadResource(archivePath),
-          placeholderAspectRatio: placeholderRatio ?? 16 / 9,
-          maxHeight: maxHeight,
-          prepareDimensions: placeholderRatio == null,
-          cacheKey: 'epub:$archivePath',
-          sessionCache: cache,
-          onTapImage: (payload) {
-            unawaited(
-              ImageLightbox.show(
-                context,
-                payload.bytes,
-                sourceRect: payload.sourceRect,
-                intrinsicSize: payload.intrinsicSize,
-                previewCacheWidth: payload.previewCacheWidth,
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
 }
 
 class _EpubFloatingSurface extends StatelessWidget {
