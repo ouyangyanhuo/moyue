@@ -69,7 +69,6 @@ enum MoyueImageCompressionPreset {
 /// A small boundary that can later be backed by platform e-ink controls.
 abstract interface class DisplayModeController implements Listenable {
   ReadingDisplayMode get mode;
-  ValueListenable<ReadingDisplayMode?> get savedMode;
   bool get isInkMode;
   bool get reduceMotion;
   bool get glassFusion;
@@ -104,7 +103,7 @@ abstract interface class DisplayModeController implements Listenable {
 
   Future<void> setMode(ReadingDisplayMode mode);
 
-  /// 保存下次启动的模式，不修改本次运行的主题。iOS 仅通知 [savedMode]。
+  /// 保存下次启动的模式，不修改本次运行的主题。
   ///
   /// 供需要重启才能生效的切换使用（如墨模式）：先落盘偏好再重启，
   /// 由新的引擎在启动时通过 [load] 应用，避免运行时热切换。
@@ -131,6 +130,14 @@ abstract interface class DisplayModeController implements Listenable {
   void setCustomSeedArgb(int value);
 }
 
+/// Controllers without a next-launch preference keep showing the active mode.
+extension SavedDisplayMode on DisplayModeController {
+  ValueListenable<ReadingDisplayMode?> get savedMode => switch (this) {
+    MoyueDisplayPreferences preferences => preferences._savedMode,
+    _ => const AlwaysStoppedAnimation<ReadingDisplayMode?>(null),
+  };
+}
+
 class MoyueDisplayPreferences extends ChangeNotifier
     implements DisplayModeController {
   static ValueChanged<MoyueImageCompressionPreset>? _imageCompressionSync;
@@ -148,6 +155,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   ReadingDisplayMode _mode = ReadingDisplayMode.paper;
   final _savedMode = ValueNotifier<ReadingDisplayMode?>(null);
+  bool _disposed = false;
   bool _reduceMotion = false;
   bool _glassFusion = false;
   final _leftHandedMode = ValueNotifier<bool>(false);
@@ -223,8 +231,6 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   @override
   ReadingDisplayMode get mode => _mode;
-  @override
-  ValueListenable<ReadingDisplayMode?> get savedMode => _savedMode;
   @override
   bool get isInkMode => _mode == ReadingDisplayMode.ink;
   @override
@@ -311,6 +317,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       } else {
         values = await preferences.getAll(allowList: _preferenceKeys);
       }
+      if (_disposed) return;
       T? read<T>(String key) {
         final value = values[key];
         return value is T ? value : null;
@@ -485,7 +492,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
       // Pin the active mode before awaiting the write, including during undo.
       _savedMode.value ??= _mode;
       await SharedPreferencesAsync().setString(_displayModeKey, mode.name);
-      _savedMode.value = mode;
+      if (!_disposed) _savedMode.value = mode;
       return;
     }
     await _saveString(_displayModeKey, mode.name);
@@ -593,6 +600,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   @override
   void dispose() {
+    _disposed = true;
     _savedMode.dispose();
     _leftHandedMode.dispose();
     _glassOpacity.dispose();

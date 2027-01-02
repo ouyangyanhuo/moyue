@@ -88,10 +88,17 @@ final class RunnerTests: XCTestCase {
   }
 
   func testEmbeddedCore() throws {
+    // Exercise the same lookup as Dart FFI and verify that the app supplied the symbol.
     let path = "MoyueCore.framework/MoyueCore"
     let handle = try XCTUnwrap(dlopen(path, RTLD_NOW))
     defer { dlclose(handle) }
     let symbol = try XCTUnwrap(dlsym(handle, "moyue_core_abi_version"))
+    let frameworks = try XCTUnwrap(Bundle.main.privateFrameworksURL)
+    let expected = frameworks.appendingPathComponent(path)
+    var info = Dl_info()
+    XCTAssertNotEqual(dladdr(symbol, &info), 0)
+    let loaded = URL(fileURLWithPath: String(cString: try XCTUnwrap(info.dli_fname)))
+    XCTAssertEqual(loaded.resolvingSymlinksInPath().path, expected.resolvingSymlinksInPath().path)
     let version = unsafeBitCast(symbol, to: (@convention(c) () -> UInt32).self)
     XCTAssertEqual(version(), 1)
     for name in ["ink_quantize", "epub_read_chapter", "markdown_index", "txt_read",

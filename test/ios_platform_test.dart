@@ -11,6 +11,9 @@ import 'package:shared_preferences_platform_interface/types.dart';
 
 import 'support/settings.dart';
 
+final class _LegacyDisplayController extends Fake
+    implements DisplayModeController {}
+
 final class _UnavailablePreferences extends InMemorySharedPreferencesAsync {
   _UnavailablePreferences() : super.empty();
 
@@ -43,6 +46,23 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(system, null));
   });
+
+  test('旧显示控制器无需实现待生效模式的通知接口', () {
+    final DisplayModeController display = _LegacyDisplayController();
+    expect(display.savedMode.value, isNull);
+  });
+
+  testWidgets('iOS 保存墨模式期间释放控制器仍能写入下次启动的偏好', (tester) async {
+    final display = MoyueDisplayPreferences();
+    final saving = display.saveModePreference(ReadingDisplayMode.ink);
+    display.dispose();
+    await saving;
+
+    final fresh = MoyueDisplayPreferences();
+    addTearDown(fresh.dispose);
+    await fresh.load(includeSystemAppearance: false);
+    expect(fresh.mode, ReadingDisplayMode.ink);
+  }, variant: ios);
 
   testWidgets('iOS 只提供能执行的阅读缓存清理，保留图片设置', (tester) async {
     await pumpSettingsPage(tester);
