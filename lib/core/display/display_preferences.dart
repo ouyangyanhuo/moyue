@@ -69,6 +69,7 @@ enum MoyueImageCompressionPreset {
 /// A small boundary that can later be backed by platform e-ink controls.
 abstract interface class DisplayModeController implements Listenable {
   ReadingDisplayMode get mode;
+  ValueListenable<ReadingDisplayMode?> get savedMode;
   bool get isInkMode;
   bool get reduceMotion;
   bool get glassFusion;
@@ -103,7 +104,7 @@ abstract interface class DisplayModeController implements Listenable {
 
   Future<void> setMode(ReadingDisplayMode mode);
 
-  /// 只把模式写入持久化偏好，不修改当前运行时状态、也不广播通知。
+  /// 保存下次启动的模式，不修改本次运行的主题。iOS 仅通知 [savedMode]。
   ///
   /// 供需要重启才能生效的切换使用（如墨模式）：先落盘偏好再重启，
   /// 由新的引擎在启动时通过 [load] 应用，避免运行时热切换。
@@ -146,6 +147,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
   static const double maxGlassOpacity = 0.65;
 
   ReadingDisplayMode _mode = ReadingDisplayMode.paper;
+  final _savedMode = ValueNotifier<ReadingDisplayMode?>(null);
   bool _reduceMotion = false;
   bool _glassFusion = false;
   final _leftHandedMode = ValueNotifier<bool>(false);
@@ -221,6 +223,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   @override
   ReadingDisplayMode get mode => _mode;
+  @override
+  ValueListenable<ReadingDisplayMode?> get savedMode => _savedMode;
   @override
   bool get isInkMode => _mode == ReadingDisplayMode.ink;
   @override
@@ -312,11 +316,13 @@ class MoyueDisplayPreferences extends ChangeNotifier
         return value is T ? value : null;
       }
 
-      final modeValue = _enumByName(
-        ReadingDisplayMode.values,
-        read<String>(_displayModeKey),
-        ReadingDisplayMode.paper,
-      );
+      final modeValue = _savedMode.value != null
+          ? _mode
+          : _enumByName(
+              ReadingDisplayMode.values,
+              read<String>(_displayModeKey),
+              ReadingDisplayMode.paper,
+            );
       final htmlValue = read<bool>(_htmlWebViewKey) ?? false;
       final saveRssImagesValue = read<bool>(_saveRssImagesLocallyKey) ?? true;
       final imageCompressionValue = _enumByName(
@@ -464,15 +470,26 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   @override
   Future<void> setMode(ReadingDisplayMode mode) async {
-    if (_mode == mode) return;
+    if (_mode == mode && _savedMode.value == null) return;
     _mode = mode;
+    _savedMode.value = null;
     notifyListeners();
     await _saveString(_displayModeKey, mode.name);
   }
 
   @override
-  Future<void> saveModePreference(ReadingDisplayMode mode) =>
-      _saveString(_displayModeKey, mode.name);
+  Future<void> saveModePreference(ReadingDisplayMode mode) async {
+    // iOS resumes the same process after backgrounding. Reloading preferences
+    // then must not hot-switch ink rendering ahead of the next cold start.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      // Pin the active mode before awaiting the write, including during undo.
+      _savedMode.value ??= _mode;
+      await SharedPreferencesAsync().setString(_displayModeKey, mode.name);
+      _savedMode.value = mode;
+      return;
+    }
+    await _saveString(_displayModeKey, mode.name);
+  }
 
   @override
   void setReduceMotion(bool value) {
@@ -576,6 +593,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   @override
   void dispose() {
+    _savedMode.dispose();
     _leftHandedMode.dispose();
     _glassOpacity.dispose();
     _paperAppearance.dispose();

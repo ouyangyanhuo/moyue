@@ -55,6 +55,11 @@ const openSourceProjects = <OpenSourceProject>[
     source: 'https://github.com/androidx/media',
   ),
   (
+    name: 'libwebp',
+    license: 'BSD-3-Clause',
+    source: 'https://github.com/webmproject/libwebp',
+  ),
+  (
     name: 'media_kit_libs_ios_video',
     license: 'MIT',
     source: 'https://pub.dev/packages/media_kit_libs_ios_video',

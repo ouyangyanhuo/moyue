@@ -94,7 +94,7 @@ Moyue includes a lightweight native C++ core library called via Dart FFI for com
 - **Markdown structural indexing (`moyue_markdown_index`)**: Scans UTF-16 Markdown into chunk boundaries, headings, task checkboxes, reference definitions, and image/media links — powering visible-chunk on-demand rendering, TOC jumps, task toggles, long-image sharing, fast long-document live editing, and accurate asset collection during move, cleanup, and package export.
 - **Large TXT chunk indexing & range reads**: Builds byte-offset and UTF-16 code-unit indexes for continuous scrolling so large text files are read on demand without holding the entire file in memory.
 - **SHA-256 hashing & Ink Mode image quantization**: Native SHA-256 (`amosnier/sha-2`) powers image deduplication and `.moyue` manifest digest verification; Ink Mode 16-level forward grayscale quantization with Floyd–Steinberg error diffusion runs natively in C++.
-- **Fallback boundaries**: ZIP import/export (including `BZIP2`), SHA-256, HTML/EPUB parsing, Markdown structural indexing, and TXT chunking transparently fall back to Dart on platforms without a bundled native library (such as Web, iOS, or macOS) or ABI mismatch. Ink Mode image quantization has no Dart pixel fallback and surfaces a clear placeholder/error when the native library is unavailable.
+- **Fallback boundaries**: ZIP import/export (including `BZIP2`), SHA-256, HTML/EPUB parsing, Markdown structural indexing, and TXT chunking transparently fall back to Dart on platforms without a bundled native library (such as Web or macOS) or ABI mismatch. Ink Mode image quantization has no Dart pixel fallback and surfaces a clear placeholder/error when the native library is unavailable.
 
 See [Moyue C++ Core Library](docs/moyue-core.md) (in Chinese) for build steps, API conventions, verification, and benchmark details.
 
@@ -103,7 +103,8 @@ See [Moyue C++ Core Library](docs/moyue-core.md) (in Chinese) for build steps, A
 | Platform | Support Status |
 | --- | --- |
 | Android | Primary development and release platform, with system file import, sharing, and startup update checks. |
-| iOS, macOS, Windows, Linux | Project scaffolding is included in the repository; platform support is experimental. |
+| iOS / iPadOS 15+ | Build from source. Opening a document from Files imports a copy. See [iOS development](docs/ios.md). |
+| macOS, Windows, Linux | Project scaffolding is included in the repository; platform support is experimental. |
 | Web | Experimental build. Document contents and attachments are stored in memory and lost on page refresh. |
 
 On Android, documents, feed caches, and reading preferences are stored locally on-device with no analytics, ads, or cloud accounts. The built-in Network Policy page documents every online request, including update checks, RSS feeds and article extraction, remote images/audio/video, HTML WebView assets, and external links.

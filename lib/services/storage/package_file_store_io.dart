@@ -29,6 +29,10 @@ class _IoPackageFileStore implements LocalPackageFileStore {
       } on MissingPluginException {
         path = p.join(Directory.systemTemp.path, 'moyue_test_data');
       }
+    } else if (Platform.isIOS) {
+      path =
+          await _channel.invokeMethod<String>('libraryDirectory') ??
+          (throw StateError('iOS library directory unavailable'));
     } else if (Platform.isWindows) {
       path = p.join(
         Platform.environment['APPDATA'] ?? Directory.current.path,

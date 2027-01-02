@@ -46,6 +46,11 @@ class ImageCompressionService {
   static final ImageCompressionService instance =
       ImageCompressionService._singleton();
 
+  static bool get supported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   static const _channel = MethodChannel('com.moyue.application/system');
 
   /// 小于 80 KB 的图片继续有损压缩收益极小，直接原样保留。
@@ -154,7 +159,7 @@ class ImageCompressionService {
         maxDimension: maxDimension,
       );
     }
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    if (!supported) {
       return null;
     }
     return _channel.invokeMethod<Uint8List>('compressImage', {

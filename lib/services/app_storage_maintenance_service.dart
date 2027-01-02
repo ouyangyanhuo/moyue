@@ -15,11 +15,15 @@ class AppStorageMaintenanceService {
 
   static Future<bool> clearCache() async {
     moyueCodeParseCache.clear();
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    if (!ios && (kIsWeb || defaultTargetPlatform != TargetPlatform.android)) {
       return false;
     }
     try {
       await MoyueStorageService.instance.clearBookCaches();
+      // Never recursively remove the iOS temp directory. File providers and
+      // ongoing imports can still own files there.
+      if (ios) return true;
       return await _channel.invokeMethod<bool>('clearCache') ?? false;
     } on Object {
       return false;

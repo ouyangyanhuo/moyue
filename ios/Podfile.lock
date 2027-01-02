@@ -1,0 +1,42 @@
+PODS:
+  - Flutter (1.0.0)
+  - libwebp/sharpyuv (1.6.0)
+  - libwebp/webp (1.6.0):
+    - libwebp/sharpyuv
+  - media_kit_libs_ios_video (1.0.4):
+    - Flutter
+  - media_kit_video (0.0.1):
+    - Flutter
+  - MoyueCore (1.0.0)
+
+DEPENDENCIES:
+  - Flutter (from `Flutter`)
+  - libwebp/webp (~> 1.6)
+  - media_kit_libs_ios_video (from `.symlinks/plugins/media_kit_libs_ios_video/ios`)
+  - media_kit_video (from `.symlinks/plugins/media_kit_video/ios`)
+  - MoyueCore (from `../native/moyue_core`)
+
+SPEC REPOS:
+  trunk:
+    - libwebp
+
+EXTERNAL SOURCES:
+  Flutter:
+    :path: Flutter
+  media_kit_libs_ios_video:
+    :path: ".symlinks/plugins/media_kit_libs_ios_video/ios"
+  media_kit_video:
+    :path: ".symlinks/plugins/media_kit_video/ios"
+  MoyueCore:
+    :path: "../native/moyue_core"
+
+SPEC CHECKSUMS:
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+  libwebp: af5937a13536ef73f3784d69cc342b98961acf33
+  media_kit_libs_ios_video: 5a18affdb97d1f5d466dc79988b13eff6c5e2854
+  media_kit_video: 1746e198cb697d1ffb734b1d05ec429d1fcd1474
+  MoyueCore: 3740585f636cd72e518ed80e5929059baf9b8349
+
+PODFILE CHECKSUM: e4d678a72b485d50ef640e7067876f27e21bd903
+
+COCOAPODS: 1.17.0

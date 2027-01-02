@@ -13,8 +13,28 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MoyueEditorClipboard") else { return }
+    IncomingFiles.shared.connect(registrar.messenger())
+    let storage = FlutterMethodChannel(name: "com.moyue.application/storage",
+                                       binaryMessenger: registrar.messenger())
+    storage.setMethodCallHandler { call, result in
+      guard call.method == "libraryDirectory" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      do {
+        let base = try FileManager.default.url(for: .applicationSupportDirectory,
+                                               in: .userDomainMask, appropriateFor: nil, create: true)
+        result(base.appendingPathComponent("Moyue", isDirectory: true).path)
+      } catch {
+        result(FlutterError(code: "storage", message: error.localizedDescription, details: nil))
+      }
+    }
     let channel = FlutterMethodChannel(name: "com.moyue.application/system", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { call, result in
+      if call.method == "compressImage" {
+        ImageCompression.handle(call, result: result)
+        return
+      }
       guard call.method == "editorClipboard" else {
         result(FlutterMethodNotImplemented)
         return

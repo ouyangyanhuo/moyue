@@ -45,6 +45,35 @@ void main() {
     ]);
   });
 
+  test('iOS 暂存前拒绝超限文件时保留大小限制', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return [
+        {'name': '笔记.md', 'failure': 'tooLarge:8'},
+      ];
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await notifyFiles();
+    final event = service.latestEvent!;
+    expect(event.succeeded, isFalse);
+    expect(event.error?.reason, DocumentFailureReason.textTooLarge);
+    expect(event.error?.limitMb, 8);
+  });
+
+  test('iOS 暂存前拒绝超限 ZIP 时沿用文档包错误', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return [
+        {'name': '附件.zip', 'failure': 'packageTooLarge'},
+      ];
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await notifyFiles();
+    expect(
+      service.latestEvent!.error?.reason,
+      DocumentFailureReason.packageTooLarge,
+    );
+    expect(service.importTask, isNull);
+  });
+
   test('取消外部文档包后跳过同批其余文件并清理接收缓存', () async {
     final root = await Directory.systemTemp.createTemp('moyue-incoming-');
     addTearDown(() => root.delete(recursive: true));
