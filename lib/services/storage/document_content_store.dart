@@ -529,25 +529,15 @@ class DocumentContentStore {
         '$title.txt',
         payload.bytes,
         contentHash: payload.hash,
-        origin: existing == null ? DocumentOrigin.created : existing.origin,
-      );
-      await (await index).upsertBook(
-        BookRecord(
-          documentId: imported.id,
+        savedTxt: (
           encoding: saveEncoding,
-          chapterCount: 0,
           totalChars: normalizedContent.length,
-          fileSizeBytes: payload.bytes.length,
-          tocJson: '[]',
-          spineJson: '[]',
         ),
+        origin: existing == null ? DocumentOrigin.created : existing.origin,
       );
       return imported.copyWith(
         content: normalizedContent,
         contentFingerprint: payload.fingerprint,
-        bookEncoding: saveEncoding,
-        bookTotalChars: normalizedContent.length,
-        bookFileSizeBytes: payload.bytes.length,
       );
     }
 

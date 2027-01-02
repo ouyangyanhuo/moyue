@@ -473,6 +473,18 @@ abstract class AppLocalizations {
   /// **'Cannot save these characters. Choose UTF-8.'**
   String get editorEncodingLoss;
 
+  /// No description provided for @editorEncodingLossStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Encoding error'**
+  String get editorEncodingLossStatus;
+
+  /// No description provided for @editorConflictStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Save conflict'**
+  String get editorConflictStatus;
+
   /// No description provided for @editorConflict.
   ///
   /// In en, this message translates to:

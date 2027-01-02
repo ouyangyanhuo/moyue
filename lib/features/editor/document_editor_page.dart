@@ -138,6 +138,8 @@ class DocumentEditorPage extends StatefulWidget {
   State<DocumentEditorPage> createState() => _DocumentEditorPageState();
 }
 
+enum _EditorSaveFailure { encoding, conflict, other }
+
 class _DocumentEditorPageState extends State<DocumentEditorPage>
     with RestorationMixin, WidgetsBindingObserver {
   late final RestorableTextEditingController _title;
@@ -189,13 +191,24 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   bool _editorGuideChecked = false;
   bool _importingImage = false;
   String? _editorMessage;
-  bool _saveFailed = false;
+  _EditorSaveFailure? _saveFailure;
   Timer? _editorMessageTimer;
   final ReaderImageSessionCache _previewImageCache = ReaderImageSessionCache();
 
   @override
   String? get restorationId =>
       'markdown_editor_${widget.document?.id.hashCode ?? 'new'}';
+
+  String _saveStatus(BuildContext context) {
+    final l10n = context.l10n;
+    if (_saving) return l10n.saving;
+    return switch (_saveFailure) {
+      _EditorSaveFailure.encoding => l10n.editorEncodingLossStatus,
+      _EditorSaveFailure.conflict => l10n.editorConflictStatus,
+      _EditorSaveFailure.other => l10n.editorSaveFailed,
+      null => _dirty.value ? l10n.draftQueued : l10n.autoSaved,
+    };
+  }
 
   @override
   void initState() {
@@ -693,18 +706,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                     children: [
                                       Flexible(
                                         child: Text(
-                                          _saving
-                                              ? l10n.saving
-                                              : _saveFailed
-                                              ? l10n.editorSaveFailed
-                                              : _dirty.value
-                                              ? l10n.draftQueued
-                                              : l10n.autoSaved,
+                                          _saveStatus(context),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: theme.textTheme.labelSmall
                                               ?.copyWith(
-                                                color: _saveFailed
+                                                color: _saveFailure != null && !_saving
                                                     ? theme.colorScheme.error
                                                     : theme
                                                           .colorScheme
@@ -712,7 +719,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                               ),
                                         ),
                                       ),
-                                      if (_saveFailed && !_saving) ...[
+                                      if (_saveFailure != null && !_saving) ...[
                                         const SizedBox(width: 4),
                                         TextButton(
                                           style: TextButton.styleFrom(
@@ -1544,9 +1551,11 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         _draftMeta.value = jsonEncode(
           markdownEditorArguments(document.metadata),
         );
-        _saveFailed = false;
+        _saveFailure = null;
         _pendingExitConflict = false;
-        if (_editorMessage == context.l10n.editorSaveFailed) {
+        if (_editorMessage == context.l10n.editorSaveFailed ||
+            _editorMessage == context.l10n.editorEncodingLoss ||
+            _editorMessage == context.l10n.editorConflict) {
           _dismissMessage();
         }
         // A save may finish after the user has typed more text. Never mark
@@ -1557,17 +1566,19 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
             contentSnapshot != _body.value.text;
       }
     } on Object catch (error, stack) {
-      _saveFailed = true;
       logMoyueFailure('Save document', error, stack);
       if (error is TxtEncodingException) {
+        _saveFailure = _EditorSaveFailure.encoding;
         if (mounted) _message(context.l10n.editorEncodingLoss);
       } else if (error is DocumentSaveConflict) {
+        _saveFailure = _EditorSaveFailure.conflict;
         if (mounted && popAfter) {
           setState(() => _pendingExitConflict = true);
         } else if (mounted) {
           _message(context.l10n.editorConflict);
         }
       } else {
+        _saveFailure = _EditorSaveFailure.other;
         if (popAfter && mounted) _message(context.l10n.editorSaveFailed);
       }
     } finally {

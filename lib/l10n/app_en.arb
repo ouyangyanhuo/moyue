@@ -69,6 +69,8 @@
   "emptyFolderExport": "Add a document to the folder before exporting it.",
   "exportPackageTooLarge": "The export is too large. Share fewer items at a time.",
   "editorEncodingLoss": "Cannot save these characters. Choose UTF-8.",
+  "editorEncodingLossStatus": "Encoding error",
+  "editorConflictStatus": "Save conflict",
   "editorConflict": "This document changed elsewhere.",
   "editorConflictBody": "The newer version is safe. Copy any edits you want to keep before discarding them.",
   "editorDiscardChanges": "Discard my edits",

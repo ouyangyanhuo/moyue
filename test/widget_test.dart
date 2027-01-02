@@ -238,12 +238,14 @@ void main() {
     expect(find.text('当前编码无法保存这些字符，请改用 UTF-8。'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('moyue-message-outside-area')));
     await tester.pumpAndSettle();
+    expect(find.text('编码不兼容'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.abc_rounded));
     await tester.pumpAndSettle();
     await tester.tap(find.text('UTF-8'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 1));
     expect(store.encodings, ['latin1', 'utf-8']);
+    expect(find.text('编码不兼容'), findsNothing);
     expect(store.savedIds, ['txt']);
     expect(store.lastContent, 'abc中文');
     await tester.pumpWidget(const SizedBox());
@@ -337,6 +339,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('放弃本次修改'), findsNothing);
     expect(tester.widget<TextField>(body).controller!.text, 'draft');
+    expect(find.text('保存冲突'), findsOneWidget);
     // The covered exit must also release its latch for the next attempt.
     await tester.tap(find.byIcon(Icons.check_rounded).last);
     await tester.pumpAndSettle();

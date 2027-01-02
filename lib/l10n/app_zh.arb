@@ -68,6 +68,8 @@
   "emptyFolderExport": "空文件夹无法导出，请先添加文档。",
   "exportPackageTooLarge": "文档包超过导出限制，请分批分享。",
   "editorEncodingLoss": "当前编码无法保存这些字符，请改用 UTF-8。",
+  "editorEncodingLossStatus": "编码不兼容",
+  "editorConflictStatus": "保存冲突",
   "editorConflict": "文档已有更新",
   "editorConflictBody": "已保留较新的版本。放弃本次修改前，请先复制需要保留的内容。",
   "editorDiscardChanges": "放弃本次修改",

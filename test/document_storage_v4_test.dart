@@ -88,6 +88,10 @@ void main() {
         encoding: encoding,
       );
       expect(store.files[doc.relativePath], expected, reason: encoding);
+      final book = await service.loadBookIndex(doc);
+      expect(book?.encoding, encoding.toLowerCase());
+      expect(book?.totalChars, text.length);
+      expect(book?.fileSizeBytes, expected.length);
       final reopened = await service.readDocument(doc.metadata);
       expect(reopened.content, text);
       expect(reopened.bookEncoding, encoding.toLowerCase());

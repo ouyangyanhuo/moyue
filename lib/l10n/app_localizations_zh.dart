@@ -209,6 +209,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorEncodingLoss => '当前编码无法保存这些字符，请改用 UTF-8。';
 
   @override
+  String get editorEncodingLossStatus => '编码不兼容';
+
+  @override
+  String get editorConflictStatus => '保存冲突';
+
+  @override
   String get editorConflict => '文档已有更新';
 
   @override

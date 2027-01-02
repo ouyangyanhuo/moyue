@@ -226,6 +226,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Cannot save these characters. Choose UTF-8.';
 
   @override
+  String get editorEncodingLossStatus => 'Encoding error';
+
+  @override
+  String get editorConflictStatus => 'Save conflict';
+
+  @override
   String get editorConflict => 'This document changed elsewhere.';
 
   @override
