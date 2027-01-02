@@ -124,8 +124,43 @@ void main() {
     expect((await service.readDocument(current.metadata)).content, '中文');
   });
 
+  test('正文版本不变时仍能更新书籍信息和封面预览', () async {
+    final doc = await service.saveTxt(title: 'a', content: 'abc');
+    final db = await service.index;
+    final version = doc.updatedAt.millisecondsSinceEpoch;
+    final preview = Uint8List.fromList([1, 2, 3]);
+    await db.upsertBook(
+      BookRecord(
+        documentId: doc.id,
+        author: '作者',
+        coverBlobPath: 'cover',
+        coverPreview: preview,
+        encoding: 'utf-8',
+        chapterCount: 0,
+        totalChars: 3,
+        fileSizeBytes: 3,
+        tocJson: '[]',
+        spineJson: '[]',
+      ),
+      documentVersion: (expected: version, next: version),
+    );
+    expect((await service.loadBookIndex(doc))?.author, '作者');
+    expect(await db.coverPreview('cover'), preview);
+    final indexed = (await service.loadDocuments()).single;
+    expect(indexed.updatedAt.millisecondsSinceEpoch, version);
+    await service.updateTxtEncoding(indexed, 'auto');
+    expect((await service.loadBookIndex(doc))?.author, '作者');
+    expect(await db.coverPreview('cover'), preview);
+  });
+
   test('切换 TXT 编码后，旧编辑器不能覆盖编码或正文，新快照仍能保存', () async {
-    final original = await service.saveTxt(title: 'a', content: 'abc');
+    final first = await service.saveTxt(title: 'a', content: 'initial');
+    final original = await service.saveTxt(
+      title: 'a',
+      content: 'abc',
+      existing: first,
+    );
+    expect(original.editedAt, isNotNull);
     final changed = await service.updateTxtEncoding(original, 'latin1');
     await expectLater(
       service.saveTxt(title: 'a', content: 'stale', existing: original),

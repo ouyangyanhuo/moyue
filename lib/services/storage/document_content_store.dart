@@ -152,15 +152,18 @@ class DocumentContentStore {
         ? (decoded.bookEncoding ?? TxtEncodingOption.utf8Name)
         : encoding.trim().toLowerCase();
     final existingBook = await _books.loadBookIndex(document);
-    // A different decoder changes what an editor sees even when the file
-    // bytes are unchanged. Reuse a matching book and its block index.
-    final unchanged =
-        existingBook != null &&
+    final db = await index;
+    final expected = document.updatedAt.millisecondsSinceEpoch;
+    // 只有重读结果未变时才复用现有分块索引。仍需拒绝过期的编辑器快照。
+    if (existingBook != null &&
         existingBook.encoding == persistedEncoding &&
         existingBook.totalChars == decoded.content.length &&
-        existingBook.fileSizeBytes == bytes.length;
-    final updatedAt = unchanged ? document.updatedAt : _nextSaveTime(document);
-    await (await index).upsertBook(
+        existingBook.fileSizeBytes == bytes.length) {
+      await db.checkDocumentVersion(document.id, expected);
+      return decoded.copyWith(bookEncoding: persistedEncoding);
+    }
+    final updatedAt = _nextSaveTime(document);
+    await db.upsertBook(
       BookRecord(
         documentId: document.id,
         author: existingBook?.author,
@@ -174,7 +177,7 @@ class DocumentContentStore {
         spineJson: '[]',
       ),
       documentVersion: (
-        expected: document.updatedAt.millisecondsSinceEpoch,
+        expected: expected,
         next: updatedAt.millisecondsSinceEpoch,
       ),
     );

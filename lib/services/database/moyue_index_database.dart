@@ -868,14 +868,24 @@ class MoyueIndexDatabase {
     return {for (final row in rows) row['blob_path']! as String};
   }
 
+  Future<void> checkDocumentVersion(String documentId, int expected) async {
+    final rows = await (await _db).query(
+      'documents',
+      columns: ['id'],
+      where: 'id = ? AND updated_at = ?',
+      whereArgs: [documentId, expected],
+    );
+    if (rows.isEmpty) throw const DocumentSaveConflict();
+  }
+
   Future<void> upsertBook(
     BookRecord book, {
     ({int expected, int next})? documentVersion,
   }) async {
     final db = await _db;
     await db.transaction((transaction) async {
-      // Check and advance the version in the same transaction as the codec.
-      // The bytes and the last content edit time stay untouched.
+      // updated_at 是编辑器的快照版本。正文编辑时间另存于 edited_at，
+      // 单独切换编码时只推进快照版本，避免旧编辑器覆盖新选择。
       if (documentVersion != null) {
         final count = await transaction.update(
           'documents',
@@ -884,9 +894,6 @@ class MoyueIndexDatabase {
           whereArgs: [book.documentId, documentVersion.expected],
         );
         if (count != 1) throw const DocumentSaveConflict();
-        // Still check stale snapshots above, but don't replace an unchanged
-        // book: ON DELETE CASCADE would discard its valid TXT block index.
-        if (documentVersion.expected == documentVersion.next) return;
       }
       await _writeBook(transaction, book);
     });
