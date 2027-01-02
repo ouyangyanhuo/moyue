@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart'
         TransformLayer;
 import 'package:markdown/markdown.dart' as md;
 
+import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/markdown/markdown_math.dart';
 import 'package:moyue_application/widgets/reader/document_media_bindings.dart';
 import 'editor_intelligence.dart';
@@ -1493,6 +1494,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     _saveCompletion = completion;
     if (mounted) _savingState.value = true;
     var saved = false;
+    var conflict = false;
     try {
       final document =
           !_isTxt && _currentDocument == null && widget.targetFolder != null
@@ -1536,13 +1538,49 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
             contentSnapshot != _body.value.text;
       }
     } on Object catch (error, stack) {
-      logMoyueFailure('Save Markdown', error, stack);
       _saveFailed = true;
-      if (popAfter && mounted) _message(context.l10n.editorSaveFailed);
+      conflict = error is DocumentSaveConflict;
+      if (error is TxtEncodingException) {
+        if (mounted) _message(context.l10n.editorEncodingLoss);
+      } else if (conflict) {
+        if (mounted && !popAfter) _message(context.l10n.editorConflict);
+      } else {
+        logMoyueFailure('Save document', error, stack);
+        if (popAfter && mounted) _message(context.l10n.editorSaveFailed);
+      }
     } finally {
       if (mounted) _savingState.value = false;
       completion.complete();
       if (identical(_saveCompletion, completion)) _saveCompletion = null;
+    }
+    if (conflict &&
+        popAfter &&
+        mounted &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      final l10n = context.l10n;
+      final discard = await showMoyueDialog<bool>(
+        context: context,
+        builder: (dialogContext) => moyueAlertDialog(
+          title: Text(l10n.editorConflict),
+          content: Text(l10n.editorConflictBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(l10n.continueEditing),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.editorDiscardChanges),
+            ),
+          ],
+        ),
+      );
+      if (discard == true &&
+          mounted &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
+      }
+      return;
     }
     if (saved && mounted) {
       if (popAfter) {

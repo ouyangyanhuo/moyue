@@ -69,6 +69,17 @@ import 'package:path/path.dart' as p;
   );
 }
 
+// updated_at is carried through routes and restoration, even for unloaded
+// documents. Advance it on every save, including writes in the same millisecond.
+DateTime _nextSaveTime(ReadingDocument existing, Map<String, Object?> row) {
+  final version = existing.updatedAt.millisecondsSinceEpoch;
+  if (row['updated_at'] != version) throw const DocumentSaveConflict();
+  final now = DateTime.now();
+  return now.millisecondsSinceEpoch > version
+      ? now
+      : DateTime.fromMillisecondsSinceEpoch(version + 1);
+}
+
 class DocumentContentStore {
   DocumentContentStore(
     this._files,
@@ -299,7 +310,6 @@ class DocumentContentStore {
             : existing?.editedAt,
       );
     }
-    final now = DateTime.now();
     final db = await index;
     final currentRow = await db.packageDocument(folderId, existing.id);
     if (currentRow == null) {
@@ -308,10 +318,9 @@ class DocumentContentStore {
         '源文档索引不存在',
       );
     }
+    final now = _nextSaveTime(existing, currentRow);
     final sameDecodedText =
-        existing.contentLoaded &&
-        existing.updatedAt.millisecondsSinceEpoch == currentRow['updated_at'] &&
-        existing.content == content;
+        existing.contentLoaded && existing.content == content;
     final bodyEdited =
         currentRow['content_hash'] != payload.hash && !sameDecodedText;
     final editedAt = bodyEdited ? now : currentRow.documentDate('edited_at');
@@ -417,6 +426,7 @@ class DocumentContentStore {
         db,
         updated,
         currentRow['content_hash']! as String,
+        existing.updatedAt.millisecondsSinceEpoch,
         filesToWrite,
         resources: resourceRecords,
         replacedBlobs: replacedBlobs,
@@ -453,6 +463,7 @@ class DocumentContentStore {
     MoyueIndexDatabase db,
     DocumentRecord document,
     String oldHash,
+    int expectedUpdatedAt,
     Map<String, Uint8List> files, {
     BookRecord? book,
     PackagePayload? staged,
@@ -462,6 +473,7 @@ class DocumentContentStore {
     Future<void> commit(Future<void> Function() write) => db.updateDocument(
       document,
       expectedHash: oldHash,
+      expectedUpdatedAt: expectedUpdatedAt,
       book: book,
       resources: resources,
       replacedBlobs: replacedBlobs,
@@ -538,7 +550,6 @@ class DocumentContentStore {
       );
     }
 
-    final now = DateTime.now();
     final db = await index;
     final currentRow = await db.packageDocument(folderId, existing.id);
     if (currentRow == null) {
@@ -547,10 +558,9 @@ class DocumentContentStore {
         '源文档索引不存在',
       );
     }
+    final now = _nextSaveTime(existing, currentRow);
     final sameDecodedText =
-        existing.contentLoaded &&
-        existing.updatedAt.millisecondsSinceEpoch == currentRow['updated_at'] &&
-        existing.content == normalizedContent;
+        existing.contentLoaded && existing.content == normalizedContent;
     final bodyEdited =
         currentRow['content_hash'] != payload.hash && !sameDecodedText;
     final editedAt = bodyEdited ? now : currentRow.documentDate('edited_at');
@@ -575,6 +585,7 @@ class DocumentContentStore {
       db,
       updated,
       currentRow['content_hash']! as String,
+      existing.updatedAt.millisecondsSinceEpoch,
       {updated.relativePath: payload.bytes},
       book: BookRecord(
         documentId: existing.id,

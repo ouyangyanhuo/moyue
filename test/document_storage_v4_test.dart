@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/storage/document_save_io.dart';
@@ -34,6 +35,66 @@ void main() {
     service = DocumentPackageService(store: store);
     addTearDown(() => service.close());
   });
+
+  test('支持的 TXT 编码可以无损重读', () {
+    for (final (encoding, text) in [
+      ('latin1', 'café'),
+      ('gbk', '中文'),
+      ('shift_jis', '日本語'),
+      ('utf-16', '中文😀'),
+    ]) {
+      final bytes = encodeTxtBytes(text, encoding: encoding);
+      expect(decodeTxtBytes(bytes, preferredEncoding: encoding).text, text);
+    }
+  });
+
+  test('不兼容的 TXT 编码不替换字符，不改写原文件', () async {
+    final doc = await service.saveTxt(
+      title: 'a',
+      content: 'abc',
+      encoding: 'latin1',
+    );
+    for (final encoding in ['latin1', 'gbk', 'shift_jis']) {
+      await expectLater(
+        service.saveTxt(
+          title: 'a',
+          content: encoding == 'latin1' ? 'abc中文' : 'abc😀',
+          existing: doc,
+          encoding: encoding,
+        ),
+        throwsA(isA<TxtEncodingException>()),
+      );
+      expect((await service.readDocument(doc.metadata)).content, 'abc');
+    }
+    final saved = await service.saveTxt(
+      title: 'a',
+      content: 'abc中文',
+      existing: doc,
+      encoding: 'utf-8',
+    );
+    expect((await service.readDocument(saved.metadata)).content, 'abc中文');
+  });
+
+  for (final txt in [false, true]) {
+    test('${txt ? "TXT" : "Markdown"} 旧快照不能覆盖已提交的正文', () async {
+      Future<ReadingDocument> save(String content, [ReadingDocument? doc]) =>
+          txt
+          ? service.saveTxt(title: 'a', content: content, existing: doc)
+          : service.saveMarkdown(title: 'a', content: content, existing: doc);
+      final original = await save('original');
+      final current = await save('new', original);
+      expect(
+        current.updatedAt.millisecondsSinceEpoch,
+        greaterThan(original.updatedAt.millisecondsSinceEpoch),
+      );
+      await expectLater(
+        save('stale', original),
+        throwsA(isA<DocumentSaveConflict>()),
+      );
+      expect((await service.readDocument(current.metadata)).content, 'new');
+      await save('next', current);
+    });
+  }
 
   test('直接打开 UTF-8 文档复用入库哈希，带 BOM 时仍按正文定位', () async {
     final file = await service.importFile('正文.html', utf8.encode('<p>正文</p>'));

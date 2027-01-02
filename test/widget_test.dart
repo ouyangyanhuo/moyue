@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moyue_application/core/files/document_failure.dart';
+import 'package:moyue_application/l10n/app_localizations.dart';
 import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
@@ -195,6 +197,78 @@ void main() {
     expect(find.text('恢复测试'), findsWidgets);
     expect(find.text('不会因系统回收而丢失的正文'), findsOneWidget);
   });
+
+  testWidgets('TXT 切换编码期间的输入保留，自动保存等待重读完成', (tester) async {
+    final store = _RecordingEditorStorage();
+    final doc = ReadingDocument(
+      id: 'txt',
+      title: 'a',
+      content: 'abc',
+      kind: DocumentKind.txt,
+      updatedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DocumentEditorPage(document: doc, storage: store),
+      ),
+    );
+    await tester.tap(find.byIcon(Icons.abc_rounded));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Latin-1'));
+    await tester.tap(find.text('Latin-1'));
+    // The save spinner runs while the controlled reload is pending.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(store.reloadRequested, isTrue);
+    final body = find.byType(TextField).last;
+    await tester.enterText(body, 'abc中文');
+    await tester.pump(const Duration(seconds: 1));
+    expect(store.savedIds, isEmpty);
+    store.reload.complete(doc.copyWith(content: 'abc', bookEncoding: 'latin1'));
+    await tester.pump();
+    expect(tester.widget<TextField>(body).controller!.text, 'abc中文');
+    expect(store.lastContent, 'abc中文');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final width in [390.0, 1100.0]) {
+    testWidgets('过期快照退出前保留编辑内容并提示冲突 $width', (tester) async {
+      tester.view.physicalSize = Size(width, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = _RecordingEditorStorage()..conflict = true;
+      final locale = Locale(width < 500 ? 'en' : 'zh');
+      final labels = lookupAppLocalizations(locale);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: DocumentEditorPage(
+            document: ReadingDocument(
+              id: 'doc',
+              title: 'a',
+              content: 'original',
+              kind: DocumentKind.markdown,
+              updatedAt: DateTime(2026),
+            ),
+            storage: store,
+          ),
+        ),
+      );
+      final body = find.byType(TextField).last;
+      await tester.enterText(body, 'draft');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.check_rounded).last);
+      await tester.pumpAndSettle();
+      expect(find.text(labels.editorConflict), findsOneWidget);
+      await tester.tap(find.text(labels.continueEditing));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(body).controller!.text, 'draft');
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('无标题文档恢复后保留已保存的 ID、格式和原文光标', (tester) async {
     final store = _RecordingEditorStorage();
@@ -2549,6 +2623,20 @@ base class _ImportFile extends PlatformFile {
 }
 
 class _RecordingEditorStorage implements MoyueStorageService {
+  final reload = Completer<ReadingDocument>();
+  bool reloadRequested = false;
+  bool conflict = false;
+  String? lastContent;
+
+  @override
+  Future<ReadingDocument> updateTxtEncoding(
+    ReadingDocument document,
+    String encoding,
+  ) {
+    reloadRequested = true;
+    return reload.future;
+  }
+
   final List<String> savedIds = [];
   final List<String> deletedIds = [];
 
@@ -2566,6 +2654,8 @@ class _RecordingEditorStorage implements MoyueStorageService {
     bool compressAttachedImages = true,
     bool cleanupUnusedImages = false,
   }) async {
+    if (conflict) throw const DocumentSaveConflict();
+    lastContent = content;
     final id = existingDocument?.id ?? 'auto-draft-${savedIds.length + 1}';
     if (!savedIds.contains(id)) savedIds.add(id);
     return ReadingDocument(

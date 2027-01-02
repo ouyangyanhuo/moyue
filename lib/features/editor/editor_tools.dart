@@ -500,15 +500,19 @@ extension _EditorTools on _DocumentEditorPageState {
         hasUnsavedEdits: _txtBodyEdited,
       ),
     );
-    if (!mounted || selected == null) return;
+    if (!mounted || selected == null || _saving) return;
     final zh = context.isChinese;
     if (!_txtBodyEdited && _currentDocument != null) {
+      // Serialize the metadata write with autosave. Typing remains enabled.
+      final completion = Completer<void>();
+      _saveCompletion = completion;
+      _savingState.value = true;
       try {
         final updated = await _storage.updateTxtEncoding(
           _currentDocument!,
           selected,
         );
-        if (!mounted) return;
+        if (!mounted || _txtBodyEdited) return;
         final resolvedEncoding =
             updated.bookEncoding?.trim().isNotEmpty == true
             ? updated.bookEncoding!.trim().toLowerCase()
@@ -538,6 +542,10 @@ extension _EditorTools on _DocumentEditorPageState {
       } on Object catch (error, stack) {
         logMoyueFailure('Switch TXT encoding', error, stack);
         if (mounted) _message(l.operationRetryHint);
+      } finally {
+        if (mounted) _savingState.value = false;
+        _saveCompletion = null;
+        completion.complete();
       }
       return;
     }

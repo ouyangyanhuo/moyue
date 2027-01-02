@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/database/database_connection.dart';
 import 'package:moyue_application/services/database/index_models.dart';
@@ -1083,6 +1084,7 @@ class MoyueIndexDatabase {
     DocumentRecord document, {
     Future<void> Function()? writeFile,
     String? expectedHash,
+    int? expectedUpdatedAt,
     BookRecord? book,
     List<ResourceRecord> resources = const [],
     List<String>? replacedBlobs,
@@ -1093,10 +1095,17 @@ class MoyueIndexDatabase {
         'documents',
         document.toMap(),
         where: 'id = ? AND folder_id = ? AND relative_path = ?'
-            '${expectedHash == null ? "" : " AND content_hash = ?"}',
-        whereArgs: [document.id, document.folderId, document.relativePath, ?expectedHash],
+            '${expectedHash == null ? "" : " AND content_hash = ?"}'
+            '${expectedUpdatedAt == null ? "" : " AND updated_at = ?"}',
+        whereArgs: [
+          document.id,
+          document.folderId,
+          document.relativePath,
+          ?expectedHash,
+          ?expectedUpdatedAt,
+        ],
       );
-      if (count != 1) throw StateError('Document index changed during save');
+      if (count != 1) throw const DocumentSaveConflict();
       await transaction.rawUpdate(
         'UPDATE folders SET name = CASE WHEN single = 1 THEN ? ELSE name END, '
         'updated_at = ? WHERE id = ?',
