@@ -15,7 +15,7 @@ DynamicLibrary? _load() {
   if (testPath.isNotEmpty) {
     path = testPath;
   } else if (Platform.isIOS) {
-    path = 'MoyueCore.framework/MoyueCore';
+    path = '@executable_path/Frameworks/MoyueCore.framework/MoyueCore';
   } else if (Platform.isAndroid) {
     path = 'libmoyue_core.so';
   } else if (Platform.isWindows || Platform.isLinux) {

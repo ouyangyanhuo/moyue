@@ -81,20 +81,20 @@ final class RunnerTests: XCTestCase {
                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     sample.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
     let rgba = try XCTUnwrap(sample.data).assumingMemoryBound(to: UInt8.self)
-    XCTAssertEqual(Int(rgba[3]), 128, accuracy: 2)
-    XCTAssertEqual(Int(rgba[0]), 128, accuracy: 5)
+    XCTAssertEqual(Double(rgba[3]), 128, accuracy: 2)
+    XCTAssertEqual(Double(rgba[0]), 128, accuracy: 5)
     XCTAssertNil(ImageCompression.encode(Data(), quality: 75, maxDimension: 320))
     XCTAssertNil(ImageCompression.encode(png, quality: 75, maxDimension: 0))
   }
 
   func testEmbeddedCore() throws {
     // Exercise the same lookup as Dart FFI and verify that the app supplied the symbol.
-    let path = "MoyueCore.framework/MoyueCore"
-    let handle = try XCTUnwrap(dlopen(path, RTLD_NOW))
+    let binary = "MoyueCore.framework/MoyueCore"
+    let frameworks = try XCTUnwrap(Bundle.main.privateFrameworksURL)
+    let expected = frameworks.appendingPathComponent(binary)
+    let handle = try XCTUnwrap(dlopen("@executable_path/Frameworks/\(binary)", RTLD_NOW))
     defer { dlclose(handle) }
     let symbol = try XCTUnwrap(dlsym(handle, "moyue_core_abi_version"))
-    let frameworks = try XCTUnwrap(Bundle.main.privateFrameworksURL)
-    let expected = frameworks.appendingPathComponent(path)
     var info = Dl_info()
     XCTAssertNotEqual(dladdr(symbol, &info), 0)
     let loaded = URL(fileURLWithPath: String(cString: try XCTUnwrap(info.dli_fname)))

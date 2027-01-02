@@ -155,6 +155,8 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   ReadingDisplayMode _mode = ReadingDisplayMode.paper;
   final _savedMode = ValueNotifier<ReadingDisplayMode?>(null);
+  Future<void> _modeWrites = Future<void>.value();
+  ReadingDisplayMode? _storedModeDuringWrite;
   bool _disposed = false;
   bool _reduceMotion = false;
   bool _glassFusion = false;
@@ -304,6 +306,11 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   Future<void> load({bool includeSystemAppearance = true}) async {
     try {
+      // A foreground refresh must not apply a next-launch choice or a stale
+      // read that overlapped a mode write, even when the user undid it.
+      final modeWrites = _modeWrites;
+      final keepMode =
+          _savedMode.value != null || _storedModeDuringWrite != null;
       final preferences = SharedPreferencesAsync();
       final Map<String, Object?> values;
       SystemAppearance? appearance;
@@ -323,7 +330,7 @@ class MoyueDisplayPreferences extends ChangeNotifier
         return value is T ? value : null;
       }
 
-      final modeValue = _savedMode.value != null
+      final modeValue = keepMode || modeWrites != _modeWrites
           ? _mode
           : _enumByName(
               ReadingDisplayMode.values,
@@ -477,25 +484,45 @@ class MoyueDisplayPreferences extends ChangeNotifier
 
   @override
   Future<void> setMode(ReadingDisplayMode mode) async {
-    if (_mode == mode && _savedMode.value == null) return;
+    if (_mode == mode &&
+        _savedMode.value == null &&
+        _storedModeDuringWrite == null) {
+      return;
+    }
+    final saving = saveModePreference(mode);
     _mode = mode;
     _savedMode.value = null;
     notifyListeners();
-    await _saveString(_displayModeKey, mode.name);
+    try {
+      await saving;
+    } on Object {
+      // As with the other live preferences, keep the running app's choice.
+    }
   }
 
   @override
   Future<void> saveModePreference(ReadingDisplayMode mode) async {
-    // iOS resumes the same process after backgrounding. Reloading preferences
-    // then must not hot-switch ink rendering ahead of the next cold start.
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-      // Pin the active mode before awaiting the write, including during undo.
-      _savedMode.value ??= _mode;
-      await SharedPreferencesAsync().setString(_displayModeKey, mode.name);
-      if (!_disposed) _savedMode.value = mode;
-      return;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+      return _saveString(_displayModeKey, mode.name);
     }
-    await _saveString(_displayModeKey, mode.name);
+    // Serialize iOS writes. Only the last request publishes the value that
+    // reached storage, so a failed undo keeps the previous successful choice.
+    final previous = _modeWrites;
+    final finished = Completer<void>();
+    _modeWrites = finished.future;
+    _storedModeDuringWrite ??= _savedMode.value ?? _mode;
+    try {
+      await previous;
+      await SharedPreferencesAsync().setString(_displayModeKey, mode.name);
+      _storedModeDuringWrite = mode;
+    } finally {
+      finished.complete();
+      if (_modeWrites == finished.future) {
+        final stored = _storedModeDuringWrite;
+        _storedModeDuringWrite = null;
+        if (!_disposed) _savedMode.value = stored == _mode ? null : stored;
+      }
+    }
   }
 
   @override
