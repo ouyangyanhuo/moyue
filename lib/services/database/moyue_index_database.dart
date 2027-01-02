@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/services/database/database_connection.dart';
 import 'package:moyue_application/services/database/index_models.dart';
@@ -867,9 +868,35 @@ class MoyueIndexDatabase {
     return {for (final row in rows) row['blob_path']! as String};
   }
 
-  Future<void> upsertBook(BookRecord book) async {
+  Future<void> checkDocumentVersion(String documentId, int expected) async {
+    final rows = await (await _db).query(
+      'documents',
+      columns: ['id'],
+      where: 'id = ? AND updated_at = ?',
+      whereArgs: [documentId, expected],
+    );
+    if (rows.isEmpty) throw const DocumentSaveConflict();
+  }
+
+  Future<void> upsertBook(
+    BookRecord book, {
+    ({int expected, int next})? documentVersion,
+  }) async {
     final db = await _db;
-    await db.transaction((transaction) => _writeBook(transaction, book));
+    await db.transaction((transaction) async {
+      // updated_at 是编辑器的快照版本。正文编辑时间另存于 edited_at，
+      // 单独切换编码时只推进快照版本，避免旧编辑器覆盖新选择。
+      if (documentVersion != null) {
+        final count = await transaction.update(
+          'documents',
+          {'updated_at': documentVersion.next},
+          where: 'id = ? AND updated_at = ?',
+          whereArgs: [book.documentId, documentVersion.expected],
+        );
+        if (count != 1) throw const DocumentSaveConflict();
+      }
+      await _writeBook(transaction, book);
+    });
   }
 
   static Future<void> _writeBook(DatabaseExecutor transaction, BookRecord book) async {
@@ -1083,6 +1110,7 @@ class MoyueIndexDatabase {
     DocumentRecord document, {
     Future<void> Function()? writeFile,
     String? expectedHash,
+    int? expectedUpdatedAt,
     BookRecord? book,
     List<ResourceRecord> resources = const [],
     List<String>? replacedBlobs,
@@ -1093,10 +1121,17 @@ class MoyueIndexDatabase {
         'documents',
         document.toMap(),
         where: 'id = ? AND folder_id = ? AND relative_path = ?'
-            '${expectedHash == null ? "" : " AND content_hash = ?"}',
-        whereArgs: [document.id, document.folderId, document.relativePath, ?expectedHash],
+            '${expectedHash == null ? "" : " AND content_hash = ?"}'
+            '${expectedUpdatedAt == null ? "" : " AND updated_at = ?"}',
+        whereArgs: [
+          document.id,
+          document.folderId,
+          document.relativePath,
+          ?expectedHash,
+          ?expectedUpdatedAt,
+        ],
       );
-      if (count != 1) throw StateError('Document index changed during save');
+      if (count != 1) throw const DocumentSaveConflict();
       await transaction.rawUpdate(
         'UPDATE folders SET name = CASE WHEN single = 1 THEN ? ELSE name END, '
         'updated_at = ? WHERE id = ?',

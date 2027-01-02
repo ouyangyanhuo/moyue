@@ -467,6 +467,42 @@ abstract class AppLocalizations {
   /// **'The export is too large. Share fewer items at a time.'**
   String get exportPackageTooLarge;
 
+  /// No description provided for @editorEncodingLoss.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot save these characters. Choose UTF-8.'**
+  String get editorEncodingLoss;
+
+  /// No description provided for @editorEncodingLossStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Encoding error'**
+  String get editorEncodingLossStatus;
+
+  /// No description provided for @editorConflictStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Save conflict'**
+  String get editorConflictStatus;
+
+  /// No description provided for @editorConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'This document changed elsewhere.'**
+  String get editorConflict;
+
+  /// No description provided for @editorConflictBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The newer version is safe. Copy any edits you want to keep before discarding them.'**
+  String get editorConflictBody;
+
+  /// No description provided for @editorDiscardChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard my edits'**
+  String get editorDiscardChanges;
+
   /// No description provided for @editorSaveFailed.
   ///
   /// In en, this message translates to:

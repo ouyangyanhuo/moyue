@@ -69,6 +69,17 @@ import 'package:path/path.dart' as p;
   );
 }
 
+// updated_at is carried through routes and restoration, even for unloaded
+// documents. Advance it on every save, including writes in the same millisecond.
+DateTime _nextSaveTime(ReadingDocument existing, [Map<String, Object?>? row]) {
+  final version = existing.updatedAt.millisecondsSinceEpoch;
+  if (row != null && row['updated_at'] != version) {
+    throw const DocumentSaveConflict();
+  }
+  final now = DateTime.now().millisecondsSinceEpoch;
+  return DateTime.fromMillisecondsSinceEpoch(now > version ? now : version + 1);
+}
+
 class DocumentContentStore {
   DocumentContentStore(
     this._files,
@@ -141,7 +152,18 @@ class DocumentContentStore {
         ? (decoded.bookEncoding ?? TxtEncodingOption.utf8Name)
         : encoding.trim().toLowerCase();
     final existingBook = await _books.loadBookIndex(document);
-    await (await index).upsertBook(
+    final db = await index;
+    final expected = document.updatedAt.millisecondsSinceEpoch;
+    // 只有重读结果未变时才复用现有分块索引。仍需拒绝过期的编辑器快照。
+    if (existingBook != null &&
+        existingBook.encoding == persistedEncoding &&
+        existingBook.totalChars == decoded.content.length &&
+        existingBook.fileSizeBytes == bytes.length) {
+      await db.checkDocumentVersion(document.id, expected);
+      return decoded.copyWith(bookEncoding: persistedEncoding);
+    }
+    final updatedAt = _nextSaveTime(document);
+    await db.upsertBook(
       BookRecord(
         documentId: document.id,
         author: existingBook?.author,
@@ -154,8 +176,15 @@ class DocumentContentStore {
         tocJson: '[]',
         spineJson: '[]',
       ),
+      documentVersion: (
+        expected: expected,
+        next: updatedAt.millisecondsSinceEpoch,
+      ),
     );
-    return decoded.copyWith(bookEncoding: persistedEncoding);
+    return decoded.copyWith(
+      bookEncoding: persistedEncoding,
+      updatedAt: updatedAt,
+    );
   }
 
   Future<List<ReadingDocument>> loadDocuments() async =>
@@ -299,7 +328,6 @@ class DocumentContentStore {
             : existing?.editedAt,
       );
     }
-    final now = DateTime.now();
     final db = await index;
     final currentRow = await db.packageDocument(folderId, existing.id);
     if (currentRow == null) {
@@ -308,10 +336,9 @@ class DocumentContentStore {
         '源文档索引不存在',
       );
     }
+    final now = _nextSaveTime(existing, currentRow);
     final sameDecodedText =
-        existing.contentLoaded &&
-        existing.updatedAt.millisecondsSinceEpoch == currentRow['updated_at'] &&
-        existing.content == content;
+        existing.contentLoaded && existing.content == content;
     final bodyEdited =
         currentRow['content_hash'] != payload.hash && !sameDecodedText;
     final editedAt = bodyEdited ? now : currentRow.documentDate('edited_at');
@@ -417,6 +444,7 @@ class DocumentContentStore {
         db,
         updated,
         currentRow['content_hash']! as String,
+        existing.updatedAt.millisecondsSinceEpoch,
         filesToWrite,
         resources: resourceRecords,
         replacedBlobs: replacedBlobs,
@@ -453,6 +481,7 @@ class DocumentContentStore {
     MoyueIndexDatabase db,
     DocumentRecord document,
     String oldHash,
+    int expectedUpdatedAt,
     Map<String, Uint8List> files, {
     BookRecord? book,
     PackagePayload? staged,
@@ -462,6 +491,7 @@ class DocumentContentStore {
     Future<void> commit(Future<void> Function() write) => db.updateDocument(
       document,
       expectedHash: oldHash,
+      expectedUpdatedAt: expectedUpdatedAt,
       book: book,
       resources: resources,
       replacedBlobs: replacedBlobs,
@@ -516,29 +546,18 @@ class DocumentContentStore {
         '$title.txt',
         payload.bytes,
         contentHash: payload.hash,
-        origin: existing == null ? DocumentOrigin.created : existing.origin,
-      );
-      await (await index).upsertBook(
-        BookRecord(
-          documentId: imported.id,
+        savedTxt: (
           encoding: saveEncoding,
-          chapterCount: 0,
           totalChars: normalizedContent.length,
-          fileSizeBytes: payload.bytes.length,
-          tocJson: '[]',
-          spineJson: '[]',
         ),
+        origin: existing == null ? DocumentOrigin.created : existing.origin,
       );
       return imported.copyWith(
         content: normalizedContent,
         contentFingerprint: payload.fingerprint,
-        bookEncoding: saveEncoding,
-        bookTotalChars: normalizedContent.length,
-        bookFileSizeBytes: payload.bytes.length,
       );
     }
 
-    final now = DateTime.now();
     final db = await index;
     final currentRow = await db.packageDocument(folderId, existing.id);
     if (currentRow == null) {
@@ -547,10 +566,9 @@ class DocumentContentStore {
         '源文档索引不存在',
       );
     }
+    final now = _nextSaveTime(existing, currentRow);
     final sameDecodedText =
-        existing.contentLoaded &&
-        existing.updatedAt.millisecondsSinceEpoch == currentRow['updated_at'] &&
-        existing.content == normalizedContent;
+        existing.contentLoaded && existing.content == normalizedContent;
     final bodyEdited =
         currentRow['content_hash'] != payload.hash && !sameDecodedText;
     final editedAt = bodyEdited ? now : currentRow.documentDate('edited_at');
@@ -575,6 +593,7 @@ class DocumentContentStore {
       db,
       updated,
       currentRow['content_hash']! as String,
+      existing.updatedAt.millisecondsSinceEpoch,
       {updated.relativePath: payload.bytes},
       book: BookRecord(
         documentId: existing.id,

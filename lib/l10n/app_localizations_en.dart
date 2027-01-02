@@ -222,6 +222,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'The export is too large. Share fewer items at a time.';
 
   @override
+  String get editorEncodingLoss =>
+      'Cannot save these characters. Choose UTF-8.';
+
+  @override
+  String get editorEncodingLossStatus => 'Encoding error';
+
+  @override
+  String get editorConflictStatus => 'Save conflict';
+
+  @override
+  String get editorConflict => 'This document changed elsewhere.';
+
+  @override
+  String get editorConflictBody =>
+      'The newer version is safe. Copy any edits you want to keep before discarding them.';
+
+  @override
+  String get editorDiscardChanges => 'Discard my edits';
+
+  @override
   String get editorSaveFailed => 'Save failed. Edits are still here.';
 
   @override

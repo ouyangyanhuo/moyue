@@ -154,45 +154,49 @@ String _decodeWithExplicitEncoding(Uint8List bytes, String encoding) {
   }
 }
 
-/// Encodes plain text into bytes using the specified [encoding].
+class TxtEncodingException extends FormatException {
+  const TxtEncodingException()
+    : super('TXT cannot round-trip in this encoding');
+}
+
+/// Never replace unsupported characters or silently write a different codec.
 Uint8List encodeTxtBytes(
   String text, {
   String encoding = TxtEncodingOption.utf8Name,
 }) {
   final normalized = encoding.trim().toLowerCase();
-  switch (normalized) {
-    case TxtEncodingOption.gbkName:
-      try {
-        return Uint8List.fromList(gbk.encode(text));
-      } on Object {
-        return utf8.encode(text);
-      }
-    case TxtEncodingOption.utf16Name:
-      return Uint8List.fromList(utf16.encode(text));
-    case TxtEncodingOption.shiftJisName:
-      try {
-        final raw = shiftJis.encode(text);
-        final out = Uint8List(raw.length);
-        for (var i = 0; i < raw.length; i++) {
-          final v = raw[i];
-          out[i] = (v >= 0 && v <= 0xff) ? v : 0x3f;
-        }
-        return out;
-      } on Object {
-        return utf8.encode(text);
-      }
-    case TxtEncodingOption.latin1Name:
-      final out = Uint8List(text.length);
-      for (var i = 0; i < text.length; i++) {
-        final unit = text.codeUnitAt(i);
-        out[i] = unit <= 0xff ? unit : 0x3f;
-      }
-      return out;
-    case TxtEncodingOption.utf8Name:
-    case TxtEncodingOption.auto:
-    default:
-      return utf8.encode(text);
+  if (normalized == TxtEncodingOption.utf8Name ||
+      normalized == TxtEncodingOption.auto) {
+    return utf8.encode(text);
   }
+  try {
+    // Resolve persisted aliases and code pages just like the explicit reader.
+    final codec = Charset.getByName(normalized);
+    if (codec == null) throw const TxtEncodingException();
+    final Uint8List bytes;
+    if (codec == utf16) {
+      // charset 2.0.1 encodes each surrogate as U+FFFD. Keep the original
+      // code units and use big-endian order unless explicitly asked for LE.
+      final order = normalized.endsWith('le') ? Endian.little : Endian.big;
+      final data = ByteData(2 + text.length * 2)..setUint16(0, 0xfeff, order);
+      for (var i = 0; i < text.length; i++) {
+        data.setUint16(2 + i * 2, text.codeUnitAt(i), order);
+      }
+      bytes = data.buffer.asUint8List();
+    } else if (codec == utf32 && normalized.endsWith('le')) {
+      bytes = Uint8List.fromList(
+        const Utf32Encoder().encodeUtf32Le(text, true),
+      );
+    } else {
+      bytes = Uint8List.fromList(codec.encode(text));
+    }
+    if (codec.decode(bytes) == text) return bytes;
+  } on Exception {
+    throw const TxtEncodingException();
+  } on ArgumentError {
+    throw const TxtEncodingException();
+  }
+  throw const TxtEncodingException();
 }
 
 /// 统一 Windows 和旧式 Mac 换行，保持分块与整篇解码结果一致。

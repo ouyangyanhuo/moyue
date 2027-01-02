@@ -206,6 +206,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exportPackageTooLarge => '文档包超过导出限制，请分批分享。';
 
   @override
+  String get editorEncodingLoss => '当前编码无法保存这些字符，请改用 UTF-8。';
+
+  @override
+  String get editorEncodingLossStatus => '编码不兼容';
+
+  @override
+  String get editorConflictStatus => '保存冲突';
+
+  @override
+  String get editorConflict => '文档已有更新';
+
+  @override
+  String get editorConflictBody => '已保留较新的版本。放弃本次修改前，请先复制需要保留的内容。';
+
+  @override
+  String get editorDiscardChanges => '放弃本次修改';
+
+  @override
   String get editorSaveFailed => '保存失败，修改仍在编辑器中。';
 
   @override

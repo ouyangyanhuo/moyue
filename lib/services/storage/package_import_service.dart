@@ -25,6 +25,10 @@ import 'package:moyue_application/services/storage/package_path_utils.dart';
 import 'package:moyue_application/services/text_decoder.dart';
 import 'package:path/path.dart' as p;
 
+/// Text the editor has already encoded and validated. External imports still
+/// detect their own encoding and build a block index when available.
+typedef SavedTxtMetadata = ({String encoding, int totalChars});
+
 typedef _ImportEntry = ({
   String sourceId,
   String archivePath,
@@ -76,6 +80,7 @@ class PackageImportService {
 
   Future<({String title, BookRecord book})> _prepareBookRecord({
     PackageImportTask? task,
+    SavedTxtMetadata? savedTxt,
     required String documentId,
     required DocumentKind kind,
     required String fallbackTitle,
@@ -130,7 +135,13 @@ class PackageImportService {
       );
     }
 
-    final parsed = bytes.length < backgroundDocumentTextThreshold
+    final parsed = savedTxt != null
+        ? (
+            encoding: savedTxt.encoding,
+            totalChars: savedTxt.totalChars,
+            index: null,
+          )
+        : bytes.length < backgroundDocumentTextThreshold
         ? prepareTxtIndex(bytes)
         : await compute(prepareTxtIndex, bytes, debugLabel: 'Index TXT');
     return (
@@ -320,6 +331,7 @@ class PackageImportService {
     PackageImportTask? task,
     String? contentHash,
     String? decodedContent,
+    SavedTxtMetadata? savedTxt,
     DocumentOrigin? origin = DocumentOrigin.imported,
     DateTime? editedAt,
     Map<String, Uint8List> attachedImages = const {},
@@ -332,6 +344,7 @@ class PackageImportService {
     task: task,
     contentHash: contentHash,
     decodedContent: decodedContent,
+    savedTxt: savedTxt,
     origin: origin,
     editedAt: editedAt,
     attachedImages: attachedImages,
@@ -347,6 +360,7 @@ class PackageImportService {
     String? contentHash,
     _ImportTarget? target,
     String? decodedContent,
+    SavedTxtMetadata? savedTxt,
     DocumentOrigin? origin = DocumentOrigin.imported,
     DateTime? editedAt,
     Map<String, Uint8List> attachedImages = const {},
@@ -381,6 +395,7 @@ class PackageImportService {
         origin: origin,
         editedAt: editedAt,
         decodedPrimaryContent: decodedContent,
+        savedTxt: savedTxt,
       );
     }
     if (extension != 'zip' && extension != 'moyue') {
@@ -461,6 +476,7 @@ class PackageImportService {
 
   Future<_PreparedImport> _prepareImport({
     required String sourceName,
+    SavedTxtMetadata? savedTxt,
     required PackagePayload entries,
     PackageImportTask? task,
     required List<_ImportEntry> documentEntries,
@@ -506,6 +522,7 @@ class PackageImportService {
         task?.check();
         final prepared = await _prepareBookRecord(
           task: task,
+          savedTxt: entry == primaryEntry ? savedTxt : null,
           documentId: documentId,
           kind: entryKind,
           fallbackTitle: entryName,
@@ -1036,6 +1053,7 @@ class PackageImportService {
     bool compressImages = true,
     Map<String, int?> attachedImageCompressionQualities = const {},
     String? decodedPrimaryContent,
+    SavedTxtMetadata? savedTxt,
     DocumentOrigin? origin = DocumentOrigin.imported,
     DateTime? editedAt,
   }) async {
@@ -1067,6 +1085,7 @@ class PackageImportService {
       documentEntries: documentEntries,
       primaryEntry: primaryEntry,
       separateDirectories: false,
+      savedTxt: savedTxt,
       target: target,
     );
     final newlyWrittenBlobs = batch.newlyWrittenBlobs;

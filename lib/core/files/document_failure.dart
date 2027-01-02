@@ -1,3 +1,7 @@
+class DocumentSaveConflict implements Exception {
+  const DocumentSaveConflict();
+}
+
 enum DocumentFailureReason {
   unsupportedType,
   unreadableFile,

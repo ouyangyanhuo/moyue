@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart'
         TransformLayer;
 import 'package:markdown/markdown.dart' as md;
 
+import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/core/markdown/markdown_math.dart';
 import 'package:moyue_application/widgets/reader/document_media_bindings.dart';
 import 'editor_intelligence.dart';
@@ -137,6 +138,8 @@ class DocumentEditorPage extends StatefulWidget {
   State<DocumentEditorPage> createState() => _DocumentEditorPageState();
 }
 
+enum _EditorSaveFailure { encoding, conflict, other }
+
 class _DocumentEditorPageState extends State<DocumentEditorPage>
     with RestorationMixin, WidgetsBindingObserver {
   late final RestorableTextEditingController _title;
@@ -160,6 +163,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   String _lastBodyText = '';
   Completer<void>? _saveCompletion;
   bool _exitRequested = false;
+  bool _pendingExitConflict = false;
   MoyueStorageService get _storage =>
       widget.storage ?? MoyueStorageService.instance;
   final FocusNode _titleFocus = FocusNode();
@@ -187,13 +191,24 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   bool _editorGuideChecked = false;
   bool _importingImage = false;
   String? _editorMessage;
-  bool _saveFailed = false;
+  _EditorSaveFailure? _saveFailure;
   Timer? _editorMessageTimer;
   final ReaderImageSessionCache _previewImageCache = ReaderImageSessionCache();
 
   @override
   String? get restorationId =>
       'markdown_editor_${widget.document?.id.hashCode ?? 'new'}';
+
+  String _saveStatus(BuildContext context) {
+    final l10n = context.l10n;
+    if (_saving) return l10n.saving;
+    return switch (_saveFailure) {
+      _EditorSaveFailure.encoding => l10n.editorEncodingLossStatus,
+      _EditorSaveFailure.conflict => l10n.editorConflictStatus,
+      _EditorSaveFailure.other => l10n.editorSaveFailed,
+      null => _dirty.value ? l10n.draftQueued : l10n.autoSaved,
+    };
+  }
 
   @override
   void initState() {
@@ -278,6 +293,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     }
     if (_isTxt) {
       _mode.value = 0;
+      // A restored draft must never be re-decoded over unsaved input.
+      _txtBodyEdited = _dirty.value;
     }
     _editor = LiveMarkdownController(
       _body.value,
@@ -569,6 +586,18 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
 
   @override
   Widget build(BuildContext context) {
+    // A modal may have covered the editor while an exit save was running.
+    // Wait for this route to be current before asking about the draft.
+    if (_pendingExitConflict && ModalRoute.isCurrentOf(context) == true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _pendingExitConflict &&
+            ModalRoute.isCurrentOf(context) == true) {
+          _pendingExitConflict = false;
+          unawaited(_showExitConflict());
+        }
+      });
+    }
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final layout = MoyueLayoutMetrics.of(context);
@@ -677,18 +706,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                     children: [
                                       Flexible(
                                         child: Text(
-                                          _saving
-                                              ? l10n.saving
-                                              : _saveFailed
-                                              ? l10n.editorSaveFailed
-                                              : _dirty.value
-                                              ? l10n.draftQueued
-                                              : l10n.autoSaved,
+                                          _saveStatus(context),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: theme.textTheme.labelSmall
                                               ?.copyWith(
-                                                color: _saveFailed
+                                                color: _saveFailure != null && !_saving
                                                     ? theme.colorScheme.error
                                                     : theme
                                                           .colorScheme
@@ -696,7 +719,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                               ),
                                         ),
                                       ),
-                                      if (_saveFailed && !_saving) ...[
+                                      if (_saveFailure != null && !_saving) ...[
                                         const SizedBox(width: 4),
                                         TextButton(
                                           style: TextButton.styleFrom(
@@ -1011,7 +1034,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                               Icons.abc_rounded,
                                               size: 22,
                                             ),
-                                            onPressed: _showEncodingSheet,
+                                            onPressed: _exitRequested
+                                                ? null
+                                                : _showEncodingSheet,
                                             semanticLabel: l10n.editorEncoding,
                                           )
                                         else ...[
@@ -1274,16 +1299,18 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   /// 先落盘保存，再安排基于最新正文的图片清理，不让清理阻塞退出。
   Future<void> _exitWithSave() async {
     final route = ModalRoute.of(context);
-    if (_exitRequested || route?.isCurrent != true) return;
+    if (_exitRequested || _pendingExitConflict || route?.isCurrent != true) {
+      return;
+    }
     _exitRequested = true;
     _editor.commitComposition();
     FocusManager.instance.primaryFocus?.unfocus();
     try {
       await _persist(popAfter: true);
     } finally {
-      // Remain latched throughout the reverse animation. Release only when a
-      // failed/invalid save leaves the editor on screen and allows a retry.
-      if (mounted && route!.isCurrent) _exitRequested = false;
+      // A covered editor is still active and must allow a retry on return.
+      // Keep the latch only for a route already popping.
+      if (mounted && route!.isActive) _exitRequested = false;
     }
   }
 
@@ -1524,8 +1551,11 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         _draftMeta.value = jsonEncode(
           markdownEditorArguments(document.metadata),
         );
-        _saveFailed = false;
-        if (_editorMessage == context.l10n.editorSaveFailed) {
+        _saveFailure = null;
+        _pendingExitConflict = false;
+        if (_editorMessage == context.l10n.editorSaveFailed ||
+            _editorMessage == context.l10n.editorEncodingLoss ||
+            _editorMessage == context.l10n.editorConflict) {
           _dismissMessage();
         }
         // A save may finish after the user has typed more text. Never mark
@@ -1536,9 +1566,21 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
             contentSnapshot != _body.value.text;
       }
     } on Object catch (error, stack) {
-      logMoyueFailure('Save Markdown', error, stack);
-      _saveFailed = true;
-      if (popAfter && mounted) _message(context.l10n.editorSaveFailed);
+      logMoyueFailure('Save document', error, stack);
+      if (error is TxtEncodingException) {
+        _saveFailure = _EditorSaveFailure.encoding;
+        if (mounted) _message(context.l10n.editorEncodingLoss);
+      } else if (error is DocumentSaveConflict) {
+        _saveFailure = _EditorSaveFailure.conflict;
+        if (mounted && popAfter) {
+          setState(() => _pendingExitConflict = true);
+        } else if (mounted) {
+          _message(context.l10n.editorConflict);
+        }
+      } else {
+        _saveFailure = _EditorSaveFailure.other;
+        if (popAfter && mounted) _message(context.l10n.editorSaveFailed);
+      }
     } finally {
       if (mounted) _savingState.value = false;
       completion.complete();
@@ -1555,6 +1597,30 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
           () => unawaited(_persist(popAfter: false)),
         );
       }
+    }
+  }
+
+  Future<void> _showExitConflict() async {
+    final l10n = context.l10n;
+    final discard = await showMoyueDialog<bool>(
+      context: context,
+      builder: (dialogContext) => moyueAlertDialog(
+        title: Text(l10n.editorConflict),
+        content: Text(l10n.editorConflictBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(l10n.continueEditing),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(l10n.editorDiscardChanges),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted && ModalRoute.isCurrentOf(context) == true) {
+      Navigator.pop(context);
     }
   }
 

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/models/feed_models.dart';
 import 'package:moyue_application/models/reading_document.dart';
+import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/database/index_models.dart';
 import 'package:moyue_application/services/database/moyue_index_database.dart';
 import 'package:moyue_application/services/storage/document_save_io.dart';
@@ -34,6 +35,207 @@ void main() {
     service = DocumentPackageService(store: store);
     addTearDown(() => service.close());
   });
+
+  test('支持的 TXT 编码可以无损重读', () {
+    for (final (encoding, text) in [
+      ('latin1', 'café'),
+      ('gbk', '中文'),
+      ('shift_jis', '日本語'),
+      ('utf-16', '中文😀'),
+    ]) {
+      final bytes = encodeTxtBytes(text, encoding: encoding);
+      expect(decodeTxtBytes(bytes, preferredEncoding: encoding).text, text);
+    }
+  });
+
+  test('不兼容的 TXT 编码不替换字符，不改写原文件', () async {
+    final doc = await service.saveTxt(
+      title: 'a',
+      content: 'abc',
+      encoding: 'latin1',
+    );
+    for (final encoding in ['latin1', 'gbk', 'shift_jis']) {
+      await expectLater(
+        service.saveTxt(
+          title: 'a',
+          content: encoding == 'latin1' ? 'abc中文' : 'abc😀',
+          existing: doc,
+          encoding: encoding,
+        ),
+        throwsA(isA<TxtEncodingException>()),
+      );
+      expect((await service.readDocument(doc.metadata)).content, 'abc');
+    }
+    final saved = await service.saveTxt(
+      title: 'a',
+      content: 'abc中文',
+      existing: doc,
+      encoding: 'utf-8',
+    );
+    expect((await service.readDocument(saved.metadata)).content, 'abc中文');
+  });
+
+  test('TXT 可按已识别的编码别名和代码页无损保存，拒绝未知编码', () async {
+    for (final (encoding, text, expected) in [
+      ('windows-1252', '€', [0x80]),
+      ('GB2312', '中文', [0xd6, 0xd0, 0xce, 0xc4]),
+      ('utf-16le', '😀', [0xff, 0xfe, 0x3d, 0xd8, 0x00, 0xde]),
+      ('utf-32le', 'a', [0xff, 0xfe, 0x00, 0x00, 0x61, 0x00, 0x00, 0x00]),
+    ]) {
+      final doc = await service.saveTxt(
+        title: encoding,
+        content: text,
+        encoding: encoding,
+      );
+      expect(store.files[doc.relativePath], expected, reason: encoding);
+      final book = await service.loadBookIndex(doc);
+      expect(book?.encoding, encoding.toLowerCase());
+      expect(book?.totalChars, text.length);
+      expect(book?.fileSizeBytes, expected.length);
+      final reopened = await service.readDocument(doc.metadata);
+      expect(reopened.content, text);
+      expect(reopened.bookEncoding, encoding.toLowerCase());
+    }
+    expect(
+      () => encodeTxtBytes('中文', encoding: 'windows-1252'),
+      throwsA(isA<TxtEncodingException>()),
+    );
+    expect(
+      () => encodeTxtBytes('abc', encoding: 'unrecognized-codec'),
+      throwsA(isA<TxtEncodingException>()),
+    );
+  });
+
+  test('过期 TXT 重读不能改写较新版的编码和分块元数据', () async {
+    final original = await service.saveTxt(title: 'a', content: 'abc');
+    final current = await service.saveTxt(
+      title: 'a',
+      content: '中文',
+      existing: original,
+      encoding: 'gbk',
+    );
+    await expectLater(
+      service.updateTxtEncoding(original, 'latin1'),
+      throwsA(isA<DocumentSaveConflict>()),
+    );
+    final book = await service.loadBookIndex(current);
+    expect(book?.encoding, 'gbk');
+    expect(book?.totalChars, 2);
+    expect((await service.readDocument(current.metadata)).content, '中文');
+  });
+
+  test('正文版本不变时仍能更新书籍信息和封面预览', () async {
+    final doc = await service.saveTxt(title: 'a', content: 'abc');
+    final db = await service.index;
+    final version = doc.updatedAt.millisecondsSinceEpoch;
+    final preview = Uint8List.fromList([1, 2, 3]);
+    await db.upsertBook(
+      BookRecord(
+        documentId: doc.id,
+        author: '作者',
+        coverBlobPath: 'cover',
+        coverPreview: preview,
+        encoding: 'utf-8',
+        chapterCount: 0,
+        totalChars: 3,
+        fileSizeBytes: 3,
+        tocJson: '[]',
+        spineJson: '[]',
+      ),
+      documentVersion: (expected: version, next: version),
+    );
+    expect((await service.loadBookIndex(doc))?.author, '作者');
+    expect(await db.coverPreview('cover'), preview);
+    final indexed = (await service.loadDocuments()).single;
+    expect(indexed.updatedAt.millisecondsSinceEpoch, version);
+    await service.updateTxtEncoding(indexed, 'auto');
+    expect((await service.loadBookIndex(doc))?.author, '作者');
+    expect(await db.coverPreview('cover'), preview);
+  });
+
+  test('切换 TXT 编码后，旧编辑器不能覆盖编码或正文，新快照仍能保存', () async {
+    final first = await service.saveTxt(title: 'a', content: 'initial');
+    final original = await service.saveTxt(
+      title: 'a',
+      content: 'abc',
+      existing: first,
+    );
+    expect(original.editedAt, isNotNull);
+    final changed = await service.updateTxtEncoding(original, 'latin1');
+    await expectLater(
+      service.saveTxt(title: 'a', content: 'stale', existing: original),
+      throwsA(isA<DocumentSaveConflict>()),
+    );
+    await expectLater(
+      service.updateTxtEncoding(original, 'gbk'),
+      throwsA(isA<DocumentSaveConflict>()),
+    );
+    // Even re-selecting the current encoding must reject an old snapshot.
+    await expectLater(
+      service.updateTxtEncoding(original, 'latin1'),
+      throwsA(isA<DocumentSaveConflict>()),
+    );
+    final indexed = (await service.loadDocuments()).single;
+    expect(indexed.updatedAt.isAfter(original.updatedAt), isTrue);
+    expect(indexed.updatedAt, changed.updatedAt);
+    expect(indexed.editedAt, original.editedAt);
+    expect(indexed.bookEncoding, 'latin1');
+    expect(store.files[original.relativePath], utf8.encode('abc'));
+    final saved = await service.saveTxt(
+      title: 'a',
+      content: 'café',
+      existing: changed,
+    );
+    expect(store.files[saved.relativePath], latin1.encode('café'));
+    expect((await service.readDocument(saved.metadata)).content, 'café');
+  });
+
+  test('同一版本并发切换 TXT 编码时只能有一个选择生效', () async {
+    final original = await service.saveTxt(title: 'a', content: 'abc');
+    Future<ReadingDocument?> switchTo(String encoding) async {
+      try {
+        return await service.updateTxtEncoding(original, encoding);
+      } on DocumentSaveConflict {
+        return null;
+      }
+    }
+
+    final results = await Future.wait([switchTo('gbk'), switchTo('latin1')]);
+    final accepted = results.nonNulls.single;
+    final indexed = (await service.loadDocuments()).single;
+    expect(indexed.updatedAt, accepted.updatedAt);
+    expect(indexed.bookEncoding, accepted.bookEncoding);
+    expect((await service.readDocument(indexed)).content, 'abc');
+  });
+
+  test('自动识别得到相同的 TXT 编码时不让其他编辑器失效', () async {
+    final original = await service.saveTxt(title: 'a', content: 'abc');
+    final same = await service.updateTxtEncoding(original, 'auto');
+    expect(same.bookEncoding, 'utf-8');
+    expect(same.updatedAt, original.updatedAt);
+    await service.saveTxt(title: 'a', content: 'next', existing: original);
+  });
+
+  for (final txt in [false, true]) {
+    test('${txt ? "TXT" : "Markdown"} 旧快照不能覆盖已提交的正文', () async {
+      Future<ReadingDocument> save(String content, [ReadingDocument? doc]) =>
+          txt
+          ? service.saveTxt(title: 'a', content: content, existing: doc)
+          : service.saveMarkdown(title: 'a', content: content, existing: doc);
+      final original = await save('original');
+      final current = await save('new', original);
+      expect(
+        current.updatedAt.millisecondsSinceEpoch,
+        greaterThan(original.updatedAt.millisecondsSinceEpoch),
+      );
+      await expectLater(
+        save('stale', original),
+        throwsA(isA<DocumentSaveConflict>()),
+      );
+      expect((await service.readDocument(current.metadata)).content, 'new');
+      await save('next', current);
+    });
+  }
 
   test('直接打开 UTF-8 文档复用入库哈希，带 BOM 时仍按正文定位', () async {
     final file = await service.importFile('正文.html', utf8.encode('<p>正文</p>'));
