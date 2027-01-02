@@ -161,6 +161,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   String _lastBodyText = '';
   Completer<void>? _saveCompletion;
   bool _exitRequested = false;
+  bool _pendingExitConflict = false;
   MoyueStorageService get _storage =>
       widget.storage ?? MoyueStorageService.instance;
   final FocusNode _titleFocus = FocusNode();
@@ -279,6 +280,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     }
     if (_isTxt) {
       _mode.value = 0;
+      // A restored draft must never be re-decoded over unsaved input.
+      _txtBodyEdited = _dirty.value;
     }
     _editor = LiveMarkdownController(
       _body.value,
@@ -570,6 +573,18 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
 
   @override
   Widget build(BuildContext context) {
+    // A modal may have covered the editor while an exit save was running.
+    // Wait for this route to be current before asking about the draft.
+    if (_pendingExitConflict && ModalRoute.isCurrentOf(context) == true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _pendingExitConflict &&
+            ModalRoute.isCurrentOf(context) == true) {
+          _pendingExitConflict = false;
+          unawaited(_showExitConflict());
+        }
+      });
+    }
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final layout = MoyueLayoutMetrics.of(context);
@@ -1012,7 +1027,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                                               Icons.abc_rounded,
                                               size: 22,
                                             ),
-                                            onPressed: _showEncodingSheet,
+                                            onPressed: _exitRequested
+                                                ? null
+                                                : _showEncodingSheet,
                                             semanticLabel: l10n.editorEncoding,
                                           )
                                         else ...[
@@ -1275,16 +1292,18 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   /// 先落盘保存，再安排基于最新正文的图片清理，不让清理阻塞退出。
   Future<void> _exitWithSave() async {
     final route = ModalRoute.of(context);
-    if (_exitRequested || route?.isCurrent != true) return;
+    if (_exitRequested || _pendingExitConflict || route?.isCurrent != true) {
+      return;
+    }
     _exitRequested = true;
     _editor.commitComposition();
     FocusManager.instance.primaryFocus?.unfocus();
     try {
       await _persist(popAfter: true);
     } finally {
-      // Remain latched throughout the reverse animation. Release only when a
-      // failed/invalid save leaves the editor on screen and allows a retry.
-      if (mounted && route!.isCurrent) _exitRequested = false;
+      // A covered editor is still active and must allow a retry on return.
+      // Keep the latch only for a route already popping.
+      if (mounted && route!.isActive) _exitRequested = false;
     }
   }
 
@@ -1494,7 +1513,6 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     _saveCompletion = completion;
     if (mounted) _savingState.value = true;
     var saved = false;
-    var conflict = false;
     try {
       final document =
           !_isTxt && _currentDocument == null && widget.targetFolder != null
@@ -1527,6 +1545,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
           markdownEditorArguments(document.metadata),
         );
         _saveFailed = false;
+        _pendingExitConflict = false;
         if (_editorMessage == context.l10n.editorSaveFailed) {
           _dismissMessage();
         }
@@ -1539,48 +1558,22 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       }
     } on Object catch (error, stack) {
       _saveFailed = true;
-      conflict = error is DocumentSaveConflict;
+      logMoyueFailure('Save document', error, stack);
       if (error is TxtEncodingException) {
         if (mounted) _message(context.l10n.editorEncodingLoss);
-      } else if (conflict) {
-        if (mounted && !popAfter) _message(context.l10n.editorConflict);
+      } else if (error is DocumentSaveConflict) {
+        if (mounted && popAfter) {
+          setState(() => _pendingExitConflict = true);
+        } else if (mounted) {
+          _message(context.l10n.editorConflict);
+        }
       } else {
-        logMoyueFailure('Save document', error, stack);
         if (popAfter && mounted) _message(context.l10n.editorSaveFailed);
       }
     } finally {
       if (mounted) _savingState.value = false;
       completion.complete();
       if (identical(_saveCompletion, completion)) _saveCompletion = null;
-    }
-    if (conflict &&
-        popAfter &&
-        mounted &&
-        ModalRoute.of(context)?.isCurrent == true) {
-      final l10n = context.l10n;
-      final discard = await showMoyueDialog<bool>(
-        context: context,
-        builder: (dialogContext) => moyueAlertDialog(
-          title: Text(l10n.editorConflict),
-          content: Text(l10n.editorConflictBody),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(l10n.continueEditing),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(l10n.editorDiscardChanges),
-            ),
-          ],
-        ),
-      );
-      if (discard == true &&
-          mounted &&
-          ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.pop(context);
-      }
-      return;
     }
     if (saved && mounted) {
       if (popAfter) {
@@ -1593,6 +1586,30 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
           () => unawaited(_persist(popAfter: false)),
         );
       }
+    }
+  }
+
+  Future<void> _showExitConflict() async {
+    final l10n = context.l10n;
+    final discard = await showMoyueDialog<bool>(
+      context: context,
+      builder: (dialogContext) => moyueAlertDialog(
+        title: Text(l10n.editorConflict),
+        content: Text(l10n.editorConflictBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(l10n.continueEditing),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(l10n.editorDiscardChanges),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted && ModalRoute.isCurrentOf(context) == true) {
+      Navigator.pop(context);
     }
   }
 

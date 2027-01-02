@@ -479,6 +479,9 @@ extension _EditorTools on _DocumentEditorPageState {
   Future<void> _showEncodingSheet() async {
     _editor.commitComposition();
     FocusManager.instance.primaryFocus?.unfocus();
+    // Keep the action promised by the sheet even if autosave finishes while
+    // it is open. Re-decoding newly saved bytes could corrupt the draft.
+    final saveEditedText = _txtBodyEdited;
     final l = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final inkMode = context.isInkMode;
@@ -497,12 +500,16 @@ extension _EditorTools on _DocumentEditorPageState {
       ),
       builder: (_) => _TxtEncodingActionSheet(
         currentEncoding: _txtEncoding,
-        hasUnsavedEdits: _txtBodyEdited,
+        hasUnsavedEdits: saveEditedText,
       ),
     );
-    if (!mounted || selected == null || _saving) return;
+    if (selected == null) return;
+    while (mounted && _saving) {
+      await _saveCompletion!.future;
+    }
+    if (!mounted) return;
     final zh = context.isChinese;
-    if (!_txtBodyEdited && _currentDocument != null) {
+    if (!saveEditedText && !_txtBodyEdited && _currentDocument != null) {
       // Serialize the metadata write with autosave. Typing remains enabled.
       final completion = Completer<void>();
       _saveCompletion = completion;
@@ -512,36 +519,47 @@ extension _EditorTools on _DocumentEditorPageState {
           _currentDocument!,
           selected,
         );
-        if (!mounted || _txtBodyEdited) return;
+        if (!mounted) return;
         final resolvedEncoding =
             updated.bookEncoding?.trim().isNotEmpty == true
             ? updated.bookEncoding!.trim().toLowerCase()
             : selected;
-        _applyingEncodingReload = true;
-        try {
-          _currentDocument = updated;
-          _txtEncoding = resolvedEncoding;
-          _body.value.value = TextEditingValue(
-            text: updated.content,
-            selection: const TextSelection.collapsed(offset: 0),
-          );
-          _lastBodyText = updated.content;
-          _draftMeta.value = jsonEncode(
-            markdownEditorArguments(updated.metadata),
-          );
-          _updateCount(updated.content);
-        } finally {
-          _applyingEncodingReload = false;
+        _currentDocument = updated;
+        _txtEncoding = resolvedEncoding;
+        _draftMeta.value = jsonEncode(
+          markdownEditorArguments(updated.metadata),
+        );
+        // Only the text and caret can become stale while the read is pending.
+        // The selected codec must also be used by the queued save.
+        if (!_txtBodyEdited) {
+          _applyingEncodingReload = true;
+          try {
+            _body.value.value = TextEditingValue(
+              text: updated.content,
+              selection: const TextSelection.collapsed(offset: 0),
+            );
+            _lastBodyText = updated.content;
+            _updateCount(updated.content);
+          } finally {
+            _applyingEncodingReload = false;
+          }
         }
         _refreshUi();
+        final label = TxtEncodingOption.labelOf(resolvedEncoding, chinese: zh);
         _message(
-          l.editorEncodingSwitched(
-            TxtEncodingOption.labelOf(resolvedEncoding, chinese: zh),
-          ),
+          _txtBodyEdited
+              ? l.editorEncodingSaveSet(label)
+              : l.editorEncodingSwitched(label),
         );
       } on Object catch (error, stack) {
         logMoyueFailure('Switch TXT encoding', error, stack);
-        if (mounted) _message(l.operationRetryHint);
+        if (mounted) {
+          _message(
+            error is DocumentSaveConflict
+                ? l.editorConflict
+                : l.operationRetryHint,
+          );
+        }
       } finally {
         if (mounted) _savingState.value = false;
         _saveCompletion = null;

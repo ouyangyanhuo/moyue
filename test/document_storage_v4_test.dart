@@ -75,6 +75,51 @@ void main() {
     expect((await service.readDocument(saved.metadata)).content, 'abc中文');
   });
 
+  test('TXT 可按已识别的编码别名和代码页无损保存，拒绝未知编码', () async {
+    for (final (encoding, text, expected) in [
+      ('windows-1252', '€', [0x80]),
+      ('GB2312', '中文', [0xd6, 0xd0, 0xce, 0xc4]),
+      ('utf-16le', '😀', [0xff, 0xfe, 0x3d, 0xd8, 0x00, 0xde]),
+      ('utf-32le', 'a', [0xff, 0xfe, 0x00, 0x00, 0x61, 0x00, 0x00, 0x00]),
+    ]) {
+      final doc = await service.saveTxt(
+        title: encoding,
+        content: text,
+        encoding: encoding,
+      );
+      expect(store.files[doc.relativePath], expected, reason: encoding);
+      final reopened = await service.readDocument(doc.metadata);
+      expect(reopened.content, text);
+      expect(reopened.bookEncoding, encoding.toLowerCase());
+    }
+    expect(
+      () => encodeTxtBytes('中文', encoding: 'windows-1252'),
+      throwsA(isA<TxtEncodingException>()),
+    );
+    expect(
+      () => encodeTxtBytes('abc', encoding: 'unrecognized-codec'),
+      throwsA(isA<TxtEncodingException>()),
+    );
+  });
+
+  test('过期 TXT 重读不能改写较新版的编码和分块元数据', () async {
+    final original = await service.saveTxt(title: 'a', content: 'abc');
+    final current = await service.saveTxt(
+      title: 'a',
+      content: '中文',
+      existing: original,
+      encoding: 'gbk',
+    );
+    await expectLater(
+      service.updateTxtEncoding(original, 'latin1'),
+      throwsA(isA<DocumentSaveConflict>()),
+    );
+    final book = await service.loadBookIndex(current);
+    expect(book?.encoding, 'gbk');
+    expect(book?.totalChars, 2);
+    expect((await service.readDocument(current.metadata)).content, '中文');
+  });
+
   for (final txt in [false, true]) {
     test('${txt ? "TXT" : "Markdown"} 旧快照不能覆盖已提交的正文', () async {
       Future<ReadingDocument> save(String content, [ReadingDocument? doc]) =>

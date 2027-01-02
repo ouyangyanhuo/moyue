@@ -165,6 +165,7 @@ class DocumentContentStore {
         tocJson: '[]',
         spineJson: '[]',
       ),
+      expectedUpdatedAt: document.updatedAt.millisecondsSinceEpoch,
     );
     return decoded.copyWith(bookEncoding: persistedEncoding);
   }

@@ -868,9 +868,21 @@ class MoyueIndexDatabase {
     return {for (final row in rows) row['blob_path']! as String};
   }
 
-  Future<void> upsertBook(BookRecord book) async {
+  Future<void> upsertBook(BookRecord book, {int? expectedUpdatedAt}) async {
     final db = await _db;
-    await db.transaction((transaction) => _writeBook(transaction, book));
+    await db.transaction((transaction) async {
+      // A background re-decode must not replace a newer save's TXT metadata.
+      if (expectedUpdatedAt != null) {
+        final current = await transaction.query(
+          'documents',
+          columns: ['id'],
+          where: 'id = ? AND updated_at = ?',
+          whereArgs: [book.documentId, expectedUpdatedAt],
+        );
+        if (current.isEmpty) throw const DocumentSaveConflict();
+      }
+      await _writeBook(transaction, book);
+    });
   }
 
   static Future<void> _writeBook(DatabaseExecutor transaction, BookRecord book) async {

@@ -9,6 +9,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyue_application/core/files/document_failure.dart';
 import 'package:moyue_application/l10n/app_localizations.dart';
+import 'package:moyue_application/services/book/txt_book_parser.dart';
 import 'package:moyue_application/services/rss_image_batch.dart';
 import 'package:moyue_application/app/moyue_app.dart';
 import 'package:moyue_application/widgets/moyue_glass_strip.dart';
@@ -228,6 +229,123 @@ void main() {
     await tester.pump();
     expect(tester.widget<TextField>(body).controller!.text, 'abc中文');
     expect(store.lastContent, 'abc中文');
+    expect(store.encodings, ['latin1']);
+    expect(store.lastExisting?.bookEncoding, 'latin1');
+    // The selection was honored. Latin-1 cannot store Chinese, so preserve
+    // the draft and let the user explicitly retry as UTF-8.
+    expect(store.savedIds, isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('当前编码无法保存这些字符，请改用 UTF-8。'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('moyue-message-outside-area')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.abc_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('UTF-8'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    expect(store.encodings, ['latin1', 'utf-8']);
+    expect(store.savedIds, ['txt']);
+    expect(store.lastContent, 'abc中文');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('TXT 自动保存中选择编码会在写入后转码，不按新编码重读', (tester) async {
+    final gate = Completer<void>();
+    final store = _RecordingEditorStorage()..saveGate = gate;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DocumentEditorPage(
+          document: ReadingDocument(
+            id: 'txt',
+            title: 'a',
+            content: 'a',
+            kind: DocumentKind.txt,
+            updatedAt: DateTime(2026),
+            bookEncoding: 'utf-8',
+          ),
+          storage: store,
+        ),
+      ),
+    );
+    final body = find.byType(TextField).last;
+    await tester.enterText(body, 'café');
+    await tester.pump(const Duration(seconds: 1));
+    expect(store.encodings, ['utf-8']);
+    await tester.tap(find.byIcon(Icons.abc_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.ensureVisible(find.text('Latin-1'));
+    await tester.tap(find.text('Latin-1'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    gate.complete();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(store.reloadRequested, isFalse);
+    expect(store.encodings, ['utf-8', 'latin1']);
+    expect(store.lastContent, 'café');
+    expect(tester.widget<TextField>(body).controller!.text, 'café');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('退出保存发生冲突时，等遮挡页面关闭后只弹一次并保留输入', (tester) async {
+    final gate = Completer<void>();
+    final store = _RecordingEditorStorage()
+      ..conflict = true
+      ..saveGate = gate;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: const Scaffold(body: Text('library')),
+        initialRoute: '/editor',
+        routes: {
+          '/editor': (_) => DocumentEditorPage(
+            document: ReadingDocument(
+              id: 'doc',
+              title: 'a',
+              content: 'original',
+              kind: DocumentKind.markdown,
+              updatedAt: DateTime(2026),
+            ),
+            storage: store,
+          ),
+        },
+      ),
+    );
+    final body = find.byType(TextField).last;
+    await tester.enterText(body, 'draft');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.check_rounded).last);
+    await tester.pump();
+    expect(store.lastContent, 'draft');
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push<void>(
+        MaterialPageRoute(builder: (_) => const Scaffold(body: Text('cover'))),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    gate.complete();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('cover'), findsOneWidget);
+    expect(find.text('放弃本次修改'), findsNothing);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('放弃本次修改'), findsOneWidget);
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('放弃本次修改'), findsNothing);
+    expect(tester.widget<TextField>(body).controller!.text, 'draft');
+    // The covered exit must also release its latch for the next attempt.
+    await tester.tap(find.byIcon(Icons.check_rounded).last);
+    await tester.pumpAndSettle();
+    expect(find.text('放弃本次修改'), findsOneWidget);
+    await tester.tap(find.text('放弃本次修改'));
+    await tester.pumpAndSettle();
+    expect(find.text('library'), findsOneWidget);
+    expect(store.savedIds, isEmpty);
+    expect(store.deletedIds, isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -2624,6 +2742,9 @@ base class _ImportFile extends PlatformFile {
 
 class _RecordingEditorStorage implements MoyueStorageService {
   final reload = Completer<ReadingDocument>();
+  Completer<void>? saveGate;
+  final encodings = <String?>[];
+  ReadingDocument? lastExisting;
   bool reloadRequested = false;
   bool conflict = false;
   String? lastContent;
@@ -2654,8 +2775,12 @@ class _RecordingEditorStorage implements MoyueStorageService {
     bool compressAttachedImages = true,
     bool cleanupUnusedImages = false,
   }) async {
-    if (conflict) throw const DocumentSaveConflict();
     lastContent = content;
+    lastExisting = existingDocument;
+    encodings.add(encoding);
+    if (saveGate != null) await saveGate!.future;
+    if (conflict) throw const DocumentSaveConflict();
+    if (encoding != null) encodeTxtBytes(content, encoding: encoding);
     final id = existingDocument?.id ?? 'auto-draft-${savedIds.length + 1}';
     if (!savedIds.contains(id)) savedIds.add(id);
     return ReadingDocument(
@@ -2663,6 +2788,7 @@ class _RecordingEditorStorage implements MoyueStorageService {
       title: title,
       content: content,
       kind: kind,
+      bookEncoding: encoding,
       updatedAt: DateTime(2026),
       folderId: 'single-$id',
       relativePath: 'markdown/single-$id/$title.md',

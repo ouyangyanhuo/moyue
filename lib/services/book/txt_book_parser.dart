@@ -170,22 +170,23 @@ Uint8List encodeTxtBytes(
     return utf8.encode(text);
   }
   try {
-    final codec = switch (normalized) {
-      TxtEncodingOption.gbkName => gbk,
-      TxtEncodingOption.utf16Name => utf16,
-      TxtEncodingOption.shiftJisName => shiftJis,
-      TxtEncodingOption.latin1Name => latin1,
-      _ => throw const TxtEncodingException(),
-    };
+    // Resolve persisted aliases and code pages just like the explicit reader.
+    final codec = Charset.getByName(normalized);
+    if (codec == null) throw const TxtEncodingException();
     final Uint8List bytes;
-    if (normalized == TxtEncodingOption.utf16Name) {
-      // charset 2.0.1 encodes each surrogate as U+FFFD. Preserve Dart's
-      // UTF-16 code units and the existing big-endian BOM on disk.
-      final data = ByteData(2 + text.length * 2)..setUint16(0, 0xfeff);
+    if (codec == utf16) {
+      // charset 2.0.1 encodes each surrogate as U+FFFD. Keep the original
+      // code units and use big-endian order unless explicitly asked for LE.
+      final order = normalized.endsWith('le') ? Endian.little : Endian.big;
+      final data = ByteData(2 + text.length * 2)..setUint16(0, 0xfeff, order);
       for (var i = 0; i < text.length; i++) {
-        data.setUint16(2 + i * 2, text.codeUnitAt(i));
+        data.setUint16(2 + i * 2, text.codeUnitAt(i), order);
       }
       bytes = data.buffer.asUint8List();
+    } else if (codec == utf32 && normalized.endsWith('le')) {
+      bytes = Uint8List.fromList(
+        const Utf32Encoder().encodeUtf32Le(text, true),
+      );
     } else {
       bytes = Uint8List.fromList(codec.encode(text));
     }
