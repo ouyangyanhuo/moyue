@@ -124,6 +124,63 @@ void main() {
     expect((await service.readDocument(current.metadata)).content, '中文');
   });
 
+  test('切换 TXT 编码后，旧编辑器不能覆盖编码或正文，新快照仍能保存', () async {
+    final original = await service.saveTxt(title: 'a', content: 'abc');
+    final changed = await service.updateTxtEncoding(original, 'latin1');
+    await expectLater(
+      service.saveTxt(title: 'a', content: 'stale', existing: original),
+      throwsA(isA<DocumentSaveConflict>()),
+    );
+    await expectLater(
+      service.updateTxtEncoding(original, 'gbk'),
+      throwsA(isA<DocumentSaveConflict>()),
+    );
+    // Even re-selecting the current encoding must reject an old snapshot.
+    await expectLater(
+      service.updateTxtEncoding(original, 'latin1'),
+      throwsA(isA<DocumentSaveConflict>()),
+    );
+    final indexed = (await service.loadDocuments()).single;
+    expect(indexed.updatedAt.isAfter(original.updatedAt), isTrue);
+    expect(indexed.updatedAt, changed.updatedAt);
+    expect(indexed.editedAt, original.editedAt);
+    expect(indexed.bookEncoding, 'latin1');
+    expect(store.files[original.relativePath], utf8.encode('abc'));
+    final saved = await service.saveTxt(
+      title: 'a',
+      content: 'café',
+      existing: changed,
+    );
+    expect(store.files[saved.relativePath], latin1.encode('café'));
+    expect((await service.readDocument(saved.metadata)).content, 'café');
+  });
+
+  test('同一版本并发切换 TXT 编码时只能有一个选择生效', () async {
+    final original = await service.saveTxt(title: 'a', content: 'abc');
+    Future<ReadingDocument?> switchTo(String encoding) async {
+      try {
+        return await service.updateTxtEncoding(original, encoding);
+      } on DocumentSaveConflict {
+        return null;
+      }
+    }
+
+    final results = await Future.wait([switchTo('gbk'), switchTo('latin1')]);
+    final accepted = results.nonNulls.single;
+    final indexed = (await service.loadDocuments()).single;
+    expect(indexed.updatedAt, accepted.updatedAt);
+    expect(indexed.bookEncoding, accepted.bookEncoding);
+    expect((await service.readDocument(indexed)).content, 'abc');
+  });
+
+  test('自动识别得到相同的 TXT 编码时不让其他编辑器失效', () async {
+    final original = await service.saveTxt(title: 'a', content: 'abc');
+    final same = await service.updateTxtEncoding(original, 'auto');
+    expect(same.bookEncoding, 'utf-8');
+    expect(same.updatedAt, original.updatedAt);
+    await service.saveTxt(title: 'a', content: 'next', existing: original);
+  });
+
   for (final txt in [false, true]) {
     test('${txt ? "TXT" : "Markdown"} 旧快照不能覆盖已提交的正文', () async {
       Future<ReadingDocument> save(String content, [ReadingDocument? doc]) =>

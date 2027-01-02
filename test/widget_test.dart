@@ -225,12 +225,20 @@ void main() {
     await tester.enterText(body, 'abc中文');
     await tester.pump(const Duration(seconds: 1));
     expect(store.savedIds, isEmpty);
-    store.reload.complete(doc.copyWith(content: 'abc', bookEncoding: 'latin1'));
+    final newVersion = doc.updatedAt.add(const Duration(milliseconds: 1));
+    store.reload.complete(
+      doc.copyWith(
+        content: 'abc',
+        bookEncoding: 'latin1',
+        updatedAt: newVersion,
+      ),
+    );
     await tester.pump();
     expect(tester.widget<TextField>(body).controller!.text, 'abc中文');
     expect(store.lastContent, 'abc中文');
     expect(store.encodings, ['latin1']);
     expect(store.lastExisting?.bookEncoding, 'latin1');
+    expect(store.lastExisting?.updatedAt, newVersion);
     // The selection was honored. Latin-1 cannot store Chinese, so preserve
     // the draft and let the user explicitly retry as UTF-8.
     expect(store.savedIds, isEmpty);

@@ -71,13 +71,13 @@ import 'package:path/path.dart' as p;
 
 // updated_at is carried through routes and restoration, even for unloaded
 // documents. Advance it on every save, including writes in the same millisecond.
-DateTime _nextSaveTime(ReadingDocument existing, Map<String, Object?> row) {
+DateTime _nextSaveTime(ReadingDocument existing, [Map<String, Object?>? row]) {
   final version = existing.updatedAt.millisecondsSinceEpoch;
-  if (row['updated_at'] != version) throw const DocumentSaveConflict();
-  final now = DateTime.now();
-  return now.millisecondsSinceEpoch > version
-      ? now
-      : DateTime.fromMillisecondsSinceEpoch(version + 1);
+  if (row != null && row['updated_at'] != version) {
+    throw const DocumentSaveConflict();
+  }
+  final now = DateTime.now().millisecondsSinceEpoch;
+  return DateTime.fromMillisecondsSinceEpoch(now > version ? now : version + 1);
 }
 
 class DocumentContentStore {
@@ -152,6 +152,14 @@ class DocumentContentStore {
         ? (decoded.bookEncoding ?? TxtEncodingOption.utf8Name)
         : encoding.trim().toLowerCase();
     final existingBook = await _books.loadBookIndex(document);
+    // A different decoder changes what an editor sees even when the file
+    // bytes are unchanged. Reuse a matching book and its block index.
+    final unchanged =
+        existingBook != null &&
+        existingBook.encoding == persistedEncoding &&
+        existingBook.totalChars == decoded.content.length &&
+        existingBook.fileSizeBytes == bytes.length;
+    final updatedAt = unchanged ? document.updatedAt : _nextSaveTime(document);
     await (await index).upsertBook(
       BookRecord(
         documentId: document.id,
@@ -165,9 +173,15 @@ class DocumentContentStore {
         tocJson: '[]',
         spineJson: '[]',
       ),
-      expectedUpdatedAt: document.updatedAt.millisecondsSinceEpoch,
+      documentVersion: (
+        expected: document.updatedAt.millisecondsSinceEpoch,
+        next: updatedAt.millisecondsSinceEpoch,
+      ),
     );
-    return decoded.copyWith(bookEncoding: persistedEncoding);
+    return decoded.copyWith(
+      bookEncoding: persistedEncoding,
+      updatedAt: updatedAt,
+    );
   }
 
   Future<List<ReadingDocument>> loadDocuments() async =>

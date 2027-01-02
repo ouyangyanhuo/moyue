@@ -868,18 +868,25 @@ class MoyueIndexDatabase {
     return {for (final row in rows) row['blob_path']! as String};
   }
 
-  Future<void> upsertBook(BookRecord book, {int? expectedUpdatedAt}) async {
+  Future<void> upsertBook(
+    BookRecord book, {
+    ({int expected, int next})? documentVersion,
+  }) async {
     final db = await _db;
     await db.transaction((transaction) async {
-      // A background re-decode must not replace a newer save's TXT metadata.
-      if (expectedUpdatedAt != null) {
-        final current = await transaction.query(
+      // Check and advance the version in the same transaction as the codec.
+      // The bytes and the last content edit time stay untouched.
+      if (documentVersion != null) {
+        final count = await transaction.update(
           'documents',
-          columns: ['id'],
+          {'updated_at': documentVersion.next},
           where: 'id = ? AND updated_at = ?',
-          whereArgs: [book.documentId, expectedUpdatedAt],
+          whereArgs: [book.documentId, documentVersion.expected],
         );
-        if (current.isEmpty) throw const DocumentSaveConflict();
+        if (count != 1) throw const DocumentSaveConflict();
+        // Still check stale snapshots above, but don't replace an unchanged
+        // book: ON DELETE CASCADE would discard its valid TXT block index.
+        if (documentVersion.expected == documentVersion.next) return;
       }
       await _writeBook(transaction, book);
     });

@@ -86,6 +86,9 @@ void main() {
       await service.close();
       final db = await service.index;
       expect((await db.txtIndex(book.id))!.index, isNotNull);
+      final unchanged = await service.updateTxtEncoding(book, 'auto');
+      expect(unchanged.updatedAt, book.updatedAt);
+      expect((await db.txtIndex(book.id))!.index, isNotNull);
       // 模拟没有偏移表的 v14 旧书，首次打开从本地文件补建。
       await service.close();
       final old = await databaseFactoryFfi.openDatabase(
